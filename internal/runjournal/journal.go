@@ -94,6 +94,13 @@ type Journal struct {
 type Store struct {
 	dir string
 	mu  sync.Mutex
+	// work is the set of thread ids whose journal HasWork. workReady is false
+	// until the runs directory has been scanned. HasWork is called once per
+	// tracked session while a board is built (the projects page, the ship
+	// board, its SSE fingerprint). Opening a missing journal file each time
+	// was most of that cost. Writes update the set under the same mutex.
+	work      map[string]struct{}
+	workReady bool
 }
 
 // New roots journals under dataDir/runs.
@@ -203,7 +210,76 @@ func (s *Store) saveLocked(j *Journal) error {
 	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
 		return err
 	}
-	return os.Rename(tmp, p)
+	if err := os.Rename(tmp, p); err != nil {
+		return err
+	}
+	s.noteWorkLocked(*j)
+	return nil
+}
+
+// noteWorkLocked records whether j currently has recoverable work.
+// A set that has not been scanned yet is left alone; the next HasWork reads
+// the directory and sees this write.
+func (s *Store) noteWorkLocked(j Journal) {
+	if !s.workReady {
+		return
+	}
+	id := strings.TrimSpace(j.ThreadID)
+	if id == "" {
+		return
+	}
+	if j.HasWork() {
+		if s.work == nil {
+			s.work = map[string]struct{}{}
+		}
+		s.work[id] = struct{}{}
+		return
+	}
+	delete(s.work, id)
+}
+
+func (s *Store) forgetWorkLocked(threadID string) {
+	if !s.workReady {
+		return
+	}
+	delete(s.work, threadID)
+}
+
+// ensureWorkLocked scans the runs directory once. A failed scan leaves the
+// set unready so the next call tries again; a missing directory is empty.
+func (s *Store) ensureWorkLocked() {
+	if s.workReady {
+		return
+	}
+	entries, err := os.ReadDir(s.dir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			s.work = map[string]struct{}{}
+			s.workReady = true
+		}
+		return
+	}
+	work := make(map[string]struct{}, len(entries))
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+		name, ok := strings.CutSuffix(e.Name(), ".json")
+		if !ok {
+			continue
+		}
+		j, found, err := s.loadLocked(name)
+		if err != nil || !found || !j.HasWork() {
+			continue
+		}
+		id := strings.TrimSpace(j.ThreadID)
+		if id == "" {
+			id = name
+		}
+		work[id] = struct{}{}
+	}
+	s.work = work
+	s.workReady = true
 }
 
 // Update loads, applies fn, and saves under one store mutex (RMW-safe).
@@ -256,8 +332,10 @@ func (s *Store) Delete(threadID string) error {
 	if err := os.Remove(s.path(threadID)); err != nil && !os.IsNotExist(err) {
 		return err
 	}
-	if err := os.RemoveAll(s.ThreadDir(threadID)); err != nil && !os.IsNotExist(err) {
-		return err
+	dirErr := os.RemoveAll(s.ThreadDir(threadID))
+	s.forgetWorkLocked(threadID)
+	if dirErr != nil && !os.IsNotExist(dirErr) {
+		return dirErr
 	}
 	return nil
 }
@@ -302,11 +380,18 @@ func (s *Store) List() ([]Journal, error) {
 
 // HasWork reports whether a journal exists with non-terminal active work, queue, or blocked orphan.
 func (s *Store) HasWork(threadID string) bool {
-	j, ok, err := s.Load(threadID)
-	if err != nil || !ok {
+	if s == nil {
 		return false
 	}
-	return j.HasWork()
+	threadID = strings.TrimSpace(threadID)
+	if threadID == "" {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.ensureWorkLocked()
+	_, ok := s.work[threadID]
+	return ok
 }
 
 // HasWork reports non-terminal work on this journal.

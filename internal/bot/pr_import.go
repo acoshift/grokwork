@@ -2,6 +2,7 @@ package bot
 
 import (
 	"log"
+	"strconv"
 	"strings"
 
 	"github.com/acoshift/grokwork/internal/audit"
@@ -182,49 +183,59 @@ func importedShellUntouched(e sessionstore.Entry) bool {
 // the same PR, and one project can have that number in two repos (deploys #25
 // is both admin and collector). A shadow delete must not use that rule.
 func strictSamePR(a, b sessionstore.TrackedPR) bool {
-	a.FillOwnerRepoFromURL()
-	b.FillOwnerRepoFromURL()
-	if a.Number <= 0 || a.Number != b.Number {
-		return false
-	}
-	if a.Owner == "" || b.Owner == "" || a.Repo == "" || b.Repo == "" {
-		return false
-	}
-	return strings.EqualFold(a.Owner, b.Owner) && strings.EqualFold(a.Repo, b.Repo)
+	idA, idB := strictPRID(a), strictPRID(b)
+	return idA != "" && idA == idB
 }
 
-// creatorBindsPR returns the work unit in project that already tracks pr.
-func creatorBindsPR(list []sessionstore.Listed, project string, pr sessionstore.TrackedPR, except string) (string, bool) {
-	project = strings.TrimSpace(project)
-	if project == "" || pr.Number <= 0 {
-		return "", false
+// strictPRID is owner/repo#n after filling a URL-only PR. Empty when the PR
+// cannot be told apart from another repo's pull request with the same number.
+func strictPRID(pr sessionstore.TrackedPR) string {
+	pr.FillOwnerRepoFromURL()
+	if pr.Number <= 0 || pr.Owner == "" || pr.Repo == "" {
+		return ""
 	}
+	return strings.ToLower(pr.Owner) + "/" + strings.ToLower(pr.Repo) + "#" + strconv.Itoa(pr.Number)
+}
+
+// creatorPRIndex records project + strict PR id for each work unit that opened
+// that PR. Built once per board so an imported shell is not matched by
+// scanning every session, and re-parsing every PR URL, for each shell.
+func creatorPRIndex(list []sessionstore.Listed) map[string]struct{} {
+	idx := make(map[string]struct{})
 	for _, listed := range list {
-		if listed.ThreadID == except || !sessionCreatesPR(listed.Entry) {
+		if !sessionCreatesPR(listed.Entry) {
 			continue
 		}
-		if !strings.EqualFold(listed.Project, project) {
+		project := strings.ToLower(strings.TrimSpace(listed.Project))
+		if project == "" {
 			continue
 		}
 		e := listed.Entry
 		e.NormalizePRs()
-		for _, got := range e.PRs {
-			if strictSamePR(got, pr) {
-				return listed.ThreadID, true
+		for _, pr := range e.PRs {
+			id := strictPRID(pr)
+			if id == "" {
+				continue
 			}
+			idx[project+"\x00"+id] = struct{}{}
 		}
 	}
-	return "", false
+	return idx
 }
 
-// importedPRShadowed reports whether pr on an imported shell is already
-// tracked by a work session in the same project. The PR page and the ship
-// board then belong to that session.
-func importedPRShadowed(list []sessionstore.Listed, shell sessionstore.Listed, pr sessionstore.TrackedPR) bool {
-	if !shell.IsImportedPR() {
+// importedShadowedBy reports whether pr on an imported shell is already
+// tracked by a work session in the same project. The ship board then shows
+// that session, and shadow cleanup deletes the shell. idx is creatorPRIndex.
+func importedShadowedBy(idx map[string]struct{}, shell sessionstore.Listed, pr sessionstore.TrackedPR) bool {
+	if !shell.IsImportedPR() || len(idx) == 0 {
 		return false
 	}
-	_, ok := creatorBindsPR(list, shell.Project, pr, shell.ThreadID)
+	project := strings.ToLower(strings.TrimSpace(shell.Project))
+	id := strictPRID(pr)
+	if project == "" || id == "" {
+		return false
+	}
+	_, ok := idx[project+"\x00"+id]
 	return ok
 }
 
@@ -241,6 +252,7 @@ func (b *Bot) dropShadowImportedPRs() int {
 		return 0
 	}
 	list := b.sessions.List()
+	creators := creatorPRIndex(list)
 	var drop []string
 	for _, listed := range list {
 		if !importedShellUntouched(listed.Entry) || b.isThreadBusy(listed.ThreadID) {
@@ -253,7 +265,7 @@ func (b *Bot) dropShadowImportedPRs() int {
 		}
 		shadowed := true
 		for _, pr := range e.PRs {
-			if _, ok := creatorBindsPR(list, e.Project, pr, listed.ThreadID); !ok {
+			if !importedShadowedBy(creators, listed, pr) {
 				shadowed = false
 				break
 			}

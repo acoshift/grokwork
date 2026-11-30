@@ -379,6 +379,50 @@ func TestDropShadowKeepsSameNumberInAnotherRepo(t *testing.T) {
 	}
 }
 
+func TestCreatorPRIndexShadowsURLOnlySamePR(t *testing.T) {
+	work := sessionstore.Listed{ThreadID: "t-work", Entry: sessionstore.Entry{
+		SessionID: "s", Project: "Alpha",
+		PRs: []sessionstore.TrackedPR{{
+			Number: 25, Owner: "acme", Repo: "alpha", State: "OPEN",
+			URL: "https://github.com/acme/alpha/pull/25",
+		}},
+	}}
+	same := sessionstore.Listed{ThreadID: "w_same", Entry: sessionstore.Entry{
+		Project: "alpha", SessionKind: sessionstore.SessionKindImportedPR,
+		PRs: []sessionstore.TrackedPR{{
+			Number: 25, State: "OPEN",
+			URL: "https://github.com/acme/alpha/pull/25",
+		}},
+	}}
+	other := sessionstore.Listed{ThreadID: "w_other", Entry: sessionstore.Entry{
+		Project: "alpha", SessionKind: sessionstore.SessionKindImportedPR,
+		PRs: []sessionstore.TrackedPR{{
+			Number: 25, State: "OPEN",
+			URL: "https://github.com/acme/collector/pull/25",
+		}},
+	}}
+	elsewhere := sessionstore.Listed{ThreadID: "w_else", Entry: sessionstore.Entry{
+		Project: "beta", SessionKind: sessionstore.SessionKindImportedPR,
+		PRs: []sessionstore.TrackedPR{{
+			Number: 25, State: "OPEN",
+			URL: "https://github.com/acme/alpha/pull/25",
+		}},
+	}}
+	idx := creatorPRIndex([]sessionstore.Listed{work, same, other, elsewhere})
+	if !importedShadowedBy(idx, same, same.PRs[0]) {
+		t.Fatal("url-only shell of the work unit's PR must be a shadow")
+	}
+	if importedShadowedBy(idx, other, other.PRs[0]) {
+		t.Fatal("same number in another repo must not be a shadow")
+	}
+	if importedShadowedBy(idx, elsewhere, elsewhere.PRs[0]) {
+		t.Fatal("the same PR in another project must not be a shadow")
+	}
+	if importedShadowedBy(idx, work, work.PRs[0]) {
+		t.Fatal("a work unit is not an imported shell")
+	}
+}
+
 func TestApplyPRInfoDropsShadowImport(t *testing.T) {
 	b, store := testBotSessions(t)
 	drainBotOnCleanup(t, b)

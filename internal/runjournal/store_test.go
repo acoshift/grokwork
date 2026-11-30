@@ -56,6 +56,69 @@ func TestSaveLoadListDeleteRoundTrip(t *testing.T) {
 	}
 }
 
+func TestHasWorkIndexTracksSaveAndDelete(t *testing.T) {
+	dir := t.TempDir()
+	s, err := New(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Builds the index before any journal exists. Later writes have to update
+	// that set; a stale "no work" answer would hide a crashed run.
+	if s.HasWork("missing") || s.HasWork("missing") {
+		t.Fatal("missing journal reported work")
+	}
+	running := Journal{
+		ThreadID: "run",
+		Active:   &TaskRecord{ID: "a", Status: StatusRunning, Attempt: 1},
+	}
+	if err := s.Save(&running); err != nil {
+		t.Fatal(err)
+	}
+	if !s.HasWork("run") {
+		t.Fatal("running journal not in the index")
+	}
+	if err := s.Update("run", func(j *Journal) error {
+		j.Active.Status = StatusDone
+		j.Queue = nil
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if s.HasWork("run") {
+		t.Fatal("finished journal still indexed")
+	}
+	queued := Journal{
+		ThreadID: "queued",
+		Queue:    []TaskRecord{{ID: "q", Status: StatusPending, Attempt: 1}},
+	}
+	if err := s.Save(&queued); err != nil {
+		t.Fatal(err)
+	}
+	if !s.HasWork("queued") {
+		t.Fatal("queued journal not indexed")
+	}
+
+	s2, err := New(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s2.HasWork("run") {
+		t.Fatal("reopened store indexed a finished journal")
+	}
+	if !s2.HasWork("queued") {
+		t.Fatal("reopened store missed a queued journal")
+	}
+	if err := s2.Delete("queued"); err != nil {
+		t.Fatal(err)
+	}
+	if s2.HasWork("queued") {
+		t.Fatal("deleted journal still indexed")
+	}
+	if _, ok, _ := s2.Load("queued"); ok {
+		t.Fatal("deleted journal still on disk")
+	}
+}
+
 func TestUpdateIsAtomicRMW(t *testing.T) {
 	dir := t.TempDir()
 	s, err := New(dir)

@@ -130,6 +130,7 @@ func (b *Bot) ListShipBoardAmong(projectFilter, stateFilter string, among []stri
 	}
 
 	list := b.sessions.List()
+	creators := creatorPRIndex(list)
 	all := make([]ShipPRRow, 0)
 	for _, listed := range list {
 		e := listed.Entry
@@ -154,7 +155,7 @@ func (b *Bot) ListShipBoardAmong(projectFilter, stateFilter string, among []stri
 		for _, pr := range e.PRs {
 			// Same rule as the PR page: an imported shell is not a second
 			// session on a PR a work unit already opened.
-			if importedPRShadowed(list, listed, pr) {
+			if importedShadowedBy(creators, listed, pr) {
 				continue
 			}
 			row := shipRowFrom(listed.ThreadID, e, pr, goal, running, qlen)
