@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/acoshift/grokwork/internal/atomicfile"
@@ -216,6 +217,27 @@ type Store struct {
 	// list is the last List() result. Nil / listOK=false means rebuild from disk.
 	list   []Summary
 	listOK bool
+	// gets and walks count Get and Walk calls so a handler test can prove a
+	// live tick did not open a transcript. They do not change what those
+	// methods return.
+	gets  atomic.Int64
+	walks atomic.Int64
+}
+
+// GetCalls is how many times Get has been called on this store.
+func (s *Store) GetCalls() int64 {
+	if s == nil {
+		return 0
+	}
+	return s.gets.Load()
+}
+
+// WalkCalls is how many times Walk has been called on this store.
+func (s *Store) WalkCalls() int64 {
+	if s == nil {
+		return 0
+	}
+	return s.walks.Load()
 }
 
 func New(dataDir string) (*Store, error) {
@@ -285,6 +307,9 @@ func (s *Store) invalidateListLocked() {
 
 // Get returns the full turn log for a thread.
 func (s *Store) Get(threadID string) (Thread, error) {
+	if s != nil {
+		s.gets.Add(1)
+	}
 	if !validThreadID(threadID) {
 		return Thread{}, fmt.Errorf("invalid thread id")
 	}
@@ -391,6 +416,9 @@ func summaryFrom(th Thread) Summary {
 // that a thread deleted mid-walk is skipped rather than erroring, and one
 // appended mid-walk may or may not be seen. Both are fine for a report.
 func (s *Store) Walk(fn func(Thread) error) error {
+	if s != nil {
+		s.walks.Add(1)
+	}
 	s.mu.Lock()
 	entries, err := os.ReadDir(s.dir)
 	s.mu.Unlock()

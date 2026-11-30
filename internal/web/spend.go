@@ -1,8 +1,11 @@
 package web
 
 import (
+	"cmp"
 	"fmt"
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/moonrhythm/hime"
@@ -38,17 +41,111 @@ func (s *Server) spendVisibleFunc(ctx *hime.Context) func(string) bool {
 	}
 }
 
+// spendCacheKey identifies one finished rollup. visible is "*" when the viewer
+// is unrestricted and otherwise the sorted project names — an admin and a
+// member must not share an entry. rates is the price table: SetModelRates does
+// not bump history.Rev, and a price edit must not keep serving the old dollars.
+type spendCacheKey struct {
+	rev     uint64
+	project string
+	actor   string
+	visible string
+	rates   string
+}
+
 // spendReport builds the rollup for a query, applying the viewer's visibility.
 // The project filter is applied on top of the gate, never instead of it.
+//
+// The finished report is cached. The history rev is captured before the walk;
+// a walk whose rev moved is returned but not stored, because caching it under
+// the new rev would hide the turn that landed during the walk. Errors and a
+// nil history are not cached.
 func (s *Server) spendReport(ctx *hime.Context, project, actorID string) (spend.Report, error) {
 	if s.history == nil {
 		return spend.Report{}, nil
 	}
-	return spend.Build(s.history, s.cfg, spend.Query{
-		Project: strings.TrimSpace(project),
-		ActorID: strings.TrimSpace(actorID),
+	project = strings.TrimSpace(project)
+	actorID = strings.TrimSpace(actorID)
+	key := spendCacheKey{
+		rev:     s.history.Rev(),
+		project: project,
+		actor:   actorID,
+		visible: spendVisibilityFingerprint(s.visibleProjectSet(ctx)),
+		rates:   spendRatesFingerprint(s.cfg),
+	}
+	s.spendMu.Lock()
+	if rep, ok := s.spendReports[key]; ok {
+		s.spendMu.Unlock()
+		return spend.CloneReport(rep), nil
+	}
+	s.spendMu.Unlock()
+
+	rep, err := spend.Build(s.history, s.cfg, spend.Query{
+		Project: project,
+		ActorID: actorID,
 		Visible: s.spendVisibleFunc(ctx),
 	})
+	if err != nil {
+		return spend.Report{}, err
+	}
+	if s.history.Rev() != key.rev {
+		return rep, nil
+	}
+	s.spendMu.Lock()
+	// Re-check under the lock. A newer walk may have stored this rev while we
+	// built, and an older walk must not evict that entry to insert a stale one.
+	if s.history.Rev() != key.rev {
+		s.spendMu.Unlock()
+		return rep, nil
+	}
+	if s.spendReports == nil {
+		s.spendReports = make(map[spendCacheKey]spend.Report)
+	}
+	// Lookup always uses the current rev, so every other rev is unreachable.
+	// Drop them or a long-lived process keeps one rollup per turn it displayed.
+	for k := range s.spendReports {
+		if k.rev != key.rev {
+			delete(s.spendReports, k)
+		}
+	}
+	s.spendReports[key] = spend.CloneReport(rep)
+	s.spendMu.Unlock()
+	return rep, nil
+}
+
+// spendVisibilityFingerprint is "*" for an unrestricted viewer (nil set: auth
+// off, or an admin). Otherwise it is the sorted project names, one per line.
+func spendVisibilityFingerprint(allowed map[string]struct{}) string {
+	if allowed == nil {
+		return "*"
+	}
+	return strings.Join(slices.Sorted(maps.Keys(allowed)), "\n")
+}
+
+// spendRatesFingerprint encodes the snapshot rate table. An empty field is a
+// nil rate, not zero — unset and free must not share a cache entry.
+func spendRatesFingerprint(cfg *config.Config) string {
+	if cfg == nil {
+		return ""
+	}
+	items := slices.Clone(cfg.Snapshot().ModelRates)
+	slices.SortFunc(items, func(a, b config.ModelRateItem) int {
+		return cmp.Compare(a.Model, b.Model)
+	})
+	var b strings.Builder
+	for _, it := range items {
+		b.WriteString(it.Model)
+		for _, field := range []string{it.Input, it.Output, it.CacheRead, it.CacheWrite} {
+			b.WriteByte('\t')
+			if field == "" {
+				b.WriteString("nil")
+				continue
+			}
+			b.WriteString(field)
+		}
+		b.WriteByte('\n')
+	}
+	return b.String()
 }
 
 // spendPage is the cross-project cost report.

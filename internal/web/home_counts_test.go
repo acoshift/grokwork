@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/acoshift/grokwork/internal/bot"
 	"github.com/acoshift/grokwork/internal/config"
 )
 
@@ -153,6 +154,12 @@ func TestOverviewPulseCountsStayMounted(t *testing.T) {
 	if strings.Contains(host, `hx-swap="innerHTML"`) {
 		t.Fatal("pulse number cards must not innerHTML-swap")
 	}
+	if !strings.Contains(host, `hx-trigger="sse:ship, sse:cases"`) {
+		t.Fatal(`pulse numbers host missing hx-trigger="sse:ship, sse:cases"`)
+	}
+	if strings.Contains(host, `sse:dashboard`) {
+		t.Fatal("pulse numbers host must not tick on sse:dashboard")
+	}
 	runHost := body[runs:]
 	end := strings.Index(runHost, `id="m-workspace-browse"`)
 	if end < 0 {
@@ -164,6 +171,9 @@ func TestOverviewPulseCountsStayMounted(t *testing.T) {
 	}
 	if !strings.Contains(runsHTML, `/partials/projects/pulse/runs`) {
 		t.Fatal("project runs missing runs fragment URL")
+	}
+	if !strings.Contains(runsHTML, `sse:dashboard`) {
+		t.Fatal("project runs must stay on sse:dashboard")
 	}
 	if !strings.Contains(body, "__gwPulseCountsBound") {
 		t.Fatal("overview missing pulse counts paint script")
@@ -229,5 +239,162 @@ func TestPulseCountsForbidden(t *testing.T) {
 	}
 	if got.OpenPRs != 1 {
 		t.Fatalf("public openPRs=%d want 1", got.OpenPRs)
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "/partials/projects/pulse/runs?project=secret", nil)
+	req.AddCookie(cookie)
+	w = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(w, req)
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("secret pulse runs status=%d body=%s", w.Code, w.Body.String())
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "/partials/projects/pulse/runs?project=public", nil)
+	req.AddCookie(cookie)
+	w = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("public pulse runs status=%d body=%s", w.Code, w.Body.String())
+	}
+}
+
+func TestHomeStatusPartSkipsBoardAndHistory(t *testing.T) {
+	srv, _, _ := testServer(t)
+	before := srv.sessions.ListCalls()
+	srv.history = nil
+
+	req := httptest.NewRequest(http.MethodGet, "/partials/home/counts?part=status", nil)
+	w := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+	}
+	var raw map[string]map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &raw); err != nil {
+		t.Fatalf("json: %v body=%s", err, w.Body.String())
+	}
+	proj, ok := raw["proj"]
+	if !ok {
+		t.Fatalf("missing proj: %v", raw)
+	}
+	for _, key := range []string{"running", "queued"} {
+		if _, ok := proj[key]; !ok {
+			t.Fatalf("missing %s: %v", key, proj)
+		}
+	}
+	for _, key := range []string{"openPRs", "checksFailing"} {
+		if _, ok := proj[key]; ok {
+			t.Fatalf("status part must omit %s: %v", key, proj)
+		}
+	}
+	if got := srv.sessions.ListCalls(); got != before {
+		t.Fatalf("ListCalls %d -> %d; status tick built a board", before, got)
+	}
+}
+
+func TestHomeShipPartSkipsHistory(t *testing.T) {
+	srv := twoProjectAuthServer(t)
+	sid, _, err := srv.LoginAs("member-1", "Member", config.WebRoleMember)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cookie := &http.Cookie{Name: sessionCookieName, Value: sid}
+	srv.history = nil
+
+	get := func(rawURL string) map[string]map[string]any {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, rawURL, nil)
+		req.AddCookie(cookie)
+		w := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(w, req)
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s status=%d body=%s", rawURL, w.Code, w.Body.String())
+		}
+		var raw map[string]map[string]any
+		if err := json.Unmarshal(w.Body.Bytes(), &raw); err != nil {
+			t.Fatalf("%s json: %v body=%s", rawURL, err, w.Body.String())
+		}
+		return raw
+	}
+
+	ship := get("/partials/home/counts?part=ship")
+	if _, ok := ship["secret"]; ok {
+		t.Fatalf("member saw secret project: %v", ship)
+	}
+	pub, ok := ship["public"]
+	if !ok {
+		t.Fatalf("member missing public: %v", ship)
+	}
+	if _, ok := pub["running"]; ok {
+		t.Fatalf("ship part has running: %v", pub)
+	}
+	if _, ok := pub["queued"]; ok {
+		t.Fatalf("ship part has queued: %v", pub)
+	}
+	n, ok := pub["openPRs"].(float64)
+	if !ok || n != 1 {
+		t.Fatalf("public openPRs=%v want 1: %v", pub["openPRs"], pub)
+	}
+	if _, ok := pub["checksFailing"]; !ok {
+		t.Fatalf("missing checksFailing: %v", pub)
+	}
+
+	status := get("/partials/home/counts?part=status")
+	if _, ok := status["secret"]; ok {
+		t.Fatalf("status part showed secret: %v", status)
+	}
+	pub, ok = status["public"]
+	if !ok {
+		t.Fatalf("status part missing public: %v", status)
+	}
+	if _, ok := pub["openPRs"]; ok {
+		t.Fatalf("status part has openPRs: %v", pub)
+	}
+	if _, ok := pub["running"]; !ok {
+		t.Fatalf("status part missing running: %v", pub)
+	}
+	if _, ok := pub["queued"]; !ok {
+		t.Fatalf("status part missing queued: %v", pub)
+	}
+}
+
+func TestOverviewRunsSkipBoard(t *testing.T) {
+	srv, _, _ := testServer(t)
+	if err := bot.SeedActiveRunForTest(srv.bot, "thread-99", "proj", "prompt", "live-overview-row"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { bot.FinishRunForTest(srv.bot, "thread-99") })
+	before := srv.sessions.ListCalls()
+
+	req := httptest.NewRequest(http.MethodGet, "/partials/projects/pulse/runs?project=proj", nil)
+	w := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+	}
+	if !strings.Contains(w.Body.String(), "thread-99") {
+		t.Fatalf("runs partial missing thread-99: %s", w.Body.String())
+	}
+	if got := srv.sessions.ListCalls(); got != before {
+		t.Fatalf("ListCalls %d -> %d; runs tick built a board", before, got)
+	}
+}
+
+func TestOverviewRunsNilSessions(t *testing.T) {
+	srv, _, _ := testServer(t)
+	if err := bot.SeedActiveRunForTest(srv.bot, "thread-99", "proj", "prompt", "live-overview-row"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { bot.FinishRunForTest(srv.bot, "thread-99") })
+	bot.ClearSessionsForTest(srv.bot)
+
+	req := httptest.NewRequest(http.MethodGet, "/partials/projects/pulse/runs?project=proj", nil)
+	w := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+	}
+	if !strings.Contains(w.Body.String(), "thread-99") {
+		t.Fatalf("runs partial missing thread-99: %s", w.Body.String())
 	}
 }

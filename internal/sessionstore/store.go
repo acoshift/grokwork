@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/acoshift/grokwork/internal/atomicfile"
@@ -342,6 +343,17 @@ type Store struct {
 	// to readers (Set/Patch/Delete/RewriteActor). SSE uses it to skip cloning
 	// the whole map while the UI is idle.
 	rev uint64
+	// lists counts List calls so a handler test can prove a live tick did not
+	// build a board. It does not change what List returns.
+	lists atomic.Int64
+}
+
+// ListCalls is how many times List has been called on this store.
+func (s *Store) ListCalls() int64 {
+	if s == nil {
+		return 0
+	}
+	return s.lists.Load()
 }
 
 func New(dataDir string) (*Store, error) {
@@ -491,6 +503,7 @@ type Listed struct {
 
 // List returns all sessions sorted by UpdatedAt descending (newest first).
 func (s *Store) List() []Listed {
+	s.lists.Add(1)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	out := make([]Listed, 0, len(s.entries))

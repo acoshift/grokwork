@@ -223,18 +223,83 @@ type homeProjectCount struct {
 	ChecksFailing int `json:"checksFailing"`
 }
 
+// homeStatusCount is the elapsed tick. openPRs and checksFailing are absent,
+// not zero: the client clears a badge only when the key is present.
+type homeStatusCount struct {
+	Running int `json:"running"`
+	Queued  int `json:"queued"`
+}
+
+// homeShipCount is the ship tick. running and queued are absent, not zero.
+type homeShipCount struct {
+	OpenPRs       int `json:"openPRs"`
+	ChecksFailing int `json:"checksFailing"`
+}
+
 func (s *Server) partialHomeCounts(ctx *hime.Context) error {
-	cards := s.buildProjectCards(ctx)
-	out := make(map[string]homeProjectCount, len(cards))
-	for _, c := range cards {
-		out[c.Name] = homeProjectCount{
-			Running:       c.Running,
-			Queued:        c.Queued,
-			OpenPRs:       c.OpenPRs,
-			ChecksFailing: c.ChecksFailing,
+	switch strings.TrimSpace(ctx.FormValue("part")) {
+	case "status":
+		return ctx.NoCache().JSON(s.homeStatusCounts(ctx))
+	case "ship":
+		return ctx.NoCache().JSON(s.homeShipCounts(ctx))
+	default:
+		cards := s.buildProjectCards(ctx)
+		out := make(map[string]homeProjectCount, len(cards))
+		for _, c := range cards {
+			out[c.Name] = homeProjectCount{
+				Running:       c.Running,
+				Queued:        c.Queued,
+				OpenPRs:       c.OpenPRs,
+				ChecksFailing: c.ChecksFailing,
+			}
+		}
+		return ctx.NoCache().JSON(out)
+	}
+}
+
+// homeStatusCounts is the sse:dashboard tick. StatusSnapshot only — a nil
+// history store must still answer, and this must not build the ship board.
+func (s *Server) homeStatusCounts(ctx *hime.Context) map[string]homeStatusCount {
+	names := s.filterProjectNames(ctx)
+	out := make(map[string]homeStatusCount, len(names))
+	for _, n := range names {
+		out[n] = homeStatusCount{}
+	}
+	for _, r := range s.bot.StatusSnapshot().ActiveRuns {
+		c, ok := out[r.Project]
+		if !ok {
+			continue
+		}
+		c.Running++
+		c.Queued += r.QueueLen
+		out[r.Project] = c
+	}
+	return out
+}
+
+// homeShipCounts is the sse:ship tick. OPEN/DRAFT rows match buildProjectCards
+// (ChecksFailing only on those states). It does not read history.
+func (s *Server) homeShipCounts(ctx *hime.Context) map[string]homeShipCount {
+	names := s.filterProjectNames(ctx)
+	out := make(map[string]homeShipCount, len(names))
+	for _, n := range names {
+		out[n] = homeShipCount{}
+	}
+	for _, r := range s.bot.ListShipBoard("", "all").Rows {
+		c, ok := out[r.Project]
+		if !ok {
+			continue
+		}
+		switch r.State {
+		case "OPEN", "DRAFT":
+			c.OpenPRs++
+			if r.ChecksFailing {
+				c.ChecksFailing++
+			}
+			out[r.Project] = c
 		}
 	}
-	return ctx.NoCache().JSON(out)
+	return out
 }
 
 func (s *Server) partialHomeRuns(ctx *hime.Context) error {
@@ -359,7 +424,12 @@ func (s *Server) partialProjectPulseRuns(ctx *hime.Context) error {
 	if err := s.ensureProjectAccess(ctx, project); err != nil {
 		return forbiddenProject(ctx, err)
 	}
-	return s.viewFragment(ctx, "project_overview", "project_pulse_runs", s.projectPulseData(ctx, project))
+	// Elapsed tick: runs only. projectPulseData also builds the ship and case
+	// boards, which this fragment does not render.
+	d := s.basePage(ctx)
+	d.Project = project
+	d.Status = statusForProject(s.bot.StatusSnapshot(), project)
+	return s.viewFragment(ctx, "project_overview", "project_pulse_runs", d)
 }
 
 // projectPulseCounts is the overview number-card payload. Zero is meaningful

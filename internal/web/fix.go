@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -18,6 +19,7 @@ import (
 	"github.com/acoshift/grokwork/internal/config"
 	"github.com/acoshift/grokwork/internal/ghpr"
 	"github.com/acoshift/grokwork/internal/grokrun"
+	"github.com/acoshift/grokwork/internal/history"
 	"github.com/acoshift/grokwork/internal/sessionstore"
 	"github.com/acoshift/grokwork/internal/spend"
 	"github.com/acoshift/grokwork/internal/timeline"
@@ -821,7 +823,55 @@ func (s *Server) partialSessionRun(ctx *hime.Context) error {
 	if s.refusePRAskPartial(ctx, threadID) {
 		return ctx.Status(http.StatusNotFound).Error("not found")
 	}
-	return s.viewFragment(ctx, "session", "session_run", s.sessionPageData(ctx, threadID))
+	return s.viewFragment(ctx, "session", "session_run", s.sessionRunPageData(ctx, threadID))
+}
+
+// sessionRunPageData is the dashboard tick for one session. That tick carries
+// every host run's elapsed clock, so it must not open the transcript, the
+// timeline, or the worktree — the sealed-turn partial still does.
+func (s *Server) sessionRunPageData(ctx *hime.Context, threadID string) pageData {
+	d := s.basePage(ctx)
+	d.ThreadID = threadID
+	if ent, ok := s.sessions.Get(threadID); ok {
+		d.HasSession = true
+		ent.NormalizePRs()
+		d.SessionEntry = ent
+		d.Project = ent.Project
+	}
+	d.AgentLabel = s.agentLabel(threadID)
+	if s.bot != nil {
+		snap := s.bot.StatusSnapshot()
+		for _, r := range snap.ActiveRuns {
+			if r.ThreadID == threadID {
+				d.RunActivity = r.Activity
+				d.RunPhases = r.Phases
+				d.RunElapsed = r.Elapsed
+				d.RunBusy = true
+				d.RunQueue = r.QueueLen
+				d.RunPrompt = r.Prompt
+				d.RunLiveText = r.LiveText
+				d.RunAttachments = r.Attachments
+				d.RunArtifacts = r.Artifacts
+				break
+			}
+		}
+		d.QueueItems = s.bot.QueueItems(threadID)
+	}
+	d.Thread.ThreadID = threadID
+	if s.history != nil {
+		if sums, err := s.history.List(); err == nil {
+			if i := slices.IndexFunc(sums, func(sum history.Summary) bool {
+				return sum.ThreadID == threadID
+			}); i >= 0 && sums[i].TurnCount > 0 {
+				d.Thread.Turns = make([]history.Turn, sums[i].TurnCount)
+			}
+		}
+	}
+	if d.NavProject != "" {
+		d.Project = d.NavProject
+	}
+	d.CanControlSession = d.CanStartSession && s.canControlSession(ctx, d.SessionEntry)
+	return d
 }
 
 // partialSessionRail streams the button-only rail groups (ownership, watch,

@@ -360,9 +360,13 @@ func (b *Bot) LiveBusyKey() string {
 // StatusSnapshot collects active runs and session counts without Discord I/O.
 func (b *Bot) StatusSnapshot() StatusSnapshot {
 	now := time.Now()
+	sessionCount := 0
+	if b.sessions != nil {
+		sessionCount = b.sessions.Count()
+	}
 	snap := StatusSnapshot{
 		ActiveRuns:          make([]ActiveRun, 0),
-		SessionCount:        b.sessions.Count(),
+		SessionCount:        sessionCount,
 		ProjectCount:        len(b.cfg.ProjectNames()),
 		EmptyMemberProjects: b.cfg.EmptyProjectsCount(),
 		Time:                now,

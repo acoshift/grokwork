@@ -105,6 +105,32 @@ type Report struct {
 	UnpricedModels []string
 }
 
+// CloneReport copies r and every slice it owns. slices.Clone(nil) stays nil,
+// and each row's model list is its own array — a caller that mutates the clone
+// cannot change r. Scalar fields are copied by the value return.
+func CloneReport(r Report) Report {
+	r.Total = cloneRow(r.Total)
+	r.ByProject = cloneRows(r.ByProject)
+	r.ByActor = cloneRows(r.ByActor)
+	r.BySession = cloneRows(r.BySession)
+	r.ByMonth = cloneRows(r.ByMonth)
+	r.UnpricedModels = slices.Clone(r.UnpricedModels)
+	return r
+}
+
+func cloneRow(r Row) Row {
+	r.Models = slices.Clone(r.Models)
+	return r
+}
+
+func cloneRows(rows []Row) []Row {
+	out := slices.Clone(rows)
+	for i := range out {
+		out[i] = cloneRow(out[i])
+	}
+	return out
+}
+
 // Build folds every visible turn into a report.
 func Build(src ThreadSource, p Pricer, q Query) (Report, error) {
 	var out Report

@@ -479,8 +479,8 @@ func TestPagesRender(t *testing.T) {
 			path   string
 			events []string
 		}{
-			{"/", []string{`hx-trigger="sse:dashboard, sse:ship, sse:history"`, `hx-trigger="sse:dashboard"`}},
-			{"/projects/proj", []string{`hx-trigger="sse:dashboard, sse:ship, sse:cases"`}},
+			{"/", []string{`?part=status`, `?part=ship`, `hx-trigger="sse:dashboard"`, `hx-trigger="sse:ship"`, `/partials/home/counts`}},
+			{"/projects/proj", []string{`hx-trigger="sse:ship, sse:cases"`, `hx-trigger="sse:dashboard"`}},
 			{"/projects/proj/cases", []string{`hx-trigger="sse:cases"`, "/partials/cases/counts?project=proj", "/partials/cases/list?project=proj"}},
 			{"/projects/proj/worktrees", []string{`hx-trigger="sse:worktrees"`, "/partials/worktrees/table?project=proj"}},
 			{"/today", []string{`hx-trigger="sse:ship, sse:cases, sse:history, sse:inbox"`}},

@@ -15,12 +15,13 @@
   #pulse [hidden] { display: none; }
 </style>
 {{/* hx-target/hx-select override shell boost (#live-root) so SSE partials swap into the region, not wipe the page.
-     Number cards swap none (JSON painted in place); the running table still innerHTML-swaps. */}}
+     Number cards swap none (JSON painted in place) and follow ship + cases only.
+     The running table is #live-project-runs (sse:dashboard) so the elapsed tick does not rebuild the boards. */}}
 <div class="live-region"
      id="live-project-pulse"
      data-pulse-counts
      hx-get="{{route "partial.project.pulse.counts"}}?project={{urlquery .Project}}"
-     hx-trigger="sse:dashboard, sse:ship, sse:cases"
+     hx-trigger="sse:ship, sse:cases"
      hx-target="this"
      hx-select="unset"
      hx-swap="none"

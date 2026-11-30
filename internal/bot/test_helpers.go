@@ -76,6 +76,15 @@ func SetStartTaskHookForTest(b *Bot, fn func(StartTaskOpts)) {
 	b.startTaskHook = fn
 }
 
+// ClearSessionsForTest nils the session store so StatusSnapshot's nil-store
+// path can be tested. A nil store does not prove a board was skipped.
+func ClearSessionsForTest(b *Bot) {
+	if b == nil {
+		return
+	}
+	b.sessions = nil
+}
+
 // SeedActiveRunForTest claims an active job and publishes prompt/live stream fields
 // for web session-detail streaming tests.
 func SeedActiveRunForTest(b *Bot, threadID, project, prompt, liveText string) error {

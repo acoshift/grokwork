@@ -107,6 +107,10 @@ type Server struct {
 	// PR raw-patch cache (page + per-file fragments share one gh pr diff).
 	prPatchMu sync.Mutex
 	prPatches map[string]prPatchEntry
+	// Spend rollup cache. The key (history rev, filters, visibility, rates) lives
+	// in spend.go; a hit must not walk history.
+	spendMu      sync.Mutex
+	spendReports map[spendCacheKey]spend.Report
 	// Short-TTL GitHub issue list cache (page shell + partial share one gh call).
 	issueListMu sync.Mutex
 	issueLists  map[string]issueListCacheEntry

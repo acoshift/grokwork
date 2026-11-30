@@ -15,6 +15,7 @@ import (
 	"github.com/acoshift/grokwork/internal/audit"
 	"github.com/acoshift/grokwork/internal/bot"
 	"github.com/acoshift/grokwork/internal/config"
+	"github.com/acoshift/grokwork/internal/history"
 	"github.com/acoshift/grokwork/internal/sessionstore"
 )
 
@@ -147,7 +148,17 @@ func TestPRAskPartialDoesNotViewPR(t *testing.T) {
 	if w.Code >= 400 {
 		t.Fatalf("status=%d", w.Code)
 	}
+	bot.WaitIdleForTest(b, 5*time.Second)
+	tid := b.FindPRAsk("proj", "acme/app#9", "member-1")
+	if tid == "" {
+		t.Fatal("missing ask unit")
+	}
+	if err := srv.history.Append(tid, history.Turn{Response: "ask-sealed-sentence-xyz"}); err != nil {
+		t.Fatal(err)
+	}
 	views.Store(0)
+
+	beforeAsk := srv.history.GetCalls()
 	body := getPageBody(t, srv, sid, "/partials/prs/acme/app/9/ask?project=proj")
 	if views.Load() != 0 {
 		t.Fatalf("ask live partial must not gh pr view, got %d", views.Load())
@@ -155,10 +166,67 @@ func TestPRAskPartialDoesNotViewPR(t *testing.T) {
 	if !strings.Contains(body, `id="live-pr-ask-run"`) {
 		t.Fatalf("missing live run region: %s", bodySnippet(body, "live-pr", 400))
 	}
-	views.Store(0)
-	_ = getPageBody(t, srv, sid, "/partials/prs/acme/app/9/ask/run?project=proj")
+	if !strings.Contains(body, "ask-sealed-sentence-xyz") {
+		t.Fatal("ask partial missing sealed turn")
+	}
+	if srv.history.GetCalls() <= beforeAsk {
+		t.Fatalf("ask partial GetCalls=%d before=%d", srv.history.GetCalls(), beforeAsk)
+	}
+
+	beforeRun := srv.history.GetCalls()
+	runBody := getPageBody(t, srv, sid, "/partials/prs/acme/app/9/ask/run?project=proj")
 	if views.Load() != 0 {
 		t.Fatalf("ask run partial must not gh pr view, got %d", views.Load())
+	}
+	if srv.history.GetCalls() != beforeRun {
+		t.Fatalf("run partial must not history.Get: before=%d after=%d", beforeRun, srv.history.GetCalls())
+	}
+	if strings.Contains(runBody, "ask-sealed-sentence-xyz") {
+		t.Fatal("run partial must not render sealed turns")
+	}
+
+	if err := bot.SeedActiveRunForTest(b, tid, "proj", "ask-live-prompt", "ask-live-text-xyz"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { bot.FinishRunForTest(b, tid) })
+
+	beforeLive := srv.history.GetCalls()
+	liveBody := getPageBody(t, srv, sid, "/partials/prs/acme/app/9/ask/run?project=proj")
+	if views.Load() != 0 {
+		t.Fatalf("ask run partial must not gh pr view, got %d", views.Load())
+	}
+	if srv.history.GetCalls() != beforeLive {
+		t.Fatalf("live run partial history.Get: before=%d after=%d", beforeLive, srv.history.GetCalls())
+	}
+	if !strings.Contains(liveBody, "ask-live-text-xyz") {
+		t.Fatalf("missing live text: %s", liveBody)
+	}
+
+	histPath := filepath.Join(srv.cfg.DataDir, "history", tid+".json")
+	if err := os.WriteFile(histPath, []byte("{not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	beforeCorrupt := srv.history.GetCalls()
+	corruptBody := getPageBody(t, srv, sid, "/partials/prs/acme/app/9/ask/run?project=proj")
+	if srv.history.GetCalls() != beforeCorrupt {
+		t.Fatalf("corrupt transcript still called history.Get: before=%d after=%d", beforeCorrupt, srv.history.GetCalls())
+	}
+	if !strings.Contains(corruptBody, "ask-live-text-xyz") {
+		t.Fatalf("corrupt transcript dropped live text: %s", corruptBody)
+	}
+
+	page := getPageBody(t, srv, sid, "/prs/acme/app/9?project=proj")
+	outerAt := strings.Index(page, `id="live-pr-ask"`)
+	runAt := strings.Index(page, `id="live-pr-ask-run"`)
+	if outerAt < 0 || runAt <= outerAt {
+		t.Fatalf("live regions missing: outer=%d run=%d", outerAt, runAt)
+	}
+	outer := page[outerAt:runAt]
+	if !strings.Contains(outer, `hx-trigger="sse:history"`) || strings.Contains(outer, "sse:dashboard") {
+		t.Fatalf("outer trigger = %q", outer)
+	}
+	if !strings.Contains(page[runAt:], `hx-trigger="sse:dashboard"`) {
+		t.Fatal("run region lost sse:dashboard")
 	}
 }
 

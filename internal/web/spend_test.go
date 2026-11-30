@@ -512,6 +512,213 @@ func TestFillModelRatesFromOfficial(t *testing.T) {
 	}
 }
 
+func getSpend(t *testing.T, srv *Server, path string, cookie *http.Cookie) string {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodGet, path, nil)
+	if cookie != nil {
+		req.AddCookie(cookie)
+	}
+	w := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("%s status=%d body=%s", path, w.Code, w.Body.String())
+	}
+	return w.Body.String()
+}
+
+func assertSpendContains(t *testing.T, body string, wants ...string) {
+	t.Helper()
+	for _, want := range wants {
+		if !strings.Contains(body, want) {
+			t.Fatalf("spend page missing %q", want)
+		}
+	}
+}
+
+func assertSpendHides(t *testing.T, body string, leaks ...string) {
+	t.Helper()
+	for _, leak := range leaks {
+		if strings.Contains(body, leak) {
+			t.Fatalf("spend page leaked %q", leak)
+		}
+	}
+}
+
+func TestSpendReportCacheSkipsWalkUntilHistoryChanges(t *testing.T) {
+	srv, cfg, _ := testServer(t)
+	opusRates(t, cfg)
+	for _, seed := range []struct {
+		thread string
+		turn   history.Turn
+	}{
+		{"t-cost", usageTurn("proj", "u1", "alice", "claude-opus-5", &history.Usage{InputTokens: 1_000_000})},
+		{"t-cost", usageTurn("proj", "u2", "bob", "claude-opus-5", &history.Usage{OutputTokens: 1_000_000})},
+		{"t-nocost", usageTurn("proj", "u1", "alice", "grok-4.5", &history.Usage{InputTokens: 500_000, OutputTokens: 10_000})},
+	} {
+		if err := srv.history.Append(seed.thread, seed.turn); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	before := srv.history.WalkCalls()
+	body := getSpend(t, srv, "/spend", nil)
+	walks := srv.history.WalkCalls()
+	if walks != before+1 {
+		t.Fatalf("first GET walks=%d want %d", walks, before+1)
+	}
+	assertSpendContains(t, body, "≥ $30.00", "2.5M", "grok-4.5")
+
+	body = getSpend(t, srv, "/spend", nil)
+	if got := srv.history.WalkCalls(); got != walks {
+		t.Fatalf("cached GET walked: %d -> %d", walks, got)
+	}
+	assertSpendContains(t, body, "≥ $30.00", "2.5M", "grok-4.5")
+
+	extra := usageTurn("proj", "u1", "alice", "claude-opus-5", &history.Usage{InputTokens: 1_000_000})
+	extra.At = "2026-07-21T10:00:00Z"
+	if err := srv.history.Append("t-more", extra); err != nil {
+		t.Fatal(err)
+	}
+	body = getSpend(t, srv, "/spend", nil)
+	if got := srv.history.WalkCalls(); got != walks+1 {
+		t.Fatalf("GET after append walks=%d want %d", got, walks+1)
+	}
+	assertSpendContains(t, body, "≥ $35.00", "grok-4.5", "2026-07")
+	assertSpendHides(t, body, "≥ $30.00")
+	assertSpendCacheCurrentRev(t, srv)
+}
+
+// assertSpendCacheCurrentRev fails if a rollup from an older history rev is
+// still cached. Lookup keys on the current rev, so those entries are never
+// served and must not accumulate.
+func assertSpendCacheCurrentRev(t *testing.T, srv *Server) {
+	t.Helper()
+	rev := srv.history.Rev()
+	srv.spendMu.Lock()
+	defer srv.spendMu.Unlock()
+	if len(srv.spendReports) == 0 {
+		t.Fatal("spend cache empty after a view")
+	}
+	for k := range srv.spendReports {
+		if k.rev != rev {
+			t.Fatalf("cached rev %d, history rev %d (%d entries)", k.rev, rev, len(srv.spendReports))
+		}
+	}
+}
+
+func TestSpendCacheSeparatesVisibilityAndScope(t *testing.T) {
+	srv := twoProjectAuthServer(t)
+	if err := srv.cfg.SetModelRates(map[string]config.ModelRate{
+		"claude-opus-5": {InputPerMTok: new(5.0), OutputPerMTok: new(25.0)},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := srv.history.Append("th-public",
+		usageTurn("public", "member-1", "Member", "claude-opus-5", &history.Usage{InputTokens: 1_000_000})); err != nil {
+		t.Fatal(err)
+	}
+	secret := usageTurn("secret", "member-1", "Member", "claude-opus-5", &history.Usage{InputTokens: 7_000_000})
+	secret.At = "2026-08-02T08:00:00Z"
+	if err := srv.history.Append("th-secret", secret); err != nil {
+		t.Fatal(err)
+	}
+
+	memberSID, _, err := srv.LoginAs("member-1", "Member", config.WebRoleMember)
+	if err != nil {
+		t.Fatal(err)
+	}
+	adminSID, _, err := srv.LoginAs("admin-1", "admin-1", config.WebRoleAdmin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	member := &http.Cookie{Name: sessionCookieName, Value: memberSID}
+	admin := &http.Cookie{Name: sessionCookieName, Value: adminSID}
+	hidden := []string{"secret", "th-secret", "2026-08", "7.0M", "8.0M", "$35.00", "$40.00"}
+
+	before := srv.history.WalkCalls()
+	body := getSpend(t, srv, "/spend", member)
+	memberWalk := srv.history.WalkCalls()
+	if memberWalk != before+1 {
+		t.Fatalf("member first GET walks=%d want %d", memberWalk, before+1)
+	}
+	assertSpendContains(t, body, "$5.00", `href="/projects/public/spend"`)
+	assertSpendHides(t, body, hidden...)
+
+	body = getSpend(t, srv, "/spend", member)
+	if got := srv.history.WalkCalls(); got != memberWalk {
+		t.Fatalf("member cache miss: %d -> %d", memberWalk, got)
+	}
+	assertSpendHides(t, body, hidden...)
+
+	adminBody := getSpend(t, srv, "/spend", admin)
+	afterAdmin := srv.history.WalkCalls()
+	if afterAdmin != memberWalk+1 {
+		t.Fatalf("admin GET walks=%d want %d", afterAdmin, memberWalk+1)
+	}
+	assertSpendContains(t, adminBody, "/projects/secret/spend", "$40.00", "2026-08")
+
+	body = getSpend(t, srv, "/spend", member)
+	if got := srv.history.WalkCalls(); got != afterAdmin {
+		t.Fatalf("admin walk replaced the member cache: walks %d -> %d", afterAdmin, got)
+	}
+	assertSpendContains(t, body, "$5.00")
+	assertSpendHides(t, body, hidden...)
+
+	scoped := getSpend(t, srv, "/projects/public/spend", member)
+	afterScoped := srv.history.WalkCalls()
+	if afterScoped != afterAdmin+1 {
+		t.Fatalf("scoped GET reused the global cache: walks %d -> %d", afterAdmin, afterScoped)
+	}
+	assertSpendContains(t, scoped, "$5.00", `data-scope="public"`)
+	assertSpendHides(t, scoped, hidden...)
+
+	scoped = getSpend(t, srv, "/projects/public/spend", member)
+	if got := srv.history.WalkCalls(); got != afterScoped {
+		t.Fatalf("scoped cache miss: %d -> %d", afterScoped, got)
+	}
+	assertSpendHides(t, scoped, hidden...)
+}
+
+func TestSpendCacheInvalidatesWhenRatesChange(t *testing.T) {
+	srv, cfg, _ := testServer(t)
+	if err := cfg.SetModelRates(map[string]config.ModelRate{
+		"claude-opus-5": {InputPerMTok: new(5.0)},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := srv.history.Append("t-cost",
+		usageTurn("proj", "u1", "alice", "claude-opus-5", &history.Usage{InputTokens: 1_000_000})); err != nil {
+		t.Fatal(err)
+	}
+
+	before := srv.history.WalkCalls()
+	body := getSpend(t, srv, "/spend", nil)
+	walks := srv.history.WalkCalls()
+	if walks != before+1 {
+		t.Fatalf("first GET walks=%d want %d", walks, before+1)
+	}
+	assertSpendContains(t, body, "$5.00")
+	assertSpendHides(t, body, "≥")
+
+	body = getSpend(t, srv, "/spend", nil)
+	if got := srv.history.WalkCalls(); got != walks {
+		t.Fatalf("cached GET walked: %d -> %d", walks, got)
+	}
+	assertSpendContains(t, body, "$5.00")
+
+	if err := cfg.SetModelRates(map[string]config.ModelRate{
+		"claude-opus-5": {InputPerMTok: new(10.0)},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	body = getSpend(t, srv, "/spend", nil)
+	if got := srv.history.WalkCalls(); got != walks+1 {
+		t.Fatalf("GET after rate change walks=%d want %d", got, walks+1)
+	}
+	assertSpendContains(t, body, "$10.00")
+	assertSpendHides(t, body, "$5.00", "≥")
+}
+
 func TestSpendFormatting(t *testing.T) {
 	for _, c := range []struct {
 		n    int

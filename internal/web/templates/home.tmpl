@@ -9,19 +9,28 @@
 <style>
   .proj-card-stats > [data-home-stat][hidden] { display: none; }
 </style>
-{{/* hx-target/hx-select override shell boost (#live-root) so SSE partials swap into the region, not wipe the page.
-     hx-swap=none: counts are JSON painted in place; remounting the grid dropped focus and replayed enter animation.
-     hx-sync queue last (not replace): SSE can tick every 2s while a run is active; replace aborts the
-     in-flight XHR and htmx console.errors htmx:sendAbort / htmx:afterRequest on every abort. */}}
+{{/* The outer host is not an SSE region: dashboard and ship are separate
+     requests so a status payload cannot wipe PR badges. hx-swap=none paints
+     JSON in place (remounting the grid dropped focus and replayed enter
+     animation). hx-sync queue last: replace aborts the in-flight XHR and
+     htmx console.errors htmx:sendAbort / htmx:afterRequest on every abort. */}}
 <div class="live-region"
      id="live-home-projects"
-     data-home-counts
-     hx-get="{{route "partial.home.counts"}}"
-     hx-trigger="sse:dashboard, sse:ship, sse:history"
-     hx-target="this"
-     hx-select="unset"
-     hx-swap="none"
-     hx-sync="this:queue last">
+     data-home-counts>
+  <div class="live-region"
+       hx-get="{{route "partial.home.counts"}}?part=status"
+       hx-trigger="sse:dashboard"
+       hx-target="this"
+       hx-select="unset"
+       hx-swap="none"
+       hx-sync="this:queue last"></div>
+  <div class="live-region"
+       hx-get="{{route "partial.home.counts"}}?part=ship"
+       hx-trigger="sse:ship"
+       hx-target="this"
+       hx-select="unset"
+       hx-swap="none"
+       hx-sync="this:queue last"></div>
   {{template "home_projects" .}}
 </div>
 
@@ -75,6 +84,14 @@
     if (!isFinite(n) || n < 0) return 0;
     return Math.floor(n);
   }
+  var homeCountKeys = ["running", "queued", "openPRs", "checksFailing"];
+  function badgeNum(card, key) {
+    var el = card.querySelector('[data-home-stat="' + key + '"]');
+    if (!el || el.hidden) return 0;
+    var m = /^\s*(\d+)/.exec(el.textContent || "");
+    if (!m) return 0;
+    return num(m[1]);
+  }
   function applyHomeCounts(data) {
     if (!data || typeof data !== "object") return;
     document.querySelectorAll("[data-home-counts] .proj-card[data-project]").forEach(function (card) {
@@ -82,10 +99,26 @@
       if (!Object.prototype.hasOwnProperty.call(data, name)) return;
       var counts = data[name];
       if (!counts || typeof counts !== "object") return;
-      var running = num(counts.running);
-      var queued = num(counts.queued);
-      var openPRs = num(counts.openPRs);
-      var failing = num(counts.checksFailing);
+      var mem = card._gwHomeMem;
+      if (!mem) {
+        mem = {};
+        card._gwHomeMem = mem;
+      }
+      homeCountKeys.forEach(function (key) {
+        if (!Object.prototype.hasOwnProperty.call(counts, key) &&
+            !Object.prototype.hasOwnProperty.call(mem, key)) {
+          mem[key] = badgeNum(card, key);
+        }
+      });
+      homeCountKeys.forEach(function (key) {
+        if (Object.prototype.hasOwnProperty.call(counts, key)) {
+          mem[key] = num(counts[key]);
+        }
+      });
+      var running = Object.prototype.hasOwnProperty.call(mem, "running") ? mem.running : 0;
+      var queued = Object.prototype.hasOwnProperty.call(mem, "queued") ? mem.queued : 0;
+      var openPRs = Object.prototype.hasOwnProperty.call(mem, "openPRs") ? mem.openPRs : 0;
+      var failing = Object.prototype.hasOwnProperty.call(mem, "checksFailing") ? mem.checksFailing : 0;
       var idle = running === 0 && queued === 0 && openPRs === 0;
       card.querySelectorAll("[data-home-stat]").forEach(function (el) {
         var key = el.getAttribute("data-home-stat");
@@ -133,8 +166,9 @@
   }
   var host = document.querySelector("[data-home-counts]");
   if (!host) return;
-  var url = host.getAttribute("hx-get") || "/partials/home/counts";
-  fetch(url, {
+  // Full unscoped payload. A child region's ?part= URL would seed memory
+  // with openPRs missing and the idle badge would treat that as zero.
+  fetch("{{route "partial.home.counts"}}", {
     credentials: "same-origin",
     cache: "no-store",
     headers: { Accept: "application/json" }

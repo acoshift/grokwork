@@ -119,7 +119,7 @@ func (s *Server) prAskRedirect(ctx *hime.Context, owner, repo string, n int, pro
 }
 
 func (s *Server) partialPRAsk(ctx *hime.Context) error {
-	d, err := s.prAskPageData(ctx)
+	d, err := s.prAskPageData(ctx, true)
 	if err != nil {
 		return err
 	}
@@ -127,7 +127,7 @@ func (s *Server) partialPRAsk(ctx *hime.Context) error {
 }
 
 func (s *Server) partialPRAskRun(ctx *hime.Context) error {
-	d, err := s.prAskPageData(ctx)
+	d, err := s.prAskPageData(ctx, false)
 	if err != nil {
 		return err
 	}
@@ -135,9 +135,11 @@ func (s *Server) partialPRAskRun(ctx *hime.Context) error {
 }
 
 // prAskPageData is the live-region payload for in-page Q&A. It must not call
-// gh pr view: fpDashboard includes elapsed, so this path runs about every 2s
-// while an ask is streaming.
-func (s *Server) prAskPageData(ctx *hime.Context) (pageData, error) {
+// gh pr view: fpDashboard includes elapsed, so the run region refreshes about
+// every 2s while an ask is streaming. loadTranscript is false for that tick —
+// sealed turns are the history region's job, and a dashboard tick must not
+// open the transcript.
+func (s *Server) prAskPageData(ctx *hime.Context, loadTranscript bool) (pageData, error) {
 	owner := strings.TrimSpace(ctx.PathValue("owner"))
 	repo := strings.TrimSpace(ctx.PathValue("repo"))
 	n, err := strconv.Atoi(strings.TrimSpace(ctx.PathValue("n")))
@@ -155,11 +157,16 @@ func (s *Server) prAskPageData(ctx *hime.Context) (pageData, error) {
 	d.ActiveOwner = ref.Owner
 	d.ActiveRepo = ref.Repo
 	d.PRNumber = n
-	s.attachPRAsk(&d, project, ref.Owner, ref.Repo, n)
+	s.attachPRAsk(&d, project, ref.Owner, ref.Repo, n, loadTranscript)
 	return d, nil
 }
 
-func (s *Server) attachPRAsk(d *pageData, project, owner, repo string, n int) {
+// attachPRAsk fills the ask panel for the full PR page, including sealed turns.
+func (s *Server) attachPRAsk(d *pageData, project, owner, repo string, n int, loadTranscript ...bool) {
+	load := true
+	if len(loadTranscript) > 0 {
+		load = loadTranscript[0]
+	}
 	if d == nil || s.bot == nil || project == "" {
 		return
 	}
@@ -171,24 +178,22 @@ func (s *Server) attachPRAsk(d *pageData, project, owner, repo string, n int) {
 	d.PRAskThreadID = tid
 	d.ThreadID = tid
 	d.AgentLabel = s.agentLabel(tid)
-	if s.history != nil {
+	if load && s.history != nil {
 		if th, err := s.history.Get(tid); err == nil {
 			d.Thread = th
 		}
 	}
-	if s.bot != nil {
-		snap := s.bot.StatusSnapshot()
-		for _, r := range snap.ActiveRuns {
-			if r.ThreadID == tid {
-				d.RunActivity = r.Activity
-				d.RunPhases = r.Phases
-				d.RunElapsed = r.Elapsed
-				d.RunBusy = true
-				d.RunQueue = r.QueueLen
-				d.RunPrompt = r.Prompt
-				d.RunLiveText = r.LiveText
-				break
-			}
+	snap := s.bot.StatusSnapshot()
+	for _, r := range snap.ActiveRuns {
+		if r.ThreadID == tid {
+			d.RunActivity = r.Activity
+			d.RunPhases = r.Phases
+			d.RunElapsed = r.Elapsed
+			d.RunBusy = true
+			d.RunQueue = r.QueueLen
+			d.RunPrompt = r.Prompt
+			d.RunLiveText = r.LiveText
+			break
 		}
 	}
 }

@@ -448,3 +448,45 @@ func TestTotalOnlyUsageStillCountsTokens(t *testing.T) {
 		t.Fatalf("total=%+v", rep.Total)
 	}
 }
+
+func TestCloneReportDetachesSlices(t *testing.T) {
+	models := []string{"claude-opus-5", "grok-4.5"}
+	unpriced := []string{"grok-4.5"}
+	src := Report{
+		Total:          Row{Dollars: 30, Models: models},
+		ByProject:      []Row{{Key: "app", Models: []string{"claude-opus-5"}}},
+		ByActor:        []Row{{Key: "u1", Models: []string{"claude-opus-5"}}},
+		BySession:      []Row{{Key: "t1", Models: []string{"claude-opus-5"}}},
+		ByMonth:        []Row{{Key: "2026-07", Models: []string{"claude-opus-5"}}},
+		UnpricedModels: unpriced,
+	}
+	cloned := CloneReport(src)
+	cloned.Total.Models[0] = "mutated"
+	cloned.Total.Dollars = 1
+	cloned.ByProject[0].Models[0] = "mutated"
+	cloned.ByProject[0].Key = "other"
+	cloned.ByActor[0].Models[0] = "mutated"
+	cloned.BySession[0].Models[0] = "mutated"
+	cloned.ByMonth[0].Models[0] = "mutated"
+	cloned.UnpricedModels[0] = "mutated"
+	cloned.ByProject = append(cloned.ByProject, Row{Key: "extra"})
+	cloned.ByMonth = append(cloned.ByMonth, Row{Key: "2026-08"})
+
+	if models[0] != "claude-opus-5" || src.Total.Models[0] != "claude-opus-5" || src.Total.Dollars != 30 {
+		t.Fatalf("total aliased: %+v models=%q", src.Total, models)
+	}
+	if src.ByProject[0].Key != "app" || src.ByProject[0].Models[0] != "claude-opus-5" || len(src.ByProject) != 1 {
+		t.Fatalf("byProject aliased: %+v", src.ByProject)
+	}
+	if src.ByActor[0].Models[0] != "claude-opus-5" || src.BySession[0].Models[0] != "claude-opus-5" || src.ByMonth[0].Models[0] != "claude-opus-5" || len(src.ByMonth) != 1 {
+		t.Fatalf("row slices aliased: actor=%+v session=%+v month=%+v", src.ByActor, src.BySession, src.ByMonth)
+	}
+	if unpriced[0] != "grok-4.5" || src.UnpricedModels[0] != "grok-4.5" {
+		t.Fatalf("unpriced aliased: %q", src.UnpricedModels)
+	}
+
+	empty := CloneReport(Report{})
+	if empty.ByProject != nil || empty.ByActor != nil || empty.BySession != nil || empty.ByMonth != nil || empty.UnpricedModels != nil || empty.Total.Models != nil {
+		t.Fatalf("nil slices became non-nil: %+v", empty)
+	}
+}

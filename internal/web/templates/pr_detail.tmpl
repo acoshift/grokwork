@@ -448,7 +448,7 @@
   <div class="live-region"
        id="live-pr-ask"
        hx-get="/partials/prs/{{.ActiveOwner}}/{{.ActiveRepo}}/{{.PRNumber}}/ask{{if .Project}}?project={{urlquery .Project}}{{end}}"
-       hx-trigger="sse:history, sse:dashboard"
+       hx-trigger="sse:history"
        hx-target="this"
        hx-select="unset"
        hx-swap="innerHTML show:none focus-scroll:false"
