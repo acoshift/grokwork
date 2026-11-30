@@ -68,6 +68,9 @@ type projectCard struct {
 	OpenPRs       int
 	ChecksFailing int
 	LastActivity  string // relative ("2h ago"); empty → no activity yet
+	// Inactive is true when background git fetch and GitHub PR sync are off
+	// (projects.*.disabled). The project stays on the launcher.
+	Inactive bool
 }
 
 // buildProjectCards aggregates live run, PR, and session activity per
@@ -80,7 +83,7 @@ func (s *Server) buildProjectCards(ctx *hime.Context) []projectCard {
 	idx := make(map[string]int, len(names))
 	cards := make([]projectCard, len(names))
 	for i, n := range names {
-		cards[i] = projectCard{Name: n}
+		cards[i] = projectCard{Name: n, Inactive: s.cfg.ProjectDisabled(n)}
 		idx[n] = i
 	}
 	for _, r := range s.bot.StatusSnapshot().ActiveRuns {

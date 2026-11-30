@@ -203,6 +203,7 @@
         {{if .Teams}}· {{len .Teams}} team{{if ne (len .Teams) 1}}s{{end}}{{end}}
         · {{if .ChannelOptions}}{{len .ChannelOptions}} ch{{else}}no ch{{end}}
       </span>
+      {{if .Disabled}}<span class="badge status-cancelled" title="Background jobs are off">inactive</span>{{end}}
       {{if not .MemberIDs}}<span class="badge status-warn">fail-closed</span>{{end}}
     </a>
     {{end}}

@@ -97,6 +97,51 @@ func TestProjectDisabledSetting(t *testing.T) {
 	}
 }
 
+func TestHomeShowsInactiveBadge(t *testing.T) {
+	srv, cfg, _ := testServer(t)
+	quiet := t.TempDir()
+	cfg.Projects["quiet"] = config.ProjectConfig{Path: quiet, Disabled: true}
+
+	home := getBody(t, srv.Handler(), "/")
+	quietCard := markupBetween(t, home, `data-project="quiet"`, "</a>")
+	if !strings.Contains(quietCard, `>inactive<`) {
+		t.Fatalf("disabled project card missing inactive badge: %s", quietCard)
+	}
+	if !strings.Contains(quietCard, `title="Background jobs are off"`) {
+		t.Fatalf("inactive badge missing the background-jobs hint: %s", quietCard)
+	}
+	projCard := markupBetween(t, home, `data-project="proj"`, "</a>")
+	if strings.Contains(projCard, `>inactive<`) {
+		t.Fatalf("active project card showed inactive: %s", projCard)
+	}
+
+	hub := getBody(t, srv.Handler(), "/config")
+	quietRow := markupBetween(t, hub, `<a class="drill" href="/config/projects/quiet">`, "</a>")
+	if !strings.Contains(quietRow, `>inactive<`) {
+		t.Fatalf("config project row missing inactive badge: %s", quietRow)
+	}
+	projRow := markupBetween(t, hub, `<a class="drill" href="/config/projects/proj">`, "</a>")
+	if strings.Contains(projRow, `>inactive<`) {
+		t.Fatalf("active config row showed inactive: %s", projRow)
+	}
+}
+
+// markupBetween returns the slice starting at start (which must occur once)
+// through the first end after it, including both markers.
+func markupBetween(t *testing.T, body, start, end string) string {
+	t.Helper()
+	i := strings.Index(body, start)
+	if i < 0 {
+		t.Fatalf("missing %q", start)
+	}
+	rest := body[i:]
+	j := strings.Index(rest, end)
+	if j < 0 {
+		t.Fatalf("missing %q after %q", end, start)
+	}
+	return rest[:j+len(end)]
+}
+
 func getConfig(t *testing.T, h http.Handler, path string) string {
 	t.Helper()
 	req := httptest.NewRequest(http.MethodGet, path, nil)

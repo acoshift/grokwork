@@ -154,6 +154,7 @@
     <span class="proj-card-head">
       <span class="proj-mark" aria-hidden="true">{{printf "%.1s" .Name}}</span>
       <span class="proj-card-name">{{.Name}}</span>
+      {{if .Inactive}}<span class="badge status-cancelled" title="Background jobs are off">inactive</span>{{end}}
     </span>
     <span class="proj-card-stats">
       <span class="badge live" data-home-stat="running"{{if eq .Running 0}} hidden{{end}}>{{if gt .Running 0}}{{.Running}} running{{end}}</span>
