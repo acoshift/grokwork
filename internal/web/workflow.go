@@ -515,6 +515,7 @@ func (s *Server) prDetail(ctx *hime.Context) error {
 // partialPRGates re-renders the shippability strip (Checks / reviews / mergeable)
 // after an sse:ship tick. The PR poller updates session store checks; this partial
 // re-views GitHub so the detail page reflects live CI without a full reload.
+// Merge status comes from the retained cache, not from this view.
 func (s *Server) partialPRGates(ctx *hime.Context) error {
 	d, err := s.prDetailPageData(ctx, false)
 	if err != nil {
@@ -543,7 +544,12 @@ func (s *Server) prDetailPageData(ctx *hime.Context, full bool) (pageData, error
 	selector := fmt.Sprintf("https://github.com/%s/%s/pull/%d", owner, repo, n)
 	// The gates partial repaints the strip on sse:ship. It does not render the
 	// conversation, so it must not pay for comments on every tick.
+	// Mergeability is not on this call either: GitHub calculates it lazily, and
+	// the page reads a status the background cycle already retained.
 	detail, viewErr := ghpr.ViewPRDetailOpts(ctx.Context(), s.ghRun(), cwd, selector, ghpr.PRDetailOptions{Comments: full})
+	if viewErr == nil {
+		s.applyCachedMergeStatus(project, owner, repo, n, &detail)
+	}
 	d := s.basePage(ctx)
 	d.Title = fmt.Sprintf("%s/%s#%d", owner, repo, n)
 	d.IsShip = true
@@ -621,6 +627,28 @@ func (s *Server) prDetailPageData(ctx *hime.Context, full bool) (pageData, error
 		d.PRGates, d.PRShipReady = buildPRGates(detail, d.TeamRollup)
 	}
 	return d, nil
+}
+
+// applyCachedMergeStatus fills mergeable and mergeStateStatus from the
+// background cache when that status is still current for the view's head and
+// base tip. The view payload's own merge fields are dropped: the page did not
+// ask GitHub to calculate them, and a stale or missing cache must not look
+// resolved. An inactive project neither reads the cache nor starts a calculation.
+func (s *Server) applyCachedMergeStatus(project, owner, repo string, n int, detail *ghpr.PRDetail) {
+	if detail == nil {
+		return
+	}
+	detail.Mergeable = ""
+	detail.MergeStateStatus = ""
+	if s == nil || s.bot == nil || s.cfg == nil || s.cfg.ProjectDisabled(project) {
+		return
+	}
+	st, ok := s.bot.CurrentMergeStatus(owner, repo, n, detail.HeadSHA, detail.BaseSHA)
+	if !ok {
+		return
+	}
+	detail.Mergeable = st.Mergeable
+	detail.MergeStateStatus = st.MergeStateStatus
 }
 
 // prGate is one fact on the PR detail shippability strip.

@@ -614,6 +614,15 @@ func TestMergeBlockedPreflightShowsAlert(t *testing.T) {
 	if !strings.Contains(strings.ToLower(trig), "approving review") {
 		t.Fatalf("HX-Trigger=%q want review-required preflight reason", trig)
 	}
+	var asked bool
+	for _, c := range *calls {
+		if strings.Contains(c, "pr view") && strings.Contains(c, "mergeStateStatus") && strings.Contains(c, "mergeable") {
+			asked = true
+		}
+	}
+	if !asked {
+		t.Fatalf("merge preflight did not request merge status: %v", *calls)
+	}
 }
 
 func TestMergeGHErrorShowsAlertWhenStatusClean(t *testing.T) {

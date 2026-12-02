@@ -198,6 +198,7 @@ func (b *Bot) pollPRStatuses(s *discordgo.Session) prPollStats {
 			}
 			if !ghpr.IsTerminal(info.State) {
 				b.maybeHandleCIFailure(s, threadID, info)
+				b.refreshTrackedMergeStatus(ctx, e.Project, repoDir, sel, info, pr)
 			}
 			stats.Updated++
 		}

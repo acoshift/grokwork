@@ -26,11 +26,14 @@ type PRDetail struct {
 	Mergeable        string // MERGEABLE, CONFLICTING, UNKNOWN, … (git trees only)
 	MergeStateStatus string // CLEAN, BLOCKED, DIRTY, BEHIND, UNSTABLE, HAS_HOOKS, UNKNOWN
 	BaseRef          string
-	Author           string
-	Additions        int
-	Deletions        int
-	ChangedFiles     int
-	Truncated        bool
+	// BaseSHA is the base branch tip (baseRefOid) at view time. It is not a
+	// mergeability fact: requesting it does not make GitHub calculate one.
+	BaseSHA      string
+	Author       string
+	Additions    int
+	Deletions    int
+	ChangedFiles int
+	Truncated    bool
 }
 
 // prDetailFields is the gh pr view --json list for the detail page.
@@ -38,13 +41,20 @@ type PRDetail struct {
 // whole thread (preloadPrComments, 100 full bodies per round trip) and this
 // view keeps only the newest MaxPRComments. Those come from one GraphQL
 // comments(last:) call instead.
-const prDetailFields = "number,url,title,state,isDraft,reviewDecision,headRefOid,headRefName,baseRefName,body,mergeable,mergeStateStatus,author,additions,deletions,changedFiles"
+// mergeable and mergeStateStatus are absent for the same reason they are slow:
+// GitHub calculates them lazily when asked, and that wait must not sit on the
+// page. The background cycle requests them (prMergeStatusFields).
+const prDetailFields = "number,url,title,state,isDraft,reviewDecision,headRefOid,headRefName,baseRefName,baseRefOid,body,author,additions,deletions,changedFiles"
 
 // PRDetailOptions selects the parts of a snapshot that cost an extra round trip.
 type PRDetailOptions struct {
 	// Comments loads the newest MaxPRComments issue comments.
 	// The gates strip leaves this false: it does not render the conversation.
 	Comments bool
+	// MergeStatus requests mergeable and mergeStateStatus on this view.
+	// The PR detail page leaves it false. Merge preflight sets it: that
+	// decision still needs a live calculation, and it is not the page load.
+	MergeStatus bool
 }
 
 // ViewPRDetail loads PR fields including body and merge metadata.
@@ -74,11 +84,15 @@ func ViewPRDetailOpts(ctx context.Context, run Runner, repoDir, selector string,
 		viewErr error
 		checks  string
 	)
+	fields := prDetailFields
+	if opts.MergeStatus {
+		fields += ",mergeable,mergeStateStatus"
+	}
 	viewDone := make(chan struct{})
 	var wg sync.WaitGroup
 	wg.Go(func() {
 		defer close(viewDone)
-		raw, viewErr = run(ctx, repoDir, "gh", "pr", "view", selector, "--json", prDetailFields)
+		raw, viewErr = run(ctx, repoDir, "gh", "pr", "view", selector, "--json", fields)
 	})
 	wg.Go(func() {
 		sum, err := ChecksSummaryWith(ctx, run, repoDir, selector)
@@ -122,6 +136,7 @@ type prDetailJSON struct {
 	HeadRefOid       string          `json:"headRefOid"`
 	HeadRefName      string          `json:"headRefName"`
 	BaseRefName      string          `json:"baseRefName"`
+	BaseRefOid       string          `json:"baseRefOid"`
 	Body             string          `json:"body"`
 	Comments         json.RawMessage `json:"comments"`
 	Mergeable        string          `json:"mergeable"`
@@ -160,6 +175,7 @@ func parsePRDetailJSON(raw []byte) (PRDetail, bool, error) {
 		Mergeable:        j.Mergeable,
 		MergeStateStatus: j.MergeStateStatus,
 		BaseRef:          j.BaseRefName,
+		BaseSHA:          j.BaseRefOid,
 		Author:           authorLogin(j.Author),
 		Additions:        j.Additions,
 		Deletions:        j.Deletions,

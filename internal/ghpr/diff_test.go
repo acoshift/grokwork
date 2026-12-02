@@ -176,10 +176,12 @@ func TestWorktreeDiffRejectsEmptyCwd(t *testing.T) {
 }
 
 func TestViewPRDetailWithMock(t *testing.T) {
+	var viewFields string
 	run := func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
 		joined := strings.Join(args, " ")
 		switch {
 		case strings.HasPrefix(joined, "pr view"):
+			viewFields = ghJSONFields(args)
 			return []byte(`{
 				"number":9,
 				"url":"https://github.com/o/r/pull/9",
@@ -190,6 +192,7 @@ func TestViewPRDetailWithMock(t *testing.T) {
 				"headRefOid":"abc",
 				"headRefName":"feat",
 				"baseRefName":"main",
+				"baseRefOid":"basetip",
 				"body":"hello body",
 				"mergeable":"MERGEABLE",
 				"mergeStateStatus":"CLEAN",
@@ -213,10 +216,17 @@ func TestViewPRDetailWithMock(t *testing.T) {
 	if d.Number != 9 || d.Body != "hello body" || d.Mergeable != "MERGEABLE" || d.MergeStateStatus != "CLEAN" {
 		t.Fatalf("%+v", d)
 	}
-	// Ensure we asked gh for mergeStateStatus.
-	// (run already succeeded; field parse covers the response.)
-	if d.Author != "zoe" || d.BaseRef != "main" || d.ChangedFiles != 3 {
+	if d.Author != "zoe" || d.BaseRef != "main" || d.BaseSHA != "basetip" || d.ChangedFiles != 3 {
 		t.Fatalf("%+v", d)
+	}
+	// The detail view must not ask GitHub to calculate mergeability.
+	// A payload that still carries the fields is parsed (merge preflight asks
+	// for them on the same shape); the request itself must omit them.
+	if ghJSONField(viewFields, "mergeStateStatus") || ghJSONField(viewFields, "mergeable") {
+		t.Fatalf("detail view requested merge status: %s", viewFields)
+	}
+	if !ghJSONField(viewFields, "baseRefOid") {
+		t.Fatalf("detail view fields = %s", viewFields)
 	}
 	if d.Owner != "o" || d.Repo != "r" {
 		t.Fatalf("owner/repo %s/%s", d.Owner, d.Repo)

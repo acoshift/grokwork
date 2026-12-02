@@ -109,7 +109,7 @@ func workflowServer(t *testing.T) *Server {
 			return []byte(`{
 				"number":9,"url":"https://github.com/acme/app/pull/9","title":"Ship feature",
 				"state":"OPEN","isDraft":false,"reviewDecision":"APPROVED","headRefOid":"abc",
-				"headRefName":"feat","baseRefName":"main","body":"pr body",
+				"headRefName":"feat","baseRefName":"main","baseRefOid":"baseabc","body":"pr body",
 				"mergeable":"MERGEABLE","mergeStateStatus":"CLEAN","author":{"login":"zoe"},
 				"additions":1,"deletions":0,"changedFiles":1,
 				"comments":[
@@ -214,6 +214,12 @@ func workflowServer(t *testing.T) *Server {
 		})}
 		return c
 	}
+	// The detail page shows merge status only from the background cache, keyed
+	// to the head and base tip the fixture view returns.
+	srv.bot.RememberMergeStatus("acme", "app", 9, ghpr.MergeStatus{
+		HeadSHA: "abc", BaseTip: "baseabc",
+		Mergeable: "MERGEABLE", MergeStateStatus: "CLEAN",
+	}, "abc", "baseabc")
 	return srv
 }
 

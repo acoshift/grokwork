@@ -182,6 +182,11 @@ type Bot struct {
 	// lastPRImportUnix is the last time importOpenGitHubPRs ran (Unix nano).
 	// The 90s PR poller reuses it so listing every GitHub repo is not on that cadence.
 	lastPRImportUnix atomic.Int64
+
+	// mergeStatus is the in-memory mergeability cache. It is not persisted:
+	// after a restart the page stays non-blocking until the next poll fills it.
+	mergeMu     sync.Mutex
+	mergeStatus map[string]ghpr.MergeStatus
 }
 
 func New(cfg *config.Config, sessions *sessionstore.Store, hist *history.Store) *Bot {
