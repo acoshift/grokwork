@@ -63,11 +63,11 @@ func TestPRDetailShowsCachedMergeStatus(t *testing.T) {
 	upstream = moved
 	mu.Unlock()
 	body = getPRDetail(t, srv, &started, &finished)
-	if strings.Contains(body, "Merge status") || strings.Contains(body, ">CLEAN<") {
+	if strings.Contains(body, ">CLEAN<") {
 		t.Fatalf("stale merge status shown as current: %s", body)
 	}
-	if !strings.Contains(body, "Mergeable") {
-		t.Fatalf("unresolved gate missing: %s", body)
+	if !strings.Contains(body, "Merge status") || !strings.Contains(body, ">calculating<") || !strings.Contains(body, `class="pr-gate pending"`) {
+		t.Fatalf("missing calculating gate: %s", body)
 	}
 }
 
@@ -110,8 +110,65 @@ func TestPRDetailMergeStatusDisabledProject(t *testing.T) {
 	}
 
 	body := getPRDetail(t, srv, &started, &finished)
-	if strings.Contains(body, "Merge status") || strings.Contains(body, ">CLEAN<") {
+	if strings.Contains(body, "Merge status") || strings.Contains(body, ">CLEAN<") || strings.Contains(body, ">calculating<") {
 		t.Fatalf("inactive project rendered cached merge status: %s", body)
+	}
+}
+
+func TestMergeStatusCalculatingOnlyWhilePending(t *testing.T) {
+	srv := workflowServer(t)
+	open := ghpr.PRDetail{State: "OPEN", HeadSHA: "nope", BaseSHA: "nope"}
+	srv.applyCachedMergeStatus("proj", "acme", "app", 9, &open)
+	if open.MergeStateStatus != mergeStatusCalculating || open.Mergeable != "" {
+		t.Fatalf("open miss=%+v", open)
+	}
+	merged := ghpr.PRDetail{State: "MERGED", HeadSHA: "nope", BaseSHA: "nope"}
+	srv.applyCachedMergeStatus("proj", "acme", "app", 9, &merged)
+	if merged.MergeStateStatus != "" || merged.Mergeable != "" {
+		t.Fatalf("merged=%+v", merged)
+	}
+	if err := srv.cfg.SetProjectDisabled("proj", true); err != nil {
+		t.Fatal(err)
+	}
+	inactive := ghpr.PRDetail{State: "OPEN", HeadSHA: "abc", BaseSHA: "baseabc"}
+	srv.applyCachedMergeStatus("proj", "acme", "app", 9, &inactive)
+	if inactive.MergeStateStatus != "" || inactive.Mergeable != "" {
+		t.Fatalf("inactive=%+v", inactive)
+	}
+}
+
+func TestShipRevMovesWhenMergeStatusArrives(t *testing.T) {
+	srv, _, _ := testServer(t)
+	before := srv.computeLiveRevs()
+	const (
+		head = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+		base = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	)
+	st := ghpr.MergeStatus{
+		HeadSHA: head, BaseTip: base,
+		Mergeable: "MERGEABLE", MergeStateStatus: "CLEAN",
+	}
+	if !srv.bot.RememberMergeStatus("acme", "app", 9, st, head, base) {
+		t.Fatal("store")
+	}
+	after := srv.computeLiveRevs()
+	if after.Ship == before.Ship {
+		t.Fatal("ship rev must move when a merge status is stored")
+	}
+	if !srv.bot.RememberMergeStatus("acme", "app", 9, st, head, base) {
+		t.Fatal("store again")
+	}
+	same := srv.computeLiveRevs()
+	if same.Ship != after.Ship {
+		t.Fatal("identical merge status must not move the ship rev")
+	}
+	st.MergeStateStatus = "BLOCKED"
+	if !srv.bot.RememberMergeStatus("acme", "app", 9, st, head, base) {
+		t.Fatal("replace")
+	}
+	replaced := srv.computeLiveRevs()
+	if replaced.Ship == after.Ship {
+		t.Fatal("a replaced merge status must move the ship rev")
 	}
 }
 

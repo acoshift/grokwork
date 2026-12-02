@@ -92,12 +92,14 @@ func liveTextFingerprint(text string) string {
 
 // liveRevCache is the last host-wide domain fingerprint set. Dashboard/config/
 // deploy are cheap and always refreshed; the rest are reused until a store
-// generation, busy-set, SLA deadline, or idle-duration bucket moves.
+// generation, busy-set, SLA deadline, idle-duration bucket, or merge-status
+// cache revision moves.
 type liveRevCache struct {
 	have       bool
 	revs       liveRevs
 	sessionRev uint64
 	historyRev uint64
+	mergeRev   uint64
 	busyKey    string
 	wtBucket   int64
 	casesUntil time.Time
@@ -113,8 +115,10 @@ func (s *Server) computeLiveRevs() liveRevs {
 		historyRev = s.history.Rev()
 	}
 	busyKey := ""
+	var mergeRev uint64
 	if s.bot != nil {
 		busyKey = s.bot.LiveBusyKey()
+		mergeRev = s.bot.MergeStatusRev()
 	}
 	wtBucket := now.Unix() / 60
 
@@ -129,6 +133,7 @@ func (s *Server) computeLiveRevs() liveRevs {
 	if s.liveCache.have &&
 		s.liveCache.sessionRev == sessionRev &&
 		s.liveCache.historyRev == historyRev &&
+		s.liveCache.mergeRev == mergeRev &&
 		s.liveCache.busyKey == busyKey &&
 		s.liveCache.wtBucket == wtBucket &&
 		now.Before(s.liveCache.casesUntil) {
@@ -149,6 +154,7 @@ func (s *Server) computeLiveRevs() liveRevs {
 		revs:       revs,
 		sessionRev: sessionRev,
 		historyRev: historyRev,
+		mergeRev:   mergeRev,
 		busyKey:    busyKey,
 		wtBucket:   wtBucket,
 		casesUntil: casesUntil,
@@ -194,9 +200,13 @@ func (s *Server) fpShip() string {
 	// Partials re-apply the client's project/state filters on fetch.
 	board := s.bot.ListShipBoard("", "all")
 	var b strings.Builder
-	fmt.Fprintf(&b, "total=%d open=%d draft=%d fail=%d chg=%d appr=%d m=%d c=%d\n",
+	mergeRev := uint64(0)
+	if s.bot != nil {
+		mergeRev = s.bot.MergeStatusRev()
+	}
+	fmt.Fprintf(&b, "total=%d open=%d draft=%d fail=%d chg=%d appr=%d m=%d c=%d merge=%d\n",
 		board.Total, board.Open, board.Draft, board.ChecksFailing,
-		board.ChangesRequested, board.Approved, board.Merged, board.Closed)
+		board.ChangesRequested, board.Approved, board.Merged, board.Closed, mergeRev)
 	for _, r := range board.Rows {
 		created := ""
 		if !r.CreatedAt.IsZero() {

@@ -629,11 +629,16 @@ func (s *Server) prDetailPageData(ctx *hime.Context, full bool) (pageData, error
 	return d, nil
 }
 
+// mergeStatusCalculating is a page-only stand-in, not a GitHub mergeStateStatus.
+// An open PR on an active project with no current cache is still being calculated.
+const mergeStatusCalculating = "CALCULATING"
+
 // applyCachedMergeStatus fills mergeable and mergeStateStatus from the
 // background cache when that status is still current for the view's head and
 // base tip. The view payload's own merge fields are dropped: the page did not
 // ask GitHub to calculate them, and a stale or missing cache must not look
-// resolved. An inactive project neither reads the cache nor starts a calculation.
+// resolved. An open PR with no current status shows as calculating. An inactive
+// project neither reads the cache nor starts a calculation, so it stays unresolved.
 func (s *Server) applyCachedMergeStatus(project, owner, repo string, n int, detail *ghpr.PRDetail) {
 	if detail == nil {
 		return
@@ -645,6 +650,9 @@ func (s *Server) applyCachedMergeStatus(project, owner, repo string, n int, deta
 	}
 	st, ok := s.bot.CurrentMergeStatus(owner, repo, n, detail.HeadSHA, detail.BaseSHA)
 	if !ok {
+		if !ghpr.IsTerminal(detail.State) {
+			detail.MergeStateStatus = mergeStatusCalculating
+		}
 		return
 	}
 	detail.Mergeable = st.Mergeable
@@ -726,6 +734,9 @@ func buildPRGates(pr ghpr.PRDetail, teamRollup string) ([]prGate, bool) {
 	case "UNKNOWN":
 		mg.Class = "warn"
 		mg.Hint = "computing — not ready"
+	case mergeStatusCalculating:
+		mg.Value = "calculating"
+		mg.Class = "pending"
 	case "":
 		// Older fixtures / gh without the field — fall back to mergeable.
 		mg.Label = "Mergeable"

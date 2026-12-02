@@ -41,9 +41,25 @@ func (b *Bot) RememberMergeStatus(owner, repo string, number int, st ghpr.MergeS
 	if b.mergeStatus == nil {
 		b.mergeStatus = make(map[string]ghpr.MergeStatus)
 	}
+	prev, had := b.mergeStatus[key]
 	b.mergeStatus[key] = st
+	if !had || prev != st {
+		b.mergeRev++
+	}
 	b.mergeMu.Unlock()
 	return true
+}
+
+// MergeStatusRev changes when a retained status is stored or replaced.
+// The ship live fingerprint includes it so an open PR page leaves
+// "calculating" on the next tick. An identical recalculation does not move it.
+func (b *Bot) MergeStatusRev() uint64 {
+	if b == nil {
+		return 0
+	}
+	b.mergeMu.Lock()
+	defer b.mergeMu.Unlock()
+	return b.mergeRev
 }
 
 func mergeStatusKey(owner, repo string, number int) string {

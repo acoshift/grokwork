@@ -3086,6 +3086,11 @@
     .pr-gate.warn .gate-value::before { background: var(--warn); }
     .pr-gate.err .gate-value { color: var(--danger); }
     .pr-gate.err .gate-value::before { background: var(--danger); }
+    .pr-gate.pending .gate-value { color: var(--muted); }
+    .pr-gate.pending .gate-value::before {
+      background: var(--accent);
+      animation: pulse 1.4s ease-in-out infinite;
+    }
     .pr-gate .gate-hint { margin-top: 0.18rem; font-size: 0.74rem; color: var(--muted); }
 
     .pr-cols {

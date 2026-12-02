@@ -185,8 +185,11 @@ type Bot struct {
 
 	// mergeStatus is the in-memory mergeability cache. It is not persisted:
 	// after a restart the page stays non-blocking until the next poll fills it.
+	// mergeRev bumps when a stored status changes so the PR page can leave
+	// "calculating" without a session write.
 	mergeMu     sync.Mutex
 	mergeStatus map[string]ghpr.MergeStatus
+	mergeRev    uint64
 }
 
 func New(cfg *config.Config, sessions *sessionstore.Store, hist *history.Store) *Bot {

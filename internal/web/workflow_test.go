@@ -599,6 +599,18 @@ func TestBuildPRGates(t *testing.T) {
 		t.Fatalf("HAS_HOOKS ready=%v gate=%+v", ready, gates[3])
 	}
 
+	// No current cache for an open PR: still calculating, not ship-ready.
+	pending := green
+	pending.Mergeable = ""
+	pending.MergeStateStatus = mergeStatusCalculating
+	gates, ready = buildPRGates(pending, reviewstore.RollupApproved)
+	if ready {
+		t.Fatal("calculating must not be ship-ready")
+	}
+	if gates[3].Label != "Merge status" || gates[3].Value != "calculating" || gates[3].Class != "pending" {
+		t.Fatalf("calculating gate=%+v", gates[3])
+	}
+
 	// Legacy fixture without mergeStateStatus still uses mergeable.
 	legacy := ghpr.PRDetail{
 		Info:      ghpr.Info{State: "OPEN", ReviewDecision: "APPROVED", Checks: "✓ 1"},
