@@ -464,6 +464,616 @@ func mergeStatusRunner(t *testing.T, mu *sync.Mutex, calcs *int, status, mergeab
 	}
 }
 
+func TestMergeRecalculatesSiblingPRs(t *testing.T) {
+	b, store := testBotSessions(t)
+	drainBotOnCleanup(t, b)
+	withProjectGitHub(t, b.cfg, "app", "acme", "app")
+	b.cfg.Projects["quiet"] = config.ProjectConfig{Path: t.TempDir(), Disabled: true}
+
+	const (
+		sibHead   = mergeHead
+		otherHead = "dddddddddddddddddddddddddddddddddddddddd"
+		updated   = "2026-08-02T00:00:00Z"
+		older     = "2026-08-01T00:00:00Z"
+	)
+	put := func(id, project, updatedAt string, pr sessionstore.TrackedPR) {
+		t.Helper()
+		e := sessionstore.Entry{Project: project, UpdatedAt: updatedAt}
+		e.UpsertPR(pr)
+		if err := store.Set(id, e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put("merged", "app", updated, sessionstore.TrackedPR{
+		URL: "https://github.com/acme/app/pull/7", Number: 7, State: "OPEN", Title: "merged-pr",
+		HeadSHA: sibHead, BaseSHA: mergeBase, Owner: "acme", Repo: "app",
+	})
+	put("sib-a", "app", updated, sessionstore.TrackedPR{
+		URL: "https://github.com/acme/app/pull/8", Number: 8, State: "OPEN", Title: "sibling",
+		HeadSHA: sibHead, BaseSHA: mergeBase, Owner: "acme", Repo: "app",
+	})
+	put("sib-b", "app", updated, sessionstore.TrackedPR{
+		URL: "https://github.com/acme/app/pull/8", Number: 8, State: "OPEN", Title: "sibling-copy",
+		HeadSHA: sibHead, BaseSHA: mergeBase, Owner: "acme", Repo: "app",
+	})
+	put("sib-oldhead", "app", older, sessionstore.TrackedPR{
+		URL: "https://github.com/acme/app/pull/8", Number: 8, State: "OPEN", Title: "sibling-old-head",
+		HeadSHA: otherHead, BaseSHA: mergeBase, Owner: "acme", Repo: "app",
+	})
+	put("other-repo", "app", updated, sessionstore.TrackedPR{
+		URL: "https://github.com/acme/lib/pull/3", Number: 3, State: "OPEN", Title: "other-repo",
+		HeadSHA: sibHead, BaseSHA: mergeBase, Owner: "acme", Repo: "lib",
+	})
+	put("quiet", "quiet", updated, sessionstore.TrackedPR{
+		URL: "https://github.com/acme/app/pull/4", Number: 4, State: "OPEN", Title: "quiet",
+		HeadSHA: sibHead, BaseSHA: mergeBase, Owner: "acme", Repo: "app",
+	})
+	for _, prime := range []struct {
+		repo string
+		n    int
+	}{
+		{"app", 8},
+		{"lib", 3},
+		{"app", 4},
+	} {
+		if !b.RememberMergeStatus("acme", prime.repo, prime.n, ghpr.MergeStatus{
+			HeadSHA: sibHead, BaseTip: mergeBase, Mergeable: "MERGEABLE", MergeStateStatus: "CLEAN",
+		}, sibHead, mergeBase) {
+			t.Fatalf("prime %s#%d", prime.repo, prime.n)
+		}
+	}
+
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	unblock := func() { releaseOnce.Do(func() { close(release) }) }
+	t.Cleanup(unblock)
+
+	var mu sync.Mutex
+	var mergeCalls int
+	b.SetGHRunner(func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
+		joined := strings.Join(args, " ")
+		fields := ghJSONFields(args)
+		switch {
+		case strings.Contains(joined, "pull/7"), strings.Contains(joined, "pull/3"), strings.Contains(joined, "pull/4"):
+			t.Errorf("recalculated a PR that should have been left alone: %s", joined)
+			return nil, fmt.Errorf("unexpected pr")
+		case strings.HasPrefix(joined, "pr view") && ghJSONField(fields, "baseRefOid") && !ghJSONField(fields, "mergeable"):
+			select {
+			case <-release:
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+			return []byte(`{"headRefOid":"` + sibHead + `","baseRefOid":"` + mergeBaseMoved + `"}`), nil
+		case strings.HasPrefix(joined, "pr view") && ghJSONField(fields, "mergeable"):
+			mu.Lock()
+			mergeCalls++
+			mu.Unlock()
+			return []byte(`{"headRefOid":"` + sibHead + `","baseRefOid":"` + mergeBaseMoved + `","mergeable":"CONFLICTING","mergeStateStatus":"DIRTY"}`), nil
+		default:
+			t.Errorf("unexpected gh: %s", joined)
+			return nil, fmt.Errorf("unexpected gh")
+		}
+	})
+
+	b.ApplyPRTerminalState("acme", "app", 7, "MERGED")
+
+	if _, ok := b.CurrentMergeStatus("acme", "app", 8, sibHead, mergeBase); ok {
+		t.Fatal("sibling kept the pre-merge status")
+	}
+	if st, ok := b.CurrentMergeStatus("acme", "lib", 3, sibHead, mergeBase); !ok || st.MergeStateStatus != "CLEAN" {
+		t.Fatalf("other repo status = %+v ok=%v", st, ok)
+	}
+	if st, ok := b.CurrentMergeStatus("acme", "app", 4, sibHead, mergeBase); !ok || st.MergeStateStatus != "CLEAN" {
+		t.Fatalf("disabled project status = %+v ok=%v", st, ok)
+	}
+	if b.RememberMergeStatus("acme", "app", 8, ghpr.MergeStatus{
+		HeadSHA: sibHead, BaseTip: mergeBase, Mergeable: "MERGEABLE", MergeStateStatus: "CLEAN",
+	}, sibHead, mergeBase) {
+		t.Fatal("pre-merge base was accepted while the sibling refresh is in flight")
+	}
+	states := map[string]string{}
+	for _, row := range b.ListShipBoard("", "all").Rows {
+		states[row.Title] = row.MergeState
+	}
+	if states["sibling"] != "calculating" {
+		t.Fatalf("ship merge states while calculating: %v", states)
+	}
+
+	unblock()
+	waitMergeStatus(t, b, "acme", "app", 8, sibHead, mergeBaseMoved, "DIRTY")
+	mu.Lock()
+	gotCalls := mergeCalls
+	mu.Unlock()
+	if gotCalls != 1 {
+		t.Fatalf("merge-status calculations=%d want 1 for one sibling PR on two sessions", gotCalls)
+	}
+	if b.RememberMergeStatus("acme", "app", 8, ghpr.MergeStatus{
+		HeadSHA: sibHead, BaseTip: mergeBase, Mergeable: "MERGEABLE", MergeStateStatus: "CLEAN",
+	}, sibHead, mergeBase) {
+		t.Fatal("pre-merge base overwrote the recalculated status")
+	}
+	for _, id := range []string{"sib-a", "sib-b"} {
+		e, ok := store.Get(id)
+		if !ok {
+			t.Fatalf("%s missing", id)
+		}
+		e.NormalizePRs()
+		if e.PRs[0].BaseSHA != mergeBaseMoved || e.UpdatedAt != updated {
+			t.Fatalf("%s base=%s updated=%s", id, e.PRs[0].BaseSHA, e.UpdatedAt)
+		}
+	}
+	old, ok := store.Get("sib-oldhead")
+	if !ok {
+		t.Fatal("sib-oldhead missing")
+	}
+	old.NormalizePRs()
+	if old.PRs[0].BaseSHA != mergeBase {
+		t.Fatalf("moved head inherited the new base: %s", old.PRs[0].BaseSHA)
+	}
+	states = map[string]string{}
+	for _, row := range b.ListShipBoard("", "all").Rows {
+		states[row.Title] = row.MergeState
+	}
+	if states["sibling"] != "DIRTY" || states["other-repo"] != "CLEAN" || states["quiet"] != "" {
+		t.Fatalf("ship merge states=%v", states)
+	}
+}
+
+func TestMergeSiblingWaitsForBaseMoveThenGivesUp(t *testing.T) {
+	prev := siblingMergeRetry
+	siblingMergeRetry = 0
+	t.Cleanup(func() { siblingMergeRetry = prev })
+
+	b, store := testBotSessions(t)
+	drainBotOnCleanup(t, b)
+	e := sessionstore.Entry{Project: "app", UpdatedAt: "2026-08-02T00:00:00Z"}
+	e.UpsertPR(sessionstore.TrackedPR{
+		URL: "https://github.com/acme/app/pull/7", Number: 7, State: "OPEN", Title: "merged-pr",
+		HeadSHA: mergeHead, BaseSHA: mergeBase, Owner: "acme", Repo: "app",
+	})
+	e.UpsertPR(sessionstore.TrackedPR{
+		URL: "https://github.com/acme/app/pull/8", Number: 8, State: "OPEN", Title: "sibling",
+		HeadSHA: mergeHead, BaseSHA: mergeBase, Owner: "acme", Repo: "app",
+	})
+	if err := store.Set("unit", e); err != nil {
+		t.Fatal(err)
+	}
+	if !b.RememberMergeStatus("acme", "app", 8, ghpr.MergeStatus{
+		HeadSHA: mergeHead, BaseTip: mergeBase, Mergeable: "MERGEABLE", MergeStateStatus: "CLEAN",
+	}, mergeHead, mergeBase) {
+		t.Fatal("prime")
+	}
+
+	var mu sync.Mutex
+	var mergeCalls int
+	b.SetGHRunner(func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
+		joined := strings.Join(args, " ")
+		fields := ghJSONFields(args)
+		switch {
+		case strings.Contains(joined, "pull/7"):
+			t.Errorf("recalculated the merged PR: %s", joined)
+			return nil, fmt.Errorf("merged pr")
+		case strings.HasPrefix(joined, "pr view") && ghJSONField(fields, "mergeable"):
+			mu.Lock()
+			mergeCalls++
+			mu.Unlock()
+			return []byte(`{"headRefOid":"` + mergeHead + `","baseRefOid":"` + mergeBase + `","mergeable":"MERGEABLE","mergeStateStatus":"CLEAN"}`), nil
+		case strings.HasPrefix(joined, "pr view") && ghJSONField(fields, "baseRefOid"):
+			return []byte(`{"headRefOid":"` + mergeHead + `","baseRefOid":"` + mergeBase + `"}`), nil
+		default:
+			t.Errorf("unexpected gh: %s", joined)
+			return nil, fmt.Errorf("unexpected gh")
+		}
+	})
+
+	if err := b.applyPRInfo(nil, "unit", ghpr.Info{
+		Number: 7, URL: "https://github.com/acme/app/pull/7", Title: "merged-pr",
+		State: "MERGED", Owner: "acme", Repo: "app",
+		HeadSHA: mergeHead, BaseSHA: mergeBase,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	waitMergeStatus(t, b, "acme", "app", 8, mergeHead, mergeBase, "CLEAN")
+	deadline := time.Now().Add(2 * time.Second)
+	for b.hasStaleMergeBase("acme", "app", 8) {
+		if time.Now().After(deadline) {
+			t.Fatal("pre-merge base stayed superseded after the base never moved")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	mu.Lock()
+	gotCalls := mergeCalls
+	mu.Unlock()
+	if gotCalls != 1 {
+		t.Fatalf("merge-status calculations=%d want 1 on the last attempt", gotCalls)
+	}
+	if !b.RememberMergeStatus("acme", "app", 8, ghpr.MergeStatus{
+		HeadSHA: mergeHead, BaseTip: mergeBase, Mergeable: "MERGEABLE", MergeStateStatus: "CLEAN",
+	}, mergeHead, mergeBase) {
+		t.Fatal("unchanged base stayed superseded after the refresh finished")
+	}
+	got, ok := store.Get("unit")
+	if !ok {
+		t.Fatal("session missing")
+	}
+	got.NormalizePRs()
+	if got.PRs[0].State != "MERGED" || got.PRs[1].BaseSHA != mergeBase || got.UpdatedAt != "2026-08-02T00:00:00Z" {
+		t.Fatalf("prs=%+v updated=%s", got.PRs, got.UpdatedAt)
+	}
+}
+
+func TestCloseDoesNotRecalculateSiblingMergeStatus(t *testing.T) {
+	b, store := testBotSessions(t)
+	drainBotOnCleanup(t, b)
+	for _, pr := range []sessionstore.TrackedPR{
+		{URL: "https://github.com/acme/app/pull/7", Number: 7, State: "OPEN", Owner: "acme", Repo: "app", HeadSHA: mergeHead, BaseSHA: mergeBase},
+		{URL: "https://github.com/acme/app/pull/8", Number: 8, State: "OPEN", Owner: "acme", Repo: "app", HeadSHA: mergeHead, BaseSHA: mergeBase},
+	} {
+		e := sessionstore.Entry{Project: "app"}
+		e.UpsertPR(pr)
+		if err := store.Set(fmt.Sprintf("t-%d", pr.Number), e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !b.RememberMergeStatus("acme", "app", 8, ghpr.MergeStatus{
+		HeadSHA: mergeHead, BaseTip: mergeBase, Mergeable: "MERGEABLE", MergeStateStatus: "CLEAN",
+	}, mergeHead, mergeBase) {
+		t.Fatal("prime")
+	}
+	b.SetGHRunner(func(context.Context, string, string, ...string) ([]byte, error) {
+		t.Error("close recalculated merge status")
+		return nil, fmt.Errorf("gh")
+	})
+	b.ApplyPRTerminalState("acme", "app", 7, "CLOSED")
+	st, ok := b.CurrentMergeStatus("acme", "app", 8, mergeHead, mergeBase)
+	if !ok || st.MergeStateStatus != "CLEAN" {
+		t.Fatalf("status=%+v ok=%v", st, ok)
+	}
+}
+
+func TestRememberMergeStatusDoesNotClobberFreshTip(t *testing.T) {
+	b, _ := testBotSessions(t)
+	drainBotOnCleanup(t, b)
+	fresh := ghpr.MergeStatus{
+		HeadSHA: mergeHead, BaseTip: mergeBaseMoved, Mergeable: "CONFLICTING", MergeStateStatus: "DIRTY",
+	}
+	if !b.RememberMergeStatus("acme", "app", 8, fresh, mergeHead, mergeBaseMoved) {
+		t.Fatal("prime")
+	}
+	key := mergeStatusKey("acme", "app", 8)
+	b.mergeMu.Lock()
+	b.mergeStale = map[string]map[string]struct{}{key: {mergeBase: {}}}
+	b.mergeGen = map[string]uint64{key: 1}
+	b.mergeMu.Unlock()
+	stale := ghpr.MergeStatus{
+		HeadSHA: mergeHead, BaseTip: mergeBase, Mergeable: "MERGEABLE", MergeStateStatus: "CLEAN",
+	}
+	if b.rememberMergeStatus("acme", "app", 8, stale, mergeHead, mergeBase, true, 1) {
+		t.Fatal("stale tip replaced the post-merge status")
+	}
+	got, ok := b.CurrentMergeStatus("acme", "app", 8, mergeHead, mergeBaseMoved)
+	if !ok || got.MergeStateStatus != "DIRTY" {
+		t.Fatalf("status=%+v ok=%v", got, ok)
+	}
+}
+
+func TestMergeSiblingSecondPassKeepsRecalculatedStatus(t *testing.T) {
+	b, _ := testBotSessions(t)
+	drainBotOnCleanup(t, b)
+	putMergeSiblingSessions(t, b)
+
+	var mu sync.Mutex
+	var mergeCalls, upstreamCalls int
+	inner := mergeSiblingRunner(t, &mu, &mergeCalls, mergeBaseMoved, "DIRTY", "CONFLICTING")
+	b.SetGHRunner(func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
+		fields := ghJSONFields(args)
+		if ghJSONField(fields, "baseRefOid") && !ghJSONField(fields, "mergeable") {
+			mu.Lock()
+			upstreamCalls++
+			mu.Unlock()
+		}
+		return inner(ctx, dir, name, args...)
+	})
+
+	b.ApplyPRTerminalState("acme", "app", 7, "MERGED")
+	waitMergeStatus(t, b, "acme", "app", 8, mergeHead, mergeBaseMoved, "DIRTY")
+	mu.Lock()
+	afterFirst := mergeCalls
+	up := upstreamCalls
+	mu.Unlock()
+
+	// A second session's poll observes the same merge after the new tip is cached.
+	b.scheduleSiblingMergeStatus("acme", "app", 7)
+	deadline := time.Now().Add(time.Second)
+	for {
+		mu.Lock()
+		probed := upstreamCalls > up
+		mu.Unlock()
+		if probed {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("second observation never probed the sibling")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	settle := time.Now().Add(100 * time.Millisecond)
+	for time.Now().Before(settle) {
+		if !b.hasStaleMergeBase("acme", "app", 8) {
+			t.Fatal("second observation cleared the superseded base")
+		}
+		st, ok := b.CurrentMergeStatus("acme", "app", 8, mergeHead, mergeBaseMoved)
+		if !ok || st.MergeStateStatus != "DIRTY" {
+			t.Fatalf("status=%+v ok=%v", st, ok)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	mu.Lock()
+	gotCalls := mergeCalls
+	mu.Unlock()
+	if gotCalls != afterFirst {
+		t.Fatalf("merge-status calculations=%d, started at %d; second observation recalculated", gotCalls, afterFirst)
+	}
+	if b.RememberMergeStatus("acme", "app", 8, ghpr.MergeStatus{
+		HeadSHA: mergeHead, BaseTip: mergeBase, Mergeable: "MERGEABLE", MergeStateStatus: "CLEAN",
+	}, mergeHead, mergeBase) {
+		t.Fatal("pre-merge base was accepted after the second observation")
+	}
+}
+
+func TestMergeSiblingRecalculatesWhenBaseMovesAgain(t *testing.T) {
+	prev := siblingMergeRetry
+	siblingMergeRetry = 0
+	t.Cleanup(func() { siblingMergeRetry = prev })
+
+	const mergeBaseAgain = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+	b, store := testBotSessions(t)
+	drainBotOnCleanup(t, b)
+	putMergeSiblingSessions(t, b)
+
+	var mu sync.Mutex
+	again := false
+	var mergeCalls int
+	b.SetGHRunner(func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
+		mu.Lock()
+		base := mergeBaseMoved
+		if again {
+			base = mergeBaseAgain
+		}
+		mu.Unlock()
+		return mergeSiblingRunner(t, &mu, &mergeCalls, base, "DIRTY", "CONFLICTING")(ctx, dir, name, args...)
+	})
+
+	b.ApplyPRTerminalState("acme", "app", 7, "MERGED")
+	waitMergeStatus(t, b, "acme", "app", 8, mergeHead, mergeBaseMoved, "DIRTY")
+	mu.Lock()
+	again = true
+	mu.Unlock()
+	b.scheduleSiblingMergeStatus("acme", "app", 9)
+	waitMergeStatus(t, b, "acme", "app", 8, mergeHead, mergeBaseAgain, "DIRTY")
+	if b.RememberMergeStatus("acme", "app", 8, ghpr.MergeStatus{
+		HeadSHA: mergeHead, BaseTip: mergeBase, Mergeable: "MERGEABLE", MergeStateStatus: "CLEAN",
+	}, mergeHead, mergeBase) {
+		t.Fatal("first pre-merge base was accepted")
+	}
+	if b.RememberMergeStatus("acme", "app", 8, ghpr.MergeStatus{
+		HeadSHA: mergeHead, BaseTip: mergeBaseMoved, Mergeable: "CONFLICTING", MergeStateStatus: "DIRTY",
+	}, mergeHead, mergeBaseMoved) {
+		t.Fatal("previous post-merge base was accepted after the base moved again")
+	}
+	e, ok := store.Get("sib")
+	if !ok {
+		t.Fatal("sib missing")
+	}
+	e.NormalizePRs()
+	if e.PRs[0].BaseSHA != mergeBaseAgain || e.UpdatedAt != "2026-08-02T00:00:00Z" {
+		t.Fatalf("base=%s updated=%s", e.PRs[0].BaseSHA, e.UpdatedAt)
+	}
+}
+
+func TestMergeSiblingOverlappingPassesKeepSupersededBase(t *testing.T) {
+	prev := siblingMergeRetry
+	siblingMergeRetry = 0
+	t.Cleanup(func() { siblingMergeRetry = prev })
+
+	b, _ := testBotSessions(t)
+	drainBotOnCleanup(t, b)
+	putMergeSiblingSessions(t, b)
+	if !b.RememberMergeStatus("acme", "app", 8, ghpr.MergeStatus{
+		HeadSHA: mergeHead, BaseTip: mergeBase, Mergeable: "MERGEABLE", MergeStateStatus: "CLEAN",
+	}, mergeHead, mergeBase) {
+		t.Fatal("prime")
+	}
+
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	unblock := func() { releaseOnce.Do(func() { close(release) }) }
+	t.Cleanup(unblock)
+
+	var mu sync.Mutex
+	var mergeCalls int
+	b.SetGHRunner(func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
+		joined := strings.Join(args, " ")
+		fields := ghJSONFields(args)
+		if strings.HasPrefix(joined, "pr view") && ghJSONField(fields, "baseRefOid") && !ghJSONField(fields, "mergeable") {
+			select {
+			case <-release:
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}
+		return mergeSiblingRunner(t, &mu, &mergeCalls, mergeBaseMoved, "DIRTY", "CONFLICTING")(ctx, dir, name, args...)
+	})
+
+	b.ApplyPRTerminalState("acme", "app", 7, "MERGED")
+	if _, ok := b.CurrentMergeStatus("acme", "app", 8, mergeHead, mergeBase); ok {
+		t.Fatal("first pass left the pre-merge status cached")
+	}
+	b.scheduleSiblingMergeStatus("acme", "app", 7)
+	if b.RememberMergeStatus("acme", "app", 8, ghpr.MergeStatus{
+		HeadSHA: mergeHead, BaseTip: mergeBase, Mergeable: "MERGEABLE", MergeStateStatus: "CLEAN",
+	}, mergeHead, mergeBase) {
+		t.Fatal("pre-merge base was accepted while both passes were in flight")
+	}
+	unblock()
+	waitMergeStatus(t, b, "acme", "app", 8, mergeHead, mergeBaseMoved, "DIRTY")
+	deadline := time.Now().Add(300 * time.Millisecond)
+	for time.Now().Before(deadline) {
+		if !b.hasStaleMergeBase("acme", "app", 8) {
+			t.Fatal("overlapping pass cleared the superseded base")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if b.RememberMergeStatus("acme", "app", 8, ghpr.MergeStatus{
+		HeadSHA: mergeHead, BaseTip: mergeBase, Mergeable: "MERGEABLE", MergeStateStatus: "CLEAN",
+	}, mergeHead, mergeBase) {
+		t.Fatal("pre-merge base overwrote the recalculated status")
+	}
+}
+
+func TestMergeSiblingTombstonesEverySessionBase(t *testing.T) {
+	prev := siblingMergeRetry
+	siblingMergeRetry = 0
+	t.Cleanup(func() { siblingMergeRetry = prev })
+
+	b, store := testBotSessions(t)
+	drainBotOnCleanup(t, b)
+	put := func(id, updatedAt, base string) {
+		t.Helper()
+		e := sessionstore.Entry{Project: "app", UpdatedAt: updatedAt}
+		e.UpsertPR(sessionstore.TrackedPR{
+			URL: "https://github.com/acme/app/pull/8", Number: 8, State: "OPEN", Title: id,
+			HeadSHA: mergeHead, BaseSHA: base, Owner: "acme", Repo: "app",
+		})
+		if err := store.Set(id, e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Newest copy has not learned a base. The board fills it from the older
+	// copy, which is the tip a merge has to supersede.
+	put("sib-new", "2026-08-03T00:00:00Z", "")
+	put("sib-old", "2026-08-01T00:00:00Z", mergeBase)
+	e := sessionstore.Entry{Project: "app", UpdatedAt: "2026-08-02T00:00:00Z"}
+	e.UpsertPR(sessionstore.TrackedPR{
+		URL: "https://github.com/acme/app/pull/7", Number: 7, State: "OPEN", Title: "merged-pr",
+		HeadSHA: mergeHead, BaseSHA: mergeBase, Owner: "acme", Repo: "app",
+	})
+	if err := store.Set("merged", e); err != nil {
+		t.Fatal(err)
+	}
+
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	unblock := func() { releaseOnce.Do(func() { close(release) }) }
+	t.Cleanup(unblock)
+	var mu sync.Mutex
+	var mergeCalls int
+	b.SetGHRunner(func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
+		joined := strings.Join(args, " ")
+		fields := ghJSONFields(args)
+		if strings.HasPrefix(joined, "pr view") && ghJSONField(fields, "baseRefOid") && !ghJSONField(fields, "mergeable") {
+			select {
+			case <-release:
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}
+		return mergeSiblingRunner(t, &mu, &mergeCalls, mergeBase, "CLEAN", "MERGEABLE")(ctx, dir, name, args...)
+	})
+
+	b.ApplyPRTerminalState("acme", "app", 7, "MERGED")
+	if b.RememberMergeStatus("acme", "app", 8, ghpr.MergeStatus{
+		HeadSHA: mergeHead, BaseTip: mergeBase, Mergeable: "MERGEABLE", MergeStateStatus: "CLEAN",
+	}, mergeHead, mergeBase) {
+		t.Fatal("older session base was not superseded")
+	}
+	unblock()
+	waitMergeStatus(t, b, "acme", "app", 8, mergeHead, mergeBase, "CLEAN")
+	deadline := time.Now().Add(300 * time.Millisecond)
+	for b.hasStaleMergeBase("acme", "app", 8) {
+		if time.Now().After(deadline) {
+			t.Fatal("unchanged base stayed superseded")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	for _, id := range []string{"sib-new", "sib-old"} {
+		got, ok := store.Get(id)
+		if !ok {
+			t.Fatalf("%s missing", id)
+		}
+		got.NormalizePRs()
+		if got.PRs[0].BaseSHA != mergeBase {
+			t.Fatalf("%s base=%s", id, got.PRs[0].BaseSHA)
+		}
+	}
+}
+
+func putMergeSiblingSessions(t *testing.T, b *Bot) {
+	t.Helper()
+	store := b.sessions
+	put := func(id string, pr sessionstore.TrackedPR) {
+		t.Helper()
+		e := sessionstore.Entry{Project: "app", UpdatedAt: "2026-08-02T00:00:00Z"}
+		e.UpsertPR(pr)
+		if err := store.Set(id, e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put("merged", sessionstore.TrackedPR{
+		URL: "https://github.com/acme/app/pull/7", Number: 7, State: "OPEN", Title: "merged-pr",
+		HeadSHA: mergeHead, BaseSHA: mergeBase, Owner: "acme", Repo: "app",
+	})
+	put("sib", sessionstore.TrackedPR{
+		URL: "https://github.com/acme/app/pull/8", Number: 8, State: "OPEN", Title: "sibling",
+		HeadSHA: mergeHead, BaseSHA: mergeBase, Owner: "acme", Repo: "app",
+	})
+	if !b.RememberMergeStatus("acme", "app", 8, ghpr.MergeStatus{
+		HeadSHA: mergeHead, BaseTip: mergeBase, Mergeable: "MERGEABLE", MergeStateStatus: "CLEAN",
+	}, mergeHead, mergeBase) {
+		t.Fatal("prime")
+	}
+}
+
+func mergeSiblingRunner(t *testing.T, mu *sync.Mutex, mergeCalls *int, base, status, mergeable string) func(context.Context, string, string, ...string) ([]byte, error) {
+	t.Helper()
+	return func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
+		joined := strings.Join(args, " ")
+		fields := ghJSONFields(args)
+		switch {
+		case strings.Contains(joined, "pull/7"):
+			t.Errorf("recalculated the merged PR: %s", joined)
+			return nil, fmt.Errorf("merged pr")
+		case strings.HasPrefix(joined, "pr view") && ghJSONField(fields, "mergeable"):
+			mu.Lock()
+			*mergeCalls++
+			mu.Unlock()
+			return []byte(`{"headRefOid":"` + mergeHead + `","baseRefOid":"` + base + `","mergeable":"` + mergeable + `","mergeStateStatus":"` + status + `"}`), nil
+		case strings.HasPrefix(joined, "pr view") && ghJSONField(fields, "baseRefOid"):
+			return []byte(`{"headRefOid":"` + mergeHead + `","baseRefOid":"` + base + `"}`), nil
+		default:
+			t.Errorf("unexpected gh: %s", joined)
+			return nil, fmt.Errorf("unexpected gh")
+		}
+	}
+}
+
+func waitMergeStatus(t *testing.T, b *Bot, owner, repo string, number int, head, base, status string) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	var st ghpr.MergeStatus
+	var ok bool
+	for {
+		st, ok = b.CurrentMergeStatus(owner, repo, number, head, base)
+		if ok && st.MergeStateStatus == status {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("merge status=%+v ok=%v want %s at %s", st, ok, status, base)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
 func ghJSONFields(args []string) string {
 	for i := range args {
 		if args[i] == "--json" && i+1 < len(args) {

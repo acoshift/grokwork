@@ -608,6 +608,12 @@ func (b *Bot) applyPRInfo(s *discordgo.Session, threadID string, info ghpr.Info)
 
 	b.syncReviewStoreFromPR(info)
 	b.announcePRTimeline(s, threadID, prevSnap, info)
+	// A merge observed on the poll (merged on GitHub, not only the web
+	// button) moves the base for every other open PR on that repo.
+	if strings.EqualFold(info.State, "MERGED") && !strings.EqualFold(prevSnap.State, "MERGED") {
+		pr.FillOwnerRepoFromURL()
+		b.scheduleSiblingMergeStatus(pr.Owner, pr.Repo, pr.Number)
+	}
 	return nil
 }
 

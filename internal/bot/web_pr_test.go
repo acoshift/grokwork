@@ -1,6 +1,8 @@
 package bot
 
 import (
+	"context"
+	"fmt"
 	"path/filepath"
 	"testing"
 
@@ -27,6 +29,11 @@ func TestApplyPRTerminalStateMultiSession(t *testing.T) {
 	}
 	b := New(cfg, store, hist)
 	drainBotOnCleanup(t, b)
+	// #99 is still open on this repo, so the merge recalculates it. The
+	// runner keeps that off the real gh binary.
+	b.SetGHRunner(func(context.Context, string, string, ...string) ([]byte, error) {
+		return nil, fmt.Errorf("no gh in terminal-state test")
+	})
 	pr := sessionstore.TrackedPR{
 		URL: "https://github.com/acme/app/pull/5", Number: 5, State: "OPEN",
 		Owner: "acme", Repo: "app", Title: "t",

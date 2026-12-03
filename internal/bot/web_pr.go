@@ -78,6 +78,11 @@ func (b *Bot) ApplyPRTerminalState(owner, repo string, number int, state string)
 		id := threadID
 		b.drainWG.Go(func() { b.tryCleanupTerminalPR(id) })
 	}
+	// Closing does not move the base. A merge does, so other open PRs on
+	// this repo are calculated again without waiting for the next poll.
+	if state == "MERGED" {
+		b.scheduleSiblingMergeStatus(owner, repo, number)
+	}
 	return affected
 }
 

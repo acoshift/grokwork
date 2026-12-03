@@ -187,9 +187,15 @@ type Bot struct {
 	// after a restart the page stays non-blocking until the next poll fills it.
 	// mergeRev bumps when a stored status changes so the PR page can leave
 	// "calculating" without a session write.
+	// mergeStale lists base tips a merge has superseded, keyed like mergeStatus.
+	// A calculation against one of those tips is the pre-merge answer.
 	mergeMu     sync.Mutex
 	mergeStatus map[string]ghpr.MergeStatus
-	mergeRev    uint64
+	mergeStale  map[string]map[string]struct{}
+	// mergeGen advances each time a merge asks for a fresh calculation.
+	// An older pass must not store or clear the superseded-tip set afterward.
+	mergeGen map[string]uint64
+	mergeRev uint64
 }
 
 func New(cfg *config.Config, sessions *sessionstore.Store, hist *history.Store) *Bot {
