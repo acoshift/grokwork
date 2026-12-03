@@ -2,9 +2,11 @@ package bot
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/acoshift/grokwork/internal/config"
 	"github.com/acoshift/grokwork/internal/ghpr"
@@ -186,6 +188,279 @@ func TestMergeStatusCycleSkipsDisabledProject(t *testing.T) {
 	}
 	if _, ok := b.CurrentMergeStatus("acme", "quiet", 4, mergeHead, mergeBase); ok {
 		t.Fatal("disabled project stored a merge status")
+	}
+}
+
+func TestMergeStatusRefreshesInParallel(t *testing.T) {
+	b, store := testBotSessions(t)
+	drainBotOnCleanup(t, b)
+	withProjectGitHub(t, b.cfg, "app", "acme", "app")
+
+	const n = 3
+	for i := 1; i <= n; i++ {
+		url := fmt.Sprintf("https://github.com/acme/app/pull/%d", i)
+		e := sessionstore.Entry{Project: "app", SessionID: fmt.Sprintf("s-%d", i)}
+		e.UpsertPR(sessionstore.TrackedPR{
+			URL: url, Number: i, State: "OPEN", Title: fmt.Sprintf("ship %d", i),
+			HeadSHA: mergeHead, HeadRef: "feat", Owner: "acme", Repo: "app",
+		})
+		if err := store.Set(fmt.Sprintf("unit-%d", i), e); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	var mu sync.Mutex
+	inFlight, maxIn := 0, 0
+	started := make(chan struct{}, n)
+	release := make(chan struct{})
+	b.SetGHRunner(func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
+		joined := strings.Join(args, " ")
+		fields := ghJSONFields(args)
+		switch {
+		case strings.HasPrefix(joined, "pr list"):
+			return []byte(`[]`), nil
+		case strings.HasPrefix(joined, "pr checks"):
+			return []byte(`[]`), nil
+		case strings.HasPrefix(joined, "pr view") && (ghJSONField(fields, "mergeable") || ghJSONField(fields, "mergeStateStatus")):
+			mu.Lock()
+			inFlight++
+			if inFlight > maxIn {
+				maxIn = inFlight
+			}
+			mu.Unlock()
+			started <- struct{}{}
+			<-release
+			mu.Lock()
+			inFlight--
+			mu.Unlock()
+			return []byte(`{"headRefOid":"` + mergeHead + `","baseRefOid":"` + mergeBase + `","mergeable":"MERGEABLE","mergeStateStatus":"CLEAN"}`), nil
+		case strings.HasPrefix(joined, "pr view") && ghJSONField(fields, "baseRefOid") && !ghJSONField(fields, "title"):
+			return []byte(`{"headRefOid":"` + mergeHead + `","baseRefOid":"` + mergeBase + `"}`), nil
+		case strings.HasPrefix(joined, "pr view"):
+			if !ghJSONField(fields, "baseRefOid") {
+				t.Errorf("status view omitted base tip: %s", fields)
+			}
+			num := "1"
+			for _, a := range args {
+				if i := strings.LastIndex(a, "/pull/"); i >= 0 {
+					num = a[i+len("/pull/"):]
+				}
+			}
+			return []byte(`{"number":` + num + `,"url":"https://github.com/acme/app/pull/` + num + `","title":"ship ` + num + `","state":"OPEN","isDraft":false,"headRefOid":"` + mergeHead + `","headRefName":"feat","baseRefOid":"` + mergeBase + `"}`), nil
+		default:
+			t.Errorf("unexpected gh: %s", joined)
+			return nil, nil
+		}
+	})
+
+	done := make(chan struct{})
+	go func() {
+		b.runPRStatusPollCycle("test")
+		close(done)
+	}()
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	for i := range n {
+		select {
+		case <-started:
+		case <-ctx.Done():
+			t.Fatalf("merge calculations in flight before timeout: %d", i)
+		}
+	}
+	close(release)
+	select {
+	case <-done:
+	case <-ctx.Done():
+		t.Fatal("poll did not finish after merge calculations were released")
+	}
+	mu.Lock()
+	gotMax := maxIn
+	mu.Unlock()
+	if gotMax < n {
+		t.Fatalf("max in-flight merge calculations=%d want %d", gotMax, n)
+	}
+	for i := 1; i <= n; i++ {
+		st, ok := b.CurrentMergeStatus("acme", "app", i, mergeHead, mergeBase)
+		if !ok || st.MergeStateStatus != "CLEAN" {
+			t.Fatalf("pr %d retained %+v ok=%v", i, st, ok)
+		}
+		e, ok := store.Get(fmt.Sprintf("unit-%d", i))
+		if !ok {
+			t.Fatalf("session %d missing", i)
+		}
+		e.NormalizePRs()
+		if len(e.PRs) != 1 || e.PRs[0].BaseSHA != mergeBase {
+			t.Fatalf("pr %d base tip = %+v", i, e.PRs)
+		}
+	}
+}
+
+func TestMergeStatusDedupesSamePR(t *testing.T) {
+	b, store := testBotSessions(t)
+	drainBotOnCleanup(t, b)
+	withProjectGitHub(t, b.cfg, "app", "acme", "app")
+
+	const url = "https://github.com/acme/app/pull/7"
+	for _, id := range []string{"unit-a", "unit-b"} {
+		e := sessionstore.Entry{Project: "app", SessionID: id}
+		e.UpsertPR(sessionstore.TrackedPR{
+			URL: url, Number: 7, State: "OPEN", Title: "ship",
+			HeadSHA: mergeHead, HeadRef: "feat", Owner: "acme", Repo: "app",
+		})
+		if err := store.Set(id, e); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	var mu sync.Mutex
+	var calcs int
+	b.SetGHRunner(mergeStatusRunner(t, &mu, &calcs, "CLEAN", "MERGEABLE"))
+	b.runPRStatusPollCycle("test")
+	mu.Lock()
+	got := calcs
+	mu.Unlock()
+	if got != 1 {
+		t.Fatalf("merge-status calculations=%d want 1 for one PR on two sessions", got)
+	}
+	if st, ok := b.CurrentMergeStatus("acme", "app", 7, mergeHead, mergeBase); !ok || st.MergeStateStatus != "CLEAN" {
+		t.Fatalf("retained %+v ok=%v", st, ok)
+	}
+}
+
+func TestMergeStatusRetriesUnknown(t *testing.T) {
+	b, store := testBotSessions(t)
+	drainBotOnCleanup(t, b)
+	withProjectGitHub(t, b.cfg, "app", "acme", "app")
+
+	const url = "https://github.com/acme/app/pull/7"
+	e := sessionstore.Entry{Project: "app", SessionID: "s-unknown"}
+	e.UpsertPR(sessionstore.TrackedPR{
+		URL: url, Number: 7, State: "OPEN", Title: "ship",
+		HeadSHA: mergeHead, HeadRef: "feat", Owner: "acme", Repo: "app",
+	})
+	if err := store.Set("unit", e); err != nil {
+		t.Fatal(err)
+	}
+
+	var mu sync.Mutex
+	var calcs int
+	b.SetGHRunner(func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
+		joined := strings.Join(args, " ")
+		fields := ghJSONFields(args)
+		switch {
+		case strings.HasPrefix(joined, "pr list"):
+			return []byte(`[]`), nil
+		case strings.HasPrefix(joined, "pr checks"):
+			return []byte(`[]`), nil
+		case strings.HasPrefix(joined, "pr view") && (ghJSONField(fields, "mergeable") || ghJSONField(fields, "mergeStateStatus")):
+			mu.Lock()
+			calcs++
+			n := calcs
+			mu.Unlock()
+			status, mergeable := "UNKNOWN", "UNKNOWN"
+			if n >= 2 {
+				status, mergeable = "CLEAN", "MERGEABLE"
+			}
+			return []byte(`{"headRefOid":"` + mergeHead + `","baseRefOid":"` + mergeBase + `","mergeable":"` + mergeable + `","mergeStateStatus":"` + status + `"}`), nil
+		case strings.HasPrefix(joined, "pr view") && ghJSONField(fields, "baseRefOid") && !ghJSONField(fields, "title"):
+			return []byte(`{"headRefOid":"` + mergeHead + `","baseRefOid":"` + mergeBase + `"}`), nil
+		case strings.HasPrefix(joined, "pr view"):
+			return []byte(`{"number":7,"url":"` + url + `","title":"ship","state":"OPEN","isDraft":false,"headRefOid":"` + mergeHead + `","headRefName":"feat","baseRefOid":"` + mergeBase + `"}`), nil
+		default:
+			t.Errorf("unexpected gh: %s", joined)
+			return nil, nil
+		}
+	})
+
+	b.runPRStatusPollCycle("test")
+	mu.Lock()
+	got := calcs
+	mu.Unlock()
+	if got != 2 {
+		t.Fatalf("merge-status calculations=%d want 2 (UNKNOWN then the resolved read)", got)
+	}
+	st, ok := b.CurrentMergeStatus("acme", "app", 7, mergeHead, mergeBase)
+	if !ok || st.MergeStateStatus != "CLEAN" || st.Mergeable != "MERGEABLE" {
+		t.Fatalf("retained %+v ok=%v", st, ok)
+	}
+}
+
+func TestShipBoardMergeState(t *testing.T) {
+	b, store := testBotSessions(t)
+	drainBotOnCleanup(t, b)
+	b.cfg.Projects["quiet"] = config.ProjectConfig{Path: t.TempDir(), Disabled: true}
+
+	open := sessionstore.Entry{Project: "app"}
+	open.UpsertPR(sessionstore.TrackedPR{
+		URL: "https://github.com/acme/app/pull/7", Number: 7, State: "OPEN", Title: "open",
+		HeadSHA: mergeHead, BaseSHA: mergeBase, Owner: "acme", Repo: "app",
+	})
+	pending := sessionstore.Entry{Project: "app"}
+	pending.UpsertPR(sessionstore.TrackedPR{
+		URL: "https://github.com/acme/app/pull/8", Number: 8, State: "OPEN", Title: "pending",
+		HeadSHA: mergeHead, BaseSHA: mergeBase, Owner: "acme", Repo: "app",
+	})
+	merged := sessionstore.Entry{Project: "app"}
+	merged.UpsertPR(sessionstore.TrackedPR{
+		URL: "https://github.com/acme/app/pull/9", Number: 9, State: "MERGED", Title: "merged",
+		HeadSHA: mergeHead, BaseSHA: mergeBase, Owner: "acme", Repo: "app",
+	})
+	quiet := sessionstore.Entry{Project: "quiet"}
+	quiet.UpsertPR(sessionstore.TrackedPR{
+		URL: "https://github.com/acme/quiet/pull/4", Number: 4, State: "OPEN", Title: "quiet",
+		HeadSHA: mergeHead, BaseSHA: mergeBase, Owner: "acme", Repo: "quiet",
+	})
+	for id, e := range map[string]sessionstore.Entry{
+		"open": open, "pending": pending, "merged": merged, "quiet": quiet,
+	} {
+		if err := store.Set(id, e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !b.RememberMergeStatus("acme", "app", 7, ghpr.MergeStatus{
+		HeadSHA: mergeHead, BaseTip: mergeBase, Mergeable: "MERGEABLE", MergeStateStatus: "CLEAN",
+	}, mergeHead, mergeBase) {
+		t.Fatal("prime open")
+	}
+	if !b.RememberMergeStatus("acme", "quiet", 4, ghpr.MergeStatus{
+		HeadSHA: mergeHead, BaseTip: mergeBase, Mergeable: "MERGEABLE", MergeStateStatus: "CLEAN",
+	}, mergeHead, mergeBase) {
+		t.Fatal("prime quiet")
+	}
+
+	got := map[string]string{}
+	for _, row := range b.ListShipBoard("", "all").Rows {
+		got[row.Title] = row.MergeState
+	}
+	if got["open"] != "CLEAN" || got["pending"] != "calculating" || got["merged"] != "" || got["quiet"] != "" {
+		t.Fatalf("merge states=%v", got)
+	}
+}
+
+func mergeStatusRunner(t *testing.T, mu *sync.Mutex, calcs *int, status, mergeable string) func(context.Context, string, string, ...string) ([]byte, error) {
+	t.Helper()
+	return func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
+		joined := strings.Join(args, " ")
+		fields := ghJSONFields(args)
+		switch {
+		case strings.HasPrefix(joined, "pr list"):
+			return []byte(`[]`), nil
+		case strings.HasPrefix(joined, "pr checks"):
+			return []byte(`[]`), nil
+		case strings.HasPrefix(joined, "pr view") && (ghJSONField(fields, "mergeable") || ghJSONField(fields, "mergeStateStatus")):
+			mu.Lock()
+			*calcs++
+			mu.Unlock()
+			return []byte(`{"headRefOid":"` + mergeHead + `","baseRefOid":"` + mergeBase + `","mergeable":"` + mergeable + `","mergeStateStatus":"` + status + `"}`), nil
+		case strings.HasPrefix(joined, "pr view") && ghJSONField(fields, "baseRefOid") && !ghJSONField(fields, "title"):
+			return []byte(`{"headRefOid":"` + mergeHead + `","baseRefOid":"` + mergeBase + `"}`), nil
+		case strings.HasPrefix(joined, "pr view"):
+			return []byte(`{"number":7,"url":"https://github.com/acme/app/pull/7","title":"ship","state":"OPEN","isDraft":false,"headRefOid":"` + mergeHead + `","headRefName":"feat","baseRefOid":"` + mergeBase + `"}`), nil
+		default:
+			t.Errorf("unexpected gh: %s", joined)
+			return nil, nil
+		}
 	}
 }
 

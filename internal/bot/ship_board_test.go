@@ -451,6 +451,33 @@ func TestMergeShipRows(t *testing.T) {
 		}
 	})
 
+	t.Run("blank base tip fills from the same head only", func(t *testing.T) {
+		fresh := base("t-fresh", "✓ 1", "2026-07-25T12:00:00Z")
+		fresh.HeadSHA = "abc"
+		same := base("t-same", "✓ 1", "2026-07-25T10:00:00Z")
+		same.HeadSHA, same.BaseSHA = "ABC", "base-same"
+		got := mergeShipRows([]ShipPRRow{fresh, same})
+		if len(got) != 1 || got[0].BaseSHA != "base-same" || got[0].HeadSHA != "abc" {
+			t.Fatalf("same-head base: %+v", got)
+		}
+		kept := fresh
+		kept.BaseSHA = "base-new"
+		older := same
+		older.BaseSHA = "base-old"
+		got = mergeShipRows([]ShipPRRow{kept, older})
+		if len(got) != 1 || got[0].BaseSHA != "base-new" {
+			t.Fatalf("newer base overwritten: %+v", got)
+		}
+		moved := same
+		moved.HeadSHA, moved.BaseSHA = "def", "base-other"
+		blank := fresh
+		blank.BaseSHA = ""
+		got = mergeShipRows([]ShipPRRow{blank, moved})
+		if len(got) != 1 || got[0].BaseSHA != "" || got[0].HeadSHA != "abc" {
+			t.Fatalf("base borrowed across heads: %+v", got)
+		}
+	})
+
 	t.Run("single row still reports its count", func(t *testing.T) {
 		got := mergeShipRows([]ShipPRRow{base("t-a", "✓ 1", "2026-07-25T10:00:00Z")})
 		if len(got) != 1 || got[0].SessionCount != 1 {

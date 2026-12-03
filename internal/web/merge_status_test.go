@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/acoshift/grokwork/internal/ghpr"
+	"github.com/acoshift/grokwork/internal/sessionstore"
 )
 
 func TestPRDetailShowsCachedMergeStatus(t *testing.T) {
@@ -197,6 +198,78 @@ func getPRDetail(t *testing.T, srv *Server, started, finished *atomic.Int32) str
 		t.Fatalf("merge-status calculation started=%d finished=%d", started.Load(), finished.Load())
 	}
 	return w.Body.String()
+}
+
+func TestShipTableShowsMergeStatus(t *testing.T) {
+	srv, _, _ := testServer(t)
+	const (
+		head = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+		base = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	)
+	if !srv.bot.RememberMergeStatus("acme", "proj", 7, ghpr.MergeStatus{
+		HeadSHA: head, BaseTip: base,
+		Mergeable: "MERGEABLE", MergeStateStatus: "CLEAN",
+	}, head, base) {
+		t.Fatal("prime")
+	}
+	seed := map[string]sessionstore.Entry{
+		"clean": {
+			Project: "proj",
+			PRs: []sessionstore.TrackedPR{{
+				URL: "https://github.com/acme/proj/pull/7", Number: 7, State: "OPEN",
+				Title: "clean ship", Owner: "acme", Repo: "proj",
+				HeadSHA: head, BaseSHA: base,
+			}},
+		},
+		"pending": {
+			Project: "proj",
+			PRs: []sessionstore.TrackedPR{{
+				URL: "https://github.com/acme/proj/pull/8", Number: 8, State: "OPEN",
+				Title: "pending ship", Owner: "acme", Repo: "proj",
+				HeadSHA: head, BaseSHA: base,
+			}},
+		},
+		"merged": {
+			Project: "proj",
+			PRs: []sessionstore.TrackedPR{{
+				URL: "https://github.com/acme/proj/pull/9", Number: 9, State: "MERGED",
+				Title: "merged ship", Owner: "acme", Repo: "proj",
+				HeadSHA: head, BaseSHA: base,
+			}},
+		},
+	}
+	for id, e := range seed {
+		if err := srv.sessions.Set(id, e); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	h := srv.Handler()
+	req := httptest.NewRequest(http.MethodGet, "/ship?state=all", nil)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("status=%d", w.Code)
+	}
+	body := w.Body.String()
+	if !strings.Contains(body, "<th>Merge</th>") {
+		t.Fatal("ship table missing Merge column")
+	}
+	if strings.Count(body, ">CLEAN<") != 2 || strings.Count(body, ">calculating<") != 2 {
+		t.Fatalf("badges clean=%d calculating=%d\n%s", strings.Count(body, ">CLEAN<"), strings.Count(body, ">calculating<"), body)
+	}
+	if !strings.Contains(body, "merged ship") {
+		t.Fatal("merged row missing")
+	}
+	// Phone rows omit an empty merge badge, so calculating/CLEAN are the only
+	// two surfaces (phone + table) and the merged row contributes neither.
+	partial := httptest.NewRequest(http.MethodGet, "/partials/ship/table?state=all", nil)
+	partial.Header.Set("HX-Request", "true")
+	pw := httptest.NewRecorder()
+	h.ServeHTTP(pw, partial)
+	if pw.Code != http.StatusOK || !strings.Contains(pw.Body.String(), "<th>Merge</th>") || !strings.Contains(pw.Body.String(), ">CLEAN<") {
+		t.Fatalf("ship partial status=%d body=%s", pw.Code, pw.Body.String())
+	}
 }
 
 func ghJSONFields(args []string) string {

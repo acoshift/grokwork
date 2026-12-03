@@ -5,10 +5,31 @@ import (
 	"log"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/acoshift/grokwork/internal/ghpr"
 	"github.com/acoshift/grokwork/internal/sessionstore"
 )
+
+const (
+	// mergeStatusParallel is how many mergeability queries run at once.
+	// Each one waits on GitHub. Running them inline in the PR poll left
+	// every later open PR on "calculating" until that queue drained.
+	mergeStatusParallel = 8
+	// mergeStatusTimeout bounds one PR. The calculation must not share the
+	// session view's 90s budget, and one slow PR must not cancel the rest.
+	mergeStatusTimeout = 60 * time.Second
+)
+
+// mergeStatusJob is one open PR whose mergeability the poll still owes.
+type mergeStatusJob struct {
+	project  string
+	repoDir  string
+	selector string
+	info     ghpr.Info
+	pr       sessionstore.TrackedPR
+}
 
 // CurrentMergeStatus returns the retained merge status for a PR when it was
 // calculated against head and baseTip. The PR detail page is the reader.
@@ -66,6 +87,38 @@ func mergeStatusKey(owner, repo string, number int) string {
 	return strings.ToLower(strings.TrimSpace(owner)) + "/" + strings.ToLower(strings.TrimSpace(repo)) + "#" + strconv.Itoa(number)
 }
 
+// runMergeStatusJobs calculates merge status for each job until jobs is closed.
+// Workers share no session timeout: each PR gets mergeStatusTimeout.
+func (b *Bot) runMergeStatusJobs(ctx context.Context, jobs <-chan mergeStatusJob) {
+	if b == nil {
+		return
+	}
+	var wg sync.WaitGroup
+	for range mergeStatusParallel {
+		wg.Go(func() {
+			for job := range jobs {
+				if ctx.Err() != nil {
+					continue
+				}
+				jctx, cancel := context.WithTimeout(ctx, mergeStatusTimeout)
+				b.refreshTrackedMergeStatus(jctx, job.project, job.repoDir, job.selector, job.info, job.pr)
+				cancel()
+			}
+		})
+	}
+	wg.Wait()
+}
+
+// mergeStatusUnresolved reports a GitHub answer that is still computing.
+// The first mergeable read is often UNKNOWN; a second read usually is not.
+func mergeStatusUnresolved(st ghpr.MergeStatus) bool {
+	pending := func(v string) bool {
+		v = strings.ToUpper(strings.TrimSpace(v))
+		return v == "" || v == "UNKNOWN"
+	}
+	return pending(st.MergeStateStatus) && pending(st.Mergeable)
+}
+
 // refreshTrackedMergeStatus calculates merge status for one open PR and
 // retains it only when the head and base tip are unchanged across the
 // calculation. Inactive projects are skipped. Merged and closed PRs are not
@@ -103,6 +156,17 @@ func (b *Bot) refreshTrackedMergeStatus(ctx context.Context, project, repoDir, s
 	if err != nil {
 		log.Printf("pr-status: merge status pr=%s: %v", selector, err)
 		return
+	}
+	// GitHub starts the mergeability job on the first read and often answers
+	// UNKNOWN. One more read in this attempt is what turns "calculating" into
+	// a status, instead of waiting for the next poll.
+	if mergeStatusUnresolved(calculated) {
+		again, retryErr := ghpr.ViewMergeStatusWith(ctx, run, repoDir, selector)
+		if retryErr != nil {
+			log.Printf("pr-status: merge status retry pr=%s: %v", selector, retryErr)
+		} else {
+			calculated = again
+		}
 	}
 	after, err := ghpr.ViewUpstreamWith(ctx, run, repoDir, selector)
 	if err != nil {

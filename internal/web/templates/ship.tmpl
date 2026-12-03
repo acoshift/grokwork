@@ -100,6 +100,7 @@
           {{if gt .SessionCount 1}}<span class="badge">{{.SessionCount}} sessions</span>{{end}}
           {{if .Imported}}<span class="badge">imported</span>{{end}}
           {{if .ChecksFailing}}<span class="badge status-error">CI failing</span>{{end}}
+          {{if .MergeState}}{{template "shipMergeBadge" .}}{{end}}
           {{if eq .TeamRollup "changes_requested"}}<span class="badge status-warn">changes requested</span>
           {{else if eq .TeamRollup "approved"}}<span class="badge status-done">approved</span>
           {{else if eq .TeamRollup "review_requested"}}<span class="badge live">review requested</span>{{end}}
@@ -118,6 +119,7 @@
         <th>Checks</th>
         <th>Team review</th>
         <th>GH review</th>
+        <th>Merge</th>
         {{if not $.Project}}<th>Project</th>{{end}}
         <th>Owner</th>
         <th>Label</th>
@@ -193,6 +195,7 @@
           <span class="muted">—</span>
           {{end}}
         </td>
+        <td>{{template "shipMergeBadge" .}}</td>
         {{if not $.Project}}<td>{{if .Project}}<a href="/projects/{{.Project}}">{{.Project}}</a>{{else}}<span class="muted">—</span>{{end}}</td>{{end}}
         <td>{{if .OwnerName}}{{.OwnerName}}{{else if .OwnerID}}<span class="mono">{{.OwnerID}}</span>{{else}}<span class="muted">—</span>{{end}}</td>
         <td>
@@ -216,4 +219,19 @@
   </div>
   {{end}}
 </div>
+{{end}}
+
+{{define "shipMergeBadge"}}
+{{if not .MergeState}}<span class="muted">—</span>
+{{else if eq .MergeState "calculating"}}<span class="badge" title="GitHub merge status is still being calculated">calculating</span>
+{{else if eq .MergeState "CLEAN"}}<span class="badge status-done" title="ready to merge">CLEAN</span>
+{{else if eq .MergeState "MERGEABLE"}}<span class="badge status-done" title="ready to merge">MERGEABLE</span>
+{{else if eq .MergeState "UNSTABLE"}}<span class="badge status-warn" title="non-required checks">UNSTABLE</span>
+{{else if eq .MergeState "UNKNOWN"}}<span class="badge status-warn" title="GitHub is still computing merge status">UNKNOWN</span>
+{{else if eq .MergeState "BLOCKED"}}<span class="badge status-error" title="protection or reviews">BLOCKED</span>
+{{else if eq .MergeState "DIRTY"}}<span class="badge status-error" title="resolve conflicts">DIRTY</span>
+{{else if eq .MergeState "CONFLICTING"}}<span class="badge status-error" title="resolve conflicts">CONFLICTING</span>
+{{else if eq .MergeState "BEHIND"}}<span class="badge status-error" title="update branch">BEHIND</span>
+{{else if eq .MergeState "HAS_HOOKS"}}<span class="badge status-error" title="hooks or checks not satisfied">HAS_HOOKS</span>
+{{else}}<span class="badge">{{.MergeState}}</span>{{end}}
 {{end}}

@@ -34,9 +34,14 @@ type ShipPRRow struct {
 	Review   string // GitHub reviewDecision
 	HeadRef  string
 	HeadSHA  string
-	IsDraft  bool
-	GHOwner  string
-	GHRepo   string
+	BaseSHA  string
+	// MergeState is the cached GitHub merge status for this head and base
+	// (CLEAN, DIRTY, BLOCKED, …). "calculating" means an open PR on an active
+	// project has no current cache. Empty means terminal or inactive.
+	MergeState string
+	IsDraft    bool
+	GHOwner    string
+	GHRepo     string
 
 	ChecksFailing      bool
 	ChangesRequested   bool // true if GH CR or team sticky CR (attention sort)
@@ -167,6 +172,9 @@ func (b *Bot) ListShipBoardAmong(projectFilter, stateFilter string, among []stri
 	// One row per PR, not per (session, PR) pair — see mergeShipRows. Done before
 	// counting so "N tracked" counts pull requests, like the rows it describes.
 	all = mergeShipRows(all)
+	for i := range all {
+		b.attachShipMergeStatus(&all[i])
+	}
 
 	// Counts always reflect project-filtered set before state filter (open focus for leads).
 	for _, r := range all {
@@ -247,6 +255,7 @@ func shipRowFrom(threadID string, e sessionstore.Entry, pr sessionstore.TrackedP
 		Review:             strings.TrimSpace(pr.Review),
 		HeadRef:            pr.HeadRef,
 		HeadSHA:            pr.HeadSHA,
+		BaseSHA:            pr.BaseSHA,
 		IsDraft:            pr.IsDraft,
 		GHOwner:            pr.Owner,
 		GHRepo:             pr.Repo,
@@ -265,6 +274,40 @@ func shipRowFrom(threadID string, e sessionstore.Entry, pr sessionstore.TrackedP
 
 func checksLookFailing(checks string) bool {
 	return strings.Contains(checks, "✗")
+}
+
+// attachShipMergeStatus fills MergeState from the in-memory cache when that
+// status was calculated for this row's head and base tip. The ship table does
+// not call gh. An open PR with no current status stays "calculating", matching
+// the PR page. An inactive project neither reads the cache nor implies a
+// calculation is running.
+func (b *Bot) attachShipMergeStatus(row *ShipPRRow) {
+	if row == nil || ghpr.IsTerminal(row.RawState) {
+		return
+	}
+	if b == nil || (b.cfg != nil && b.cfg.ProjectDisabled(row.Project)) {
+		return
+	}
+	head := strings.TrimSpace(row.HeadSHA)
+	base := strings.TrimSpace(row.BaseSHA)
+	if head == "" || base == "" || row.Number <= 0 || row.GHOwner == "" || row.GHRepo == "" {
+		row.MergeState = "calculating"
+		return
+	}
+	st, ok := b.CurrentMergeStatus(row.GHOwner, row.GHRepo, row.Number, head, base)
+	if !ok {
+		row.MergeState = "calculating"
+		return
+	}
+	if s := strings.ToUpper(strings.TrimSpace(st.MergeStateStatus)); s != "" {
+		row.MergeState = s
+		return
+	}
+	if s := strings.ToUpper(strings.TrimSpace(st.Mergeable)); s != "" {
+		row.MergeState = s
+		return
+	}
+	row.MergeState = "calculating"
 }
 
 // mergeShipRows collapses rows describing the same pull request.
@@ -359,6 +402,14 @@ func mergeShipGroup(group []ShipPRRow) ShipPRRow {
 		// unit that has not been polled since the field existed.
 		if row.CreatedAt.IsZero() && !r.CreatedAt.IsZero() {
 			row.CreatedAt = r.CreatedAt
+		}
+		// Base tip is learned the same quiet way. Fill only a blank one, and
+		// only when the head matches, so a newer tip is kept and a moved head
+		// cannot inherit the other unit's base.
+		if strings.TrimSpace(row.BaseSHA) == "" && strings.TrimSpace(r.BaseSHA) != "" &&
+			strings.TrimSpace(row.HeadSHA) != "" &&
+			strings.EqualFold(strings.TrimSpace(row.HeadSHA), strings.TrimSpace(r.HeadSHA)) {
+			row.BaseSHA = strings.TrimSpace(r.BaseSHA)
 		}
 		if r.FromCase && !row.FromCase {
 			row.FromCase, row.CasePhase, row.CaseTitle = true, r.CasePhase, r.CaseTitle

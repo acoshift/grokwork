@@ -76,8 +76,8 @@ func (b *Bot) runPRStatusPollCycle(reason string) {
 		b.notePRImport(start)
 	}
 	stats := b.pollPRStatuses(b.Discord())
-	log.Printf("bg: pr-status poll done reason=%s imported=%d sessions=%d with_pr=%d open=%d busy=%d updated=%d elapsed=%s",
-		reason, imported, stats.Sessions, stats.WithPR, stats.Open, stats.Busy, stats.Updated,
+	log.Printf("bg: pr-status poll done reason=%s imported=%d sessions=%d with_pr=%d open=%d busy=%d updated=%d merge_status=%d elapsed=%s",
+		reason, imported, stats.Sessions, stats.WithPR, stats.Open, stats.Busy, stats.Updated, stats.Merge,
 		time.Since(start).Round(time.Millisecond))
 }
 
@@ -109,6 +109,7 @@ type prPollStats struct {
 	Open     int
 	Busy     int
 	Updated  int
+	Merge    int // open PRs queued for a mergeability calculation this cycle
 }
 
 // pollPRStatuses refreshes session PR state (and Discord cards when s != nil).
@@ -122,6 +123,39 @@ func (b *Bot) pollPRStatuses(s *discordgo.Session) prPollStats {
 	bg := b.bgContext()
 	list := b.sessions.List()
 	stats.Sessions = len(list)
+	// Mergeability is the slow GitHub call. Queue it and run the batch beside
+	// the rest of this poll instead of inside each session's 90s view budget.
+	var (
+		mergeJobs chan mergeStatusJob
+		mergeDone chan struct{}
+		mergeSeen = map[string]struct{}{}
+	)
+	defer func() {
+		if mergeJobs != nil {
+			close(mergeJobs)
+			<-mergeDone
+		}
+	}()
+	enqueueMerge := func(job mergeStatusJob) {
+		key := mergeJobKey(job.info, job.pr)
+		if key == "" {
+			return
+		}
+		if _, ok := mergeSeen[key]; ok {
+			return
+		}
+		mergeSeen[key] = struct{}{}
+		if mergeJobs == nil {
+			mergeJobs = make(chan mergeStatusJob, mergeStatusParallel)
+			mergeDone = make(chan struct{})
+			go func() {
+				b.runMergeStatusJobs(bg, mergeJobs)
+				close(mergeDone)
+			}()
+		}
+		stats.Merge++
+		mergeJobs <- job
+	}
 	for _, listed := range list {
 		if bg.Err() != nil {
 			log.Printf("pr-status: poll aborted (stopping) after %d with_pr=%d updated=%d",
@@ -178,6 +212,7 @@ func (b *Bot) pollPRStatuses(s *discordgo.Session) prPollStats {
 		repoDir := b.prViewCwd(e)
 
 		ctx, cancel := context.WithTimeout(bg, 90*time.Second)
+		var merges []mergeStatusJob
 		for _, pr := range e.PRs {
 			if ghpr.IsTerminal(pr.State) {
 				continue // keep terminal cards as-is until all done
@@ -198,11 +233,19 @@ func (b *Bot) pollPRStatuses(s *discordgo.Session) prPollStats {
 			}
 			if !ghpr.IsTerminal(info.State) {
 				b.maybeHandleCIFailure(s, threadID, info)
-				b.refreshTrackedMergeStatus(ctx, e.Project, repoDir, sel, info, pr)
+				merges = append(merges, mergeStatusJob{
+					project: e.Project, repoDir: repoDir, selector: sel, info: info, pr: pr,
+				})
 			}
 			stats.Updated++
 		}
 		cancel()
+		// The 90s budget covers gh pr view only. A full merge queue must wait
+		// here, after that context is cancelled, so the wait cannot expire the
+		// next session's view.
+		for _, job := range merges {
+			enqueueMerge(job)
+		}
 
 		// Re-check after updates: all may now be terminal.
 		if e2, ok := b.sessions.Get(threadID); ok {
@@ -513,11 +556,14 @@ func (b *Bot) applyPRInfo(s *discordgo.Session, threadID string, info ghpr.Info)
 			pr.CreatedAt = existing.CreatedAt
 		}
 		if prPollUnchanged(existing, pr) {
-			if existing.CreatedAt.Equal(pr.CreatedAt) {
+			baseSame := strings.EqualFold(strings.TrimSpace(existing.BaseSHA), strings.TrimSpace(pr.BaseSHA))
+			if existing.CreatedAt.Equal(pr.CreatedAt) && baseSame {
 				return nil
 			}
-			// Created time is not on the card. Learning it must not repost
-			// the status message or re-run labels and the timeline.
+			// Created time and the base tip are not on the card. Learning
+			// either must not repost the status message or re-run labels
+			// and the timeline. The ship table matches merge status against
+			// the base tip, so a move still has to be stored.
 			_, _, pErr := b.sessions.Patch(threadID, func(ent *sessionstore.Entry) {
 				ent.NormalizePRs()
 				ent.UpsertPR(pr)
@@ -685,6 +731,7 @@ func trackedFromInfo(info ghpr.Info) sessionstore.TrackedPR {
 		Review:    info.ReviewDecision,
 		HeadSHA:   info.HeadSHA,
 		HeadRef:   info.HeadRef,
+		BaseSHA:   info.BaseSHA,
 		IsDraft:   info.IsDraft,
 		Owner:     info.Owner,
 		Repo:      info.Repo,
@@ -888,6 +935,25 @@ func unitIDFromSession(e sessionstore.Entry) string {
 	return ""
 }
 
+// mergeJobKey is the merge-status cache key for a poll snapshot. Empty means
+// the PR cannot be calculated (no owner, repo, or number).
+func mergeJobKey(info ghpr.Info, pr sessionstore.TrackedPR) string {
+	owner, repo, number := info.Owner, info.Repo, info.Number
+	if owner == "" {
+		owner = pr.Owner
+	}
+	if repo == "" {
+		repo = pr.Repo
+	}
+	if number <= 0 {
+		number = pr.Number
+	}
+	if number <= 0 || strings.TrimSpace(owner) == "" || strings.TrimSpace(repo) == "" {
+		return ""
+	}
+	return mergeStatusKey(owner, repo, number)
+}
+
 // prViewSelector prefers a full GitHub URL so gh works outside a git worktree.
 func prViewSelector(pr sessionstore.TrackedPR) string {
 	pr.FillOwnerRepoFromURL()
@@ -922,6 +988,7 @@ func entryPRInfos(e sessionstore.Entry) []ghpr.Info {
 			ReviewDecision: p.Review,
 			HeadSHA:        p.HeadSHA,
 			HeadRef:        p.HeadRef,
+			BaseSHA:        p.BaseSHA,
 			Checks:         p.Checks,
 			Owner:          p.Owner,
 			Repo:           p.Repo,

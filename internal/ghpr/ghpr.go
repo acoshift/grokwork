@@ -23,9 +23,12 @@ type Info struct {
 	ReviewDecision string
 	HeadSHA        string
 	HeadRef        string
-	Checks         string // human rollup, e.g. "✓ 3 · ✗ 1 · … 2"
-	Owner          string
-	Repo           string
+	// BaseSHA is the base branch tip (baseRefOid). It is not a mergeability
+	// result — requesting it does not make GitHub calculate one.
+	BaseSHA string
+	Checks  string // human rollup, e.g. "✓ 3 · ✗ 1 · … 2"
+	Owner   string
+	Repo    string
 	// CreatedAt is when GitHub opened the pull request. Zero when the
 	// snapshot did not ask for it. PR numbers are only ordered inside one
 	// repo, so the ship board sorts on this instead.
@@ -225,6 +228,11 @@ func truncateRunes(s string, n int) string {
 	return string(r[:n-1]) + "…"
 }
 
+// prStatusFields is the poll snapshot. baseRefOid is the base tip the ship
+// table matches against a cached merge status. mergeable and mergeStateStatus
+// stay off this query: GitHub calculates those lazily.
+const prStatusFields = "number,url,title,state,isDraft,reviewDecision,headRefOid,headRefName,baseRefOid,createdAt"
+
 // View loads PR fields by number, URL, or branch (gh pr view selector).
 func View(ctx context.Context, repoDir, selector string) (Info, error) {
 	return ViewWith(ctx, defaultRunner, repoDir, selector)
@@ -239,8 +247,7 @@ func ViewWith(ctx context.Context, run Runner, repoDir, selector string) (Info, 
 	if selector == "" {
 		return Info{}, fmt.Errorf("empty PR selector")
 	}
-	raw, err := run(ctx, repoDir, "gh", "pr", "view", selector,
-		"--json", "number,url,title,state,isDraft,reviewDecision,headRefOid,headRefName,createdAt")
+	raw, err := run(ctx, repoDir, "gh", "pr", "view", selector, "--json", prStatusFields)
 	if err != nil {
 		return Info{}, err
 	}
@@ -276,7 +283,7 @@ func ViewByHeadWith(ctx context.Context, run Runner, repoDir, branch string) (In
 	raw, err := run(ctx, repoDir, "gh", "pr", "list",
 		"--head", branch,
 		"--state", "all",
-		"--json", "number,url,title,state,isDraft,reviewDecision,headRefOid,headRefName,createdAt",
+		"--json", prStatusFields,
 		"--limit", "5",
 	)
 	if err != nil {
@@ -617,6 +624,7 @@ type viewJSON struct {
 	ReviewDecision string `json:"reviewDecision"`
 	HeadRefOid     string `json:"headRefOid"`
 	HeadRefName    string `json:"headRefName"`
+	BaseRefOid     string `json:"baseRefOid"`
 	CreatedAt      string `json:"createdAt"`
 }
 
@@ -630,6 +638,7 @@ func (v viewJSON) toInfo() Info {
 		ReviewDecision: v.ReviewDecision,
 		HeadSHA:        v.HeadRefOid,
 		HeadRef:        v.HeadRefName,
+		BaseSHA:        v.BaseRefOid,
 		CreatedAt:      parseGHTime(v.CreatedAt),
 	}
 	fillOwnerRepo(&info)

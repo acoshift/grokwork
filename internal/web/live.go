@@ -212,9 +212,9 @@ func (s *Server) fpShip() string {
 		if !r.CreatedAt.IsZero() {
 			created = r.CreatedAt.UTC().Format(time.RFC3339)
 		}
-		fmt.Fprintf(&b, "%s|%d|%s|%s|%s|%s|%v|%v|%d|%s|%s\n",
+		fmt.Fprintf(&b, "%s|%d|%s|%s|%s|%s|%v|%v|%d|%s|%s|%s\n",
 			r.ThreadID, r.Number, r.State, r.Checks, r.Review, r.Label,
-			r.Running, r.ChecksFailing, r.Queue, r.UpdatedAt, created)
+			r.Running, r.ChecksFailing, r.Queue, r.UpdatedAt, created, r.MergeState)
 	}
 	return hashFingerprint(b.String())
 }

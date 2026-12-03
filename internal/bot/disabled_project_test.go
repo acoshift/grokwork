@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/acoshift/grokwork/internal/config"
@@ -88,10 +89,15 @@ func TestPRSyncSkipsDisabledProject(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	var calls []string
+	var (
+		mu    sync.Mutex
+		calls []string
+	)
 	b.SetGHRunner(func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
 		joined := strings.Join(args, " ")
+		mu.Lock()
 		calls = append(calls, joined)
+		mu.Unlock()
 		if strings.Contains(joined, "acme/quiet") || strings.Contains(joined, "quiet/pull") {
 			t.Errorf("gh touched the disabled project: %s", joined)
 		}

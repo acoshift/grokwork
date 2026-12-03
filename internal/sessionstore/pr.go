@@ -47,6 +47,10 @@ type TrackedPR struct {
 	Review  string `json:"review,omitempty"`
 	HeadSHA string `json:"headSha,omitempty"`
 	HeadRef string `json:"headRef,omitempty"`
+	// BaseSHA is the base branch tip last seen by the poller. The ship table
+	// matches the in-memory merge cache against it. A refresh that did not
+	// ask for it must not wipe a tip already stored.
+	BaseSHA string `json:"baseSha,omitempty"`
 	IsDraft bool   `json:"isDraft,omitempty"`
 	Owner   string `json:"owner,omitempty"`
 	Repo    string `json:"repo,omitempty"`
@@ -183,6 +187,11 @@ func (e *Entry) UpsertPR(pr TrackedPR) {
 			// for it must not wipe the stamp the poller already stored.
 			if pr.CreatedAt.IsZero() {
 				pr.CreatedAt = prev.CreatedAt
+			}
+			if strings.TrimSpace(pr.BaseSHA) == "" {
+				pr.BaseSHA = prev.BaseSHA
+			} else {
+				pr.BaseSHA = strings.TrimSpace(pr.BaseSHA)
 			}
 			// Preserve auto-fix count unless the caller increased it.
 			if pr.CIAutoFixCount < prev.CIAutoFixCount {
