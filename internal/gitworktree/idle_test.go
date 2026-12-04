@@ -60,9 +60,3 @@ func TestDirModTime(t *testing.T) {
 		t.Fatalf("mod time too old: %v", mt)
 	}
 }
-
-func TestDefaultIdleTTL(t *testing.T) {
-	if DefaultIdleTTL != 30*24*time.Hour {
-		t.Fatalf("DefaultIdleTTL=%v", DefaultIdleTTL)
-	}
-}

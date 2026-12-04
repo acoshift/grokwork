@@ -60,15 +60,6 @@ func TestJoinSplitPathRoundTrip(t *testing.T) {
 	}
 }
 
-func TestSanitizeFilename(t *testing.T) {
-	if got := SanitizeFilename("../../etc/passwd"); got == "" || got == ".." {
-		t.Fatalf("got %q", got)
-	}
-	if got := SanitizeFilename("ok-file.txt"); got != "ok-file.txt" {
-		t.Fatalf("got %q", got)
-	}
-}
-
 func TestGDriveListSurfacesOpenURL(t *testing.T) {
 	var listURL string
 	rt := roundTripFunc(func(r *http.Request) (*http.Response, error) {

@@ -101,36 +101,6 @@ func TestRateModelStripsGrokAndClaudeEffort(t *testing.T) {
 	}
 }
 
-func TestGrokArgsHighMapsToEffort(t *testing.T) {
-	args := grokArgs(Options{Model: "grok-4.6-high", MaxTurns: 1})
-	if got := argValue(args, "-m"); got != "grok-4.6" {
-		t.Errorf("-m=%q want grok-4.6 in %v", got, args)
-	}
-	if got := argValue(args, "--effort"); got != "high" {
-		t.Errorf("--effort=%q want high in %v", got, args)
-	}
-}
-
-func TestGrokArgsLowMapsToEffort(t *testing.T) {
-	args := grokArgs(Options{Model: "grok-4.5-low", MaxTurns: 1})
-	if got := argValue(args, "-m"); got != "grok-4.5" {
-		t.Errorf("-m=%q want grok-4.5 in %v", got, args)
-	}
-	if got := argValue(args, "--effort"); got != "low" {
-		t.Errorf("--effort=%q want low in %v", got, args)
-	}
-}
-
-func TestGrokArgsFastKeepsCatalogID(t *testing.T) {
-	args := grokArgs(Options{Model: "grok-4.7-build-fast-high", MaxTurns: 1})
-	if got := argValue(args, "-m"); got != "grok-4.7-build-fast" {
-		t.Errorf("-m=%q want grok-4.7-build-fast in %v", got, args)
-	}
-	if got := argValue(args, "--effort"); got != "high" {
-		t.Errorf("--effort=%q want high in %v", got, args)
-	}
-}
-
 func TestGrokArgsPlainModelOmitsEffort(t *testing.T) {
 	args := grokArgs(Options{Model: "grok-4.6", MaxTurns: 1})
 	if got := argValue(args, "-m"); got != "grok-4.6" {

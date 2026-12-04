@@ -549,16 +549,6 @@ func TestActionsSettingsAddRemoveRoundTrip(t *testing.T) {
 	assertAuditAction(t, srv, "config.remove_project_actions_rule", true)
 }
 
-func TestActionsPageAuthOffStillRendersChrome(t *testing.T) {
-	// Matches TestPagesRender: no gh, no catalog — still shows page chrome.
-	srv, _, _ := testServer(t)
-	body := getBody(t, srv.Handler(), "/projects/proj/actions")
-	if !strings.Contains(body, `id="page-actions"`) {
-		t.Fatal("page chrome missing")
-	}
-	assertNavActive(t, body, "Actions")
-}
-
 func TestRunBucketBadgeColors(t *testing.T) {
 	// pending (in_progress) and pass (success) must not share a badge class.
 	cases := map[string]string{

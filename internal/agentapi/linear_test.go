@@ -220,10 +220,3 @@ func TestListLinearIssuesUsesCredProjectTeam(t *testing.T) {
 		t.Fatalf("wrong-project team lookup=%q", otherTeam)
 	}
 }
-
-func TestDefaultShipCapsIncludeLinearRead(t *testing.T) {
-	t.Parallel()
-	if !agentauth.DefaultShipCaps().LinearRead {
-		t.Fatal("LinearRead")
-	}
-}

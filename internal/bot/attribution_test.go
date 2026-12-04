@@ -186,17 +186,6 @@ func TestOnBehalfOfCommentBodyEmpty(t *testing.T) {
 	}
 }
 
-func TestAttributionFooterBackwardCompat(t *testing.T) {
-	// Old call site still produces display-name attribution (no Discord id / thread URL).
-	p := attributionFooter("bob", "42", "https://discord.com/x")
-	if !strings.Contains(p, "Prompter: bob") {
-		t.Fatalf("%s", p)
-	}
-	if strings.Contains(p, "42") || strings.Contains(p, "https://discord.com/x") {
-		t.Fatalf("must not include Discord id or thread URL:\n%s", p)
-	}
-}
-
 func TestAttributionInShipPrefixLinked(t *testing.T) {
 	in := AttributionInput{
 		PrompterName:    "bob",

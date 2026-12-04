@@ -550,15 +550,6 @@ type AttributionInput struct {
 	ThreadURL  string
 }
 
-// attributionFooter is a thin wrapper for tests / call sites that only have Discord fields.
-func attributionFooter(prompter, prompterID, threadURL string) string {
-	return BuildAttributionBlock(AttributionInput{
-		PrompterName: prompter,
-		PrompterID:   prompterID,
-		ThreadURL:    threadURL,
-	})
-}
-
 // BuildAttributionBlock is the ship contract block: PR/commit footer + trailers.
 // Host remains the pusher; this only instructs the model what text to include.
 // Human-visible attribution uses display name + optional GitHub @login only —

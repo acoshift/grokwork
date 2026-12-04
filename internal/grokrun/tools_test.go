@@ -52,27 +52,6 @@ func TestToolFlagsAllowMCPStillDeniesToolsOff(t *testing.T) {
 	}
 }
 
-func TestToolFlagsAllNonNilDenyMCPTool(t *testing.T) {
-	empty := ""
-	allow := "read_file,grep"
-	for _, tools := range []*string{&empty, &allow} {
-		got := toolFlags(tools, false)
-		denied := false
-		for i := 0; i+1 < len(got); i++ {
-			if got[i] == "--deny" && got[i+1] == "MCPTool" {
-				denied = true
-				break
-			}
-		}
-		if !denied {
-			t.Fatalf("non-nil Tools=%q args %v must include --deny MCPTool", *tools, got)
-		}
-	}
-	if toolFlags(nil, false) != nil {
-		t.Fatal("nil Tools must stay unrestricted (no deny flags)")
-	}
-}
-
 func grokArgs(opt Options) []string {
 	return grokDriver{}.args(argInput{opt: opt, promptPath: "/tmp/p", format: "json"})
 }

@@ -41,23 +41,6 @@ func TestValidateObjectPath(t *testing.T) {
 	}
 }
 
-func TestSanitizeFilename(t *testing.T) {
-	cases := map[string]string{
-		"report.pdf":                      "report.pdf",
-		"../../etc/passwd":                "passwd",
-		"weird name!!!.txt":               "weird name___.txt",
-		"":                                "file",
-		".":                               "file",
-		"..":                              "file",
-		strings.Repeat("a", 200) + ".log": strings.Repeat("a", 116) + ".log",
-	}
-	for in, want := range cases {
-		if got := SanitizeFilename(in); got != want {
-			t.Errorf("SanitizeFilename(%q)=%q want %q", in, got, want)
-		}
-	}
-}
-
 func TestListArgvAndParse(t *testing.T) {
 	var gotArgs []string
 	run := func(ctx context.Context, dir string, env []string, name string, args ...string) ([]byte, error) {

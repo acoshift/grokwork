@@ -274,16 +274,6 @@ func TestInvestigatePromptNoPR(t *testing.T) {
 	}
 }
 
-func TestAttributionFooter(t *testing.T) {
-	s := attributionFooter("alice", "99", "https://discord/x")
-	if !strings.Contains(s, "alice") {
-		t.Fatalf("footer=%s", s)
-	}
-	if strings.Contains(s, "99") || strings.Contains(s, "https://discord/x") {
-		t.Fatalf("must not include Discord id or thread URL: footer=%s", s)
-	}
-}
-
 func TestIntentPreview(t *testing.T) {
 	long := strings.Repeat("a", 100)
 	got := intentPreview(long, 80)

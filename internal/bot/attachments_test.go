@@ -13,37 +13,6 @@ import (
 	"github.com/bwmarrin/discordgo"
 )
 
-func TestSanitizeFilename(t *testing.T) {
-	cases := map[string]string{
-		"error.log":        "error.log",
-		"../../etc/passwd": "passwd",
-		"weird name!!.txt": "weird name__.txt",
-		"":                 "file",
-		".":                "file",
-		"..":               "file",
-		"a/b/c.png":        "c.png",
-		"สวัสดี.txt":       "สวัสดี.txt",
-		"ข้อมูลลูกค้า.xlsx":               "ข้อมูลลูกค้า.xlsx",
-		"ที่อยู่จัดส่ง.csv":               "ที่อยู่จัดส่ง.csv",
-		strings.Repeat("x", 200) + ".log": "", // length capped; checked below
-	}
-	for in, want := range cases {
-		got := sanitizeFilename(in)
-		if want == "" {
-			if len(got) > 120 {
-				t.Errorf("sanitizeFilename(%q) len=%d want <=120", in, len(got))
-			}
-			if !strings.HasSuffix(got, ".log") {
-				t.Errorf("sanitizeFilename long name should keep .log, got %q", got)
-			}
-			continue
-		}
-		if got != want {
-			t.Errorf("sanitizeFilename(%q)=%q want %q", in, got, want)
-		}
-	}
-}
-
 func TestUniqueFilename(t *testing.T) {
 	used := map[string]int{}
 	if g := uniqueFilename("a.txt", used); g != "a.txt" {

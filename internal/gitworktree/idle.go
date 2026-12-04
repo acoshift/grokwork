@@ -7,10 +7,6 @@ import (
 	"time"
 )
 
-// DefaultIdleTTL matches config.DefaultWorktreeIdleTTLDays (30 days).
-// Runtime TTL comes from config.worktreeIdleTTLDays; this constant is for tests/docs.
-const DefaultIdleTTL = 30 * 24 * time.Hour
-
 // OnDisk is a worktree directory found under worktreesRoot/<project>/<threadID>.
 // Project and ThreadID are the on-disk path segments (already sanitized).
 type OnDisk struct {
