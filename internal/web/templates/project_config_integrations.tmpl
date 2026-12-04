@@ -548,6 +548,15 @@
       Read the Grok Origin mirror first and skip GitHub when that succeeds. The GitHub repo must already be mirrored there.
       A mirror that is behind GitHub is what the commits list, new worktrees, and deploys will show.
     </p>
+    <div style="margin-top:0.75rem">
+      <label for="project-grok-origin-repo">Grok Origin repo</label>
+      <input id="project-grok-origin-repo" type="text" name="grokOriginRepo" maxlength="200"
+        value="{{.ProjectItem.GrokOriginRepo}}" placeholder="user/repo" autocomplete="off" style="max-width:20rem">
+    </div>
+    <p class="sub" style="margin:0.35rem 0 0">
+      Optional <span class="mono">owner/repo</span> on Grok Origin. Leave blank to use the GitHub remote’s owner and repo.
+      SSH or HTTPS still follows that remote. Pushes still go to GitHub.
+    </p>
     <div class="form-actions"><button type="submit">Save</button></div>
   </form>
 </div>

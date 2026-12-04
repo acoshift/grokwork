@@ -235,8 +235,7 @@ func ambiguousObjectName(err error) bool {
 // fetchBeforeCreate runs a short-throttle fetch and returns the start ref for
 // worktree add -b. Fetch errors are logged; start ref still resolves from what
 // is already on disk.
-func fetchBeforeCreate(ctx context.Context, repo, preferred string, preferGrokOrigin bool) string {
-	opts := FetchOpts{PreferGrokOrigin: preferGrokOrigin}
+func fetchBeforeCreate(ctx context.Context, repo, preferred string, opts FetchOpts) string {
 	if _, err := MaybeFetchOpts(ctx, repo, CreateFetchThrottle, opts); err != nil {
 		log.Printf("gitworktree: fetch before create repo=%s: %v", repo, err)
 	}

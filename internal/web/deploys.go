@@ -109,7 +109,8 @@ func (s *Server) deploysPage(ctx *hime.Context) error {
 	// disabled idle fetch keeps that choice. The board reads origin/<primary>,
 	// so a fetch is enough — no pull, and the local branch is never consulted.
 	if mins := s.cfg.ProjectRepoFetchIntervalMinutes(project); mins > 0 {
-		opts := gitworktree.FetchOpts{PreferGrokOrigin: s.cfg.ProjectPreferGrokOrigin(project)}
+		g := s.cfg.ProjectGrokOriginSettings(project)
+		opts := gitworktree.FetchOpts{PreferGrokOrigin: g.Prefer, GrokOriginRepo: g.Repo}
 		if _, err := gitworktree.MaybeFetchOpts(ctx.Context(), repoPath, time.Duration(mins)*time.Minute, opts); err != nil {
 			log.Printf("warn: deploys page fetch %s: %v", project, err)
 		}

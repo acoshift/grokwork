@@ -44,6 +44,27 @@ func TestGrokOriginURL(t *testing.T) {
 	}
 }
 
+func TestGrokOriginURLFor(t *testing.T) {
+	t.Parallel()
+	cases := []struct{ remote, override, want string }{
+		{"git@github.com:org/app.git", "user/app", "git@origin.cursor.com:user/app.git"},
+		{"https://github.com/org/app.git", "user/app.git", "https://origin.cursor.com/user/app.git"},
+		{"ssh://git@github.com/org/app.git", " User/App/ ", "ssh://git@origin.cursor.com/User/App.git"},
+		{"git@github.com:org/app.git", "", "git@origin.cursor.com:org/app.git"},
+	}
+	for _, tc := range cases {
+		got, ok := GrokOriginURLFor(tc.remote, tc.override)
+		if !ok || got != tc.want {
+			t.Errorf("GrokOriginURLFor(%q, %q) = %q, %v; want %q", tc.remote, tc.override, got, ok, tc.want)
+		}
+	}
+	for _, bad := range []string{"noslash", "user/repo/extra", "https://origin.cursor.com/user/app", "user:token/app"} {
+		if _, ok := GrokOriginURLFor("git@github.com:org/app.git", bad); ok {
+			t.Errorf("override %q was accepted", bad)
+		}
+	}
+}
+
 func TestGitHubRateLimited(t *testing.T) {
 	t.Parallel()
 	hits := []string{
@@ -183,6 +204,27 @@ func TestRefreshTrackingRefs(t *testing.T) {
 		want := "fetch --prune --unshallow -- https://origin.cursor.com/acme/app.git +refs/heads/*:refs/remotes/origin/*"
 		if calls[1] != want {
 			t.Fatalf("prefer %q", calls[1])
+		}
+	})
+
+	t.Run("override replaces owner and repo", func(t *testing.T) {
+		var calls []string
+		run := scriptedGit(t, &calls, func(args []string) (string, error) {
+			if args[0] == "remote" {
+				return "git@github.com:org/app.git", nil
+			}
+			return "", nil
+		})
+		err := RefreshTrackingRefs(t.Context(), "/repo", FetchOpts{
+			PreferGrokOrigin: true,
+			GrokOriginRepo:   "user/app",
+		}, []string{"fetch", "origin", "--prune"}, run)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := "fetch --prune -- git@origin.cursor.com:user/app.git +refs/heads/*:refs/remotes/origin/*"
+		if len(calls) != 2 || calls[1] != want {
+			t.Fatalf("calls %v", calls)
 		}
 	})
 

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/acoshift/grokwork/internal/config"
+	"github.com/acoshift/grokwork/internal/gitworktree"
 )
 
 func TestScheduleRepoFetchDoesNotBlock(t *testing.T) {
@@ -18,7 +19,7 @@ func TestScheduleRepoFetchDoesNotBlock(t *testing.T) {
 	started := make(chan struct{})
 	release := make(chan struct{})
 	var got string
-	runRepoFetch = func(ctx context.Context, repo string, _ bool) (bool, error) {
+	runRepoFetch = func(ctx context.Context, repo string, _ gitworktree.FetchOpts) (bool, error) {
 		got = repo
 		close(started)
 		select {
@@ -56,7 +57,7 @@ func TestScheduleRepoFetchDoesNotBlock(t *testing.T) {
 
 	entered := make(chan struct{})
 	finished := make(chan error, 1)
-	runRepoFetch = func(ctx context.Context, repo string, _ bool) (bool, error) {
+	runRepoFetch = func(ctx context.Context, repo string, _ gitworktree.FetchOpts) (bool, error) {
 		close(entered)
 		<-ctx.Done()
 		finished <- ctx.Err()
@@ -85,7 +86,7 @@ func TestScheduleRepoFetchRetries(t *testing.T) {
 
 	done := make(chan struct{})
 	var n atomic.Int32
-	runRepoFetch = func(ctx context.Context, repo string, _ bool) (bool, error) {
+	runRepoFetch = func(ctx context.Context, repo string, _ gitworktree.FetchOpts) (bool, error) {
 		if n.Add(1) < int32(postMergeFetchAttempts) {
 			return false, errors.New("unable to create lock")
 		}
@@ -112,7 +113,7 @@ func TestScheduleRepoFetchNilAndEmpty(t *testing.T) {
 	orig := runRepoFetch
 	t.Cleanup(func() { runRepoFetch = orig })
 	called := make(chan struct{}, 1)
-	runRepoFetch = func(ctx context.Context, repo string, _ bool) (bool, error) {
+	runRepoFetch = func(ctx context.Context, repo string, _ gitworktree.FetchOpts) (bool, error) {
 		called <- struct{}{}
 		return false, nil
 	}
@@ -134,24 +135,24 @@ func TestScheduleRepoFetchPreferFollowsProject(t *testing.T) {
 	child := filepath.Join(parent, "api")
 	cfg := &config.Config{
 		Projects: config.ProjectsMap{
-			"proj": {Path: parent, PreferGrokOrigin: true},
+			"proj": {Path: parent, PreferGrokOrigin: true, GrokOriginRepo: "user/app"},
 		},
 	}
-	done := make(chan bool, 1)
-	runRepoFetch = func(ctx context.Context, repo string, prefer bool) (bool, error) {
+	done := make(chan gitworktree.FetchOpts, 1)
+	runRepoFetch = func(ctx context.Context, repo string, opts gitworktree.FetchOpts) (bool, error) {
 		if repo != child {
 			t.Errorf("repo=%s want %s", repo, child)
 		}
-		done <- prefer
+		done <- opts
 		return true, nil
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	(&Bot{bgCtx: ctx, cfg: cfg}).ScheduleRepoFetch("proj", child, "project=proj acme/api")
 	select {
-	case prefer := <-done:
-		if !prefer {
-			t.Fatal("catalog subdirectory ignored the project's prefer flag")
+	case opts := <-done:
+		if !opts.PreferGrokOrigin || opts.GrokOriginRepo != "user/app" {
+			t.Fatalf("catalog subdirectory ignored project settings: %+v", opts)
 		}
 	case <-time.After(time.Second):
 		t.Fatal("fetch did not start")

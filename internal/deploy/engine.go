@@ -194,7 +194,9 @@ func (e *Engine) Trigger(ctx context.Context, req TriggerRequest) (Run, error) {
 		// either way. Redeploys skip this entirely — their SHA is pinned.
 		fetchOpts := gitworktree.FetchOpts{}
 		if e.cfg != nil {
-			fetchOpts.PreferGrokOrigin = e.cfg.ProjectPreferGrokOrigin(req.Project)
+			g := e.cfg.ProjectGrokOriginSettings(req.Project)
+			fetchOpts.PreferGrokOrigin = g.Prefer
+			fetchOpts.GrokOriginRepo = g.Repo
 		}
 		if err := gitworktree.FetchOriginOpts(ctx, req.RepoPath, fetchOpts); err != nil {
 			log.Printf("warn: deploy fetch %s: %v", req.Project, err)

@@ -54,7 +54,9 @@ func (b *Bot) handleSync(s *discordgo.Session, m *discordgo.MessageCreate, parse
 
 	fetchOpts := gitworktree.FetchOpts{}
 	if b.cfg != nil {
-		fetchOpts.PreferGrokOrigin = b.cfg.ProjectPreferGrokOrigin(e.Project)
+		g := b.cfg.ProjectGrokOriginSettings(e.Project)
+		fetchOpts.PreferGrokOrigin = g.Prefer
+		fetchOpts.GrokOriginRepo = g.Repo
 	}
 	if err := gitworktree.FetchOriginOpts(ctx, cwd, fetchOpts); err != nil {
 		// fetch may fail offline; still try local origin/* if present

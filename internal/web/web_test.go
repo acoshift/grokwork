@@ -2875,7 +2875,7 @@ func TestProjectConfigPage(t *testing.T) {
 	}
 
 	// Repo fetch interval and Grok Origin preference save together.
-	form = url.Values{"name": {"proj"}, "repoFetchIntervalMinutes": {"15"}, "preferGrokOrigin": {"1"}}
+	form = url.Values{"name": {"proj"}, "repoFetchIntervalMinutes": {"15"}, "preferGrokOrigin": {"1"}, "grokOriginRepo": {"cursoruser/app.git"}}
 	req = httptest.NewRequest(http.MethodPost, "/config/projects/fetch", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	w = httptest.NewRecorder()
@@ -2888,6 +2888,9 @@ func TestProjectConfigPage(t *testing.T) {
 	}
 	if !cfg.ProjectPreferGrokOrigin("proj") {
 		t.Fatal("prefer Grok Origin was not saved")
+	}
+	if cfg.ProjectGrokOriginSettings("proj").Repo != "cursoruser/app" {
+		t.Fatalf("grok origin repo %q", cfg.ProjectGrokOriginSettings("proj").Repo)
 	}
 
 	// Team policy (safe team) posts alone from the Access tab.
@@ -3015,6 +3018,8 @@ func TestProjectConfigPage(t *testing.T) {
 			`name="repoFetchIntervalMinutes"`,
 			`value="15"`,
 			`id="project-prefer-grok-origin" type="checkbox" name="preferGrokOrigin" value="1" checked`,
+			`id="project-grok-origin-repo" type="text" name="grokOriginRepo" maxlength="200"`,
+			`value="cursoruser/app"`,
 		}},
 		{"/config/projects/proj/danger", []string{
 			`id="page-project-config-danger"`,

@@ -9,10 +9,10 @@ import (
 	"github.com/acoshift/grokwork/internal/gitworktree"
 )
 
-// runRepoFetch is FetchNow plus whether this checkout prefers Grok Origin.
+// runRepoFetch is FetchNow with this checkout's Grok Origin settings.
 // Tests replace it to observe the background call without a remote.
-var runRepoFetch = func(ctx context.Context, repo string, prefer bool) (bool, error) {
-	return gitworktree.FetchNowOpts(ctx, repo, gitworktree.FetchOpts{PreferGrokOrigin: prefer})
+var runRepoFetch = func(ctx context.Context, repo string, opts gitworktree.FetchOpts) (bool, error) {
+	return gitworktree.FetchNowOpts(ctx, repo, opts)
 }
 
 // How often the idle-fetch loop wakes to re-check per-project intervals.
@@ -89,7 +89,7 @@ func (b *Bot) runIdleRepoFetchCycle(reason string) {
 			continue
 		}
 		ctx, cancel := context.WithTimeout(bg, idleRepoFetchTimeout)
-		opts := gitworktree.FetchOpts{PreferGrokOrigin: t.PreferGrokOrigin}
+		opts := gitworktree.FetchOpts{PreferGrokOrigin: t.PreferGrokOrigin, GrokOriginRepo: t.GrokOriginRepo}
 		ran, err := gitworktree.MaybeFetchOpts(ctx, t.Path, t.Interval, opts)
 		cancel()
 		if err != nil {
@@ -146,15 +146,16 @@ func (b *Bot) repoFetch(project, cwd, label string) {
 		if attempt > 0 && !sleepCtx(bg, postMergeFetchRetry) {
 			return
 		}
-		prefer := false
+		opts := gitworktree.FetchOpts{}
 		if b.cfg != nil {
+			g := b.cfg.GrokOriginSettingsForPath(cwd)
 			if project != "" {
-				prefer = b.cfg.ProjectPreferGrokOrigin(project)
-			} else {
-				prefer = b.cfg.PreferGrokOriginForPath(cwd)
+				g = b.cfg.ProjectGrokOriginSettings(project)
 			}
+			opts.PreferGrokOrigin = g.Prefer
+			opts.GrokOriginRepo = g.Repo
 		}
-		ran, err = runRepoFetch(ctx, cwd, prefer)
+		ran, err = runRepoFetch(ctx, cwd, opts)
 		if err == nil || bg.Err() != nil {
 			break
 		}

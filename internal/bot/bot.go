@@ -1228,7 +1228,9 @@ func (b *Bot) resolveRunCwd(ctx context.Context, proj projectRef, threadID strin
 	opts := b.ensureOptsForUnit(threadID)
 	opts.PreferredPrimary = primary
 	if b.cfg != nil {
-		opts.PreferGrokOrigin = b.cfg.ProjectPreferGrokOrigin(proj.Name)
+		g := b.cfg.ProjectGrokOriginSettings(proj.Name)
+		opts.PreferGrokOrigin = g.Prefer
+		opts.GrokOriginRepo = g.Repo
 	}
 	// Direct-to-primary sessions never track PRs for cleanup; skip gh pr list.
 	// Terminal PRs free the worktree but keep the session (PR links + closed state).

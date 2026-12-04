@@ -30,6 +30,10 @@ type FetchOpts struct {
 	// origin first. GitHub is fetched only when that mirror fetch fails.
 	// Pushes are not affected.
 	PreferGrokOrigin bool
+	// GrokOriginRepo is an optional "owner/repo" on Grok Origin. Empty keeps
+	// the GitHub origin remote's owner and repo. The transport still follows
+	// that remote.
+	GrokOriginRepo string
 }
 
 // GitExec runs git in repo and returns stdout. A non-zero exit returns the
@@ -45,35 +49,82 @@ func outputExec(ctx context.Context, repo string, args ...string) (string, error
 // Anything that is not github.com, including a URL that already points at
 // Grok Origin or one with embedded credentials, returns false.
 func GrokOriginURL(remote string) (string, bool) {
+	return GrokOriginURLFor(remote, "")
+}
+
+// GrokOriginURLFor is GrokOriginURL with an optional "owner/repo" override.
+// An empty override keeps the GitHub remote's owner and repo. An invalid
+// override returns false so the caller does not fetch a garbage path.
+func GrokOriginURLFor(remote, ownerRepo string) (string, bool) {
 	remote = strings.TrimSpace(remote)
 	if remote == "" || strings.ContainsAny(remote, " \t\r\n") {
 		return "", false
 	}
+	override, ok := NormalizeGrokOriginRepo(ownerRepo)
+	if !ok {
+		return "", false
+	}
 	low := strings.ToLower(remote)
+	var transport string
+	var rest string
 	switch {
 	case strings.HasPrefix(low, "git@github.com:"):
-		owner, repo, ok := grokOwnerRepo(remote[len("git@github.com:"):])
-		if !ok {
-			return "", false
-		}
-		return "git@" + grokOriginHost + ":" + owner + "/" + repo + ".git", true
+		transport = "scp"
+		rest = remote[len("git@github.com:"):]
 	case strings.HasPrefix(low, "ssh://git@github.com/"):
-		owner, repo, ok := grokOwnerRepo(remote[len("ssh://git@github.com/"):])
-		if !ok {
+		transport = "ssh"
+		rest = remote[len("ssh://git@github.com/"):]
+	default:
+		var cut bool
+		rest, cut = cutGitHubWeb(low, remote)
+		if !cut {
 			return "", false
 		}
+		transport = "https"
+	}
+	owner, repo, ok := grokOwnerRepo(rest)
+	if !ok {
+		return "", false
+	}
+	if override != "" {
+		owner, repo, _ = strings.Cut(override, "/")
+	}
+	switch transport {
+	case "scp":
+		return "git@" + grokOriginHost + ":" + owner + "/" + repo + ".git", true
+	case "ssh":
 		return "ssh://git@" + grokOriginHost + "/" + owner + "/" + repo + ".git", true
 	default:
-		rest, ok := cutGitHubWeb(low, remote)
-		if !ok {
-			return "", false
-		}
-		owner, repo, ok := grokOwnerRepo(rest)
-		if !ok {
-			return "", false
-		}
 		return "https://" + grokOriginHost + "/" + owner + "/" + repo + ".git", true
 	}
+}
+
+// NormalizeGrokOriginRepo canonicalizes "owner/repo". Empty input returns
+// "", true. A trailing ".git" on the repo is stripped. Anything else, including
+// a full URL or an extra path segment, returns false.
+func NormalizeGrokOriginRepo(s string) (string, bool) {
+	s = strings.Trim(strings.TrimSpace(s), "/")
+	if s == "" {
+		return "", true
+	}
+	if len(s) > 200 || strings.ContainsAny(s, " \t\r\n@:?#\\") || strings.Contains(s, "://") {
+		return "", false
+	}
+	owner, repo, ok := strings.Cut(s, "/")
+	if !ok || owner == "" || repo == "" {
+		return "", false
+	}
+	if _, _, extra := strings.Cut(repo, "/"); extra {
+		return "", false
+	}
+	repo = strings.TrimSuffix(repo, ".git")
+	if repo == "" || owner == "." || owner == ".." || repo == "." || repo == ".." {
+		return "", false
+	}
+	if strings.Contains(owner, "..") || strings.Contains(repo, "..") {
+		return "", false
+	}
+	return owner + "/" + repo, true
 }
 
 func cutGitHubWeb(low, remote string) (string, bool) {
@@ -131,7 +182,7 @@ func RefreshTrackingRefs(ctx context.Context, repo string, opts FetchOpts, githu
 	unshallow := slices.Contains(githubArgs, "--unshallow")
 	triedMirror := false
 	if opts.PreferGrokOrigin {
-		if mirror, ok := grokOriginURLFrom(ctx, repo, run); ok {
+		if mirror, ok := grokOriginURLFrom(ctx, repo, opts.GrokOriginRepo, run); ok {
 			triedMirror = true
 			err := runGitArgs(ctx, repo, run, grokFetchArgs(mirror, true, unshallow))
 			if err == nil {
@@ -147,7 +198,7 @@ func RefreshTrackingRefs(ctx context.Context, repo string, opts FetchOpts, githu
 	if err == nil || triedMirror || !GitHubRateLimited(err) || ctx.Err() != nil {
 		return err
 	}
-	mirror, ok := grokOriginURLFrom(ctx, repo, run)
+	mirror, ok := grokOriginURLFrom(ctx, repo, opts.GrokOriginRepo, run)
 	if !ok {
 		return err
 	}
@@ -158,12 +209,12 @@ func RefreshTrackingRefs(ctx context.Context, repo string, opts FetchOpts, githu
 	return nil
 }
 
-func grokOriginURLFrom(ctx context.Context, repo string, run GitExec) (string, bool) {
+func grokOriginURLFrom(ctx context.Context, repo, ownerRepo string, run GitExec) (string, bool) {
 	out, err := run(ctx, repo, "remote", "get-url", "origin")
 	if err != nil {
 		return "", false
 	}
-	return GrokOriginURL(strings.TrimSpace(out))
+	return GrokOriginURLFor(strings.TrimSpace(out), ownerRepo)
 }
 
 func grokFetchArgs(remoteURL string, replace, unshallow bool) []string {

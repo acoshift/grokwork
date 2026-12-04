@@ -150,7 +150,9 @@ func (b *Bot) shipDirectAfterTask(s *discordgo.Session, present bool, threadID s
 		// Fetch so mid-flight config or a newly pushed primary is visible.
 		fetchOpts := gitworktree.FetchOpts{}
 		if b.cfg != nil {
-			fetchOpts.PreferGrokOrigin = b.cfg.ProjectPreferGrokOrigin(proj.Name)
+			g := b.cfg.ProjectGrokOriginSettings(proj.Name)
+			fetchOpts.PreferGrokOrigin = g.Prefer
+			fetchOpts.GrokOriginRepo = g.Repo
 		}
 		if err := gitworktree.FetchOriginOpts(ctx, mainRepo, fetchOpts); err != nil {
 			log.Printf("ship: fetch before primary resolve thread=%s: %v", threadID, err)

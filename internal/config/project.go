@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/acoshift/grokwork/internal/gitworktree"
 )
 
 // ProjectLinearConfig is per-project Linear integration settings (opt-in).
@@ -52,6 +54,10 @@ type ProjectConfig struct {
 	// used only if that fetch is rate-limited. The GitHub repo must already
 	// be mirrored there.
 	PreferGrokOrigin bool `json:"preferGrokOrigin,omitzero"`
+	// GrokOriginRepo is an optional "owner/repo" fetched from Grok Origin.
+	// Empty uses the GitHub origin remote's owner and repo. The transport
+	// (SSH or HTTPS) still follows that remote. Pushes are unchanged.
+	GrokOriginRepo string `json:"grokOriginRepo,omitempty"`
 	// Disabled turns off this project's background git fetch and GitHub PR
 	// sync (open-PR import and status refresh). Absent or false leaves those
 	// jobs on. Discord, the web UI, deploys, manual fetches, and worktree
@@ -227,6 +233,11 @@ func (m *ProjectsMap) UnmarshalJSON(b []byte) error {
 		if len(pc.CherryPickTargets) == 0 {
 			pc.CherryPickTargets = nil
 		}
+		repo, ok := gitworktree.NormalizeGrokOriginRepo(pc.GrokOriginRepo)
+		if !ok {
+			return fmt.Errorf("projects[%q]: grokOriginRepo must be owner/repo", name)
+		}
+		pc.GrokOriginRepo = repo
 		out[name] = pc
 	}
 	*m = out
@@ -246,6 +257,7 @@ func (m ProjectsMap) MarshalJSON() ([]byte, error) {
 		Teams                    map[string]TeamConfig   `json:"teams,omitempty"`
 		RepoFetchIntervalMinutes *int                    `json:"repoFetchIntervalMinutes,omitempty"`
 		PreferGrokOrigin         bool                    `json:"preferGrokOrigin,omitzero"`
+		GrokOriginRepo           string                  `json:"grokOriginRepo,omitempty"`
 		Disabled                 bool                    `json:"disabled,omitzero"`
 		DirectToPrimary          *bool                   `json:"directToPrimary,omitempty"`
 		AgentMCPAlways           *bool                   `json:"agentMCPAlways,omitempty"`
@@ -279,6 +291,7 @@ func (m ProjectsMap) MarshalJSON() ([]byte, error) {
 			Teams:                    cloneTeams(pc.Teams),
 			RepoFetchIntervalMinutes: cloneIntPtr(pc.RepoFetchIntervalMinutes),
 			PreferGrokOrigin:         pc.PreferGrokOrigin,
+			GrokOriginRepo:           pc.GrokOriginRepo,
 			Disabled:                 pc.Disabled,
 			DirectToPrimary:          cloneBoolPtr(pc.DirectToPrimary),
 			AgentMCPAlways:           cloneBoolPtr(pc.AgentMCPAlways),
@@ -343,6 +356,7 @@ func cloneProjectsMap(m ProjectsMap) ProjectsMap {
 			Teams:                    cloneTeams(v.Teams),
 			RepoFetchIntervalMinutes: cloneIntPtr(v.RepoFetchIntervalMinutes),
 			PreferGrokOrigin:         v.PreferGrokOrigin,
+			GrokOriginRepo:           v.GrokOriginRepo,
 			Disabled:                 v.Disabled,
 			DirectToPrimary:          cloneBoolPtr(v.DirectToPrimary),
 			AgentMCPAlways:           cloneBoolPtr(v.AgentMCPAlways),
@@ -524,6 +538,7 @@ type IdleRepoFetchTarget struct {
 	Path             string
 	Interval         time.Duration // 0 = disabled
 	PreferGrokOrigin bool
+	GrokOriginRepo   string
 }
 
 // IdleRepoFetchTargets returns projects with their idle-fetch intervals.
@@ -579,6 +594,7 @@ func (c *Config) IdleRepoFetchTargets() []IdleRepoFetchTarget {
 			Path:             path,
 			Interval:         interval,
 			PreferGrokOrigin: pc.PreferGrokOrigin,
+			GrokOriginRepo:   pc.GrokOriginRepo,
 		})
 	}
 	return out
@@ -606,25 +622,37 @@ func (c *Config) SetProjectRepoFetchIntervalMinutes(name string, minutes int) er
 	return c.saveLocked()
 }
 
-// ProjectPreferGrokOrigin reports whether this project's data fetches read
-// Grok Origin before GitHub. An unknown project does not.
-func (c *Config) ProjectPreferGrokOrigin(name string) bool {
+// GrokOriginSettings is how this project's data fetches talk to Grok Origin.
+type GrokOriginSettings struct {
+	// Prefer reads the mirror before GitHub.
+	Prefer bool
+	// Repo is "owner/repo" when the project overrides it. Empty keeps the
+	// GitHub origin remote's owner and repo.
+	Repo string
+}
+
+// ProjectGrokOriginSettings reports the preference and owner/repo override
+// for one project. An unknown project returns the zero value.
+func (c *Config) ProjectGrokOriginSettings(name string) GrokOriginSettings {
 	if c == nil {
-		return false
+		return GrokOriginSettings{}
 	}
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	pc, ok := c.Projects[name]
-	return ok && pc.PreferGrokOrigin
+	if !ok {
+		return GrokOriginSettings{}
+	}
+	return GrokOriginSettings{Prefer: pc.PreferGrokOrigin, Repo: pc.GrokOriginRepo}
 }
 
-// PreferGrokOriginForPath reports the flag for the checkout at path.
+// GrokOriginSettingsForPath reports the settings for the checkout at path.
 // Shared checkouts follow the idle-fetch rule: the first enabled project
-// in name order that uses the path supplies the flag.
-func (c *Config) PreferGrokOriginForPath(path string) bool {
+// in name order that uses the path supplies both values.
+func (c *Config) GrokOriginSettingsForPath(path string) GrokOriginSettings {
 	path = strings.TrimSpace(path)
 	if c == nil || path == "" {
-		return false
+		return GrokOriginSettings{}
 	}
 	c.mu.RLock()
 	defer c.mu.RUnlock()
@@ -638,14 +666,29 @@ func (c *Config) PreferGrokOriginForPath(path string) bool {
 		if pc.Disabled || strings.TrimSpace(pc.Path) != path {
 			continue
 		}
-		return pc.PreferGrokOrigin
+		return GrokOriginSettings{Prefer: pc.PreferGrokOrigin, Repo: pc.GrokOriginRepo}
 	}
-	return false
+	return GrokOriginSettings{}
 }
 
-// SetProjectRepoFetch sets the idle interval and the Grok Origin preference
-// together, so saving the settings form cannot clear one and leave the other.
-func (c *Config) SetProjectRepoFetch(name string, minutes int, preferGrokOrigin bool) error {
+// ProjectPreferGrokOrigin reports whether this project's data fetches read
+// Grok Origin before GitHub. An unknown project does not.
+func (c *Config) ProjectPreferGrokOrigin(name string) bool {
+	return c.ProjectGrokOriginSettings(name).Prefer
+}
+
+// PreferGrokOriginForPath reports the flag for the checkout at path.
+// Shared checkouts follow the idle-fetch rule: the first enabled project
+// in name order that uses the path supplies the flag.
+func (c *Config) PreferGrokOriginForPath(path string) bool {
+	return c.GrokOriginSettingsForPath(path).Prefer
+}
+
+// SetProjectRepoFetch sets the idle interval, the Grok Origin preference,
+// and the optional owner/repo together, so saving the settings form cannot
+// clear one and leave the others. grokOriginRepo empty keeps the GitHub
+// remote's owner and repo.
+func (c *Config) SetProjectRepoFetch(name string, minutes int, preferGrokOrigin bool, grokOriginRepo string) error {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return fmt.Errorf("project name is required")
@@ -653,14 +696,19 @@ func (c *Config) SetProjectRepoFetch(name string, minutes int, preferGrokOrigin 
 	if minutes < 0 {
 		return fmt.Errorf("repoFetchIntervalMinutes must be >= 0 (0 disables idle auto-fetch)")
 	}
+	repo, ok := gitworktree.NormalizeGrokOriginRepo(grokOriginRepo)
+	if !ok {
+		return fmt.Errorf("grokOriginRepo must be owner/repo")
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	pc, ok := c.Projects[name]
-	if !ok {
+	pc, found := c.Projects[name]
+	if !found {
 		return fmt.Errorf("project %q not found", name)
 	}
 	pc.RepoFetchIntervalMinutes = new(minutes)
 	pc.PreferGrokOrigin = preferGrokOrigin
+	pc.GrokOriginRepo = repo
 	c.Projects[name] = pc
 	return c.saveLocked()
 }

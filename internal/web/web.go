@@ -1882,9 +1882,11 @@ func (s *Server) setProjectFetch(ctx *hime.Context) error {
 		return s.projectConfigTabRedirect(ctx, name, "integrations", "", fmt.Errorf("repoFetchIntervalMinutes must be an integer"))
 	}
 	prefer := ctx.PostFormValue("preferGrokOrigin") == "1"
-	err = s.cfg.SetProjectRepoFetch(name, mins, prefer)
+	originRepo := strings.TrimSpace(ctx.PostFormValue("grokOriginRepo"))
+	err = s.cfg.SetProjectRepoFetch(name, mins, prefer, originRepo)
 	s.auditAction(ctx, "config.set_project_fetch", err, map[string]any{
 		"name": name, "repoFetchIntervalMinutes": mins, "preferGrokOrigin": prefer,
+		"grokOriginRepo": originRepo,
 	})
 	return s.projectConfigTabRedirect(ctx, name, "integrations", fmt.Sprintf("Updated repo fetch settings for project %q", name), err)
 }
