@@ -153,7 +153,7 @@ func TestMaybeHandleCIFailureSkipsImported(t *testing.T) {
 	b.maybeHandleCIFailure(&discordgo.Session{}, "w_import_ci", ghpr.Info{
 		Number: 12, State: "OPEN", Owner: "acme", Repo: "app",
 		URL: "https://github.com/acme/app/pull/12", Checks: "✗ 1", HeadSHA: "deadbeef",
-	})
+	}, nil)
 	if started != 0 {
 		t.Fatalf("auto-fix queued on imported PR (starts=%d)", started)
 	}

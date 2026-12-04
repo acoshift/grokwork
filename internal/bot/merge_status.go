@@ -139,6 +139,113 @@ func (b *Bot) runMergeStatusJobs(ctx context.Context, jobs <-chan mergeStatusJob
 	wg.Wait()
 }
 
+// refreshStoredMergeStatuses calculates merge status for open PRs from the
+// head and base already stored on the session. It does not call gh. A disabled
+// project, a busy thread, a terminal PR, or a PR missing either tip is skipped.
+// A status already calculated for those tips is skipped. Returns how many
+// calculations were started.
+func (b *Bot) refreshStoredMergeStatuses(ctx context.Context) int {
+	if b == nil || ctx.Err() != nil {
+		return 0
+	}
+	b.mergeFillMu.Lock()
+	defer b.mergeFillMu.Unlock()
+	if ctx.Err() != nil {
+		return 0
+	}
+	return b.runStoredMergeJobsLocked(ctx, b.storedMergeJobs())
+}
+
+// runStoredMergeJobs calculates the given jobs. Already-current tips are
+// skipped. Safe to overlap a poll: the fill lock makes one pass wait.
+func (b *Bot) runStoredMergeJobs(ctx context.Context, jobs []mergeStatusJob) int {
+	if b == nil || len(jobs) == 0 || ctx.Err() != nil {
+		return 0
+	}
+	b.mergeFillMu.Lock()
+	defer b.mergeFillMu.Unlock()
+	return b.runStoredMergeJobsLocked(ctx, jobs)
+}
+
+func (b *Bot) runStoredMergeJobsLocked(ctx context.Context, jobs []mergeStatusJob) int {
+	if ctx.Err() != nil || len(jobs) == 0 {
+		return 0
+	}
+	pending := make([]mergeStatusJob, 0, len(jobs))
+	for _, job := range jobs {
+		if b.mergeStatusCurrent(job) {
+			continue
+		}
+		pending = append(pending, job)
+	}
+	if len(pending) == 0 {
+		return 0
+	}
+	log.Printf("pr-status: merge status from stored tips count=%d", len(pending))
+	ch := make(chan mergeStatusJob, len(pending))
+	for _, job := range pending {
+		ch <- job
+	}
+	close(ch)
+	b.runMergeStatusJobs(ctx, ch)
+	return len(pending)
+}
+
+// storedMergeJobs is every open PR whose stored head and base still need a
+// merge status. Two sessions tracking one PR produce one job.
+func (b *Bot) storedMergeJobs() []mergeStatusJob {
+	if b == nil || b.sessions == nil {
+		return nil
+	}
+	seen := map[string]struct{}{}
+	var jobs []mergeStatusJob
+	for _, listed := range b.sessions.List() {
+		if b.isThreadBusy(listed.ThreadID) {
+			continue
+		}
+		e := listed.Entry
+		if b.cfg != nil && b.cfg.ProjectDisabled(e.Project) {
+			continue
+		}
+		e.NormalizePRs()
+		for _, pr := range e.PRs {
+			if ghpr.IsTerminal(pr.State) {
+				continue
+			}
+			pr.FillOwnerRepoFromURL()
+			head := strings.TrimSpace(pr.HeadSHA)
+			base := strings.TrimSpace(pr.BaseSHA)
+			if pr.Number <= 0 || head == "" || base == "" || pr.Owner == "" || pr.Repo == "" {
+				continue
+			}
+			key := mergeStatusKey(pr.Owner, pr.Repo, pr.Number)
+			if _, ok := seen[key]; ok {
+				continue
+			}
+			seen[key] = struct{}{}
+			sel := prViewSelector(pr)
+			if sel == "" {
+				continue
+			}
+			job := mergeStatusJob{
+				project:  e.Project,
+				repoDir:  b.mergeCheckout(b.bgContext(), e.Project, b.prViewCwd(e), pr.Owner, pr.Repo),
+				selector: sel,
+				info: ghpr.Info{
+					Owner: pr.Owner, Repo: pr.Repo, Number: pr.Number,
+					URL: pr.URL, HeadSHA: head, BaseRef: pr.BaseRef, BaseSHA: base, State: pr.State,
+				},
+				pr: pr,
+			}
+			if b.mergeStatusCurrent(job) {
+				continue
+			}
+			jobs = append(jobs, job)
+		}
+	}
+	return jobs
+}
+
 // mergeStatusCurrent reports a retained status calculated against this job's
 // head and base. The poll uses it to skip a PR whose tips have not moved.
 func (b *Bot) mergeStatusCurrent(job mergeStatusJob) bool {

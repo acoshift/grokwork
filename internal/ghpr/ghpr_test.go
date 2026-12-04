@@ -114,6 +114,26 @@ func TestViewWithMock(t *testing.T) {
 	}
 }
 
+func TestViewSnapshotSkipsChecks(t *testing.T) {
+	run := func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
+		joined := strings.Join(args, " ")
+		if strings.HasPrefix(joined, "pr checks") {
+			t.Fatal("snapshot must not run gh pr checks")
+		}
+		if !strings.HasPrefix(joined, "pr view") {
+			t.Fatalf("unexpected %v", args)
+		}
+		return []byte(`{"number":9,"url":"https://github.com/o/r/pull/9","title":"T","state":"OPEN","headRefOid":"abc","headRefName":"feat","baseRefName":"main","baseRefOid":"def"}`), nil
+	}
+	info, err := ViewSnapshotWith(context.Background(), run, "/tmp", "https://github.com/o/r/pull/9")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Number != 9 || info.Checks != "" || info.BaseSHA != "def" || info.HeadSHA != "abc" {
+		t.Fatalf("%+v", info)
+	}
+}
+
 func TestViewByHeadPrefersOpen(t *testing.T) {
 	run := func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
 		joined := strings.Join(args, " ")

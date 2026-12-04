@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/bwmarrin/discordgo"
@@ -35,13 +36,24 @@ func (b *Bot) startPRStatusPoller() {
 	}
 	b.prStatusOnce.Do(func() {
 		log.Printf("bg: starting pr-status poller interval=%s initial_delay=45s", prStatusPollInterval)
-		go b.runPRStatusPoller()
+		// Snapshot before the goroutine. New() calls this after sessions are
+		// loaded and before it returns, so a restart fills from that store
+		// during the stagger. A test store is still empty here.
+		initial := b.storedMergeJobs()
+		go b.runPRStatusPoller(initial)
 	})
 }
 
-func (b *Bot) runPRStatusPoller() {
+func (b *Bot) runPRStatusPoller(initial []mergeStatusJob) {
 	ctx := b.bgContext()
 	log.Printf("bg: pr-status poller running (waiting 45s before first poll)")
+	// Local merge status does not need GitHub. Fill the snapshotted tips
+	// during the stagger so a restart is not stuck on "calculating".
+	if len(initial) > 0 {
+		b.drainWG.Go(func() {
+			b.runStoredMergeJobs(ctx, initial)
+		})
+	}
 	// Stagger after idle sweeper so ready is not flooded.
 	if !sleepCtx(ctx, 45*time.Second) {
 		log.Printf("bg: pr-status poller stopped before first poll")
@@ -109,7 +121,60 @@ type prPollStats struct {
 	Open     int
 	Busy     int
 	Updated  int
-	Merge    int // open PRs queued for a mergeability calculation this cycle
+	Merge    int // open PRs whose merge status was calculated or queued this cycle
+}
+
+// ghPollBudget is one PR poll cycle. checksStopped is set after the first
+// GitHub rate-limit error so the rest of the cycle does not call gh pr checks.
+// The next cycle starts a new budget and tries again.
+type ghPollBudget struct {
+	checksStopped atomic.Bool
+}
+
+func githubAPIRateLimited(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "rate limit") || strings.Contains(msg, "rate-limit")
+}
+
+func (b *Bot) noteGitHubRateLimit(budget *ghPollBudget, err error) {
+	if budget == nil || !githubAPIRateLimited(err) {
+		return
+	}
+	if budget.checksStopped.CompareAndSwap(false, true) {
+		log.Printf("pr-status: GitHub rate limit hit; skipping gh pr checks for the rest of this cycle: %v", err)
+	}
+}
+
+// fillPollChecks loads the checks rollup unless this cycle has already hit a
+// GitHub rate limit. A skipped or rate-limited call keeps the checks already
+// stored on the session: an empty rollup would wipe a badge we did not re-read.
+func (b *Bot) fillPollChecks(ctx context.Context, repoDir string, info *ghpr.Info, stored sessionstore.TrackedPR, budget *ghPollBudget) {
+	if info == nil {
+		return
+	}
+	if budget != nil && budget.checksStopped.Load() {
+		info.Checks = stored.Checks
+		return
+	}
+	sel := strings.TrimSpace(info.URL)
+	if sel == "" {
+		sel = prViewSelector(stored)
+	}
+	if sel == "" {
+		return
+	}
+	sum, err := ghpr.ChecksSummaryWith(ctx, b.ghRun(), repoDir, sel)
+	if err != nil {
+		b.noteGitHubRateLimit(budget, err)
+		if githubAPIRateLimited(err) {
+			info.Checks = stored.Checks
+		}
+		return
+	}
+	info.Checks = sum
 }
 
 // pollPRStatuses refreshes session PR state (and Discord cards when s != nil).
@@ -121,10 +186,14 @@ func (b *Bot) pollPRStatuses(s *discordgo.Session) prPollStats {
 		return stats
 	}
 	bg := b.bgContext()
+	// Tips already stored are calculated before any gh call. A rate-limited
+	// view must not leave those rows on "calculating".
+	stats.Merge += b.refreshStoredMergeStatuses(bg)
+	budget := &ghPollBudget{}
 	list := b.sessions.List()
 	stats.Sessions = len(list)
-	// Mergeability is the slow GitHub call. Queue it and run the batch beside
-	// the rest of this poll instead of inside each session's 90s view budget.
+	// A view that moved head or base is queued beside the rest of this poll,
+	// outside each session's 90s view budget.
 	var (
 		mergeJobs chan mergeStatusJob
 		mergeDone chan struct{}
@@ -229,17 +298,19 @@ func (b *Bot) pollPRStatuses(s *discordgo.Session) prPollStats {
 				log.Printf("pr-status: skip thread=%s: no PR selector (need URL or number)", threadID)
 				continue
 			}
-			info, err := ghpr.ViewWith(ctx, b.ghRun(), repoDir, sel)
+			info, err := ghpr.ViewSnapshotWith(ctx, b.ghRun(), repoDir, sel)
 			if err != nil {
+				b.noteGitHubRateLimit(budget, err)
 				log.Printf("pr-status: poll thread=%s pr=%s cwd=%q: %v", threadID, sel, repoDir, err)
 				continue
 			}
+			b.fillPollChecks(ctx, repoDir, &info, pr, budget)
 			if err := b.applyPRInfo(s, threadID, info); err != nil {
 				log.Printf("pr-status: apply thread=%s: %v", threadID, err)
 				continue
 			}
 			if !ghpr.IsTerminal(info.State) {
-				b.maybeHandleCIFailure(s, threadID, info)
+				b.maybeHandleCIFailure(s, threadID, info, budget)
 				merges = append(merges, mergeStatusJob{
 					project:  e.Project,
 					repoDir:  b.mergeCheckout(ctx, e.Project, repoDir, info.Owner, info.Repo),

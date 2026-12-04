@@ -243,8 +243,9 @@ func View(ctx context.Context, repoDir, selector string) (Info, error) {
 	return ViewWith(ctx, defaultRunner, repoDir, selector)
 }
 
-// ViewWith is View with an injectable runner.
-func ViewWith(ctx context.Context, run Runner, repoDir, selector string) (Info, error) {
+// ViewSnapshotWith reads the poll snapshot and does not run gh pr checks.
+// The poll calls ChecksSummaryWith itself while its rate-limit budget allows.
+func ViewSnapshotWith(ctx context.Context, run Runner, repoDir, selector string) (Info, error) {
 	if run == nil {
 		run = defaultRunner
 	}
@@ -261,9 +262,18 @@ func ViewWith(ctx context.Context, run Runner, repoDir, selector string) (Info, 
 		return Info{}, err
 	}
 	fillOwnerRepo(&info)
+	return info, nil
+}
+
+// ViewWith is View with an injectable runner. It also loads the checks rollup.
+func ViewWith(ctx context.Context, run Runner, repoDir, selector string) (Info, error) {
+	info, err := ViewSnapshotWith(ctx, run, repoDir, selector)
+	if err != nil {
+		return Info{}, err
+	}
 	sel := info.URL
 	if sel == "" {
-		sel = selector
+		sel = strings.TrimSpace(selector)
 	}
 	if sum, cErr := ChecksSummaryWith(ctx, run, repoDir, sel); cErr == nil {
 		info.Checks = sum

@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/bwmarrin/discordgo"
+
 	"github.com/acoshift/grokwork/internal/config"
 	"github.com/acoshift/grokwork/internal/ghpr"
 	"github.com/acoshift/grokwork/internal/gitworktree"
@@ -1055,6 +1057,272 @@ func waitMergeStatus(t *testing.T, b *Bot, owner, repo string, number int, head,
 			t.Fatalf("merge status=%+v ok=%v want %s at %s", st, ok, status, base)
 		}
 		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+func TestStoredMergeStatusWithoutGitHub(t *testing.T) {
+	b, store := testBotSessions(t)
+	drainBotOnCleanup(t, b)
+	b.cfg.Projects["quiet"] = config.ProjectConfig{Path: t.TempDir(), Disabled: true}
+
+	open := sessionstore.Entry{Project: "app", SessionID: "s-open"}
+	open.UpsertPR(sessionstore.TrackedPR{
+		URL: "https://github.com/acme/app/pull/7", Number: 7, State: "OPEN", Title: "ship",
+		HeadSHA: mergeHead, BaseSHA: mergeBase, BaseRef: "main", Owner: "acme", Repo: "app",
+		Checks: "✓ 4",
+	})
+	// No base tip yet: git cannot answer, and the poll must not invent one.
+	pending := sessionstore.Entry{Project: "app", SessionID: "s-pending"}
+	pending.UpsertPR(sessionstore.TrackedPR{
+		URL: "https://github.com/acme/app/pull/8", Number: 8, State: "OPEN", Title: "pending",
+		HeadSHA: mergeHead, Owner: "acme", Repo: "app",
+	})
+	merged := sessionstore.Entry{Project: "app", SessionID: "s-merged"}
+	merged.UpsertPR(sessionstore.TrackedPR{
+		URL: "https://github.com/acme/app/pull/9", Number: 9, State: "MERGED", Title: "merged",
+		HeadSHA: mergeHead, BaseSHA: mergeBase, BaseRef: "main", Owner: "acme", Repo: "app",
+	})
+	quiet := sessionstore.Entry{Project: "quiet", SessionID: "s-quiet"}
+	quiet.UpsertPR(sessionstore.TrackedPR{
+		URL: "https://github.com/acme/quiet/pull/4", Number: 4, State: "OPEN", Title: "quiet",
+		HeadSHA: mergeHead, BaseSHA: mergeBase, BaseRef: "main", Owner: "acme", Repo: "quiet",
+	})
+	for id, e := range map[string]sessionstore.Entry{
+		"open": open, "pending": pending, "merged": merged, "quiet": quiet,
+	} {
+		if err := store.Set(id, e); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	var mu sync.Mutex
+	var calcs int
+	installMergeGit(t, b, &mu, &calcs, "CLEAN", "MERGEABLE")
+	b.SetGHRunner(func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
+		t.Fatalf("stored merge called gh: %s", strings.Join(args, " "))
+		return nil, nil
+	})
+
+	if n := b.refreshStoredMergeStatuses(t.Context()); n != 1 {
+		t.Fatalf("stored jobs=%d want 1", n)
+	}
+	if n := b.refreshStoredMergeStatuses(t.Context()); n != 0 {
+		t.Fatalf("second pass jobs=%d want 0", n)
+	}
+	mu.Lock()
+	got := calcs
+	mu.Unlock()
+	if got != 1 {
+		t.Fatalf("calculations=%d want 1", got)
+	}
+	st, ok := b.CurrentMergeStatus("acme", "app", 7, mergeHead, mergeBase)
+	if !ok || st.MergeStateStatus != "CLEAN" || st.Mergeable != "MERGEABLE" {
+		t.Fatalf("open retained %+v ok=%v", st, ok)
+	}
+	if _, ok := b.CurrentMergeStatus("acme", "app", 8, mergeHead, mergeBase); ok {
+		t.Fatal("PR with no base tip was calculated")
+	}
+	if _, ok := b.CurrentMergeStatus("acme", "app", 9, mergeHead, mergeBase); ok {
+		t.Fatal("merged PR was calculated")
+	}
+	if _, ok := b.CurrentMergeStatus("acme", "quiet", 4, mergeHead, mergeBase); ok {
+		t.Fatal("disabled project was calculated")
+	}
+}
+
+func TestPollSkipsChecksAfterGitHubRateLimit(t *testing.T) {
+	const rateLimit = "GraphQL: API rate limit already exceeded for user ID 1"
+
+	t.Run("checks", func(t *testing.T) {
+		b, store := rateLimitPollBot(t)
+		var mu sync.Mutex
+		checks := 0
+		allow := true
+		b.SetGHRunner(func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
+			joined := strings.Join(args, " ")
+			switch {
+			case strings.HasPrefix(joined, "pr checks"):
+				mu.Lock()
+				if !allow {
+					mu.Unlock()
+					t.Errorf("gh pr checks after rate limit: %s", joined)
+					return nil, fmt.Errorf("gh pr checks: %s", rateLimit)
+				}
+				checks++
+				allow = false
+				mu.Unlock()
+				return nil, fmt.Errorf("gh pr checks: %s", rateLimit)
+			case strings.HasPrefix(joined, "pr view"):
+				return rateLimitViewJSON(joined), nil
+			default:
+				t.Fatalf("unexpected gh: %s", joined)
+				return nil, nil
+			}
+		})
+
+		b.pollPRStatuses(nil)
+		mu.Lock()
+		got := checks
+		allow = true
+		mu.Unlock()
+		if got != 1 {
+			t.Fatalf("checks calls=%d want 1", got)
+		}
+		assertChecksPreserved(t, store)
+		b.pollPRStatuses(nil)
+		mu.Lock()
+		got = checks
+		mu.Unlock()
+		if got != 2 {
+			t.Fatalf("checks calls after the next cycle=%d want 2", got)
+		}
+	})
+
+	t.Run("view", func(t *testing.T) {
+		b, _ := rateLimitPollBot(t)
+		b.SetGHRunner(func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
+			joined := strings.Join(args, " ")
+			switch {
+			case strings.HasPrefix(joined, "pr checks"):
+				t.Errorf("gh pr checks after a view hit the rate limit: %s", joined)
+				return nil, fmt.Errorf("gh pr checks: %s", rateLimit)
+			case strings.HasPrefix(joined, "pr view") && strings.Contains(joined, "/pull/7"):
+				return nil, fmt.Errorf("gh pr view: %s", rateLimit)
+			case strings.HasPrefix(joined, "pr view"):
+				return rateLimitViewJSON(joined), nil
+			default:
+				t.Fatalf("unexpected gh: %s", joined)
+				return nil, nil
+			}
+		})
+		b.pollPRStatuses(nil)
+	})
+
+	t.Run("other error", func(t *testing.T) {
+		b, _ := rateLimitPollBot(t)
+		var checks int
+		b.SetGHRunner(func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
+			joined := strings.Join(args, " ")
+			switch {
+			case strings.HasPrefix(joined, "pr checks"):
+				checks++
+				if checks == 1 {
+					return nil, fmt.Errorf("gh pr checks: temporary failure")
+				}
+				return []byte(`[]`), nil
+			case strings.HasPrefix(joined, "pr view"):
+				return rateLimitViewJSON(joined), nil
+			default:
+				t.Fatalf("unexpected gh: %s", joined)
+				return nil, nil
+			}
+		})
+		b.pollPRStatuses(nil)
+		if checks != 2 {
+			t.Fatalf("checks calls=%d want 2", checks)
+		}
+	})
+}
+
+func TestCITriageStopsChecksAfterRateLimit(t *testing.T) {
+	b, store := testBotSessions(t)
+	drainBotOnCleanup(t, b)
+	repo := t.TempDir()
+	if out, err := exec.Command("git", "-C", repo, "init").CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v %s", err, out)
+	}
+	e := sessionstore.Entry{Project: "app", Cwd: repo}
+	e.UpsertPR(sessionstore.TrackedPR{
+		URL: "https://github.com/acme/app/pull/7", Number: 7, State: "OPEN",
+		HeadSHA: "abc123", Owner: "acme", Repo: "app",
+	})
+	if err := store.Set("thr", e); err != nil {
+		t.Fatal(err)
+	}
+	info := ghpr.Info{
+		Number: 7, State: "OPEN", Owner: "acme", Repo: "app",
+		URL: "https://github.com/acme/app/pull/7", HeadSHA: "abc123",
+	}
+	var calls int
+	b.SetGHRunner(func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
+		calls++
+		return nil, fmt.Errorf("gh pr checks: GraphQL: API rate limit already exceeded for user ID 1")
+	})
+	budget := &ghPollBudget{}
+	b.maybeHandleCIFailure(&discordgo.Session{}, "thr", info, budget)
+	if calls != 1 || !budget.checksStopped.Load() {
+		t.Fatalf("calls=%d stopped=%v", calls, budget.checksStopped.Load())
+	}
+	b.maybeHandleCIFailure(&discordgo.Session{}, "thr", info, budget)
+	if calls != 1 {
+		t.Fatalf("rate limit did not stop the next checks call: %d", calls)
+	}
+
+	fresh := &ghPollBudget{}
+	b.SetGHRunner(func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
+		calls++
+		return nil, fmt.Errorf("gh pr checks: temporary failure")
+	})
+	b.maybeHandleCIFailure(&discordgo.Session{}, "thr", info, fresh)
+	b.maybeHandleCIFailure(&discordgo.Session{}, "thr", info, fresh)
+	if calls != 3 {
+		t.Fatalf("non-rate-limit errors stopped checks: calls=%d", calls)
+	}
+	if fresh.checksStopped.Load() {
+		t.Fatal("a temporary checks error stopped the cycle")
+	}
+}
+
+func rateLimitPollBot(t *testing.T) (*Bot, *sessionstore.Store) {
+	t.Helper()
+	b, store := testBotSessions(t)
+	drainBotOnCleanup(t, b)
+	withProjectGitHub(t, b.cfg, "app", "acme", "app")
+	e := sessionstore.Entry{Project: "app", SessionID: "s-rate"}
+	e.UpsertPR(sessionstore.TrackedPR{
+		URL: "https://github.com/acme/app/pull/7", Number: 7, State: "OPEN", Title: "one",
+		HeadSHA: mergeHead, HeadRef: "feat", BaseSHA: mergeBase, BaseRef: "main",
+		Owner: "acme", Repo: "app", Checks: "✓ 4", Review: "APPROVED",
+	})
+	e.UpsertPR(sessionstore.TrackedPR{
+		URL: "https://github.com/acme/app/pull/8", Number: 8, State: "OPEN", Title: "two",
+		HeadSHA: mergeHead, HeadRef: "feat", BaseSHA: mergeBase, BaseRef: "main",
+		Owner: "acme", Repo: "app", Checks: "✓ 4", Review: "APPROVED",
+	})
+	if err := store.Set("unit", e); err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	var calcs int
+	installMergeGit(t, b, &mu, &calcs, "CLEAN", "MERGEABLE")
+	return b, store
+}
+
+func rateLimitViewJSON(joined string) []byte {
+	num := "7"
+	title := "one"
+	if strings.Contains(joined, "/pull/8") {
+		num = "8"
+		title = "two"
+	}
+	return fmt.Appendf(nil, `{"number":%s,"url":"https://github.com/acme/app/pull/%s","title":"%s","state":"OPEN","isDraft":false,"reviewDecision":"APPROVED","headRefOid":"%s","headRefName":"feat","baseRefName":"main","baseRefOid":"%s"}`,
+		num, num, title, mergeHead, mergeBase)
+}
+
+func assertChecksPreserved(t *testing.T, store *sessionstore.Store) {
+	t.Helper()
+	got, ok := store.Get("unit")
+	if !ok {
+		t.Fatal("session missing")
+	}
+	got.NormalizePRs()
+	if len(got.PRs) != 2 {
+		t.Fatalf("prs=%+v", got.PRs)
+	}
+	for _, pr := range got.PRs {
+		if pr.Checks != "✓ 4" {
+			t.Fatalf("pr #%d checks=%q, rate limit wiped the stored rollup", pr.Number, pr.Checks)
+		}
 	}
 }
 

@@ -33,7 +33,9 @@ func (b *Bot) ciNotice(s *discordgo.Session, threadID, content string) {
 }
 
 // maybeHandleCIFailure posts a debounced CI digest and optionally queues /fix-ci for one PR.
-func (b *Bot) maybeHandleCIFailure(s *discordgo.Session, threadID string, info ghpr.Info) {
+// budget is the poll cycle's GitHub allowance. Nil means a direct call, which
+// still lists checks. A cycle that has already seen a rate limit does not.
+func (b *Bot) maybeHandleCIFailure(s *discordgo.Session, threadID string, info ghpr.Info, budget *ghPollBudget) {
 	if s == nil || threadID == "" || info.Number <= 0 {
 		return
 	}
@@ -72,6 +74,9 @@ func (b *Bot) maybeHandleCIFailure(s *discordgo.Session, threadID string, info g
 	if headSHA != "" && headSHA == pr.CINotifiedSHA {
 		return
 	}
+	if budget != nil && budget.checksStopped.Load() {
+		return
+	}
 
 	repoDir := prRepoDir(e)
 	if repoDir == "" {
@@ -81,8 +86,9 @@ func (b *Bot) maybeHandleCIFailure(s *discordgo.Session, threadID string, info g
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 
-	checks, err := ghpr.ListChecks(ctx, repoDir, sel)
+	checks, err := ghpr.ListChecksWith(ctx, b.ghRun(), repoDir, sel)
 	if err != nil {
+		b.noteGitHubRateLimit(budget, err)
 		log.Printf("ci-triage: list checks thread=%s pr=%s: %v", threadID, sel, err)
 		if !strings.Contains(info.Checks, "✗") {
 			return

@@ -183,10 +183,11 @@ type Bot struct {
 	// The 90s PR poller reuses it so listing every GitHub repo is not on that cadence.
 	lastPRImportUnix atomic.Int64
 
-	// mergeStatus is the in-memory mergeability cache. It is not persisted:
-	// after a restart the page stays non-blocking until the next poll fills it.
-	// mergeRev bumps when a stored status changes so the PR page can leave
-	// "calculating" without a session write.
+	// mergeStatus is the in-memory mergeability cache. It is not persisted.
+	// The poller fills it from stored head and base tips before it talks to
+	// GitHub, so a restart leaves "calculating" only until that local pass
+	// finishes. mergeRev bumps when a stored status changes so the PR page
+	// can leave "calculating" without a session write.
 	// mergeStale lists base tips a merge has superseded, keyed like mergeStatus.
 	// A calculation against one of those tips is the pre-merge answer.
 	mergeMu     sync.Mutex
@@ -208,6 +209,9 @@ type Bot struct {
 	// once per open PR per poll.
 	mergeFetchMu sync.Mutex
 	mergeFetched map[string]time.Time
+	// mergeFillMu keeps the stored-tip pass single-flight. The poller starts
+	// one at process start and another at the top of each cycle.
+	mergeFillMu sync.Mutex
 }
 
 func New(cfg *config.Config, sessions *sessionstore.Store, hist *history.Store) *Bot {
