@@ -2,6 +2,8 @@ package bot
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"log"
 	"strconv"
 	"strings"
@@ -9,6 +11,7 @@ import (
 	"time"
 
 	"github.com/acoshift/grokwork/internal/ghpr"
+	"github.com/acoshift/grokwork/internal/gitworktree"
 	"github.com/acoshift/grokwork/internal/sessionstore"
 )
 
@@ -136,85 +139,185 @@ func (b *Bot) runMergeStatusJobs(ctx context.Context, jobs <-chan mergeStatusJob
 	wg.Wait()
 }
 
-// mergeStatusUnresolved reports a GitHub answer that is still computing.
-// The first mergeable read is often UNKNOWN; a second read usually is not.
-func mergeStatusUnresolved(st ghpr.MergeStatus) bool {
-	pending := func(v string) bool {
-		v = strings.ToUpper(strings.TrimSpace(v))
-		return v == "" || v == "UNKNOWN"
+// mergeStatusCurrent reports a retained status calculated against this job's
+// head and base. The poll uses it to skip a PR whose tips have not moved.
+func (b *Bot) mergeStatusCurrent(job mergeStatusJob) bool {
+	owner, repo, number := mergeJobIdentity(job)
+	head, base := mergeJobTips(job)
+	if number <= 0 || head == "" || base == "" {
+		return false
 	}
-	return pending(st.MergeStateStatus) && pending(st.Mergeable)
+	_, ok := b.CurrentMergeStatus(owner, repo, number, head, base)
+	return ok
 }
 
-// refreshTrackedMergeStatus calculates merge status for one open PR and
-// retains it only when the head and base tip are unchanged across the
-// calculation. Inactive projects are skipped. Merged and closed PRs are not
-// passed here. acceptStale stores a base tip a merge already superseded;
-// only the last attempt after a merge does that, so a sibling whose base
-// never moved is not left on "calculating" until the next poll.
+func mergeJobIdentity(job mergeStatusJob) (owner, repo string, number int) {
+	owner, repo, number = job.info.Owner, job.info.Repo, job.info.Number
+	if owner == "" {
+		owner = job.pr.Owner
+	}
+	if repo == "" {
+		repo = job.pr.Repo
+	}
+	if number <= 0 {
+		number = job.pr.Number
+	}
+	return owner, repo, number
+}
+
+func mergeJobTips(job mergeStatusJob) (head, base string) {
+	head = strings.TrimSpace(job.info.HeadSHA)
+	if head == "" {
+		head = strings.TrimSpace(job.pr.HeadSHA)
+	}
+	base = strings.TrimSpace(job.info.BaseSHA)
+	if base == "" {
+		base = strings.TrimSpace(job.pr.BaseSHA)
+	}
+	return head, base
+}
+
+func mergeJobBaseRef(job mergeStatusJob) string {
+	if ref := strings.TrimSpace(job.info.BaseRef); ref != "" {
+		return ref
+	}
+	return strings.TrimSpace(job.pr.BaseRef)
+}
+
+// refreshTrackedMergeStatus decides DIRTY, BEHIND, or CLEAN for one open PR
+// from the commits the poll already named. It does not call gh. Inactive
+// projects are skipped. Merged and closed PRs are not passed here.
+// acceptStale stores a base tip a merge already superseded; only the last
+// attempt after a merge does that, so a sibling whose base never moved is
+// not left on "calculating" until the next poll.
+// Reviews and required checks stay on the poll's gh pr view and gh pr checks.
+// The merge button still asks GitHub once, because protection is not in git.
 func (b *Bot) refreshTrackedMergeStatus(ctx context.Context, project, repoDir, selector string, info ghpr.Info, pr sessionstore.TrackedPR, acceptStale bool, gen uint64) {
-	if b == nil || strings.TrimSpace(selector) == "" {
+	if b == nil {
 		return
 	}
 	if b.cfg != nil && b.cfg.ProjectDisabled(project) {
 		return
 	}
-	owner, repo, number := info.Owner, info.Repo, info.Number
-	if owner == "" {
-		owner = pr.Owner
-	}
-	if repo == "" {
-		repo = pr.Repo
-	}
-	if number <= 0 {
-		number = pr.Number
-	}
-	if number <= 0 || strings.TrimSpace(owner) == "" || strings.TrimSpace(repo) == "" {
+	job := mergeStatusJob{info: info, pr: pr}
+	owner, repo, number := mergeJobIdentity(job)
+	head, base := mergeJobTips(job)
+	if number <= 0 || strings.TrimSpace(owner) == "" || strings.TrimSpace(repo) == "" || head == "" || base == "" {
 		return
 	}
-	run := b.ghRun()
-	before, err := ghpr.ViewUpstreamWith(ctx, run, repoDir, selector)
-	if err != nil {
-		log.Printf("pr-status: merge upstream pr=%s: %v", selector, err)
-		return
-	}
-	if strings.TrimSpace(before.HeadSHA) == "" || strings.TrimSpace(before.BaseTip) == "" {
-		return
-	}
-	calculated, err := ghpr.ViewMergeStatusWith(ctx, run, repoDir, selector)
+	calculated, err := b.mergeCommitStatus(ctx, project, repoDir, base, head)
 	if err != nil {
 		log.Printf("pr-status: merge status pr=%s: %v", selector, err)
 		return
 	}
-	// GitHub starts the mergeability job on the first read and often answers
-	// UNKNOWN. One more read in this attempt is what turns "calculating" into
-	// a status, instead of waiting for the next poll.
-	if mergeStatusUnresolved(calculated) {
-		again, retryErr := ghpr.ViewMergeStatusWith(ctx, run, repoDir, selector)
-		if retryErr != nil {
-			log.Printf("pr-status: merge status retry pr=%s: %v", selector, retryErr)
+	b.rememberMergeStatus(owner, repo, number, calculated, head, base, acceptStale, gen)
+}
+
+// mergeCommitStatus merges head into base with git. When the commits are not
+// in the checkout yet, it fetches once — Grok Origin first when that project
+// prefers it — and retries. A test-injected merger is not fetched for.
+func (b *Bot) mergeCommitStatus(ctx context.Context, project, repoDir, base, head string) (ghpr.MergeStatus, error) {
+	call := b.mergeCommits
+	if call == nil {
+		call = gitworktree.CommitMergeStatus
+	}
+	st, err := call(ctx, repoDir, base, head)
+	if err != nil && b.mergeCommits == nil && errors.Is(err, gitworktree.ErrCommitsMissing) {
+		b.fetchMergeRepoThrottled(ctx, project, repoDir)
+		if again, err2 := gitworktree.CommitMergeStatus(ctx, repoDir, base, head); err2 == nil {
+			st, err = again, nil
 		} else {
-			calculated = again
+			err = err2
 		}
 	}
-	after, err := ghpr.ViewUpstreamWith(ctx, run, repoDir, selector)
 	if err != nil {
-		log.Printf("pr-status: merge upstream pr=%s: %v", selector, err)
+		return ghpr.MergeStatus{}, err
+	}
+	return ghpr.MergeStatus{
+		HeadSHA:          head,
+		BaseTip:          base,
+		Mergeable:        st.Mergeable,
+		MergeStateStatus: st.MergeStateStatus,
+	}, nil
+}
+
+// mergeFetchGap is how often one checkout is fetched to fill commits the
+// merge checker does not have yet.
+const mergeFetchGap = 30 * time.Second
+
+func (b *Bot) fetchMergeRepoThrottled(ctx context.Context, project, repoDir string) {
+	repoDir = strings.TrimSpace(repoDir)
+	if repoDir == "" {
 		return
 	}
-	// A move during the calculation means the result is not the current
-	// upstream, even when the response names the commits it saw.
-	if !calculated.Current(before.HeadSHA, before.BaseTip) || !calculated.Current(after.HeadSHA, after.BaseTip) {
+	b.mergeFetchMu.Lock()
+	if last, ok := b.mergeFetched[repoDir]; ok && time.Since(last) < mergeFetchGap {
+		b.mergeFetchMu.Unlock()
 		return
 	}
-	b.rememberMergeStatus(owner, repo, number, calculated, after.HeadSHA, after.BaseTip, acceptStale, gen)
+	if b.mergeFetched == nil {
+		b.mergeFetched = map[string]time.Time{}
+	}
+	b.mergeFetched[repoDir] = time.Now()
+	b.mergeFetchMu.Unlock()
+	if err := b.fetchMergeRepo(ctx, project, repoDir); err != nil && ctx.Err() == nil {
+		log.Printf("pr-status: merge fetch project=%s: %v", project, err)
+	}
+}
+
+func (b *Bot) fetchMergeRepo(ctx context.Context, project, repoDir string) error {
+	repoDir = strings.TrimSpace(repoDir)
+	if repoDir == "" {
+		return fmt.Errorf("no checkout")
+	}
+	opts := gitworktree.FetchOpts{}
+	if b.cfg != nil {
+		g := b.cfg.GrokOriginSettingsForPath(repoDir)
+		if strings.TrimSpace(project) != "" {
+			g = b.cfg.ProjectGrokOriginSettings(project)
+		}
+		opts.PreferGrokOrigin = g.Prefer
+		opts.GrokOriginRepo = g.Repo
+	}
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	_, err := runRepoFetch(ctx, repoDir, opts)
+	return err
+}
+
+// mergeCheckout is the git directory merge-tree runs in. A session worktree
+// wins. An imported PR has none, so a multi-repo project resolves to the
+// catalog checkout instead of the folder that contains it.
+func (b *Bot) mergeCheckout(ctx context.Context, project, dir, owner, repo string) string {
+	if gitworktree.IsRepo(dir) {
+		return dir
+	}
+	if b == nil || b.cfg == nil {
+		return dir
+	}
+	root, ok := b.cfg.ProjectPath(project)
+	if !ok {
+		return dir
+	}
+	local, err := gitworktree.ResolveLocalRepo(ctx, root, owner, repo)
+	if err != nil || !gitworktree.IsRepo(local) {
+		return dir
+	}
+	return local
+}
+
+func (b *Bot) readBaseTip(ctx context.Context, repo, branch string) (string, error) {
+	if b != nil && b.baseRefTip != nil {
+		return b.baseRefTip(ctx, repo, branch)
+	}
+	return gitworktree.LocalBaseTip(ctx, repo, branch)
 }
 
 const siblingMergeAttempts = 4
 
-// siblingMergeRetry is the pause between checks while GitHub still reports
-// the pre-merge base tip. The merge API returns before every other open PR's
-// baseRefOid moves. Tests set this to 0.
+// siblingMergeRetry is the pause between reads while the local base ref still
+// names the pre-merge tip. A merge returns before fetch updates origin/*.
+// Tests set this to 0.
 var siblingMergeRetry = time.Second
 
 // scheduleSiblingMergeStatus recalculates mergeability for other open PRs on
@@ -294,13 +397,14 @@ func (b *Bot) siblingMergeJobs(owner, repo string, merged int) []mergeStatusJob 
 				bases = append(bases, base)
 			}
 			index[key] = len(jobs)
+			dir := b.mergeCheckout(b.bgContext(), e.Project, b.prViewCwd(e), pr.Owner, pr.Repo)
 			jobs = append(jobs, mergeStatusJob{
 				project:  e.Project,
-				repoDir:  b.prViewCwd(e),
+				repoDir:  dir,
 				selector: sel,
 				info: ghpr.Info{
 					Owner: pr.Owner, Repo: pr.Repo, Number: pr.Number,
-					URL: pr.URL, HeadSHA: pr.HeadSHA, BaseSHA: pr.BaseSHA, State: pr.State,
+					URL: pr.URL, HeadSHA: pr.HeadSHA, BaseRef: pr.BaseRef, BaseSHA: pr.BaseSHA, State: pr.State,
 				},
 				pr:           pr,
 				sessionBases: bases,
@@ -313,6 +417,23 @@ func (b *Bot) siblingMergeJobs(owner, repo string, merged int) []mergeStatusJob 
 func (b *Bot) refreshSiblingMergeStatuses(ctx context.Context, jobs []mergeStatusJob) {
 	if b == nil || len(jobs) == 0 || ctx.Err() != nil {
 		return
+	}
+	// One fetch per checkout so the base ref can move before the reads.
+	// Tests inject the tip and skip this. A fetch failure still reads whatever
+	// is already local; the retry loop is what waits for the ref.
+	if b.baseRefTip == nil {
+		seen := map[string]struct{}{}
+		for _, job := range jobs {
+			dir := strings.TrimSpace(job.repoDir)
+			if dir == "" {
+				continue
+			}
+			if _, ok := seen[dir]; ok {
+				continue
+			}
+			seen[dir] = struct{}{}
+			b.fetchMergeRepoThrottled(ctx, job.project, dir)
+		}
 	}
 	ch := make(chan mergeStatusJob, len(jobs))
 	for _, job := range jobs {
@@ -337,7 +458,7 @@ func (b *Bot) refreshSiblingMergeStatus(ctx context.Context, job mergeStatusJob)
 	}
 	if job.confirmFresh {
 		// The cached tip is already a post-merge answer. Invalidate it only
-		// when GitHub's base has moved past it (a later merge). Returning
+		// when the local base ref has moved past it (a later merge). Returning
 		// here must not release: this pass has not superseded anything.
 		if !b.siblingBaseAdvanced(ctx, job, owner, repo, number) {
 			return
@@ -354,6 +475,7 @@ func (b *Bot) refreshSiblingMergeStatus(ctx context.Context, job mergeStatusJob)
 		b.calculateSiblingMergeStatus(ctx, job, owner, repo, number, false)
 		return
 	}
+	var seen string
 	for attempt := range siblingMergeAttempts {
 		if ctx.Err() != nil {
 			return
@@ -362,22 +484,43 @@ func (b *Bot) refreshSiblingMergeStatus(ctx context.Context, job mergeStatusJob)
 			return
 		}
 		last := attempt == siblingMergeAttempts-1
-		if !last {
-			pctx, cancel := context.WithTimeout(ctx, mergeStatusTimeout)
-			up, err := ghpr.ViewUpstreamWith(pctx, b.ghRun(), job.repoDir, job.selector)
-			cancel()
-			if err != nil {
-				log.Printf("pr-status: sibling merge upstream pr=%s: %v", job.selector, err)
+		tip, err := b.observeBaseTip(ctx, job)
+		if err != nil || tip == "" {
+			if err != nil && ctx.Err() == nil {
+				log.Printf("pr-status: sibling merge base pr=%s: %v", job.selector, err)
+			}
+			if !last {
 				continue
 			}
-			if b.mergeBaseSuperseded(owner, repo, number, up.BaseTip) {
+		} else {
+			seen = tip
+			if !last && b.mergeBaseSuperseded(owner, repo, number, seen) {
 				continue
 			}
 		}
+		if seen == "" {
+			return
+		}
+		job.info.BaseSHA = seen
 		if b.calculateSiblingMergeStatus(ctx, job, owner, repo, number, last) {
 			return
 		}
 	}
+}
+
+// observeBaseTip reads the local origin tip of the job's base branch.
+func (b *Bot) observeBaseTip(ctx context.Context, job mergeStatusJob) (string, error) {
+	ref := mergeJobBaseRef(job)
+	if ref == "" {
+		return "", fmt.Errorf("no base branch")
+	}
+	pctx, cancel := context.WithTimeout(ctx, mergeStatusTimeout)
+	defer cancel()
+	tip, err := b.readBaseTip(pctx, job.repoDir, ref)
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(tip), nil
 }
 
 // calculateSiblingMergeStatus runs one calculation and, when it is retained,
@@ -407,9 +550,10 @@ func (b *Bot) calculateSiblingMergeStatus(ctx context.Context, job mergeStatusJo
 	return true
 }
 
-// siblingBaseAdvanced reports whether GitHub's base has moved past the
+// siblingBaseAdvanced reports whether the local base ref has moved past the
 // post-merge tip already cached for this PR. A probe that still names that
-// tip is the same merge observed again. A superseded tip is GitHub lag.
+// tip is the same merge observed again. A superseded tip is a fetch that has
+// not caught the merge yet.
 func (b *Bot) siblingBaseAdvanced(ctx context.Context, job mergeStatusJob, owner, repo string, number int) bool {
 	for attempt := range siblingMergeAttempts {
 		if ctx.Err() != nil {
@@ -418,15 +562,11 @@ func (b *Bot) siblingBaseAdvanced(ctx context.Context, job mergeStatusJob, owner
 		if attempt > 0 && !sleepCtx(ctx, siblingMergeRetry) {
 			return false
 		}
-		pctx, cancel := context.WithTimeout(ctx, mergeStatusTimeout)
-		up, err := ghpr.ViewUpstreamWith(pctx, b.ghRun(), job.repoDir, job.selector)
-		cancel()
-		if err != nil {
-			log.Printf("pr-status: sibling merge upstream pr=%s: %v", job.selector, err)
-			continue
-		}
-		tip := strings.TrimSpace(up.BaseTip)
-		if tip == "" {
+		tip, err := b.observeBaseTip(ctx, job)
+		if err != nil || tip == "" {
+			if err != nil && ctx.Err() == nil {
+				log.Printf("pr-status: sibling merge base pr=%s: %v", job.selector, err)
+			}
 			continue
 		}
 		st, ok := b.storedMergeStatus(owner, repo, number)

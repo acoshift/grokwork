@@ -3,6 +3,9 @@ package bot
 import (
 	"context"
 	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -10,6 +13,7 @@ import (
 
 	"github.com/acoshift/grokwork/internal/config"
 	"github.com/acoshift/grokwork/internal/ghpr"
+	"github.com/acoshift/grokwork/internal/gitworktree"
 	"github.com/acoshift/grokwork/internal/sessionstore"
 )
 
@@ -35,35 +39,33 @@ func TestMergeStatusBackgroundCycle(t *testing.T) {
 	}
 
 	var mu sync.Mutex
-	drift := false
+	viewBase := mergeBase
 	var calcs int
+	b.mergeCommits = func(ctx context.Context, repo, base, head string) (gitworktree.CommitMerge, error) {
+		mu.Lock()
+		calcs++
+		mu.Unlock()
+		if base == mergeBaseMoved {
+			return gitworktree.CommitMerge{Mergeable: "CONFLICTING", MergeStateStatus: "DIRTY"}, nil
+		}
+		return gitworktree.CommitMerge{Mergeable: "MERGEABLE", MergeStateStatus: "CLEAN"}, nil
+	}
 	b.SetGHRunner(func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
 		joined := strings.Join(args, " ")
 		fields := ghJSONFields(args)
+		if ghJSONField(fields, "mergeable") || ghJSONField(fields, "mergeStateStatus") {
+			t.Errorf("poll asked GitHub for mergeability: %s", joined)
+		}
 		switch {
 		case strings.HasPrefix(joined, "pr list"):
 			return []byte(`[]`), nil
 		case strings.HasPrefix(joined, "pr checks"):
 			return []byte(`[]`), nil
-		case strings.HasPrefix(joined, "pr view") && (ghJSONField(fields, "mergeable") || ghJSONField(fields, "mergeStateStatus")):
-			mu.Lock()
-			calcs++
-			moved := drift
-			mu.Unlock()
-			base := mergeBase
-			status := "CLEAN"
-			if moved {
-				// Calculated against a base tip that is no longer upstream.
-				base = mergeBaseMoved
-				status = "DIRTY"
-			}
-			return []byte(`{"headRefOid":"` + mergeHead + `","baseRefOid":"` + base + `","mergeable":"MERGEABLE","mergeStateStatus":"` + status + `"}`), nil
-		case strings.HasPrefix(joined, "pr view") && ghJSONField(fields, "baseRefOid") && !ghJSONField(fields, "title"):
-			// Upstream stays on mergeBase. In drift mode the calculation names
-			// mergeBaseMoved, so the two disagree and the result must not be stored.
-			return []byte(`{"headRefOid":"` + mergeHead + `","baseRefOid":"` + mergeBase + `"}`), nil
 		case strings.HasPrefix(joined, "pr view"):
-			return []byte(`{"number":7,"url":"` + url + `","title":"ship","state":"OPEN","isDraft":false,"headRefOid":"` + mergeHead + `","headRefName":"feat"}`), nil
+			mu.Lock()
+			base := viewBase
+			mu.Unlock()
+			return []byte(`{"number":7,"url":"` + url + `","title":"ship","state":"OPEN","isDraft":false,"reviewDecision":"APPROVED","headRefOid":"` + mergeHead + `","headRefName":"feat","baseRefName":"main","baseRefOid":"` + base + `"}`), nil
 		default:
 			t.Fatalf("unexpected gh: %s", joined)
 			return nil, nil
@@ -83,35 +85,40 @@ func TestMergeStatusBackgroundCycle(t *testing.T) {
 		t.Fatalf("retained %+v ok=%v", st, ok)
 	}
 
+	b.runPRStatusPollCycle("tick")
 	mu.Lock()
-	drift = true
+	gotCalcs = calcs
+	mu.Unlock()
+	if gotCalcs != 1 {
+		t.Fatalf("unchanged tips recalculated: %d", gotCalcs)
+	}
+
+	mu.Lock()
+	viewBase = mergeBaseMoved
 	mu.Unlock()
 	b.runPRStatusPollCycle("tick")
-
 	mu.Lock()
 	gotCalcs = calcs
 	mu.Unlock()
 	if gotCalcs != 2 {
-		t.Fatalf("merge-status calculations=%d want 2", gotCalcs)
+		t.Fatalf("merge-status calculations=%d want 2 after the base moved", gotCalcs)
 	}
-	// The drifted calculation names mergeBaseMoved while upstream is still mergeBase,
-	// so it must not replace the retained CLEAN, and it must not read back as current.
-	st, ok = b.CurrentMergeStatus("acme", "app", 7, mergeHead, mergeBase)
-	if !ok || st.MergeStateStatus != "CLEAN" {
-		t.Fatalf("matching status after drift: %+v ok=%v", st, ok)
+	st, ok = b.CurrentMergeStatus("acme", "app", 7, mergeHead, mergeBaseMoved)
+	if !ok || st.MergeStateStatus != "DIRTY" || st.Mergeable != "CONFLICTING" {
+		t.Fatalf("status after base move: %+v ok=%v", st, ok)
 	}
-	if _, ok := b.CurrentMergeStatus("acme", "app", 7, mergeHead, mergeBaseMoved); ok {
-		t.Fatal("result whose base tip does not match upstream was stored as current")
+	if _, ok := b.CurrentMergeStatus("acme", "app", 7, mergeHead, mergeBase); ok {
+		t.Fatal("pre-move status still matches the old base")
 	}
 
 	if b.RememberMergeStatus("acme", "app", 7, ghpr.MergeStatus{
-		HeadSHA: mergeHead, BaseTip: mergeBaseMoved,
-		Mergeable: "MERGEABLE", MergeStateStatus: "DIRTY",
-	}, mergeHead, mergeBase) {
+		HeadSHA: mergeHead, BaseTip: mergeBase,
+		Mergeable: "MERGEABLE", MergeStateStatus: "CLEAN",
+	}, mergeHead, mergeBaseMoved) {
 		t.Fatal("RememberMergeStatus stored a mismatched result")
 	}
-	st, ok = b.CurrentMergeStatus("acme", "app", 7, mergeHead, mergeBase)
-	if !ok || st.MergeStateStatus != "CLEAN" {
+	st, ok = b.CurrentMergeStatus("acme", "app", 7, mergeHead, mergeBaseMoved)
+	if !ok || st.MergeStateStatus != "DIRTY" {
 		t.Fatalf("mismatched retain changed the current status: %+v ok=%v", st, ok)
 	}
 }
@@ -145,13 +152,26 @@ func TestMergeStatusCycleSkipsDisabledProject(t *testing.T) {
 	}
 
 	var mu sync.Mutex
-	var calcs []string
+	var calcs int
+	quietPath := b.cfg.Projects["quiet"].Path
+	b.mergeCommits = func(ctx context.Context, repo, base, head string) (gitworktree.CommitMerge, error) {
+		if repo == quietPath {
+			t.Errorf("merge checker touched the disabled project")
+		}
+		mu.Lock()
+		calcs++
+		mu.Unlock()
+		return gitworktree.CommitMerge{Mergeable: "MERGEABLE", MergeStateStatus: "CLEAN"}, nil
+	}
 	b.SetGHRunner(func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
 		joined := strings.Join(args, " ")
 		if strings.Contains(joined, "acme/quiet") || strings.Contains(joined, "quiet/pull") {
 			t.Errorf("gh touched the disabled project: %s", joined)
 		}
 		fields := ghJSONFields(args)
+		if ghJSONField(fields, "mergeable") || ghJSONField(fields, "mergeStateStatus") {
+			t.Errorf("poll asked GitHub for mergeability: %s", joined)
+		}
 		switch {
 		case strings.HasPrefix(joined, "pr list") && strings.Contains(joined, "--repo acme/live"):
 			return []byte(`[]`), nil
@@ -160,15 +180,8 @@ func TestMergeStatusCycleSkipsDisabledProject(t *testing.T) {
 			return nil, nil
 		case strings.HasPrefix(joined, "pr checks"):
 			return []byte(`[]`), nil
-		case strings.HasPrefix(joined, "pr view") && (ghJSONField(fields, "mergeable") || ghJSONField(fields, "mergeStateStatus")):
-			mu.Lock()
-			calcs = append(calcs, joined)
-			mu.Unlock()
-			return []byte(`{"headRefOid":"` + mergeHead + `","baseRefOid":"` + mergeBase + `","mergeable":"MERGEABLE","mergeStateStatus":"CLEAN"}`), nil
-		case strings.HasPrefix(joined, "pr view") && ghJSONField(fields, "baseRefOid") && !ghJSONField(fields, "title"):
-			return []byte(`{"headRefOid":"` + mergeHead + `","baseRefOid":"` + mergeBase + `"}`), nil
 		case strings.HasPrefix(joined, "pr view") && strings.Contains(joined, liveURL):
-			return []byte(`{"number":7,"url":"` + liveURL + `","title":"live","state":"OPEN","isDraft":false,"headRefOid":"` + mergeHead + `","headRefName":"feat-live"}`), nil
+			return []byte(`{"number":7,"url":"` + liveURL + `","title":"live","state":"OPEN","isDraft":false,"headRefOid":"` + mergeHead + `","headRefName":"feat-live","baseRefName":"main","baseRefOid":"` + mergeBase + `"}`), nil
 		default:
 			t.Fatalf("unexpected gh: %s", joined)
 			return nil, nil
@@ -179,8 +192,8 @@ func TestMergeStatusCycleSkipsDisabledProject(t *testing.T) {
 
 	mu.Lock()
 	defer mu.Unlock()
-	if len(calcs) != 1 || !strings.Contains(calcs[0], liveURL) {
-		t.Fatalf("active merge-status calculations=%v", calcs)
+	if calcs != 1 {
+		t.Fatalf("active merge-status calculations=%d", calcs)
 	}
 	st, ok := b.CurrentMergeStatus("acme", "live", 7, mergeHead, mergeBase)
 	if !ok || st.MergeStateStatus != "CLEAN" {
@@ -213,29 +226,35 @@ func TestMergeStatusRefreshesInParallel(t *testing.T) {
 	inFlight, maxIn := 0, 0
 	started := make(chan struct{}, n)
 	release := make(chan struct{})
+	b.mergeCommits = func(ctx context.Context, repo, base, head string) (gitworktree.CommitMerge, error) {
+		mu.Lock()
+		inFlight++
+		if inFlight > maxIn {
+			maxIn = inFlight
+		}
+		mu.Unlock()
+		started <- struct{}{}
+		select {
+		case <-release:
+		case <-ctx.Done():
+			return gitworktree.CommitMerge{}, ctx.Err()
+		}
+		mu.Lock()
+		inFlight--
+		mu.Unlock()
+		return gitworktree.CommitMerge{Mergeable: "MERGEABLE", MergeStateStatus: "CLEAN"}, nil
+	}
 	b.SetGHRunner(func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
 		joined := strings.Join(args, " ")
 		fields := ghJSONFields(args)
+		if ghJSONField(fields, "mergeable") || ghJSONField(fields, "mergeStateStatus") {
+			t.Errorf("poll asked GitHub for mergeability: %s", joined)
+		}
 		switch {
 		case strings.HasPrefix(joined, "pr list"):
 			return []byte(`[]`), nil
 		case strings.HasPrefix(joined, "pr checks"):
 			return []byte(`[]`), nil
-		case strings.HasPrefix(joined, "pr view") && (ghJSONField(fields, "mergeable") || ghJSONField(fields, "mergeStateStatus")):
-			mu.Lock()
-			inFlight++
-			if inFlight > maxIn {
-				maxIn = inFlight
-			}
-			mu.Unlock()
-			started <- struct{}{}
-			<-release
-			mu.Lock()
-			inFlight--
-			mu.Unlock()
-			return []byte(`{"headRefOid":"` + mergeHead + `","baseRefOid":"` + mergeBase + `","mergeable":"MERGEABLE","mergeStateStatus":"CLEAN"}`), nil
-		case strings.HasPrefix(joined, "pr view") && ghJSONField(fields, "baseRefOid") && !ghJSONField(fields, "title"):
-			return []byte(`{"headRefOid":"` + mergeHead + `","baseRefOid":"` + mergeBase + `"}`), nil
 		case strings.HasPrefix(joined, "pr view"):
 			if !ghJSONField(fields, "baseRefOid") {
 				t.Errorf("status view omitted base tip: %s", fields)
@@ -246,7 +265,7 @@ func TestMergeStatusRefreshesInParallel(t *testing.T) {
 					num = a[i+len("/pull/"):]
 				}
 			}
-			return []byte(`{"number":` + num + `,"url":"https://github.com/acme/app/pull/` + num + `","title":"ship ` + num + `","state":"OPEN","isDraft":false,"headRefOid":"` + mergeHead + `","headRefName":"feat","baseRefOid":"` + mergeBase + `"}`), nil
+			return []byte(`{"number":` + num + `,"url":"https://github.com/acme/app/pull/` + num + `","title":"ship ` + num + `","state":"OPEN","isDraft":false,"headRefOid":"` + mergeHead + `","headRefName":"feat","baseRefName":"main","baseRefOid":"` + mergeBase + `"}`), nil
 		default:
 			t.Errorf("unexpected gh: %s", joined)
 			return nil, nil
@@ -315,7 +334,8 @@ func TestMergeStatusDedupesSamePR(t *testing.T) {
 
 	var mu sync.Mutex
 	var calcs int
-	b.SetGHRunner(mergeStatusRunner(t, &mu, &calcs, "CLEAN", "MERGEABLE"))
+	installMergeGit(t, b, &mu, &calcs, "CLEAN", "MERGEABLE")
+	b.SetGHRunner(mergeStatusView(t))
 	b.runPRStatusPollCycle("test")
 	mu.Lock()
 	got := calcs
@@ -328,13 +348,13 @@ func TestMergeStatusDedupesSamePR(t *testing.T) {
 	}
 }
 
-func TestMergeStatusRetriesUnknown(t *testing.T) {
+func TestMergeStatusDoesNotAskGitHub(t *testing.T) {
 	b, store := testBotSessions(t)
 	drainBotOnCleanup(t, b)
 	withProjectGitHub(t, b.cfg, "app", "acme", "app")
 
 	const url = "https://github.com/acme/app/pull/7"
-	e := sessionstore.Entry{Project: "app", SessionID: "s-unknown"}
+	e := sessionstore.Entry{Project: "app", SessionID: "s-git"}
 	e.UpsertPR(sessionstore.TrackedPR{
 		URL: url, Number: 7, State: "OPEN", Title: "ship",
 		HeadSHA: mergeHead, HeadRef: "feat", Owner: "acme", Repo: "app",
@@ -345,28 +365,20 @@ func TestMergeStatusRetriesUnknown(t *testing.T) {
 
 	var mu sync.Mutex
 	var calcs int
+	installMergeGit(t, b, &mu, &calcs, "CLEAN", "MERGEABLE")
 	b.SetGHRunner(func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
 		joined := strings.Join(args, " ")
 		fields := ghJSONFields(args)
+		if ghJSONField(fields, "mergeable") || ghJSONField(fields, "mergeStateStatus") {
+			t.Errorf("poll asked GitHub for mergeability: %s", joined)
+		}
 		switch {
 		case strings.HasPrefix(joined, "pr list"):
 			return []byte(`[]`), nil
 		case strings.HasPrefix(joined, "pr checks"):
-			return []byte(`[]`), nil
-		case strings.HasPrefix(joined, "pr view") && (ghJSONField(fields, "mergeable") || ghJSONField(fields, "mergeStateStatus")):
-			mu.Lock()
-			calcs++
-			n := calcs
-			mu.Unlock()
-			status, mergeable := "UNKNOWN", "UNKNOWN"
-			if n >= 2 {
-				status, mergeable = "CLEAN", "MERGEABLE"
-			}
-			return []byte(`{"headRefOid":"` + mergeHead + `","baseRefOid":"` + mergeBase + `","mergeable":"` + mergeable + `","mergeStateStatus":"` + status + `"}`), nil
-		case strings.HasPrefix(joined, "pr view") && ghJSONField(fields, "baseRefOid") && !ghJSONField(fields, "title"):
-			return []byte(`{"headRefOid":"` + mergeHead + `","baseRefOid":"` + mergeBase + `"}`), nil
+			return []byte(`[{"name":"test","bucket":"fail","state":"FAILURE"}]`), nil
 		case strings.HasPrefix(joined, "pr view"):
-			return []byte(`{"number":7,"url":"` + url + `","title":"ship","state":"OPEN","isDraft":false,"headRefOid":"` + mergeHead + `","headRefName":"feat","baseRefOid":"` + mergeBase + `"}`), nil
+			return []byte(`{"number":7,"url":"` + url + `","title":"ship","state":"OPEN","isDraft":false,"reviewDecision":"REVIEW_REQUIRED","headRefOid":"` + mergeHead + `","headRefName":"feat","baseRefName":"main","baseRefOid":"` + mergeBase + `"}`), nil
 		default:
 			t.Errorf("unexpected gh: %s", joined)
 			return nil, nil
@@ -377,12 +389,22 @@ func TestMergeStatusRetriesUnknown(t *testing.T) {
 	mu.Lock()
 	got := calcs
 	mu.Unlock()
-	if got != 2 {
-		t.Fatalf("merge-status calculations=%d want 2 (UNKNOWN then the resolved read)", got)
+	if got != 1 {
+		t.Fatalf("merge-status calculations=%d want 1", got)
 	}
 	st, ok := b.CurrentMergeStatus("acme", "app", 7, mergeHead, mergeBase)
 	if !ok || st.MergeStateStatus != "CLEAN" || st.Mergeable != "MERGEABLE" {
 		t.Fatalf("retained %+v ok=%v", st, ok)
+	}
+	// Failing checks and a missing review stay on the poll. They are not
+	// folded into the git merge status.
+	gotEntry, ok := store.Get("unit")
+	if !ok {
+		t.Fatal("session missing")
+	}
+	gotEntry.NormalizePRs()
+	if gotEntry.PRs[0].Review != "REVIEW_REQUIRED" || gotEntry.PRs[0].Checks == "" {
+		t.Fatalf("poll dropped review or checks: %+v", gotEntry.PRs[0])
 	}
 }
 
@@ -394,22 +416,22 @@ func TestShipBoardMergeState(t *testing.T) {
 	open := sessionstore.Entry{Project: "app"}
 	open.UpsertPR(sessionstore.TrackedPR{
 		URL: "https://github.com/acme/app/pull/7", Number: 7, State: "OPEN", Title: "open",
-		HeadSHA: mergeHead, BaseSHA: mergeBase, Owner: "acme", Repo: "app",
+		HeadSHA: mergeHead, BaseSHA: mergeBase, BaseRef: "main", Owner: "acme", Repo: "app",
 	})
 	pending := sessionstore.Entry{Project: "app"}
 	pending.UpsertPR(sessionstore.TrackedPR{
 		URL: "https://github.com/acme/app/pull/8", Number: 8, State: "OPEN", Title: "pending",
-		HeadSHA: mergeHead, BaseSHA: mergeBase, Owner: "acme", Repo: "app",
+		HeadSHA: mergeHead, BaseSHA: mergeBase, BaseRef: "main", Owner: "acme", Repo: "app",
 	})
 	merged := sessionstore.Entry{Project: "app"}
 	merged.UpsertPR(sessionstore.TrackedPR{
 		URL: "https://github.com/acme/app/pull/9", Number: 9, State: "MERGED", Title: "merged",
-		HeadSHA: mergeHead, BaseSHA: mergeBase, Owner: "acme", Repo: "app",
+		HeadSHA: mergeHead, BaseSHA: mergeBase, BaseRef: "main", Owner: "acme", Repo: "app",
 	})
 	quiet := sessionstore.Entry{Project: "quiet"}
 	quiet.UpsertPR(sessionstore.TrackedPR{
 		URL: "https://github.com/acme/quiet/pull/4", Number: 4, State: "OPEN", Title: "quiet",
-		HeadSHA: mergeHead, BaseSHA: mergeBase, Owner: "acme", Repo: "quiet",
+		HeadSHA: mergeHead, BaseSHA: mergeBase, BaseRef: "main", Owner: "acme", Repo: "quiet",
 	})
 	for id, e := range map[string]sessionstore.Entry{
 		"open": open, "pending": pending, "merged": merged, "quiet": quiet,
@@ -438,25 +460,33 @@ func TestShipBoardMergeState(t *testing.T) {
 	}
 }
 
-func mergeStatusRunner(t *testing.T, mu *sync.Mutex, calcs *int, status, mergeable string) func(context.Context, string, string, ...string) ([]byte, error) {
+func installMergeGit(t *testing.T, b *Bot, mu *sync.Mutex, calcs *int, status, mergeable string) {
+	t.Helper()
+	b.mergeCommits = func(ctx context.Context, repo, base, head string) (gitworktree.CommitMerge, error) {
+		if mu != nil && calcs != nil {
+			mu.Lock()
+			*calcs++
+			mu.Unlock()
+		}
+		return gitworktree.CommitMerge{Mergeable: mergeable, MergeStateStatus: status}, nil
+	}
+}
+
+func mergeStatusView(t *testing.T) func(context.Context, string, string, ...string) ([]byte, error) {
 	t.Helper()
 	return func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
 		joined := strings.Join(args, " ")
 		fields := ghJSONFields(args)
+		if ghJSONField(fields, "mergeable") || ghJSONField(fields, "mergeStateStatus") {
+			t.Errorf("poll asked GitHub for mergeability: %s", joined)
+		}
 		switch {
 		case strings.HasPrefix(joined, "pr list"):
 			return []byte(`[]`), nil
 		case strings.HasPrefix(joined, "pr checks"):
 			return []byte(`[]`), nil
-		case strings.HasPrefix(joined, "pr view") && (ghJSONField(fields, "mergeable") || ghJSONField(fields, "mergeStateStatus")):
-			mu.Lock()
-			*calcs++
-			mu.Unlock()
-			return []byte(`{"headRefOid":"` + mergeHead + `","baseRefOid":"` + mergeBase + `","mergeable":"` + mergeable + `","mergeStateStatus":"` + status + `"}`), nil
-		case strings.HasPrefix(joined, "pr view") && ghJSONField(fields, "baseRefOid") && !ghJSONField(fields, "title"):
-			return []byte(`{"headRefOid":"` + mergeHead + `","baseRefOid":"` + mergeBase + `"}`), nil
 		case strings.HasPrefix(joined, "pr view"):
-			return []byte(`{"number":7,"url":"https://github.com/acme/app/pull/7","title":"ship","state":"OPEN","isDraft":false,"headRefOid":"` + mergeHead + `","headRefName":"feat","baseRefOid":"` + mergeBase + `"}`), nil
+			return []byte(`{"number":7,"url":"https://github.com/acme/app/pull/7","title":"ship","state":"OPEN","isDraft":false,"headRefOid":"` + mergeHead + `","headRefName":"feat","baseRefName":"main","baseRefOid":"` + mergeBase + `"}`), nil
 		default:
 			t.Errorf("unexpected gh: %s", joined)
 			return nil, nil
@@ -486,27 +516,27 @@ func TestMergeRecalculatesSiblingPRs(t *testing.T) {
 	}
 	put("merged", "app", updated, sessionstore.TrackedPR{
 		URL: "https://github.com/acme/app/pull/7", Number: 7, State: "OPEN", Title: "merged-pr",
-		HeadSHA: sibHead, BaseSHA: mergeBase, Owner: "acme", Repo: "app",
+		HeadSHA: sibHead, BaseSHA: mergeBase, BaseRef: "main", Owner: "acme", Repo: "app",
 	})
 	put("sib-a", "app", updated, sessionstore.TrackedPR{
 		URL: "https://github.com/acme/app/pull/8", Number: 8, State: "OPEN", Title: "sibling",
-		HeadSHA: sibHead, BaseSHA: mergeBase, Owner: "acme", Repo: "app",
+		HeadSHA: sibHead, BaseSHA: mergeBase, BaseRef: "main", Owner: "acme", Repo: "app",
 	})
 	put("sib-b", "app", updated, sessionstore.TrackedPR{
 		URL: "https://github.com/acme/app/pull/8", Number: 8, State: "OPEN", Title: "sibling-copy",
-		HeadSHA: sibHead, BaseSHA: mergeBase, Owner: "acme", Repo: "app",
+		HeadSHA: sibHead, BaseSHA: mergeBase, BaseRef: "main", Owner: "acme", Repo: "app",
 	})
 	put("sib-oldhead", "app", older, sessionstore.TrackedPR{
 		URL: "https://github.com/acme/app/pull/8", Number: 8, State: "OPEN", Title: "sibling-old-head",
-		HeadSHA: otherHead, BaseSHA: mergeBase, Owner: "acme", Repo: "app",
+		HeadSHA: otherHead, BaseSHA: mergeBase, BaseRef: "main", Owner: "acme", Repo: "app",
 	})
 	put("other-repo", "app", updated, sessionstore.TrackedPR{
 		URL: "https://github.com/acme/lib/pull/3", Number: 3, State: "OPEN", Title: "other-repo",
-		HeadSHA: sibHead, BaseSHA: mergeBase, Owner: "acme", Repo: "lib",
+		HeadSHA: sibHead, BaseSHA: mergeBase, BaseRef: "main", Owner: "acme", Repo: "lib",
 	})
 	put("quiet", "quiet", updated, sessionstore.TrackedPR{
 		URL: "https://github.com/acme/app/pull/4", Number: 4, State: "OPEN", Title: "quiet",
-		HeadSHA: sibHead, BaseSHA: mergeBase, Owner: "acme", Repo: "app",
+		HeadSHA: sibHead, BaseSHA: mergeBase, BaseRef: "main", Owner: "acme", Repo: "app",
 	})
 	for _, prime := range []struct {
 		repo string
@@ -530,30 +560,20 @@ func TestMergeRecalculatesSiblingPRs(t *testing.T) {
 
 	var mu sync.Mutex
 	var mergeCalls int
-	b.SetGHRunner(func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
-		joined := strings.Join(args, " ")
-		fields := ghJSONFields(args)
-		switch {
-		case strings.Contains(joined, "pull/7"), strings.Contains(joined, "pull/3"), strings.Contains(joined, "pull/4"):
-			t.Errorf("recalculated a PR that should have been left alone: %s", joined)
-			return nil, fmt.Errorf("unexpected pr")
-		case strings.HasPrefix(joined, "pr view") && ghJSONField(fields, "baseRefOid") && !ghJSONField(fields, "mergeable"):
-			select {
-			case <-release:
-			case <-ctx.Done():
-				return nil, ctx.Err()
-			}
-			return []byte(`{"headRefOid":"` + sibHead + `","baseRefOid":"` + mergeBaseMoved + `"}`), nil
-		case strings.HasPrefix(joined, "pr view") && ghJSONField(fields, "mergeable"):
-			mu.Lock()
-			mergeCalls++
-			mu.Unlock()
-			return []byte(`{"headRefOid":"` + sibHead + `","baseRefOid":"` + mergeBaseMoved + `","mergeable":"CONFLICTING","mergeStateStatus":"DIRTY"}`), nil
-		default:
-			t.Errorf("unexpected gh: %s", joined)
-			return nil, fmt.Errorf("unexpected gh")
+	b.baseRefTip = func(ctx context.Context, repo, branch string) (string, error) {
+		select {
+		case <-release:
+		case <-ctx.Done():
+			return "", ctx.Err()
 		}
-	})
+		return mergeBaseMoved, nil
+	}
+	b.mergeCommits = func(ctx context.Context, repo, base, head string) (gitworktree.CommitMerge, error) {
+		mu.Lock()
+		mergeCalls++
+		mu.Unlock()
+		return gitworktree.CommitMerge{Mergeable: "CONFLICTING", MergeStateStatus: "DIRTY"}, nil
+	}
 
 	b.ApplyPRTerminalState("acme", "app", 7, "MERGED")
 
@@ -629,11 +649,11 @@ func TestMergeSiblingWaitsForBaseMoveThenGivesUp(t *testing.T) {
 	e := sessionstore.Entry{Project: "app", UpdatedAt: "2026-08-02T00:00:00Z"}
 	e.UpsertPR(sessionstore.TrackedPR{
 		URL: "https://github.com/acme/app/pull/7", Number: 7, State: "OPEN", Title: "merged-pr",
-		HeadSHA: mergeHead, BaseSHA: mergeBase, Owner: "acme", Repo: "app",
+		HeadSHA: mergeHead, BaseSHA: mergeBase, BaseRef: "main", Owner: "acme", Repo: "app",
 	})
 	e.UpsertPR(sessionstore.TrackedPR{
 		URL: "https://github.com/acme/app/pull/8", Number: 8, State: "OPEN", Title: "sibling",
-		HeadSHA: mergeHead, BaseSHA: mergeBase, Owner: "acme", Repo: "app",
+		HeadSHA: mergeHead, BaseSHA: mergeBase, BaseRef: "main", Owner: "acme", Repo: "app",
 	})
 	if err := store.Set("unit", e); err != nil {
 		t.Fatal(err)
@@ -646,25 +666,15 @@ func TestMergeSiblingWaitsForBaseMoveThenGivesUp(t *testing.T) {
 
 	var mu sync.Mutex
 	var mergeCalls int
-	b.SetGHRunner(func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
-		joined := strings.Join(args, " ")
-		fields := ghJSONFields(args)
-		switch {
-		case strings.Contains(joined, "pull/7"):
-			t.Errorf("recalculated the merged PR: %s", joined)
-			return nil, fmt.Errorf("merged pr")
-		case strings.HasPrefix(joined, "pr view") && ghJSONField(fields, "mergeable"):
-			mu.Lock()
-			mergeCalls++
-			mu.Unlock()
-			return []byte(`{"headRefOid":"` + mergeHead + `","baseRefOid":"` + mergeBase + `","mergeable":"MERGEABLE","mergeStateStatus":"CLEAN"}`), nil
-		case strings.HasPrefix(joined, "pr view") && ghJSONField(fields, "baseRefOid"):
-			return []byte(`{"headRefOid":"` + mergeHead + `","baseRefOid":"` + mergeBase + `"}`), nil
-		default:
-			t.Errorf("unexpected gh: %s", joined)
-			return nil, fmt.Errorf("unexpected gh")
-		}
-	})
+	b.baseRefTip = func(ctx context.Context, repo, branch string) (string, error) {
+		return mergeBase, nil
+	}
+	b.mergeCommits = func(ctx context.Context, repo, base, head string) (gitworktree.CommitMerge, error) {
+		mu.Lock()
+		mergeCalls++
+		mu.Unlock()
+		return gitworktree.CommitMerge{Mergeable: "MERGEABLE", MergeStateStatus: "CLEAN"}, nil
+	}
 
 	if err := b.applyPRInfo(nil, "unit", ghpr.Info{
 		Number: 7, URL: "https://github.com/acme/app/pull/7", Title: "merged-pr",
@@ -764,16 +774,18 @@ func TestMergeSiblingSecondPassKeepsRecalculatedStatus(t *testing.T) {
 
 	var mu sync.Mutex
 	var mergeCalls, upstreamCalls int
-	inner := mergeSiblingRunner(t, &mu, &mergeCalls, mergeBaseMoved, "DIRTY", "CONFLICTING")
-	b.SetGHRunner(func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
-		fields := ghJSONFields(args)
-		if ghJSONField(fields, "baseRefOid") && !ghJSONField(fields, "mergeable") {
-			mu.Lock()
-			upstreamCalls++
-			mu.Unlock()
-		}
-		return inner(ctx, dir, name, args...)
-	})
+	b.baseRefTip = func(ctx context.Context, repo, branch string) (string, error) {
+		mu.Lock()
+		upstreamCalls++
+		mu.Unlock()
+		return mergeBaseMoved, nil
+	}
+	b.mergeCommits = func(ctx context.Context, repo, base, head string) (gitworktree.CommitMerge, error) {
+		mu.Lock()
+		mergeCalls++
+		mu.Unlock()
+		return gitworktree.CommitMerge{Mergeable: "CONFLICTING", MergeStateStatus: "DIRTY"}, nil
+	}
 
 	b.ApplyPRTerminalState("acme", "app", 7, "MERGED")
 	waitMergeStatus(t, b, "acme", "app", 8, mergeHead, mergeBaseMoved, "DIRTY")
@@ -833,16 +845,17 @@ func TestMergeSiblingRecalculatesWhenBaseMovesAgain(t *testing.T) {
 
 	var mu sync.Mutex
 	again := false
-	var mergeCalls int
-	b.SetGHRunner(func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
+	b.baseRefTip = func(ctx context.Context, repo, branch string) (string, error) {
 		mu.Lock()
-		base := mergeBaseMoved
+		defer mu.Unlock()
 		if again {
-			base = mergeBaseAgain
+			return mergeBaseAgain, nil
 		}
-		mu.Unlock()
-		return mergeSiblingRunner(t, &mu, &mergeCalls, base, "DIRTY", "CONFLICTING")(ctx, dir, name, args...)
-	})
+		return mergeBaseMoved, nil
+	}
+	b.mergeCommits = func(ctx context.Context, repo, base, head string) (gitworktree.CommitMerge, error) {
+		return gitworktree.CommitMerge{Mergeable: "CONFLICTING", MergeStateStatus: "DIRTY"}, nil
+	}
 
 	b.ApplyPRTerminalState("acme", "app", 7, "MERGED")
 	waitMergeStatus(t, b, "acme", "app", 8, mergeHead, mergeBaseMoved, "DIRTY")
@@ -890,20 +903,17 @@ func TestMergeSiblingOverlappingPassesKeepSupersededBase(t *testing.T) {
 	unblock := func() { releaseOnce.Do(func() { close(release) }) }
 	t.Cleanup(unblock)
 
-	var mu sync.Mutex
-	var mergeCalls int
-	b.SetGHRunner(func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
-		joined := strings.Join(args, " ")
-		fields := ghJSONFields(args)
-		if strings.HasPrefix(joined, "pr view") && ghJSONField(fields, "baseRefOid") && !ghJSONField(fields, "mergeable") {
-			select {
-			case <-release:
-			case <-ctx.Done():
-				return nil, ctx.Err()
-			}
+	b.baseRefTip = func(ctx context.Context, repo, branch string) (string, error) {
+		select {
+		case <-release:
+		case <-ctx.Done():
+			return "", ctx.Err()
 		}
-		return mergeSiblingRunner(t, &mu, &mergeCalls, mergeBaseMoved, "DIRTY", "CONFLICTING")(ctx, dir, name, args...)
-	})
+		return mergeBaseMoved, nil
+	}
+	b.mergeCommits = func(ctx context.Context, repo, base, head string) (gitworktree.CommitMerge, error) {
+		return gitworktree.CommitMerge{Mergeable: "CONFLICTING", MergeStateStatus: "DIRTY"}, nil
+	}
 
 	b.ApplyPRTerminalState("acme", "app", 7, "MERGED")
 	if _, ok := b.CurrentMergeStatus("acme", "app", 8, mergeHead, mergeBase); ok {
@@ -943,7 +953,7 @@ func TestMergeSiblingTombstonesEverySessionBase(t *testing.T) {
 		e := sessionstore.Entry{Project: "app", UpdatedAt: updatedAt}
 		e.UpsertPR(sessionstore.TrackedPR{
 			URL: "https://github.com/acme/app/pull/8", Number: 8, State: "OPEN", Title: id,
-			HeadSHA: mergeHead, BaseSHA: base, Owner: "acme", Repo: "app",
+			HeadSHA: mergeHead, BaseSHA: base, BaseRef: "main", Owner: "acme", Repo: "app",
 		})
 		if err := store.Set(id, e); err != nil {
 			t.Fatal(err)
@@ -956,7 +966,7 @@ func TestMergeSiblingTombstonesEverySessionBase(t *testing.T) {
 	e := sessionstore.Entry{Project: "app", UpdatedAt: "2026-08-02T00:00:00Z"}
 	e.UpsertPR(sessionstore.TrackedPR{
 		URL: "https://github.com/acme/app/pull/7", Number: 7, State: "OPEN", Title: "merged-pr",
-		HeadSHA: mergeHead, BaseSHA: mergeBase, Owner: "acme", Repo: "app",
+		HeadSHA: mergeHead, BaseSHA: mergeBase, BaseRef: "main", Owner: "acme", Repo: "app",
 	})
 	if err := store.Set("merged", e); err != nil {
 		t.Fatal(err)
@@ -966,20 +976,17 @@ func TestMergeSiblingTombstonesEverySessionBase(t *testing.T) {
 	var releaseOnce sync.Once
 	unblock := func() { releaseOnce.Do(func() { close(release) }) }
 	t.Cleanup(unblock)
-	var mu sync.Mutex
-	var mergeCalls int
-	b.SetGHRunner(func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
-		joined := strings.Join(args, " ")
-		fields := ghJSONFields(args)
-		if strings.HasPrefix(joined, "pr view") && ghJSONField(fields, "baseRefOid") && !ghJSONField(fields, "mergeable") {
-			select {
-			case <-release:
-			case <-ctx.Done():
-				return nil, ctx.Err()
-			}
+	b.baseRefTip = func(ctx context.Context, repo, branch string) (string, error) {
+		select {
+		case <-release:
+		case <-ctx.Done():
+			return "", ctx.Err()
 		}
-		return mergeSiblingRunner(t, &mu, &mergeCalls, mergeBase, "CLEAN", "MERGEABLE")(ctx, dir, name, args...)
-	})
+		return mergeBase, nil
+	}
+	b.mergeCommits = func(ctx context.Context, repo, base, head string) (gitworktree.CommitMerge, error) {
+		return gitworktree.CommitMerge{Mergeable: "MERGEABLE", MergeStateStatus: "CLEAN"}, nil
+	}
 
 	b.ApplyPRTerminalState("acme", "app", 7, "MERGED")
 	if b.RememberMergeStatus("acme", "app", 8, ghpr.MergeStatus{
@@ -1021,39 +1028,16 @@ func putMergeSiblingSessions(t *testing.T, b *Bot) {
 	}
 	put("merged", sessionstore.TrackedPR{
 		URL: "https://github.com/acme/app/pull/7", Number: 7, State: "OPEN", Title: "merged-pr",
-		HeadSHA: mergeHead, BaseSHA: mergeBase, Owner: "acme", Repo: "app",
+		HeadSHA: mergeHead, BaseSHA: mergeBase, BaseRef: "main", Owner: "acme", Repo: "app",
 	})
 	put("sib", sessionstore.TrackedPR{
 		URL: "https://github.com/acme/app/pull/8", Number: 8, State: "OPEN", Title: "sibling",
-		HeadSHA: mergeHead, BaseSHA: mergeBase, Owner: "acme", Repo: "app",
+		HeadSHA: mergeHead, BaseSHA: mergeBase, BaseRef: "main", Owner: "acme", Repo: "app",
 	})
 	if !b.RememberMergeStatus("acme", "app", 8, ghpr.MergeStatus{
 		HeadSHA: mergeHead, BaseTip: mergeBase, Mergeable: "MERGEABLE", MergeStateStatus: "CLEAN",
 	}, mergeHead, mergeBase) {
 		t.Fatal("prime")
-	}
-}
-
-func mergeSiblingRunner(t *testing.T, mu *sync.Mutex, mergeCalls *int, base, status, mergeable string) func(context.Context, string, string, ...string) ([]byte, error) {
-	t.Helper()
-	return func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
-		joined := strings.Join(args, " ")
-		fields := ghJSONFields(args)
-		switch {
-		case strings.Contains(joined, "pull/7"):
-			t.Errorf("recalculated the merged PR: %s", joined)
-			return nil, fmt.Errorf("merged pr")
-		case strings.HasPrefix(joined, "pr view") && ghJSONField(fields, "mergeable"):
-			mu.Lock()
-			*mergeCalls++
-			mu.Unlock()
-			return []byte(`{"headRefOid":"` + mergeHead + `","baseRefOid":"` + base + `","mergeable":"` + mergeable + `","mergeStateStatus":"` + status + `"}`), nil
-		case strings.HasPrefix(joined, "pr view") && ghJSONField(fields, "baseRefOid"):
-			return []byte(`{"headRefOid":"` + mergeHead + `","baseRefOid":"` + base + `"}`), nil
-		default:
-			t.Errorf("unexpected gh: %s", joined)
-			return nil, fmt.Errorf("unexpected gh")
-		}
 	}
 }
 
@@ -1090,4 +1074,23 @@ func ghJSONField(fields, name string) bool {
 		}
 	}
 	return false
+}
+
+func TestMergeCheckoutUsesCatalogChild(t *testing.T) {
+	b, _ := testBotSessions(t)
+	root := b.cfg.Projects["app"].Path
+	child := filepath.Join(root, "app")
+	if err := os.MkdirAll(child, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("git", "-C", child, "init", "-b", "main")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v\n%s", err, out)
+	}
+	if got := b.mergeCheckout(t.Context(), "app", root, "acme", "app"); got != child {
+		t.Fatalf("checkout %q want %q", got, child)
+	}
+	if got := b.mergeCheckout(t.Context(), "app", child, "acme", "app"); got != child {
+		t.Fatalf("repo dir was replaced: %q", got)
+	}
 }

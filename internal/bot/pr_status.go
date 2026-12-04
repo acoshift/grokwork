@@ -145,6 +145,13 @@ func (b *Bot) pollPRStatuses(s *discordgo.Session) prPollStats {
 			return
 		}
 		mergeSeen[key] = struct{}{}
+		// The view that just ran already named this head and base. A cached
+		// status for those commits is still the answer, so this cycle does
+		// not merge the trees again. A merge on the repo drops that cache
+		// first, which is what makes the sibling pass run.
+		if b.mergeStatusCurrent(job) {
+			return
+		}
 		if mergeJobs == nil {
 			mergeJobs = make(chan mergeStatusJob, mergeStatusParallel)
 			mergeDone = make(chan struct{})
@@ -234,7 +241,9 @@ func (b *Bot) pollPRStatuses(s *discordgo.Session) prPollStats {
 			if !ghpr.IsTerminal(info.State) {
 				b.maybeHandleCIFailure(s, threadID, info)
 				merges = append(merges, mergeStatusJob{
-					project: e.Project, repoDir: repoDir, selector: sel, info: info, pr: pr,
+					project:  e.Project,
+					repoDir:  b.mergeCheckout(ctx, e.Project, repoDir, info.Owner, info.Repo),
+					selector: sel, info: info, pr: pr,
 				})
 			}
 			stats.Updated++
@@ -557,13 +566,14 @@ func (b *Bot) applyPRInfo(s *discordgo.Session, threadID string, info ghpr.Info)
 		}
 		if prPollUnchanged(existing, pr) {
 			baseSame := strings.EqualFold(strings.TrimSpace(existing.BaseSHA), strings.TrimSpace(pr.BaseSHA))
-			if existing.CreatedAt.Equal(pr.CreatedAt) && baseSame {
+			refSame := strings.TrimSpace(pr.BaseRef) == "" || strings.EqualFold(strings.TrimSpace(existing.BaseRef), strings.TrimSpace(pr.BaseRef))
+			if existing.CreatedAt.Equal(pr.CreatedAt) && baseSame && refSame {
 				return nil
 			}
-			// Created time and the base tip are not on the card. Learning
-			// either must not repost the status message or re-run labels
-			// and the timeline. The ship table matches merge status against
-			// the base tip, so a move still has to be stored.
+			// Created time, the base branch, and the base tip are not on the
+			// card. Learning any of them must not repost the status message
+			// or re-run labels and the timeline. The ship table matches merge
+			// status against the base tip, so a move still has to be stored.
 			_, _, pErr := b.sessions.Patch(threadID, func(ent *sessionstore.Entry) {
 				ent.NormalizePRs()
 				ent.UpsertPR(pr)
@@ -737,6 +747,7 @@ func trackedFromInfo(info ghpr.Info) sessionstore.TrackedPR {
 		Review:    info.ReviewDecision,
 		HeadSHA:   info.HeadSHA,
 		HeadRef:   info.HeadRef,
+		BaseRef:   info.BaseRef,
 		BaseSHA:   info.BaseSHA,
 		IsDraft:   info.IsDraft,
 		Owner:     info.Owner,

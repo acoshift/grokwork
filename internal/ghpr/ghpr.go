@@ -23,6 +23,9 @@ type Info struct {
 	ReviewDecision string
 	HeadSHA        string
 	HeadRef        string
+	// BaseRef is the base branch name (baseRefName). The merge checker reads
+	// that branch's local tip after a merge. It is not a mergeability result.
+	BaseRef string
 	// BaseSHA is the base branch tip (baseRefOid). It is not a mergeability
 	// result — requesting it does not make GitHub calculate one.
 	BaseSHA string
@@ -229,9 +232,11 @@ func truncateRunes(s string, n int) string {
 }
 
 // prStatusFields is the poll snapshot. baseRefOid is the base tip the ship
-// table matches against a cached merge status. mergeable and mergeStateStatus
-// stay off this query: GitHub calculates those lazily.
-const prStatusFields = "number,url,title,state,isDraft,reviewDecision,headRefOid,headRefName,baseRefOid,createdAt"
+// table matches against a cached merge status. baseRefName is the branch
+// whose local tip is read after a merge. mergeable and mergeStateStatus
+// stay off this query: GitHub calculates those lazily, and the background
+// checker decides conflicts and behind with git instead.
+const prStatusFields = "number,url,title,state,isDraft,reviewDecision,headRefOid,headRefName,baseRefName,baseRefOid,createdAt"
 
 // View loads PR fields by number, URL, or branch (gh pr view selector).
 func View(ctx context.Context, repoDir, selector string) (Info, error) {
@@ -624,6 +629,7 @@ type viewJSON struct {
 	ReviewDecision string `json:"reviewDecision"`
 	HeadRefOid     string `json:"headRefOid"`
 	HeadRefName    string `json:"headRefName"`
+	BaseRefName    string `json:"baseRefName"`
 	BaseRefOid     string `json:"baseRefOid"`
 	CreatedAt      string `json:"createdAt"`
 }
@@ -638,6 +644,7 @@ func (v viewJSON) toInfo() Info {
 		ReviewDecision: v.ReviewDecision,
 		HeadSHA:        v.HeadRefOid,
 		HeadRef:        v.HeadRefName,
+		BaseRef:        v.BaseRefName,
 		BaseSHA:        v.BaseRefOid,
 		CreatedAt:      parseGHTime(v.CreatedAt),
 	}

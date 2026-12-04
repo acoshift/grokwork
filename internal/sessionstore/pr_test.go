@@ -103,17 +103,17 @@ func TestUpsertPRKeepsCreatedAt(t *testing.T) {
 func TestUpsertPRKeepsBaseSHA(t *testing.T) {
 	e := Entry{}
 	e.UpsertPR(TrackedPR{
-		URL: "https://github.com/o/r/pull/5", Number: 5, State: "OPEN", BaseSHA: "abc",
+		URL: "https://github.com/o/r/pull/5", Number: 5, State: "OPEN", BaseSHA: "abc", BaseRef: "main",
 	})
 	e.UpsertPR(TrackedPR{URL: "https://github.com/o/r/pull/5", Number: 5, State: "OPEN", Checks: "✓ 1"})
 	p, ok := e.FindPR("https://github.com/o/r/pull/5")
-	if !ok || p.BaseSHA != "abc" || p.Checks != "✓ 1" {
+	if !ok || p.BaseSHA != "abc" || p.BaseRef != "main" || p.Checks != "✓ 1" {
 		t.Fatalf("base tip wiped: %+v ok=%v", p, ok)
 	}
-	e.UpsertPR(TrackedPR{URL: "https://github.com/o/r/pull/5", Number: 5, State: "OPEN", BaseSHA: "def"})
+	e.UpsertPR(TrackedPR{URL: "https://github.com/o/r/pull/5", Number: 5, State: "OPEN", BaseSHA: "def", BaseRef: "staging"})
 	p, _ = e.FindPR("https://github.com/o/r/pull/5")
-	if p.BaseSHA != "def" {
-		t.Fatalf("explicit base tip ignored: %q", p.BaseSHA)
+	if p.BaseSHA != "def" || p.BaseRef != "staging" {
+		t.Fatalf("explicit base tip ignored: %+v", p)
 	}
 }
 

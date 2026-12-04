@@ -223,7 +223,7 @@
 
 {{define "shipMergeBadge"}}
 {{if not .MergeState}}<span class="muted">—</span>
-{{else if eq .MergeState "calculating"}}<span class="badge" title="GitHub merge status is still being calculated">calculating</span>
+{{else if eq .MergeState "calculating"}}<span class="badge" title="merge status is still being calculated">calculating</span>
 {{else if eq .MergeState "CLEAN"}}<span class="badge status-done" title="ready to merge">CLEAN</span>
 {{else if eq .MergeState "MERGEABLE"}}<span class="badge status-done" title="ready to merge">MERGEABLE</span>
 {{else if eq .MergeState "UNSTABLE"}}<span class="badge status-warn" title="non-required checks">UNSTABLE</span>

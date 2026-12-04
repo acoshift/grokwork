@@ -196,6 +196,18 @@ type Bot struct {
 	// An older pass must not store or clear the superseded-tip set afterward.
 	mergeGen map[string]uint64
 	mergeRev uint64
+	// mergeCommits decides DIRTY, BEHIND, and CLEAN from two local commits.
+	// Nil uses git. Tests set it so the poll never asks GitHub to calculate
+	// mergeability.
+	mergeCommits func(ctx context.Context, repo, base, head string) (gitworktree.CommitMerge, error)
+	// baseRefTip reads the local origin tip of a base branch. Nil uses git.
+	// Tests set it so a post-merge refresh does not call gh pr view.
+	baseRefTip func(ctx context.Context, repo, branch string) (string, error)
+	// mergeFetched limits a missing-object fetch to one per checkout per
+	// mergeFetchGap, so a tip the mirror does not have yet is not fetched
+	// once per open PR per poll.
+	mergeFetchMu sync.Mutex
+	mergeFetched map[string]time.Time
 }
 
 func New(cfg *config.Config, sessions *sessionstore.Store, hist *history.Store) *Bot {

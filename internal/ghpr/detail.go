@@ -43,7 +43,9 @@ type PRDetail struct {
 // comments(last:) call instead.
 // mergeable and mergeStateStatus are absent for the same reason they are slow:
 // GitHub calculates them lazily when asked, and that wait must not sit on the
-// page. The background cycle requests them (prMergeStatusFields).
+// page. The background checker computes conflicts and behind with git. The
+// merge button still requests these fields (PRDetailOptions.MergeStatus):
+// that one call is the live protection answer, not the poll.
 const prDetailFields = "number,url,title,state,isDraft,reviewDecision,headRefOid,headRefName,baseRefName,baseRefOid,body,author,additions,deletions,changedFiles"
 
 // PRDetailOptions selects the parts of a snapshot that cost an extra round trip.

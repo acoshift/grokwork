@@ -47,6 +47,10 @@ type TrackedPR struct {
 	Review  string `json:"review,omitempty"`
 	HeadSHA string `json:"headSha,omitempty"`
 	HeadRef string `json:"headRef,omitempty"`
+	// BaseRef is the base branch name. After a merge the checker reads that
+	// branch's local tip instead of asking GitHub for baseRefOid again.
+	// A refresh that did not ask for it must not wipe a name already stored.
+	BaseRef string `json:"baseRef,omitempty"`
 	// BaseSHA is the base branch tip last seen by the poller. The ship table
 	// matches the in-memory merge cache against it. A refresh that did not
 	// ask for it must not wipe a tip already stored.
@@ -192,6 +196,11 @@ func (e *Entry) UpsertPR(pr TrackedPR) {
 				pr.BaseSHA = prev.BaseSHA
 			} else {
 				pr.BaseSHA = strings.TrimSpace(pr.BaseSHA)
+			}
+			if strings.TrimSpace(pr.BaseRef) == "" {
+				pr.BaseRef = prev.BaseRef
+			} else {
+				pr.BaseRef = strings.TrimSpace(pr.BaseRef)
 			}
 			// Preserve auto-fix count unless the caller increased it.
 			if pr.CIAutoFixCount < prev.CIAutoFixCount {
