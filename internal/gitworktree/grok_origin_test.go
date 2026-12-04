@@ -1,0 +1,240 @@
+package gitworktree
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+)
+
+func TestGrokOriginURL(t *testing.T) {
+	t.Parallel()
+	ok := []struct{ in, want string }{
+		{"https://github.com/acme/app.git", "https://origin.cursor.com/acme/app.git"},
+		{"https://github.com/acme/app", "https://origin.cursor.com/acme/app.git"},
+		{"https://github.com/acme/app/", "https://origin.cursor.com/acme/app.git"},
+		{"http://github.com/Acme/App.git", "https://origin.cursor.com/Acme/App.git"},
+		{"https://www.github.com/acme/app.git", "https://origin.cursor.com/acme/app.git"},
+		{"http://www.github.com/acme/app.git", "https://origin.cursor.com/acme/app.git"},
+		{"https://github.com/acme/app.git/extra", "https://origin.cursor.com/acme/app.git"},
+		{"git@github.com:acme/app.git", "git@origin.cursor.com:acme/app.git"},
+		{"git@github.com:acme/app", "git@origin.cursor.com:acme/app.git"},
+		{"ssh://git@github.com/acme/app.git", "ssh://git@origin.cursor.com/acme/app.git"},
+	}
+	for _, tc := range ok {
+		got, mapped := GrokOriginURL(tc.in)
+		if !mapped || got != tc.want {
+			t.Errorf("GrokOriginURL(%q) = %q, %v; want %q", tc.in, got, mapped, tc.want)
+		}
+	}
+	rejected := []string{
+		"",
+		"  ",
+		"https://user:token@github.com/acme/app.git",
+		"https://gitlab.com/acme/app.git",
+		"https://origin.cursor.com/acme/app.git",
+		"git@origin.cursor.com:acme/app.git",
+		"git@github.example.com:acme/app.git",
+		"not a url",
+	}
+	for _, in := range rejected {
+		if got, mapped := GrokOriginURL(in); mapped {
+			t.Errorf("GrokOriginURL(%q) = %q, want unmapped", in, got)
+		}
+	}
+}
+
+func TestGitHubRateLimited(t *testing.T) {
+	t.Parallel()
+	hits := []string{
+		"git fetch origin --prune: The requested URL returned error: 429",
+		"HTTP 429 curl 22",
+		"You have exceeded a secondary rate limit",
+		"your account is currently rate limited",
+		"You have triggered an abuse detection mechanism",
+	}
+	for _, msg := range hits {
+		if !GitHubRateLimited(errors.New(msg)) {
+			t.Errorf("expected rate limit: %s", msg)
+		}
+	}
+	misses := []error{
+		nil,
+		errors.New("The requested URL returned error: 403"),
+		errors.New("authentication failed"),
+		errors.New("could not read ref 14290"),
+		errors.New("context canceled"),
+	}
+	for _, err := range misses {
+		if GitHubRateLimited(err) {
+			t.Errorf("unexpected rate limit: %v", err)
+		}
+	}
+}
+
+func TestRefreshTrackingRefs(t *testing.T) {
+	const github = "git@github.com:acme/app.git"
+	const mirror = "git@origin.cursor.com:acme/app.git"
+	rateErr := errors.New("git fetch --all --prune: The requested URL returned error: 429")
+
+	t.Run("github success skips the mirror", func(t *testing.T) {
+		var calls []string
+		run := scriptedGit(t, &calls, func(args []string) (string, error) {
+			return "", nil
+		})
+		err := RefreshTrackingRefs(t.Context(), "/repo", FetchOpts{}, []string{"fetch", "--all", "--prune"}, run)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(calls) != 1 || calls[0] != "fetch --all --prune" {
+			t.Fatalf("calls %v", calls)
+		}
+	})
+
+	t.Run("rate limit falls back without rewind", func(t *testing.T) {
+		var calls []string
+		run := scriptedGit(t, &calls, func(args []string) (string, error) {
+			if args[0] == "remote" {
+				return github, nil
+			}
+			if len(args) >= 2 && args[1] == "--all" {
+				return "", rateErr
+			}
+			return "", nil
+		})
+		err := RefreshTrackingRefs(t.Context(), "/repo", FetchOpts{}, []string{"fetch", "--all", "--prune"}, run)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(calls) != 3 {
+			t.Fatalf("calls %v", calls)
+		}
+		want := "fetch -- " + mirror + " refs/heads/*:refs/remotes/origin/*"
+		if calls[2] != want {
+			t.Fatalf("backup %q", calls[2])
+		}
+	})
+
+	t.Run("rate limit on a non-github origin keeps the error", func(t *testing.T) {
+		var calls []string
+		run := scriptedGit(t, &calls, func(args []string) (string, error) {
+			if args[0] == "remote" {
+				return "/local/repo.git", nil
+			}
+			return "", rateErr
+		})
+		err := RefreshTrackingRefs(t.Context(), "/repo", FetchOpts{}, []string{"fetch", "origin", "--prune"}, run)
+		if !errors.Is(err, rateErr) {
+			t.Fatalf("err %v", err)
+		}
+		if len(calls) != 2 {
+			t.Fatalf("calls %v", calls)
+		}
+	})
+
+	t.Run("backup failure returns the github error", func(t *testing.T) {
+		mirrorErr := errors.New("grok origin unreachable")
+		var calls []string
+		run := scriptedGit(t, &calls, func(args []string) (string, error) {
+			if args[0] == "remote" {
+				return github, nil
+			}
+			if args[0] == "fetch" && len(args) > 2 && args[1] == "--" {
+				return "", mirrorErr
+			}
+			return "", rateErr
+		})
+		err := RefreshTrackingRefs(t.Context(), "/repo", FetchOpts{}, []string{"fetch", "origin", "--prune"}, run)
+		if !errors.Is(err, rateErr) {
+			t.Fatalf("err %v", err)
+		}
+	})
+
+	t.Run("other failures do not try the mirror", func(t *testing.T) {
+		authErr := errors.New("authentication failed")
+		var calls []string
+		run := scriptedGit(t, &calls, func(args []string) (string, error) {
+			return "", authErr
+		})
+		err := RefreshTrackingRefs(t.Context(), "/repo", FetchOpts{}, []string{"fetch", "origin", "--prune"}, run)
+		if !errors.Is(err, authErr) {
+			t.Fatal(err)
+		}
+		if len(calls) != 1 {
+			t.Fatalf("calls %v", calls)
+		}
+	})
+
+	t.Run("prefer reads the mirror and skips github", func(t *testing.T) {
+		var calls []string
+		run := scriptedGit(t, &calls, func(args []string) (string, error) {
+			if args[0] == "remote" {
+				return "https://github.com/acme/app.git", nil
+			}
+			return "", nil
+		})
+		err := RefreshTrackingRefs(t.Context(), "/repo", FetchOpts{PreferGrokOrigin: true}, []string{"fetch", "--all", "--prune", "--unshallow"}, run)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(calls) != 2 {
+			t.Fatalf("calls %v", calls)
+		}
+		want := "fetch --prune --unshallow -- https://origin.cursor.com/acme/app.git +refs/heads/*:refs/remotes/origin/*"
+		if calls[1] != want {
+			t.Fatalf("prefer %q", calls[1])
+		}
+	})
+
+	t.Run("prefer falls through to github", func(t *testing.T) {
+		var calls []string
+		run := scriptedGit(t, &calls, func(args []string) (string, error) {
+			if args[0] == "remote" {
+				return github, nil
+			}
+			if len(args) > 1 && args[1] == "--prune" {
+				return "", errors.New("mirror missing")
+			}
+			return "", nil
+		})
+		err := RefreshTrackingRefs(t.Context(), "/repo", FetchOpts{PreferGrokOrigin: true}, []string{"fetch", "origin", "--prune"}, run)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if calls[len(calls)-1] != "fetch origin --prune" {
+			t.Fatalf("calls %v", calls)
+		}
+	})
+
+	t.Run("canceled prefer does not hit github", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		var calls []string
+		run := scriptedGit(t, &calls, func(args []string) (string, error) {
+			if args[0] == "remote" {
+				return github, nil
+			}
+			return "", ctx.Err()
+		})
+		err := RefreshTrackingRefs(ctx, "/repo", FetchOpts{PreferGrokOrigin: true}, []string{"fetch", "origin", "--prune"}, run)
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("err %v", err)
+		}
+		for _, call := range calls {
+			if strings.HasPrefix(call, "fetch origin") {
+				t.Fatalf("github fetch after cancel: %v", calls)
+			}
+		}
+	})
+}
+
+func scriptedGit(t *testing.T, calls *[]string, fn func(args []string) (string, error)) GitExec {
+	t.Helper()
+	return func(ctx context.Context, repo string, args ...string) (string, error) {
+		if repo != "/repo" {
+			t.Errorf("repo %q", repo)
+		}
+		*calls = append(*calls, strings.Join(args, " "))
+		return fn(args)
+	}
+}

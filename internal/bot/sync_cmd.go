@@ -52,7 +52,11 @@ func (b *Bot) handleSync(s *discordgo.Session, m *discordgo.MessageCreate, parse
 		// soft tip only
 	}
 
-	if err := gitworktree.FetchOrigin(ctx, cwd); err != nil {
+	fetchOpts := gitworktree.FetchOpts{}
+	if b.cfg != nil {
+		fetchOpts.PreferGrokOrigin = b.cfg.ProjectPreferGrokOrigin(e.Project)
+	}
+	if err := gitworktree.FetchOriginOpts(ctx, cwd, fetchOpts); err != nil {
 		// fetch may fail offline; still try local origin/* if present
 		b.auditCmdMsg(audit.ActionGitSync, m, e.Project, fmt.Errorf("fetch: %w", err), map[string]any{
 			"branch": e.WorktreeBranch,

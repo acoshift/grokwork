@@ -1881,11 +1881,12 @@ func (s *Server) setProjectFetch(ctx *hime.Context) error {
 	if err != nil {
 		return s.projectConfigTabRedirect(ctx, name, "integrations", "", fmt.Errorf("repoFetchIntervalMinutes must be an integer"))
 	}
-	err = s.cfg.SetProjectRepoFetchIntervalMinutes(name, mins)
+	prefer := ctx.PostFormValue("preferGrokOrigin") == "1"
+	err = s.cfg.SetProjectRepoFetch(name, mins, prefer)
 	s.auditAction(ctx, "config.set_project_fetch", err, map[string]any{
-		"name": name, "repoFetchIntervalMinutes": mins,
+		"name": name, "repoFetchIntervalMinutes": mins, "preferGrokOrigin": prefer,
 	})
-	return s.projectConfigTabRedirect(ctx, name, "integrations", fmt.Sprintf("Updated idle repo fetch interval for project %q", name), err)
+	return s.projectConfigTabRedirect(ctx, name, "integrations", fmt.Sprintf("Updated repo fetch settings for project %q", name), err)
 }
 
 func (s *Server) setProjectDisabled(ctx *hime.Context) error {

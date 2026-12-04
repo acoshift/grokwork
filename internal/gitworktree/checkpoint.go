@@ -102,9 +102,15 @@ func HardResetToSHA(ctx context.Context, cwd, sha string) error {
 	return runGit(ctx, cwd, "reset", "--hard", sha)
 }
 
-// FetchOrigin runs git fetch origin (prune optional via args).
+// FetchOrigin runs git fetch origin --prune. A GitHub rate limit falls back
+// to Grok Origin.
 func FetchOrigin(ctx context.Context, cwd string) error {
-	return runGit(ctx, cwd, "fetch", "origin", "--prune")
+	return FetchOriginOpts(ctx, cwd, FetchOpts{})
+}
+
+// FetchOriginOpts is FetchOrigin with a Grok Origin preference.
+func FetchOriginOpts(ctx context.Context, cwd string, opts FetchOpts) error {
+	return RefreshTrackingRefs(ctx, cwd, opts, []string{"fetch", "origin", "--prune"}, outputExec)
 }
 
 // FetchPullHead fetches origin's pull/N/head into FETCH_HEAD so AddDetached

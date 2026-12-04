@@ -38,6 +38,12 @@ func NoteFetched(repo string) {
 // ran is true only when a fetch command was executed successfully.
 // Concurrent callers for the same repo serialize on the fetch.
 func MaybeFetch(ctx context.Context, repo string, interval time.Duration) (ran bool, err error) {
+	return MaybeFetchOpts(ctx, repo, interval, FetchOpts{})
+}
+
+// MaybeFetchOpts is MaybeFetch with a Grok Origin preference. A GitHub rate
+// limit still falls back to the mirror when the option is off.
+func MaybeFetchOpts(ctx context.Context, repo string, interval time.Duration, opts FetchOpts) (ran bool, err error) {
 	if interval <= 0 {
 		return false, nil
 	}
@@ -55,7 +61,7 @@ func MaybeFetch(ctx context.Context, repo string, interval time.Duration) (ran b
 	if last, ok := lastFetch[key]; ok && time.Since(last) < interval {
 		return false, nil
 	}
-	if err := runGit(ctx, repo, "fetch", "--all", "--prune"); err != nil {
+	if err := RefreshTrackingRefs(ctx, repo, opts, []string{"fetch", "--all", "--prune"}, outputExec); err != nil {
 		return false, err
 	}
 	lastFetch[key] = time.Now()
@@ -70,6 +76,11 @@ func MaybeFetch(ctx context.Context, repo string, interval time.Duration) (ran b
 // does not, so the idle loop can retry. Callers serialize with MaybeFetch
 // on fetchMu.
 func FetchNow(ctx context.Context, repo string) (ran bool, err error) {
+	return FetchNowOpts(ctx, repo, FetchOpts{})
+}
+
+// FetchNowOpts is FetchNow with a Grok Origin preference.
+func FetchNowOpts(ctx context.Context, repo string, opts FetchOpts) (ran bool, err error) {
 	repo = strings.TrimSpace(repo)
 	if repo == "" || !IsRepo(repo) {
 		return false, nil
@@ -84,7 +95,7 @@ func FetchNow(ctx context.Context, repo string) (ran bool, err error) {
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}
-	if err := runGit(ctx, repo, "fetch", "origin", "--prune"); err != nil {
+	if err := RefreshTrackingRefs(ctx, repo, opts, []string{"fetch", "origin", "--prune"}, outputExec); err != nil {
 		return false, err
 	}
 	lastFetch[key] = time.Now()
@@ -224,8 +235,9 @@ func ambiguousObjectName(err error) bool {
 // fetchBeforeCreate runs a short-throttle fetch and returns the start ref for
 // worktree add -b. Fetch errors are logged; start ref still resolves from what
 // is already on disk.
-func fetchBeforeCreate(ctx context.Context, repo, preferred string) string {
-	if _, err := MaybeFetch(ctx, repo, CreateFetchThrottle); err != nil {
+func fetchBeforeCreate(ctx context.Context, repo, preferred string, preferGrokOrigin bool) string {
+	opts := FetchOpts{PreferGrokOrigin: preferGrokOrigin}
+	if _, err := MaybeFetchOpts(ctx, repo, CreateFetchThrottle, opts); err != nil {
 		log.Printf("gitworktree: fetch before create repo=%s: %v", repo, err)
 	}
 	return resolveNewBranchStart(ctx, repo, preferred)

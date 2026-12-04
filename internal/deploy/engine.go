@@ -192,7 +192,11 @@ func (e *Engine) Trigger(ctx context.Context, req TriggerRequest) (Run, error) {
 		// A failure is logged and not fatal: a rollback during a GitHub outage
 		// still needs to work, and the resolved SHA is recorded on the run
 		// either way. Redeploys skip this entirely — their SHA is pinned.
-		if err := gitworktree.FetchOrigin(ctx, req.RepoPath); err != nil {
+		fetchOpts := gitworktree.FetchOpts{}
+		if e.cfg != nil {
+			fetchOpts.PreferGrokOrigin = e.cfg.ProjectPreferGrokOrigin(req.Project)
+		}
+		if err := gitworktree.FetchOriginOpts(ctx, req.RepoPath, fetchOpts); err != nil {
 			log.Printf("warn: deploy fetch %s: %v", req.Project, err)
 		} else {
 			gitworktree.NoteFetched(req.RepoPath)

@@ -267,6 +267,7 @@ type ProjectItem struct {
 	// (normalized, sorted, deduped) — "who is on this project".
 	MemberIDs                []string
 	RepoFetchIntervalMinutes int  // effective minutes (default when unset; 0 = disabled)
+	PreferGrokOrigin         bool // data fetches read Grok Origin before GitHub
 	Disabled                 bool // background fetch and PR sync are off
 	DirectToPrimary          bool // true when project ships without PRs
 	AgentMCPAlways           bool // true when Grok investigate/plan also attach grokwork MCP
@@ -1500,6 +1501,7 @@ func (c *Config) Snapshot() Snapshot {
 			Teams:                    teamItems(pc),
 			MemberIDs:                projectActorIDsLocked(pc),
 			RepoFetchIntervalMinutes: fetchMins,
+			PreferGrokOrigin:         pc.PreferGrokOrigin,
 			Disabled:                 pc.Disabled,
 			DirectToPrimary:          pc.DirectToPrimary != nil && *pc.DirectToPrimary,
 			AgentMCPAlways:           pc.AgentMCPAlways != nil && *pc.AgentMCPAlways,

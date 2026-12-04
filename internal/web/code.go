@@ -541,7 +541,11 @@ func (s *Server) postCodeFetch(ctx *hime.Context) error {
 	if err != nil {
 		return s.codeRedirect(ctx, project, active.Owner, active.Repo, ref, commit, p, "", err)
 	}
-	err = ghpr.FetchWith(ctx.Context(), s.ghRun(), repoPath)
+	opts := gitworktree.FetchOpts{}
+	if s.cfg != nil {
+		opts.PreferGrokOrigin = s.cfg.ProjectPreferGrokOrigin(project)
+	}
+	err = ghpr.FetchWithOpts(ctx.Context(), s.ghRun(), repoPath, opts)
 	s.auditAction(ctx, audit.ActionGitFetch, err, map[string]any{
 		"project": project, "owner": active.Owner, "repo": active.Repo,
 	})

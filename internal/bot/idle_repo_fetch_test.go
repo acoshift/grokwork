@@ -3,9 +3,12 @@ package bot
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/acoshift/grokwork/internal/config"
 )
 
 func TestScheduleRepoFetchDoesNotBlock(t *testing.T) {
@@ -15,7 +18,7 @@ func TestScheduleRepoFetchDoesNotBlock(t *testing.T) {
 	started := make(chan struct{})
 	release := make(chan struct{})
 	var got string
-	runRepoFetch = func(ctx context.Context, repo string) (bool, error) {
+	runRepoFetch = func(ctx context.Context, repo string, _ bool) (bool, error) {
 		got = repo
 		close(started)
 		select {
@@ -33,7 +36,7 @@ func TestScheduleRepoFetchDoesNotBlock(t *testing.T) {
 
 	returned := make(chan struct{})
 	go func() {
-		b.ScheduleRepoFetch(cwd, "project=proj acme/app")
+		b.ScheduleRepoFetch("", cwd, "project=proj acme/app")
 		close(returned)
 	}()
 	select {
@@ -53,13 +56,13 @@ func TestScheduleRepoFetchDoesNotBlock(t *testing.T) {
 
 	entered := make(chan struct{})
 	finished := make(chan error, 1)
-	runRepoFetch = func(ctx context.Context, repo string) (bool, error) {
+	runRepoFetch = func(ctx context.Context, repo string, _ bool) (bool, error) {
 		close(entered)
 		<-ctx.Done()
 		finished <- ctx.Err()
 		return false, ctx.Err()
 	}
-	b.ScheduleRepoFetch(cwd, "project=proj acme/app")
+	b.ScheduleRepoFetch("", cwd, "project=proj acme/app")
 	select {
 	case <-entered:
 	case <-time.After(time.Second):
@@ -82,7 +85,7 @@ func TestScheduleRepoFetchRetries(t *testing.T) {
 
 	done := make(chan struct{})
 	var n atomic.Int32
-	runRepoFetch = func(ctx context.Context, repo string) (bool, error) {
+	runRepoFetch = func(ctx context.Context, repo string, _ bool) (bool, error) {
 		if n.Add(1) < int32(postMergeFetchAttempts) {
 			return false, errors.New("unable to create lock")
 		}
@@ -91,7 +94,7 @@ func TestScheduleRepoFetchRetries(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	(&Bot{bgCtx: ctx}).ScheduleRepoFetch(t.TempDir(), "project=proj acme/app")
+	(&Bot{bgCtx: ctx}).ScheduleRepoFetch("", t.TempDir(), "project=proj acme/app")
 	select {
 	case <-done:
 	case <-time.After(5 * time.Second):
@@ -104,21 +107,53 @@ func TestScheduleRepoFetchRetries(t *testing.T) {
 
 func TestScheduleRepoFetchNilAndEmpty(t *testing.T) {
 	var b *Bot
-	b.ScheduleRepoFetch(t.TempDir(), "x") // nil receiver
+	b.ScheduleRepoFetch("", t.TempDir(), "x") // nil receiver
 
 	orig := runRepoFetch
 	t.Cleanup(func() { runRepoFetch = orig })
 	called := make(chan struct{}, 1)
-	runRepoFetch = func(ctx context.Context, repo string) (bool, error) {
+	runRepoFetch = func(ctx context.Context, repo string, _ bool) (bool, error) {
 		called <- struct{}{}
 		return false, nil
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	(&Bot{bgCtx: ctx}).ScheduleRepoFetch("  ", "project=proj acme/app")
+	(&Bot{bgCtx: ctx}).ScheduleRepoFetch("proj", "  ", "project=proj acme/app")
 	select {
 	case <-called:
 		t.Fatal("empty path must not fetch")
 	case <-time.After(50 * time.Millisecond):
+	}
+}
+
+func TestScheduleRepoFetchPreferFollowsProject(t *testing.T) {
+	orig := runRepoFetch
+	t.Cleanup(func() { runRepoFetch = orig })
+
+	parent := t.TempDir()
+	child := filepath.Join(parent, "api")
+	cfg := &config.Config{
+		Projects: config.ProjectsMap{
+			"proj": {Path: parent, PreferGrokOrigin: true},
+		},
+	}
+	done := make(chan bool, 1)
+	runRepoFetch = func(ctx context.Context, repo string, prefer bool) (bool, error) {
+		if repo != child {
+			t.Errorf("repo=%s want %s", repo, child)
+		}
+		done <- prefer
+		return true, nil
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	(&Bot{bgCtx: ctx, cfg: cfg}).ScheduleRepoFetch("proj", child, "project=proj acme/api")
+	select {
+	case prefer := <-done:
+		if !prefer {
+			t.Fatal("catalog subdirectory ignored the project's prefer flag")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("fetch did not start")
 	}
 }

@@ -2,6 +2,7 @@ package ghpr
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -109,6 +110,31 @@ func TestFetchWithUnshallowsShallowRepo(t *testing.T) {
 	}
 	if strings.Join(fetchArgs, " ") != "git fetch --all --prune --unshallow" {
 		t.Fatalf("args %v", fetchArgs)
+	}
+}
+
+func TestFetchWithFallsBackToGrokOrigin(t *testing.T) {
+	var calls []string
+	run := func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
+		joined := strings.Join(append([]string{name}, args...), " ")
+		calls = append(calls, joined)
+		if len(args) > 0 && args[0] == "rev-parse" {
+			return []byte("false\n"), nil
+		}
+		if len(args) > 0 && args[0] == "remote" {
+			return []byte("https://github.com/acme/app.git\n"), nil
+		}
+		if len(args) > 1 && args[1] == "--all" {
+			return nil, fmt.Errorf("git fetch --all --prune: The requested URL returned error: 429")
+		}
+		return []byte("ok\n"), nil
+	}
+	if err := FetchWith(t.Context(), run, "/repo"); err != nil {
+		t.Fatal(err)
+	}
+	want := "git fetch -- https://origin.cursor.com/acme/app.git refs/heads/*:refs/remotes/origin/*"
+	if len(calls) != 4 || calls[3] != want {
+		t.Fatalf("calls %v", calls)
 	}
 }
 

@@ -9,9 +9,11 @@ import (
 	"github.com/acoshift/grokwork/internal/gitworktree"
 )
 
-// runRepoFetch is FetchNow. Tests replace it to observe the background call
-// without a remote.
-var runRepoFetch = gitworktree.FetchNow
+// runRepoFetch is FetchNow plus whether this checkout prefers Grok Origin.
+// Tests replace it to observe the background call without a remote.
+var runRepoFetch = func(ctx context.Context, repo string, prefer bool) (bool, error) {
+	return gitworktree.FetchNowOpts(ctx, repo, gitworktree.FetchOpts{PreferGrokOrigin: prefer})
+}
 
 // How often the idle-fetch loop wakes to re-check per-project intervals.
 const idleRepoFetchTick = 1 * time.Minute
@@ -87,7 +89,8 @@ func (b *Bot) runIdleRepoFetchCycle(reason string) {
 			continue
 		}
 		ctx, cancel := context.WithTimeout(bg, idleRepoFetchTimeout)
-		ran, err := gitworktree.MaybeFetch(ctx, t.Path, t.Interval)
+		opts := gitworktree.FetchOpts{PreferGrokOrigin: t.PreferGrokOrigin}
+		ran, err := gitworktree.MaybeFetchOpts(ctx, t.Path, t.Interval, opts)
 		cancel()
 		if err != nil {
 			if bg.Err() != nil {
@@ -113,7 +116,10 @@ func (b *Bot) runIdleRepoFetchCycle(reason string) {
 // worktrees read origin/*. The fetch uses the bot lifetime so shutdown
 // cancels it. Errors are logged; they do not affect the merge that already
 // landed. cwd is the catalog checkout for that repo, not a session worktree.
-func (b *Bot) ScheduleRepoFetch(cwd, label string) {
+// project selects the Grok Origin preference. A catalog checkout lives in a
+// subdirectory of a multi-repo project, so a path lookup would miss the flag.
+// An empty project falls back to the shared-checkout path rule.
+func (b *Bot) ScheduleRepoFetch(project, cwd, label string) {
 	if b == nil {
 		return
 	}
@@ -121,11 +127,12 @@ func (b *Bot) ScheduleRepoFetch(cwd, label string) {
 	if cwd == "" {
 		return
 	}
+	project = strings.TrimSpace(project)
 	label = strings.TrimSpace(label)
-	go b.repoFetch(cwd, label)
+	go b.repoFetch(project, cwd, label)
 }
 
-func (b *Bot) repoFetch(cwd, label string) {
+func (b *Bot) repoFetch(project, cwd, label string) {
 	bg := b.bgContext()
 	if bg.Err() != nil {
 		return
@@ -139,7 +146,15 @@ func (b *Bot) repoFetch(cwd, label string) {
 		if attempt > 0 && !sleepCtx(bg, postMergeFetchRetry) {
 			return
 		}
-		ran, err = runRepoFetch(ctx, cwd)
+		prefer := false
+		if b.cfg != nil {
+			if project != "" {
+				prefer = b.cfg.ProjectPreferGrokOrigin(project)
+			} else {
+				prefer = b.cfg.PreferGrokOriginForPath(cwd)
+			}
+		}
+		ran, err = runRepoFetch(ctx, cwd, prefer)
 		if err == nil || bg.Err() != nil {
 			break
 		}

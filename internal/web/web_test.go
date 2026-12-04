@@ -2874,8 +2874,8 @@ func TestProjectConfigPage(t *testing.T) {
 		t.Fatalf("channel not mapped: %q %v", p, ok)
 	}
 
-	// Repo fetch interval save.
-	form = url.Values{"name": {"proj"}, "repoFetchIntervalMinutes": {"15"}}
+	// Repo fetch interval and Grok Origin preference save together.
+	form = url.Values{"name": {"proj"}, "repoFetchIntervalMinutes": {"15"}, "preferGrokOrigin": {"1"}}
 	req = httptest.NewRequest(http.MethodPost, "/config/projects/fetch", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	w = httptest.NewRecorder()
@@ -2885,6 +2885,9 @@ func TestProjectConfigPage(t *testing.T) {
 	}
 	if cfg.ProjectRepoFetchIntervalMinutes("proj") != 15 {
 		t.Fatalf("fetch interval=%d", cfg.ProjectRepoFetchIntervalMinutes("proj"))
+	}
+	if !cfg.ProjectPreferGrokOrigin("proj") {
+		t.Fatal("prefer Grok Origin was not saved")
 	}
 
 	// Team policy (safe team) posts alone from the Access tab.
@@ -3011,6 +3014,7 @@ func TestProjectConfigPage(t *testing.T) {
 			`name="return_to"`,
 			`name="repoFetchIntervalMinutes"`,
 			`value="15"`,
+			`id="project-prefer-grok-origin" type="checkbox" name="preferGrokOrigin" value="1" checked`,
 		}},
 		{"/config/projects/proj/danger", []string{
 			`id="page-project-config-danger"`,

@@ -47,6 +47,8 @@ var ManagedPrefixes = []string{
 type EnsureOpts struct {
 	BranchPrefix     string
 	PreferredPrimary string // short name; empty = origin/HEAD heuristic
+	// PreferGrokOrigin makes the pre-create fetch read Grok Origin first.
+	PreferGrokOrigin bool
 }
 
 // BranchName returns the default managed branch for a Discord unit id (thread snowflake).
@@ -414,7 +416,7 @@ func EnsureWith(ctx context.Context, repo, worktreesRoot, project, unitID string
 		err = runGit(ctx, repo, "worktree", "add", path, branch)
 	} else {
 		preferred := strings.TrimSpace(opts.PreferredPrimary)
-		start := fetchBeforeCreate(ctx, repo, preferred)
+		start := fetchBeforeCreate(ctx, repo, preferred, opts.PreferGrokOrigin)
 		if preferred != "" && !commitRefExists(ctx, repo, start) {
 			return Tree{}, fmt.Errorf(
 				"configured primary branch %q not found as %s (fetch origin or fix projects.*.primaryBranch)",

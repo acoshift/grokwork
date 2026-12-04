@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/acoshift/grokwork/internal/gitworktree"
 )
 
 // Commit list defaults.
@@ -47,13 +49,18 @@ type CommitListOpts struct {
 // Fetch updates remote-tracking branches in cwd (git fetch --all --prune).
 // Shallow clones are converted to full history (--unshallow) so the commits
 // browser can load the complete log. Does not move local branch tips or touch
-// the working tree.
+// the working tree. A GitHub rate limit falls back to Grok Origin.
 func Fetch(ctx context.Context, cwd string) error {
 	return FetchWith(ctx, defaultRunner, cwd)
 }
 
 // FetchWith is Fetch with an injectable runner.
 func FetchWith(ctx context.Context, run Runner, cwd string) error {
+	return FetchWithOpts(ctx, run, cwd, gitworktree.FetchOpts{})
+}
+
+// FetchWithOpts is FetchWith with a Grok Origin preference.
+func FetchWithOpts(ctx context.Context, run Runner, cwd string, opts gitworktree.FetchOpts) error {
 	if run == nil {
 		run = defaultRunner
 	}
@@ -65,11 +72,14 @@ func FetchWith(ctx context.Context, run Runner, cwd string) error {
 		// --unshallow fails on complete repos; only add when needed.
 		args = append(args, "--unshallow")
 	}
-	_, err := run(ctx, cwd, "git", args...)
-	if err != nil {
-		return err
+	return gitworktree.RefreshTrackingRefs(ctx, cwd, opts, args, runnerGitExec(run))
+}
+
+func runnerGitExec(run Runner) gitworktree.GitExec {
+	return func(ctx context.Context, repo string, args ...string) (string, error) {
+		out, err := run(ctx, repo, "git", args...)
+		return strings.TrimSpace(string(out)), err
 	}
-	return nil
 }
 
 // isShallowRepo reports whether cwd is a shallow clone.
