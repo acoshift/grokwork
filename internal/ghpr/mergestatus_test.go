@@ -21,30 +21,12 @@ func TestMergeStatusCurrent(t *testing.T) {
 	}
 }
 
-func TestViewMergeStatusRequestsMergeFields(t *testing.T) {
+func TestViewUpstreamSkipsMergeFields(t *testing.T) {
 	const (
 		head = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 		base = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 	)
 	var fields string
-	run := func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
-		fields = ghJSONFields(args)
-		if !strings.HasPrefix(strings.Join(args, " "), "pr view") {
-			t.Fatalf("args %v", args)
-		}
-		return []byte(`{"headRefOid":"` + head + `","baseRefOid":"` + base + `","mergeable":"MERGEABLE","mergeStateStatus":"CLEAN"}`), nil
-	}
-	st, err := ViewMergeStatusWith(t.Context(), run, "/repo", "https://github.com/acme/app/pull/7")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if st.MergeStateStatus != "CLEAN" || st.Mergeable != "MERGEABLE" || st.HeadSHA != head || st.BaseTip != base {
-		t.Fatalf("%+v", st)
-	}
-	if !ghJSONField(fields, "mergeable") || !ghJSONField(fields, "mergeStateStatus") || !ghJSONField(fields, "headRefOid") || !ghJSONField(fields, "baseRefOid") {
-		t.Fatalf("fields %s", fields)
-	}
-
 	up, err := ViewUpstreamWith(t.Context(), func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
 		fields = ghJSONFields(args)
 		return []byte(`{"headRefOid":"` + head + `","baseRefOid":"` + base + `"}`), nil

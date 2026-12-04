@@ -126,9 +126,25 @@ type prPollStats struct {
 
 // ghPollBudget is one PR poll cycle. checksStopped is set after the first
 // GitHub rate-limit error so the rest of the cycle does not call gh pr checks.
-// The next cycle starts a new budget and tries again.
+// The error also starts githubRateLimitCooldown. The next cycles keep skipping
+// checks until that deadline, instead of spending the refill on the same query.
 type ghPollBudget struct {
 	checksStopped atomic.Bool
+}
+
+// githubRateLimitCooldown is how long checks stay quiet after GitHub says the
+// GraphQL budget is already spent. Views keep running: they are the cheap
+// poll. Checks are the query that does not fit in the remainder.
+var githubRateLimitCooldown = 15 * time.Minute
+
+// checksSettledInterval is how long a settled checks rollup is reused for one
+// head. Pending checks are read every poll. A rerun on the same commit shows
+// up on the next interval.
+var checksSettledInterval = 10 * time.Minute
+
+type checksStamp struct {
+	head string
+	at   time.Time
 }
 
 func githubAPIRateLimited(err error) bool {
@@ -143,19 +159,109 @@ func (b *Bot) noteGitHubRateLimit(budget *ghPollBudget, err error) {
 	if budget == nil || !githubAPIRateLimited(err) {
 		return
 	}
+	if b != nil {
+		b.githubLimitedUntil.Store(time.Now().Add(githubRateLimitCooldown).UnixNano())
+	}
 	if budget.checksStopped.CompareAndSwap(false, true) {
-		log.Printf("pr-status: GitHub rate limit hit; skipping gh pr checks for the rest of this cycle: %v", err)
+		log.Printf("pr-status: GitHub rate limit hit; skipping gh pr checks for %s: %v",
+			githubRateLimitCooldown, err)
+	}
+}
+
+func (b *Bot) checksPauseLeft() time.Duration {
+	if b == nil {
+		return 0
+	}
+	until := b.githubLimitedUntil.Load()
+	if until == 0 {
+		return 0
+	}
+	d := time.Until(time.Unix(0, until))
+	if d < 0 {
+		return 0
+	}
+	return d
+}
+
+func (b *Bot) checksPollPaused() bool {
+	return b.checksPauseLeft() > 0
+}
+
+// checksSettled is true when another read cannot change the badge until the
+// head moves or the interval passes. Empty means this process has not read
+// checks yet. "none" means GitHub reported no checks.
+func checksSettled(checks string) bool {
+	c := strings.TrimSpace(checks)
+	if c == "" {
+		return false
+	}
+	if strings.EqualFold(c, "none") {
+		return true
+	}
+	return !strings.Contains(c, "…")
+}
+
+func (b *Bot) checksFresh(owner, repo string, number int, head, checks string) bool {
+	if b == nil || !checksSettled(checks) || number <= 0 {
+		return false
+	}
+	head = strings.TrimSpace(head)
+	if head == "" {
+		return false
+	}
+	b.checksMu.Lock()
+	st, ok := b.checksAt[mergeStatusKey(owner, repo, number)]
+	b.checksMu.Unlock()
+	if !ok || !strings.EqualFold(st.head, head) {
+		return false
+	}
+	return time.Since(st.at) < checksSettledInterval
+}
+
+func (b *Bot) noteChecksFetched(owner, repo string, number int, head string) {
+	if b == nil || number <= 0 || strings.TrimSpace(head) == "" {
+		return
+	}
+	b.checksMu.Lock()
+	defer b.checksMu.Unlock()
+	if b.checksAt == nil {
+		b.checksAt = map[string]checksStamp{}
+	}
+	b.checksAt[mergeStatusKey(owner, repo, number)] = checksStamp{
+		head: strings.TrimSpace(head),
+		at:   time.Now(),
 	}
 }
 
 // fillPollChecks loads the checks rollup unless this cycle has already hit a
-// GitHub rate limit. A skipped or rate-limited call keeps the checks already
-// stored on the session: an empty rollup would wipe a badge we did not re-read.
+// GitHub rate limit, checks are in the cooldown, or the stored rollup for
+// this head is still settled. A skipped or rate-limited call keeps the checks
+// already stored on the session: an empty rollup would wipe a badge we did
+// not re-read.
 func (b *Bot) fillPollChecks(ctx context.Context, repoDir string, info *ghpr.Info, stored sessionstore.TrackedPR, budget *ghPollBudget) {
 	if info == nil {
 		return
 	}
-	if budget != nil && budget.checksStopped.Load() {
+	if b.checksPollPaused() || (budget != nil && budget.checksStopped.Load()) {
+		info.Checks = stored.Checks
+		return
+	}
+	owner, repo, number := info.Owner, info.Repo, info.Number
+	if owner == "" {
+		owner = stored.Owner
+	}
+	if repo == "" {
+		repo = stored.Repo
+	}
+	if number <= 0 {
+		number = stored.Number
+	}
+	head := strings.TrimSpace(info.HeadSHA)
+	if head == "" {
+		head = strings.TrimSpace(stored.HeadSHA)
+	}
+	storedHead := strings.TrimSpace(stored.HeadSHA)
+	if (storedHead == "" || strings.EqualFold(head, storedHead)) && b.checksFresh(owner, repo, number, head, stored.Checks) {
 		info.Checks = stored.Checks
 		return
 	}
@@ -175,6 +281,9 @@ func (b *Bot) fillPollChecks(ctx context.Context, repoDir string, info *ghpr.Inf
 		return
 	}
 	info.Checks = sum
+	if checksSettled(sum) {
+		b.noteChecksFetched(owner, repo, number, head)
+	}
 }
 
 // pollPRStatuses refreshes session PR state (and Discord cards when s != nil).
@@ -190,6 +299,9 @@ func (b *Bot) pollPRStatuses(s *discordgo.Session) prPollStats {
 	// view must not leave those rows on "calculating".
 	stats.Merge += b.refreshStoredMergeStatuses(bg)
 	budget := &ghPollBudget{}
+	if left := b.checksPauseLeft(); left > 0 {
+		log.Printf("pr-status: GitHub checks paused for %s after a rate limit", left.Round(time.Second))
+	}
 	list := b.sessions.List()
 	stats.Sessions = len(list)
 	// A view that moved head or base is queued beside the rest of this poll,

@@ -212,6 +212,17 @@ type Bot struct {
 	// mergeFillMu keeps the stored-tip pass single-flight. The poller starts
 	// one at process start and another at the top of each cycle.
 	mergeFillMu sync.Mutex
+
+	// githubLimitedUntil is the unix-nano time until which the poll does not
+	// call gh pr checks. One checks query that does not fit in the remaining
+	// GraphQL budget fails, and the next 90s cycle would spend the refill on
+	// that same query, so a merge or a page load never gets a point.
+	githubLimitedUntil atomic.Int64
+	// checksAt is the last successful checks read for a pull request head.
+	// A settled rollup does not change until the head moves or someone reruns
+	// a job, so it is not read again on every poll.
+	checksMu sync.Mutex
+	checksAt map[string]checksStamp
 }
 
 func New(cfg *config.Config, sessions *sessionstore.Store, hist *history.Store) *Bot {

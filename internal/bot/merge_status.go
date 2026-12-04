@@ -298,7 +298,8 @@ func mergeJobBaseRef(job mergeStatusJob) string {
 // attempt after a merge does that, so a sibling whose base never moved is
 // not left on "calculating" until the next poll.
 // Reviews and required checks stay on the poll's gh pr view and gh pr checks.
-// The merge button still asks GitHub once, because protection is not in git.
+// The merge button does not ask GitHub for mergeability. Protection is
+// enforced by gh pr merge.
 func (b *Bot) refreshTrackedMergeStatus(ctx context.Context, project, repoDir, selector string, info ghpr.Info, pr sessionstore.TrackedPR, acceptStale bool, gen uint64) {
 	if b == nil {
 		return
@@ -324,19 +325,27 @@ func (b *Bot) refreshTrackedMergeStatus(ctx context.Context, project, repoDir, s
 // in the checkout yet, it fetches once — Grok Origin first when that project
 // prefers it — and retries. A test-injected merger is not fetched for.
 func (b *Bot) mergeCommitStatus(ctx context.Context, project, repoDir, base, head string) (ghpr.MergeStatus, error) {
-	call := b.mergeCommits
-	if call == nil {
-		call = gitworktree.CommitMergeStatus
-	}
-	st, err := call(ctx, repoDir, base, head)
+	st, err := b.mergeStatusFromGit(ctx, repoDir, base, head)
 	if err != nil && b.mergeCommits == nil && errors.Is(err, gitworktree.ErrCommitsMissing) {
 		b.fetchMergeRepoThrottled(ctx, project, repoDir)
-		if again, err2 := gitworktree.CommitMergeStatus(ctx, repoDir, base, head); err2 == nil {
+		if again, err2 := b.mergeStatusFromGit(ctx, repoDir, base, head); err2 == nil {
 			st, err = again, nil
 		} else {
 			err = err2
 		}
 	}
+	return st, err
+}
+
+// mergeStatusFromGit merges the two commits with git and does not fetch.
+// The poll fetches once and retries. The merge button does not: a missing
+// object must not turn the click into a GitHub fetch.
+func (b *Bot) mergeStatusFromGit(ctx context.Context, repoDir, base, head string) (ghpr.MergeStatus, error) {
+	call := gitworktree.CommitMergeStatus
+	if b != nil && b.mergeCommits != nil {
+		call = b.mergeCommits
+	}
+	st, err := call(ctx, repoDir, base, head)
 	if err != nil {
 		return ghpr.MergeStatus{}, err
 	}
@@ -346,6 +355,96 @@ func (b *Bot) mergeCommitStatus(ctx context.Context, project, repoDir, base, hea
 		Mergeable:        st.Mergeable,
 		MergeStateStatus: st.MergeStateStatus,
 	}, nil
+}
+
+// OfflineMergeDetail is the merge button's picture of a pull request.
+// It does not call gh. State, draft, review, and checks come from a tracked
+// session. DIRTY, BEHIND, and CLEAN come from the git cache, or from git when
+// the cache misses and both tips are known. A pull request we do not track
+// is a zero detail, and the caller still runs gh pr merge.
+func (b *Bot) OfflineMergeDetail(ctx context.Context, project, repoDir, owner, repo string, number int) ghpr.PRDetail {
+	var d ghpr.PRDetail
+	if pr, ok := b.trackedMergePR(project, owner, repo, number); ok {
+		d.Number = pr.Number
+		d.URL = pr.URL
+		d.Title = pr.Title
+		d.State = pr.State
+		d.IsDraft = pr.IsDraft
+		d.ReviewDecision = pr.Review
+		d.HeadSHA = pr.HeadSHA
+		d.HeadRef = pr.HeadRef
+		d.BaseRef = pr.BaseRef
+		d.BaseSHA = pr.BaseSHA
+		d.Checks = pr.Checks
+		d.Owner = pr.Owner
+		d.Repo = pr.Repo
+		d.CreatedAt = pr.CreatedAt
+	}
+	if b == nil || number <= 0 {
+		return d
+	}
+	head := strings.TrimSpace(d.HeadSHA)
+	base := strings.TrimSpace(d.BaseSHA)
+	if st, ok := b.CurrentMergeStatus(owner, repo, number, head, base); ok {
+		d.Mergeable = st.Mergeable
+		d.MergeStateStatus = st.MergeStateStatus
+		return d
+	}
+	if head == "" || base == "" {
+		return d
+	}
+	dir := b.mergeCheckout(ctx, project, repoDir, owner, repo)
+	gctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	st, err := b.mergeStatusFromGit(gctx, dir, base, head)
+	if err != nil {
+		return d
+	}
+	b.rememberMergeStatus(owner, repo, number, st, head, base, false, 0)
+	d.Mergeable = st.Mergeable
+	d.MergeStateStatus = st.MergeStateStatus
+	return d
+}
+
+func (b *Bot) trackedMergePR(project, owner, repo string, number int) (sessionstore.TrackedPR, bool) {
+	if b == nil || b.sessions == nil || number <= 0 {
+		return sessionstore.TrackedPR{}, false
+	}
+	project = strings.TrimSpace(project)
+	var found sessionstore.TrackedPR
+	var have bool
+	for _, listed := range b.sessions.List() {
+		if project != "" && !strings.EqualFold(listed.Project, project) {
+			continue
+		}
+		e := listed.Entry
+		e.NormalizePRs()
+		for _, pr := range e.PRs {
+			pr.FillOwnerRepoFromURL()
+			if pr.Number != number || !strings.EqualFold(pr.Owner, owner) || !strings.EqualFold(pr.Repo, repo) {
+				continue
+			}
+			if !have || preferTrackedMergePR(found, pr) {
+				found = pr
+				have = true
+			}
+		}
+	}
+	return found, have
+}
+
+func preferTrackedMergePR(cur, next sessionstore.TrackedPR) bool {
+	curOpen := !ghpr.IsTerminal(cur.State)
+	nextOpen := !ghpr.IsTerminal(next.State)
+	if nextOpen != curOpen {
+		return nextOpen
+	}
+	curTips := strings.TrimSpace(cur.HeadSHA) != "" && strings.TrimSpace(cur.BaseSHA) != ""
+	nextTips := strings.TrimSpace(next.HeadSHA) != "" && strings.TrimSpace(next.BaseSHA) != ""
+	if nextTips != curTips {
+		return nextTips
+	}
+	return strings.TrimSpace(cur.Checks) == "" && strings.TrimSpace(next.Checks) != ""
 }
 
 // mergeFetchGap is how often one checkout is fetched to fill commits the

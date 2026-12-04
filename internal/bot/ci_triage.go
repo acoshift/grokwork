@@ -74,7 +74,7 @@ func (b *Bot) maybeHandleCIFailure(s *discordgo.Session, threadID string, info g
 	if headSHA != "" && headSHA == pr.CINotifiedSHA {
 		return
 	}
-	if budget != nil && budget.checksStopped.Load() {
+	if b.checksPollPaused() || (budget != nil && budget.checksStopped.Load()) {
 		return
 	}
 

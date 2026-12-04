@@ -1163,7 +1163,6 @@ func TestPollSkipsChecksAfterGitHubRateLimit(t *testing.T) {
 		b.pollPRStatuses(nil)
 		mu.Lock()
 		got := checks
-		allow = true
 		mu.Unlock()
 		if got != 1 {
 			t.Fatalf("checks calls=%d want 1", got)
@@ -1173,8 +1172,19 @@ func TestPollSkipsChecksAfterGitHubRateLimit(t *testing.T) {
 		mu.Lock()
 		got = checks
 		mu.Unlock()
+		if got != 1 {
+			t.Fatalf("checks calls during cooldown=%d want 1", got)
+		}
+		b.githubLimitedUntil.Store(0)
+		mu.Lock()
+		allow = true
+		mu.Unlock()
+		b.pollPRStatuses(nil)
+		mu.Lock()
+		got = checks
+		mu.Unlock()
 		if got != 2 {
-			t.Fatalf("checks calls after the next cycle=%d want 2", got)
+			t.Fatalf("checks calls after the cooldown=%d want 2", got)
 		}
 	})
 
@@ -1258,6 +1268,7 @@ func TestCITriageStopsChecksAfterRateLimit(t *testing.T) {
 		t.Fatalf("rate limit did not stop the next checks call: %d", calls)
 	}
 
+	b.githubLimitedUntil.Store(0)
 	fresh := &ghPollBudget{}
 	b.SetGHRunner(func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
 		calls++
@@ -1270,6 +1281,110 @@ func TestCITriageStopsChecksAfterRateLimit(t *testing.T) {
 	}
 	if fresh.checksStopped.Load() {
 		t.Fatal("a temporary checks error stopped the cycle")
+	}
+}
+
+func TestPollSkipsSettledChecks(t *testing.T) {
+	b, _ := rateLimitPollBot(t)
+	var checks int
+	pass := []byte(`[{"name":"ci","state":"SUCCESS","bucket":"pass"}]`)
+	b.SetGHRunner(func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
+		joined := strings.Join(args, " ")
+		switch {
+		case strings.HasPrefix(joined, "pr checks"):
+			checks++
+			return pass, nil
+		case strings.HasPrefix(joined, "pr view"):
+			return rateLimitViewJSON(joined), nil
+		default:
+			t.Fatalf("unexpected gh: %s", joined)
+			return nil, nil
+		}
+	})
+	b.pollPRStatuses(nil)
+	if checks != 2 {
+		t.Fatalf("first poll checks=%d want 2", checks)
+	}
+	b.pollPRStatuses(nil)
+	if checks != 2 {
+		t.Fatalf("settled checks were read again: %d", checks)
+	}
+	b.checksMu.Lock()
+	for k, st := range b.checksAt {
+		st.at = time.Now().Add(-checksSettledInterval - time.Second)
+		b.checksAt[k] = st
+	}
+	b.checksMu.Unlock()
+	b.pollPRStatuses(nil)
+	if checks != 4 {
+		t.Fatalf("checks after the interval=%d want 4", checks)
+	}
+}
+
+func TestPollRereadsPendingChecks(t *testing.T) {
+	b, _ := rateLimitPollBot(t)
+	var checks int
+	pending := []byte(`[{"name":"ci","state":"PENDING","bucket":"pending"}]`)
+	b.SetGHRunner(func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
+		joined := strings.Join(args, " ")
+		switch {
+		case strings.HasPrefix(joined, "pr checks"):
+			checks++
+			return pending, nil
+		case strings.HasPrefix(joined, "pr view"):
+			return rateLimitViewJSON(joined), nil
+		default:
+			t.Fatalf("unexpected gh: %s", joined)
+			return nil, nil
+		}
+	})
+	b.pollPRStatuses(nil)
+	b.pollPRStatuses(nil)
+	if checks != 4 {
+		t.Fatalf("pending checks calls=%d want 4", checks)
+	}
+}
+
+func TestOfflineMergeDetailUsesGit(t *testing.T) {
+	b, store := testBotSessions(t)
+	drainBotOnCleanup(t, b)
+	var mu sync.Mutex
+	var calcs int
+	installMergeGit(t, b, &mu, &calcs, "DIRTY", "CONFLICTING")
+	b.SetGHRunner(func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
+		t.Fatalf("offline merge detail called gh: %s", strings.Join(args, " "))
+		return nil, nil
+	})
+	e := sessionstore.Entry{Project: "app", SessionID: "s"}
+	e.UpsertPR(sessionstore.TrackedPR{
+		URL: "https://github.com/acme/app/pull/7", Number: 7, State: "OPEN",
+		Owner: "acme", Repo: "app", HeadSHA: mergeHead, BaseSHA: mergeBase, BaseRef: "main",
+		Checks: "✓ 1",
+	})
+	if err := store.Set("unit", e); err != nil {
+		t.Fatal(err)
+	}
+	d := b.OfflineMergeDetail(t.Context(), "app", t.TempDir(), "acme", "app", 7)
+	if d.State != "OPEN" || d.MergeStateStatus != "DIRTY" || d.Mergeable != "CONFLICTING" || d.Checks != "✓ 1" {
+		t.Fatalf("%+v", d)
+	}
+	if calcs != 1 {
+		t.Fatalf("git calculations=%d want 1", calcs)
+	}
+	pre := ghpr.CheckOfflineMergePreflight(d, false)
+	if pre.Allow || !strings.Contains(pre.Reason, "conflict") {
+		t.Fatalf("%+v", pre)
+	}
+	again := b.OfflineMergeDetail(t.Context(), "app", t.TempDir(), "acme", "app", 7)
+	if again.MergeStateStatus != "DIRTY" || calcs != 1 {
+		t.Fatalf("cache miss on second read: status=%s calcs=%d", again.MergeStateStatus, calcs)
+	}
+
+	behind := d
+	behind.MergeStateStatus = "BEHIND"
+	behind.Mergeable = "MERGEABLE"
+	if !ghpr.CheckOfflineMergePreflight(behind, false).Allow {
+		t.Fatal("behind must still reach gh pr merge")
 	}
 }
 

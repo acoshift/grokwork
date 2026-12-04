@@ -481,6 +481,29 @@ func CheckMergePreflight(d PRDetail, attemptAnyway bool) MergePreflight {
 	return MergePreflight{Allow: true}
 }
 
+// CheckOfflineMergePreflight is the merge gate that does not ask GitHub
+// whether the pull request is mergeable. Git can prove a conflict. It cannot
+// see branch protection, so BEHIND, BLOCKED, HAS_HOOKS, and UNKNOWN are not
+// refusals here: gh pr merge is that gate. An empty state is not a refusal
+// either — a pull request we have not stored yet still gets one merge call.
+func CheckOfflineMergePreflight(d PRDetail, attemptAnyway bool) MergePreflight {
+	st := strings.ToUpper(strings.TrimSpace(d.State))
+	if st != "" && st != "OPEN" {
+		return MergePreflight{Allow: false, Reason: "PR is not OPEN (state=" + st + ")"}
+	}
+	if d.IsDraft {
+		return MergePreflight{Allow: false, Reason: "PR is a draft"}
+	}
+	status := strings.ToUpper(strings.TrimSpace(d.MergeStateStatus))
+	if status == "DIRTY" || strings.EqualFold(strings.TrimSpace(d.Mergeable), "CONFLICTING") {
+		return MergePreflight{Allow: false, Reason: "PR has merge conflicts"}
+	}
+	if ChecksFailing(d.Checks) && !attemptAnyway {
+		return MergePreflight{Allow: false, Reason: "checks failing; enable attempt anyway to retry plain merge"}
+	}
+	return MergePreflight{Allow: true}
+}
+
 // ChecksFailing reports whether a checks rollup string indicates failures.
 func ChecksFailing(checks string) bool {
 	c := strings.TrimSpace(checks)

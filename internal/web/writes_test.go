@@ -13,6 +13,7 @@ import (
 
 	"github.com/acoshift/grokwork/internal/audit"
 	"github.com/acoshift/grokwork/internal/config"
+	"github.com/acoshift/grokwork/internal/ghpr"
 	"github.com/acoshift/grokwork/internal/identity"
 	"github.com/acoshift/grokwork/internal/sessionstore"
 )
@@ -399,6 +400,11 @@ func TestMemberCanMerge(t *testing.T) {
 	if !strings.Contains(joined, "pr merge") || !strings.Contains(joined, "--squash") {
 		t.Fatalf("calls=%v", *calls)
 	}
+	for _, c := range *calls {
+		if strings.Contains(c, "pr view") || strings.Contains(c, "pr checks") || strings.Contains(c, "mergeable") {
+			t.Fatalf("merge asked GitHub for status: %s", c)
+		}
+	}
 }
 
 func TestViewerCannotMerge(t *testing.T) {
@@ -468,26 +474,14 @@ func TestAdminMergeUpdatesSessions(t *testing.T) {
 
 func TestMergePreflightConflict(t *testing.T) {
 	srv, _, calls := writeEnabledServer(t)
+	seedTrackedMerge(t, srv, "DIRTY", "CONFLICTING", "", "OPEN", false)
 	var mu sync.Mutex
 	srv.ghRunner = func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
 		joined := strings.Join(args, " ")
 		mu.Lock()
 		*calls = append(*calls, joined)
 		mu.Unlock()
-		if strings.HasPrefix(joined, "pr view") {
-			return []byte(`{
-				"number":9,"url":"https://github.com/acme/app/pull/9","title":"T","state":"OPEN",
-				"isDraft":false,"reviewDecision":"","headRefOid":"a","headRefName":"f",
-				"baseRefName":"main","body":"","mergeable":"CONFLICTING","mergeStateStatus":"DIRTY","author":{"login":"z"},
-				"additions":0,"deletions":0,"changedFiles":0,"comments":[]
-			}`), nil
-		}
-		if strings.HasPrefix(joined, "pr checks") {
-			return []byte(`[]`), nil
-		}
-		if strings.Contains(joined, "pr merge") {
-			t.Fatal("should not merge")
-		}
+		t.Errorf("conflict preflight called gh: %s", joined)
 		return nil, nil
 	}
 	sid, csrf, err := srv.LoginAs("admin-1", "A", config.WebRoleAdmin)
@@ -518,26 +512,14 @@ func TestMergePreflightConflict(t *testing.T) {
 
 func TestMergePreflightConflictHTMXTrigger(t *testing.T) {
 	srv, _, calls := writeEnabledServer(t)
+	seedTrackedMerge(t, srv, "DIRTY", "CONFLICTING", "", "OPEN", false)
 	var mu sync.Mutex
 	srv.ghRunner = func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
 		joined := strings.Join(args, " ")
 		mu.Lock()
 		*calls = append(*calls, joined)
 		mu.Unlock()
-		if strings.HasPrefix(joined, "pr view") {
-			return []byte(`{
-				"number":9,"url":"https://github.com/acme/app/pull/9","title":"T","state":"OPEN",
-				"isDraft":false,"reviewDecision":"","headRefOid":"a","headRefName":"f",
-				"baseRefName":"main","body":"","mergeable":"CONFLICTING","mergeStateStatus":"DIRTY","author":{"login":"z"},
-				"additions":0,"deletions":0,"changedFiles":0,"comments":[]
-			}`), nil
-		}
-		if strings.HasPrefix(joined, "pr checks") {
-			return []byte(`[]`), nil
-		}
-		if strings.Contains(joined, "pr merge") {
-			t.Fatal("should not merge")
-		}
+		t.Errorf("conflict preflight called gh: %s", joined)
 		return nil, nil
 	}
 	sid, csrf, err := srv.LoginAs("admin-1", "A", config.WebRoleAdmin)
@@ -569,22 +551,13 @@ func TestMergeBlockedPreflightShowsAlert(t *testing.T) {
 		mu.Lock()
 		*calls = append(*calls, joined)
 		mu.Unlock()
-		if strings.HasPrefix(joined, "pr view") {
-			// mergeable=MERGEABLE but branch protection blocks — the case we
-			// used to miss until gh pr merge failed.
-			return []byte(`{
-				"number":9,"url":"https://github.com/acme/app/pull/9","title":"T","state":"OPEN",
-				"isDraft":false,"reviewDecision":"REVIEW_REQUIRED","headRefOid":"a","headRefName":"f",
-				"baseRefName":"main","body":"","mergeable":"MERGEABLE","mergeStateStatus":"BLOCKED","author":{"login":"z"},
-				"additions":0,"deletions":0,"changedFiles":0,"comments":[]
-			}`), nil
-		}
-		if strings.HasPrefix(joined, "pr checks") {
-			return []byte(`[{"name":"ci","state":"SUCCESS","bucket":"pass"}]`), nil
+		if strings.Contains(joined, "pr view") || strings.Contains(joined, "pr checks") || strings.Contains(joined, "mergeable") {
+			t.Errorf("merge asked GitHub for status: %s", joined)
 		}
 		if strings.Contains(joined, "pr merge") {
-			t.Fatal("preflight must refuse BLOCKED before calling gh pr merge")
+			return nil, &mergeGHError{msg: "gh pr merge 9 --squash --repo acme/app: GraphQL: At least 1 approving review is required by reviewers with write access. (mergePullRequest)"}
 		}
+		t.Errorf("unexpected gh: %s", joined)
 		return nil, nil
 	}
 	sid, csrf, err := srv.LoginAs("admin-1", "A", config.WebRoleAdmin)
@@ -610,18 +583,109 @@ func TestMergeBlockedPreflightShowsAlert(t *testing.T) {
 	if !strings.Contains(trig, "Merge failed") {
 		t.Fatalf("HX-Trigger=%q want title Merge failed", trig)
 	}
-	// BLOCKED + REVIEW_REQUIRED → specific review message, not generic "blocked".
 	if !strings.Contains(strings.ToLower(trig), "approving review") {
-		t.Fatalf("HX-Trigger=%q want review-required preflight reason", trig)
+		t.Fatalf("HX-Trigger=%q want review-required reason from gh pr merge", trig)
 	}
-	var asked bool
+	var merged bool
 	for _, c := range *calls {
-		if strings.Contains(c, "pr view") && strings.Contains(c, "mergeStateStatus") && strings.Contains(c, "mergeable") {
-			asked = true
+		if strings.Contains(c, "pr merge") {
+			merged = true
 		}
 	}
-	if !asked {
-		t.Fatalf("merge preflight did not request merge status: %v", *calls)
+	if !merged {
+		t.Fatalf("protection is gh pr merge's answer: %v", *calls)
+	}
+}
+
+func TestOfflineMergeGate(t *testing.T) {
+	cases := []struct {
+		name      string
+		status    string
+		mergeable string
+		checks    string
+		state     string
+		draft     bool
+		attempt   bool
+		wantMerge bool
+		wantErr   string
+	}{
+		{name: "behind", status: "BEHIND", mergeable: "MERGEABLE", checks: "✓ 2", state: "OPEN", wantMerge: true},
+		{name: "failing", status: "CLEAN", mergeable: "MERGEABLE", checks: "✗ 1", state: "OPEN", wantErr: "checks"},
+		{name: "attempt", status: "CLEAN", mergeable: "MERGEABLE", checks: "✗ 1", state: "OPEN", attempt: true, wantMerge: true},
+		{name: "draft", status: "CLEAN", mergeable: "MERGEABLE", state: "OPEN", draft: true, wantErr: "draft"},
+		{name: "merged", state: "MERGED", wantErr: "merged"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			srv, _, calls := writeEnabledServer(t)
+			seedTrackedMerge(t, srv, tc.status, tc.mergeable, tc.checks, tc.state, tc.draft)
+			var mu sync.Mutex
+			srv.ghRunner = func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
+				joined := strings.Join(args, " ")
+				mu.Lock()
+				*calls = append(*calls, joined)
+				mu.Unlock()
+				if strings.Contains(joined, "pr view") || strings.Contains(joined, "pr checks") {
+					t.Errorf("merge asked GitHub for status: %s", joined)
+				}
+				if strings.Contains(joined, "pr merge") {
+					return []byte("merged"), nil
+				}
+				t.Errorf("unexpected gh: %s", joined)
+				return nil, nil
+			}
+			sid, csrf, err := srv.LoginAs("admin-1", "A", config.WebRoleAdmin)
+			if err != nil {
+				t.Fatal(err)
+			}
+			form := url.Values{"project": {"proj"}, "csrf": {csrf}, "method": {"squash"}}
+			if tc.attempt {
+				form.Set("attemptAnyway", "1")
+			}
+			req := httptest.NewRequest(http.MethodPost, "/prs/acme/app/9/merge", strings.NewReader(form.Encode()))
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: sid})
+			w := httptest.NewRecorder()
+			srv.Handler().ServeHTTP(w, req)
+			joined := strings.Join(*calls, " | ")
+			merged := strings.Contains(joined, "pr merge")
+			if merged != tc.wantMerge {
+				t.Fatalf("merge=%v want %v calls=%v", merged, tc.wantMerge, *calls)
+			}
+			if tc.wantErr != "" {
+				loc := w.Header().Get("Location")
+				if !strings.Contains(strings.ToLower(loc), strings.ToLower(tc.wantErr)) {
+					t.Fatalf("Location=%q want %s", loc, tc.wantErr)
+				}
+			}
+		})
+	}
+}
+
+func seedTrackedMerge(t *testing.T, srv *Server, status, mergeable, checks, state string, draft bool) {
+	t.Helper()
+	const (
+		head = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+		base = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	)
+	if state == "" {
+		state = "OPEN"
+	}
+	pr := sessionstore.TrackedPR{
+		URL: "https://github.com/acme/app/pull/9", Number: 9, State: state,
+		Owner: "acme", Repo: "app", HeadSHA: head, BaseSHA: base, BaseRef: "main",
+		Checks: checks, IsDraft: draft,
+	}
+	if err := srv.sessions.Set("merge-pr", sessionstore.Entry{Project: "proj", PRs: []sessionstore.TrackedPR{pr}}); err != nil {
+		t.Fatal(err)
+	}
+	if status == "" && mergeable == "" {
+		return
+	}
+	if !srv.bot.RememberMergeStatus("acme", "app", 9, ghpr.MergeStatus{
+		HeadSHA: head, BaseTip: base, Mergeable: mergeable, MergeStateStatus: status,
+	}, head, base) {
+		t.Fatal("remember merge status")
 	}
 }
 

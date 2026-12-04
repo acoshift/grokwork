@@ -2,6 +2,7 @@ package web
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -220,19 +221,17 @@ func (s *Server) postPRMerge(ctx *hime.Context) error {
 		return mergeFail(err)
 	}
 	owner, repo = ref.Owner, ref.Repo
-	selector := fmt.Sprintf("https://github.com/%s/%s/pull/%d", owner, repo, n)
-	// Preflight reads merge state, not the conversation. This is the live
-	// calculation the detail page deliberately does not wait on.
-	detail, viewErr := ghpr.ViewPRDetailOpts(ctx.Context(), s.ghRun(), cwd, selector, ghpr.PRDetailOptions{MergeStatus: true})
-	if viewErr != nil {
-		s.auditAction(ctx, audit.ActionPRMerge, viewErr, map[string]any{
-			"owner": owner, "repo": repo, "number": n, "phase": "view",
-		})
-		return mergeFail(viewErr)
+	// Conflicts come from git. Open, draft, and the stored checks rollup come
+	// from the session. gh pr merge is the only GitHub call: branch protection
+	// and required reviews are its answer, and asking for mergeable here is
+	// the query that exhausts the GraphQL budget.
+	var detail ghpr.PRDetail
+	if s.bot != nil {
+		detail = s.bot.OfflineMergeDetail(ctx.Context(), project, cwd, owner, repo, n)
 	}
-	pre := ghpr.CheckMergePreflight(detail, attemptAnyway)
+	pre := ghpr.CheckOfflineMergePreflight(detail, attemptAnyway)
 	if !pre.Allow {
-		err := fmt.Errorf("%s", pre.Reason)
+		err := errors.New(pre.Reason)
 		s.auditAction(ctx, audit.ActionPRMerge, err, map[string]any{
 			"owner": owner, "repo": repo, "number": n, "phase": "preflight",
 		})

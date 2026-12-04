@@ -457,6 +457,60 @@ func TestCheckMergePreflight(t *testing.T) {
 	}
 }
 
+func TestCheckOfflineMergePreflight(t *testing.T) {
+	open := PRDetail{State: "OPEN", Mergeable: "MERGEABLE", Checks: "✓ 1"}
+	if !CheckOfflineMergePreflight(open, false).Allow {
+		t.Fatal("open clean")
+	}
+	if !CheckOfflineMergePreflight(PRDetail{}, false).Allow {
+		t.Fatal("unknown PR must still reach gh pr merge")
+	}
+
+	merged := open
+	merged.State = "MERGED"
+	if pre := CheckOfflineMergePreflight(merged, false); pre.Allow || !strings.Contains(pre.Reason, "not OPEN") {
+		t.Fatalf("merged: %+v", pre)
+	}
+	draft := open
+	draft.IsDraft = true
+	if pre := CheckOfflineMergePreflight(draft, false); pre.Allow || !strings.Contains(pre.Reason, "draft") {
+		t.Fatalf("draft: %+v", pre)
+	}
+	dirty := open
+	dirty.MergeStateStatus = "DIRTY"
+	if pre := CheckOfflineMergePreflight(dirty, true); pre.Allow || !strings.Contains(pre.Reason, "conflict") {
+		t.Fatalf("dirty: %+v", pre)
+	}
+	conflict := open
+	conflict.Mergeable = "CONFLICTING"
+	conflict.MergeStateStatus = ""
+	if CheckOfflineMergePreflight(conflict, false).Allow {
+		t.Fatal("conflicting trees must refuse")
+	}
+
+	// Git's BEHIND is not GitHub's "update required" rule. Protection,
+	// required reviews, and hooks come back from gh pr merge.
+	for _, status := range []string{"BEHIND", "BLOCKED", "HAS_HOOKS", "UNKNOWN", "CLEAN", "UNSTABLE"} {
+		d := open
+		d.MergeStateStatus = status
+		if status == "BLOCKED" {
+			d.ReviewDecision = "REVIEW_REQUIRED"
+		}
+		if !CheckOfflineMergePreflight(d, false).Allow {
+			t.Fatalf("%s must not be a local refusal", status)
+		}
+	}
+
+	fail := open
+	fail.Checks = "✓ 1 · ✗ 1"
+	if CheckOfflineMergePreflight(fail, false).Allow {
+		t.Fatal("failing checks should refuse")
+	}
+	if !CheckOfflineMergePreflight(fail, true).Allow {
+		t.Fatal("attempt anyway should allow failing checks")
+	}
+}
+
 func TestMergeStateHelpers(t *testing.T) {
 	if !MergeStateBlocksMerge("BLOCKED") || !MergeStateBlocksMerge("UNKNOWN") {
 		t.Fatal("expected blocks")

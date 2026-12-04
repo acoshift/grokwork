@@ -11,10 +11,6 @@ import (
 // to calculate mergeability.
 const prUpstreamFields = "headRefOid,baseRefOid"
 
-// prMergeStatusFields is the slow mergeability query. The oids in the same
-// payload are the upstream state that calculation was answered against.
-const prMergeStatusFields = "headRefOid,baseRefOid,mergeable,mergeStateStatus"
-
 // UpstreamState is a PR's head commit and base-branch tip, without mergeability.
 type UpstreamState struct {
 	HeadSHA string
@@ -55,30 +51,6 @@ func ViewUpstreamWith(ctx context.Context, run Runner, repoDir, selector string)
 		return UpstreamState{}, fmt.Errorf("gh pr view upstream json: %w", err)
 	}
 	return UpstreamState{HeadSHA: j.HeadRefOid, BaseTip: j.BaseRefOid}, nil
-}
-
-// ViewMergeStatusWith asks GitHub for mergeable and mergeStateStatus and
-// records the head and base tip in that same response.
-func ViewMergeStatusWith(ctx context.Context, run Runner, repoDir, selector string) (MergeStatus, error) {
-	raw, err := viewPRJSON(ctx, run, repoDir, selector, prMergeStatusFields)
-	if err != nil {
-		return MergeStatus{}, err
-	}
-	var j struct {
-		HeadRefOid       string `json:"headRefOid"`
-		BaseRefOid       string `json:"baseRefOid"`
-		Mergeable        string `json:"mergeable"`
-		MergeStateStatus string `json:"mergeStateStatus"`
-	}
-	if err := jsonv2.Unmarshal(raw, &j); err != nil {
-		return MergeStatus{}, fmt.Errorf("gh pr view merge status json: %w", err)
-	}
-	return MergeStatus{
-		HeadSHA:          j.HeadRefOid,
-		BaseTip:          j.BaseRefOid,
-		Mergeable:        j.Mergeable,
-		MergeStateStatus: j.MergeStateStatus,
-	}, nil
 }
 
 func viewPRJSON(ctx context.Context, run Runner, repoDir, selector, fields string) ([]byte, error) {

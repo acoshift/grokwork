@@ -9,7 +9,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -53,25 +52,10 @@ func TestMergePreflightDoesNotFetch(t *testing.T) {
 
 	before := gitOut(t, clone, "rev-parse", "refs/remotes/origin/main")
 	advanceRemote(t, seed)
+	seedTrackedMerge(t, srv, "DIRTY", "CONFLICTING", "", "OPEN", false)
 
-	var mu sync.Mutex
 	srv.ghRunner = func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
-		joined := strings.Join(args, " ")
-		mu.Lock()
-		defer mu.Unlock()
-		switch {
-		case strings.HasPrefix(joined, "pr view"):
-			return []byte(`{
-				"number":9,"url":"https://github.com/acme/app/pull/9","title":"T","state":"OPEN",
-				"isDraft":false,"reviewDecision":"","headRefOid":"a","headRefName":"f",
-				"baseRefName":"main","body":"","mergeable":"CONFLICTING","mergeStateStatus":"DIRTY","author":{"login":"z"},
-				"additions":0,"deletions":0,"changedFiles":0,"comments":[]
-			}`), nil
-		case strings.HasPrefix(joined, "pr checks"):
-			return []byte(`[]`), nil
-		case strings.Contains(joined, "pr merge"):
-			t.Fatal("preflight conflict must not merge")
-		}
+		t.Errorf("conflict preflight called gh: %s", strings.Join(args, " "))
 		return nil, nil
 	}
 

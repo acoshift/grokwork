@@ -41,11 +41,10 @@ type PRDetail struct {
 // whole thread (preloadPrComments, 100 full bodies per round trip) and this
 // view keeps only the newest MaxPRComments. Those come from one GraphQL
 // comments(last:) call instead.
-// mergeable and mergeStateStatus are absent for the same reason they are slow:
-// GitHub calculates them lazily when asked, and that wait must not sit on the
-// page. The background checker computes conflicts and behind with git. The
-// merge button still requests these fields (PRDetailOptions.MergeStatus):
-// that one call is the live protection answer, not the poll.
+// mergeable and mergeStateStatus are absent. GitHub calculates them lazily,
+// and that query is what exhausted the GraphQL budget. Conflicts and behind
+// are decided with git. The merge button reads that result and then calls
+// gh pr merge, which is the protection gate.
 const prDetailFields = "number,url,title,state,isDraft,reviewDecision,headRefOid,headRefName,baseRefName,baseRefOid,body,author,additions,deletions,changedFiles"
 
 // PRDetailOptions selects the parts of a snapshot that cost an extra round trip.
@@ -53,10 +52,6 @@ type PRDetailOptions struct {
 	// Comments loads the newest MaxPRComments issue comments.
 	// The gates strip leaves this false: it does not render the conversation.
 	Comments bool
-	// MergeStatus requests mergeable and mergeStateStatus on this view.
-	// The PR detail page leaves it false. Merge preflight sets it: that
-	// decision still needs a live calculation, and it is not the page load.
-	MergeStatus bool
 }
 
 // ViewPRDetail loads PR fields including body and merge metadata.
@@ -87,9 +82,6 @@ func ViewPRDetailOpts(ctx context.Context, run Runner, repoDir, selector string,
 		checks  string
 	)
 	fields := prDetailFields
-	if opts.MergeStatus {
-		fields += ",mergeable,mergeStateStatus"
-	}
 	viewDone := make(chan struct{})
 	var wg sync.WaitGroup
 	wg.Go(func() {
