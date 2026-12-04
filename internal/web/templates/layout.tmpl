@@ -3194,6 +3194,7 @@
        (desktop gap + phone sibling dividers). A real box glues those three
        cards into one stack with no gap after Lifecycle. */
     #live-session-rail { display: contents; }
+    #live-pr-branch { display: contents; }
     .rail-group {
       background: var(--surface);
       border: 1px solid var(--border);
@@ -5559,6 +5560,9 @@
         padding: 0.35rem 0.2rem 0.15rem;
       }
       .pr-rail .rail-group + .rail-group { border-top: 1px solid var(--border); }
+      /* The branch card lives in a display:contents live region, so it is not
+         a sibling of the next group. The divider still belongs between them. */
+      .pr-rail #live-pr-branch:has(.rail-group) + .rail-group { border-top: 1px solid var(--border); }
       /* Comfortable thumb targets for the disclosure rows. */
       .pr-rail details.action > summary { padding: 0.75rem 0; }
       /* !important: many config forms set their desktop column layout via an

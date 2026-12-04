@@ -28,19 +28,31 @@ func NormalizeAdoptBranch(branch string) string {
 	return strings.TrimSpace(branch)
 }
 
-// CanAdoptBranch reports whether branch is a safe PR-head checkout target.
-// Managed prefixes, the configured primary, and main/master are refused so a
-// session cannot land on a protected line by adopting a GitHub headRefName.
-func CanAdoptBranch(branch, preferredPrimary string) bool {
+// IsProtectedBranch reports a line a session must not check out or push onto:
+// the project primary, and main, master, or HEAD. A managed grokwork branch is
+// not protected — it is some unit's pull-request head.
+func IsProtectedBranch(branch, preferredPrimary string) bool {
 	branch = NormalizeAdoptBranch(branch)
-	if branch == "" || IsManagedBranch(branch) {
+	if branch == "" {
 		return false
 	}
 	if preferredPrimary != "" && strings.EqualFold(branch, strings.TrimSpace(preferredPrimary)) {
-		return false
+		return true
 	}
 	switch strings.ToLower(branch) {
 	case "main", "master", "head":
+		return true
+	default:
+		return false
+	}
+}
+
+// CanAdoptBranch reports whether branch is a safe PR-head checkout target.
+// Managed prefixes and protected lines are refused so a session cannot land
+// on another unit's branch, or on primary, by adopting a GitHub headRefName.
+func CanAdoptBranch(branch, preferredPrimary string) bool {
+	branch = NormalizeAdoptBranch(branch)
+	if branch == "" || IsManagedBranch(branch) || IsProtectedBranch(branch, preferredPrimary) {
 		return false
 	}
 	return validAdoptSyntax(branch)

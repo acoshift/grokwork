@@ -524,6 +524,19 @@ func (s *Server) partialPRGates(ctx *hime.Context) error {
 	return s.viewFragment(ctx, "pr_detail", "pr_gates", d)
 }
 
+// partialPRBranch re-renders Resolve conflicts / Update branch when the
+// retained merge status changes. The actions live in the rail, which the
+// gates strip does not include, and a page that opened on "calculating"
+// would otherwise keep them hidden until a full reload.
+func (s *Server) partialPRBranch(ctx *hime.Context) error {
+	d, err := s.prDetailPageData(ctx, false)
+	if err != nil {
+		return err
+	}
+	s.attachModelPicker(&d, d.Project, s.cfg.EffectiveReviewModel())
+	return s.viewFragment(ctx, "pr_detail", "pr_branch_actions", d)
+}
+
 // prDetailPageData loads PR detail for the full page or the gates partial.
 // full=true attaches flash/error query params, fix picker, team review table,
 // and reviewer options; the gates partial only needs the strip fields.
@@ -558,6 +571,11 @@ func (s *Server) prDetailPageData(ctx *hime.Context, full bool) (pageData, error
 	d.ActiveRepo = repo
 	d.PR = detail
 	d.PRNumber = n
+	// The branch rail refreshes from this same load (full page and the
+	// sse:ship partial). The button must not render where the POST would 403.
+	if project != "" {
+		d.CanUpdateBranch = d.CanGitHubWrite && s.cfg.ResolveCapabilities(project, d.UserID).GithubWrites
+	}
 	if full {
 		d.Flash = strings.TrimSpace(ctx.FormValue("ok"))
 		if e := strings.TrimSpace(ctx.FormValue("err")); e != "" {

@@ -88,7 +88,7 @@
     </tbody>
   </table>
   </div>
-  <p class="rail-note">Sessions bind this PR when Address CI / Address review runs from here, or when an agent review is started. Review sessions are listed here but never offered as Address continue targets.</p>
+  <p class="rail-note">Sessions bind this PR when Address CI, Address review, or Resolve conflicts runs from here, or when an agent review is started. Review sessions are listed here but never offered as Address continue targets.</p>
 </div>
 {{end}}
 
@@ -206,6 +206,21 @@
 {{template "rail_scrim" $}}
 <aside class="pr-rail" id="page-rail">
 {{template "rail_sheet_head" $}}
+
+{{/* Status arrives after the first paint (the gate says "calculating" until
+     the cache fills). sse:ship is the same tick that repaints the gates, so
+     the buttons show up with the DIRTY / BEHIND result. display:contents keeps
+     the group a direct rail child, which is what the phone sheet dividers use. */}}
+<div class="live-region"
+     id="live-pr-branch"
+     hx-get="/partials/prs/{{.ActiveOwner}}/{{.ActiveRepo}}/{{.PRNumber}}/branch{{if .Project}}?project={{urlquery .Project}}{{end}}"
+     hx-trigger="sse:ship"
+     hx-target="this"
+     hx-select="unset"
+     hx-swap="innerHTML show:none focus-scroll:false"
+     hx-sync="this:queue last">
+  {{template "pr_branch_actions" .}}
+</div>
 
 {{if and .CanMerge $open}}
 <div class="rail-group" id="pr-merge-form">
@@ -439,6 +454,58 @@
   {{end}}
 </div>
 {{end}}
+{{end}}
+
+{{/* Resolve conflicts and Update branch. Empty when the pull request is not
+     open, or the merge status is neither a conflict nor behind — the live
+     region then contributes no rail card. */}}
+{{define "pr_branch_actions"}}
+{{- $open := eq .PR.State "OPEN"}}
+{{- $conflict := or (eq .PR.MergeStateStatus "DIRTY") (eq .PR.Mergeable "CONFLICTING")}}
+{{- $behind := and (eq .PR.MergeStateStatus "BEHIND") (not $conflict)}}
+{{- $resolve := and $open $conflict .CanStartSession}}
+{{- $update := and $open $behind .CanUpdateBranch}}
+{{- if or $resolve $update}}
+<div class="rail-group" id="pr-branch-actions">
+  <div class="rail-group-title">Branch</div>
+  {{- if $resolve}}
+  <form method="post" action="/prs/{{.ActiveOwner}}/{{.ActiveRepo}}/{{.PRNumber}}/resolve-conflicts" class="grok-dispatch">
+    {{template "csrf" .}}
+    <input type="hidden" name="project" value="{{.Project}}">
+    {{- if .CanSelectModel}}<select name="model" hidden>{{template "model_picker_options" .}}</select>{{end}}
+    {{template "extra_instructions" "pr-resolve-extra"}}
+    <div class="form-actions">
+      <button type="submit" class="btn-secondary" id="btn-resolve-conflicts"
+        data-confirm="Starts a new session that merges the base into this pull request, resolves the conflicts, and pushes. It never merges the pull request."
+        data-confirm-title="Resolve conflicts" data-confirm-ok="Start" data-confirm-text="extra"
+        {{- if .CanSelectModel}} data-confirm-select="model" data-confirm-select-label="Model"{{end}}>Resolve conflicts</button>
+    </div>
+  </form>
+  <p class="rail-note">New session. Merges the base into this branch, resolves conflicts, and pushes. It never merges the pull request.</p>
+  {{- end}}
+  {{- if $update}}
+  <form method="post" action="/prs/{{.ActiveOwner}}/{{.ActiveRepo}}/{{.PRNumber}}/update-branch" id="pr-update-branch-form">
+    {{template "csrf" .}}
+    <input type="hidden" name="project" value="{{.Project}}">
+    <input type="hidden" name="expected_head" value="{{.PR.HeadSHA}}">
+    <div class="field">
+      <label for="update-method">Method</label>
+      <select id="update-method" name="method">
+        <option value="merge">Merge base into branch</option>
+        <option value="rebase">Rebase onto base</option>
+      </select>
+    </div>
+    <div class="form-actions">
+      <button type="submit" class="btn-secondary" id="btn-update-branch"
+        data-confirm="Brings this pull request's branch up to date with its base. Rebase rewrites the branch. It does not merge the pull request."
+        data-confirm-title="Update branch" data-confirm-ok="Update"
+        data-confirm-select="method" data-confirm-select-label="Method">Update branch</button>
+    </div>
+  </form>
+  <p class="rail-note">Merge adds a merge commit. Rebase replays this branch onto the base. Neither merges the pull request.</p>
+  {{- end}}
+</div>
+{{- end}}
 {{end}}
 
 {{define "pr_ask_section"}}

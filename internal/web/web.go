@@ -642,6 +642,12 @@ func New(cfg *config.Config, sessions *sessionstore.Store, hist *history.Store, 
 	// Distinct from POST …/reviews, which records a human team-review verdict.
 	mux.Handle("POST /prs/{owner}/{repo}/{n}/agent-review",
 		s.requireFeature("startSessions", s.requireMember(hime.Handler(s.postPRAgentReview))))
+	// Resolve conflicts always starts a new session. Update branch is GitHub's
+	// own merge-or-rebase of the base into the head, not a pull-request merge.
+	mux.Handle("POST /prs/{owner}/{repo}/{n}/resolve-conflicts",
+		s.requireFeature("startSessions", s.requireMember(hime.Handler(s.postPRResolveConflicts))))
+	mux.Handle("POST /prs/{owner}/{repo}/{n}/update-branch",
+		s.requireFeature("githubWrites", s.requireMember(hime.Handler(s.postPRUpdateBranch))))
 	mux.Handle("POST /prs/{owner}/{repo}/{n}/ask",
 		s.requireFeature("startSessions", s.requireMember(hime.Handler(s.postPRAsk))))
 	mux.Handle("POST /sessions/{threadID}/continue",
@@ -704,6 +710,7 @@ func New(cfg *config.Config, sessions *sessionstore.Store, hist *history.Store, 
 	mux.Handle("GET /partials/issues/table", s.requireAuth(hime.Handler(s.partialIssuesTable)))
 	mux.Handle("GET /partials/nav/counts", s.requireAuth(hime.Handler(s.partialNavCounts)))
 	mux.Handle("GET /partials/prs/{owner}/{repo}/{n}/gates", s.requireAuth(hime.Handler(s.partialPRGates)))
+	mux.Handle("GET /partials/prs/{owner}/{repo}/{n}/branch", s.requireAuth(hime.Handler(s.partialPRBranch)))
 	mux.Handle("GET /partials/prs/{owner}/{repo}/{n}/ask", s.requireAuth(hime.Handler(s.partialPRAsk)))
 	mux.Handle("GET /partials/prs/{owner}/{repo}/{n}/ask/run", s.requireAuth(hime.Handler(s.partialPRAskRun)))
 	mux.Handle("GET /partials/config/lists", s.requireAdmin(hime.Handler(s.partialConfigLists)))
@@ -1084,6 +1091,10 @@ type pageData struct {
 	// githubWrites capability, the same gate postPRGitHubReview enforces, so the
 	// affordance is never offered where the POST would 403.
 	CanGitHubReview bool
+	// CanUpdateBranch gates "Update branch" (merge or rebase the base into the
+	// PR head). Same gate as a GitHub review: feature + role, and per-project
+	// githubWrites. It does not merge the pull request.
+	CanUpdateBranch bool
 	WebMergeMethod  string
 	// Team PR reviews
 	TeamReviews         []teamReviewRow

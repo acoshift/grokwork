@@ -51,6 +51,7 @@ const (
 	ActionPRComment             = "pr.comment"
 	ActionPRClose               = "pr.close"
 	ActionPRMerge               = "pr.merge"
+	ActionPRUpdateBranch        = "pr.update_branch" // GitHub merge or rebase of the base into the PR head; not a PR merge
 	ActionPRReviewSubmit        = "pr.review.submit"
 	ActionPRReviewRequest       = "pr.review.request"
 	ActionPRReviewCancel        = "pr.review.cancel"
