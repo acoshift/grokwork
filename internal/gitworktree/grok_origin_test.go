@@ -123,7 +123,7 @@ func TestRefreshTrackingRefs(t *testing.T) {
 			}
 			return "", nil
 		})
-		err := RefreshTrackingRefs(t.Context(), "/repo", FetchOpts{}, []string{"fetch", "--all", "--prune"}, run)
+		err := RefreshTrackingRefs(t.Context(), "/repo", FetchOpts{GrokOriginRepo: "acme/app"}, []string{"fetch", "--all", "--prune"}, run)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -136,6 +136,23 @@ func TestRefreshTrackingRefs(t *testing.T) {
 		}
 	})
 
+	t.Run("rate limit without a configured repo stays on github", func(t *testing.T) {
+		var calls []string
+		run := scriptedGit(t, &calls, func(args []string) (string, error) {
+			if args[0] == "remote" {
+				t.Fatal("get-url called")
+			}
+			return "", rateErr
+		})
+		err := RefreshTrackingRefs(t.Context(), "/repo", FetchOpts{PreferGrokOrigin: true}, []string{"fetch", "origin", "--prune"}, run)
+		if !errors.Is(err, rateErr) {
+			t.Fatalf("err %v", err)
+		}
+		if len(calls) != 1 || calls[0] != "fetch origin --prune" {
+			t.Fatalf("calls %v", calls)
+		}
+	})
+
 	t.Run("rate limit on a non-github origin keeps the error", func(t *testing.T) {
 		var calls []string
 		run := scriptedGit(t, &calls, func(args []string) (string, error) {
@@ -144,7 +161,7 @@ func TestRefreshTrackingRefs(t *testing.T) {
 			}
 			return "", rateErr
 		})
-		err := RefreshTrackingRefs(t.Context(), "/repo", FetchOpts{}, []string{"fetch", "origin", "--prune"}, run)
+		err := RefreshTrackingRefs(t.Context(), "/repo", FetchOpts{GrokOriginRepo: "acme/app"}, []string{"fetch", "origin", "--prune"}, run)
 		if !errors.Is(err, rateErr) {
 			t.Fatalf("err %v", err)
 		}
@@ -165,9 +182,12 @@ func TestRefreshTrackingRefs(t *testing.T) {
 			}
 			return "", rateErr
 		})
-		err := RefreshTrackingRefs(t.Context(), "/repo", FetchOpts{}, []string{"fetch", "origin", "--prune"}, run)
+		err := RefreshTrackingRefs(t.Context(), "/repo", FetchOpts{GrokOriginRepo: "acme/app"}, []string{"fetch", "origin", "--prune"}, run)
 		if !errors.Is(err, rateErr) {
 			t.Fatalf("err %v", err)
+		}
+		if len(calls) != 3 {
+			t.Fatalf("calls %v", calls)
 		}
 	})
 
@@ -194,7 +214,7 @@ func TestRefreshTrackingRefs(t *testing.T) {
 			}
 			return "", nil
 		})
-		err := RefreshTrackingRefs(t.Context(), "/repo", FetchOpts{PreferGrokOrigin: true}, []string{"fetch", "--all", "--prune", "--unshallow"}, run)
+		err := RefreshTrackingRefs(t.Context(), "/repo", FetchOpts{PreferGrokOrigin: true, GrokOriginRepo: "acme/app"}, []string{"fetch", "--all", "--prune", "--unshallow"}, run)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -239,11 +259,11 @@ func TestRefreshTrackingRefs(t *testing.T) {
 			}
 			return "", nil
 		})
-		err := RefreshTrackingRefs(t.Context(), "/repo", FetchOpts{PreferGrokOrigin: true}, []string{"fetch", "origin", "--prune"}, run)
+		err := RefreshTrackingRefs(t.Context(), "/repo", FetchOpts{PreferGrokOrigin: true, GrokOriginRepo: "acme/app"}, []string{"fetch", "origin", "--prune"}, run)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if calls[len(calls)-1] != "fetch origin --prune" {
+		if calls[0] != "remote get-url origin" || calls[len(calls)-1] != "fetch origin --prune" {
 			t.Fatalf("calls %v", calls)
 		}
 	})
@@ -258,7 +278,7 @@ func TestRefreshTrackingRefs(t *testing.T) {
 			}
 			return "", ctx.Err()
 		})
-		err := RefreshTrackingRefs(ctx, "/repo", FetchOpts{PreferGrokOrigin: true}, []string{"fetch", "origin", "--prune"}, run)
+		err := RefreshTrackingRefs(ctx, "/repo", FetchOpts{PreferGrokOrigin: true, GrokOriginRepo: "acme/app"}, []string{"fetch", "origin", "--prune"}, run)
 		if !errors.Is(err, context.Canceled) {
 			t.Fatalf("err %v", err)
 		}
@@ -266,6 +286,111 @@ func TestRefreshTrackingRefs(t *testing.T) {
 			if strings.HasPrefix(call, "fetch origin") {
 				t.Fatalf("github fetch after cancel: %v", calls)
 			}
+		}
+	})
+}
+
+func TestProbeGrokOrigin(t *testing.T) {
+	t.Parallel()
+	const github = "git@github.com:org/app.git"
+	const mirror = "git@origin.cursor.com:user/app.git"
+
+	t.Run("blank does not call git", func(t *testing.T) {
+		run := func(context.Context, string, ...string) (string, error) {
+			t.Fatal("git called")
+			return "", nil
+		}
+		for _, repo := range []string{"", "  ", "not a repo"} {
+			got := probeGrokOrigin(t.Context(), "/repo", repo, run)
+			if got.State != GrokOriginUnconfigured || got.Detail != "" {
+				t.Fatalf("repo %q → %+v", repo, got)
+			}
+		}
+	})
+
+	t.Run("origin missing", func(t *testing.T) {
+		var calls []string
+		run := scriptedGit(t, &calls, func(args []string) (string, error) {
+			return "", errors.New("git remote get-url origin: fatal: not a git repository: /Users/secret/checkout")
+		})
+		got := probeGrokOrigin(t.Context(), "/repo", "user/app", run)
+		if got.State != GrokOriginFailed || got.Detail != "origin remote is not available" {
+			t.Fatalf("%+v", got)
+		}
+		if len(calls) != 1 {
+			t.Fatalf("calls %v", calls)
+		}
+	})
+
+	t.Run("not github", func(t *testing.T) {
+		var calls []string
+		run := scriptedGit(t, &calls, func(args []string) (string, error) {
+			return "git@gitlab.com:org/app.git", nil
+		})
+		got := probeGrokOrigin(t.Context(), "/repo", "user/app", run)
+		if got.State != GrokOriginFailed || got.Detail != "origin is not a github.com remote" {
+			t.Fatalf("%+v", got)
+		}
+		if len(calls) != 1 {
+			t.Fatalf("calls %v", calls)
+		}
+	})
+
+	t.Run("connected", func(t *testing.T) {
+		var calls []string
+		run := scriptedGit(t, &calls, func(args []string) (string, error) {
+			if args[0] == "remote" {
+				return github, nil
+			}
+			return "abc\n", nil
+		})
+		got := probeGrokOrigin(t.Context(), "/repo", "user/app.git", run)
+		if got.State != GrokOriginConnected || got.Detail != "" {
+			t.Fatalf("%+v", got)
+		}
+		if len(calls) != 2 || calls[1] != "ls-remote --exit-code "+mirror+" HEAD" {
+			t.Fatalf("calls %v", calls)
+		}
+	})
+
+	t.Run("ls-remote error is one line without the command", func(t *testing.T) {
+		var calls []string
+		run := scriptedGit(t, &calls, func(args []string) (string, error) {
+			if args[0] == "remote" {
+				return github, nil
+			}
+			return "", errors.New("git ls-remote --exit-code " + mirror + " HEAD: fatal: Could not read from remote repository.\nPlease make sure you have the correct access rights.")
+		})
+		got := probeGrokOrigin(t.Context(), "/repo", "user/app", run)
+		want := "fatal: Could not read from remote repository. Please make sure you have the correct access rights."
+		if got.State != GrokOriginFailed || got.Detail != want {
+			t.Fatalf("%+v", got)
+		}
+	})
+
+	t.Run("detail drops paths and credentials and stays short", func(t *testing.T) {
+		long := strings.Repeat("x", 200)
+		got := grokOriginProbeDetail(errors.New("git ls-remote --exit-code " + mirror + " HEAD: fatal: /Users/secret/checkout https://user:tok@origin.cursor.com/a/b.git " + long))
+		if strings.Contains(got, "/Users/") || strings.Contains(got, "tok") || strings.Contains(got, "ls-remote") {
+			t.Fatalf("detail leaked: %q", got)
+		}
+		if !strings.Contains(got, "[path]") || !strings.Contains(got, "[redacted]") {
+			t.Fatalf("detail %q", got)
+		}
+		if len([]rune(got)) > 140 {
+			t.Fatalf("len %d %q", len([]rune(got)), got)
+		}
+	})
+
+	t.Run("canceled check times out", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		run := scriptedGit(t, new([]string), func(args []string) (string, error) {
+			return "", ctx.Err()
+		})
+		got := probeGrokOrigin(ctx, "/repo", "user/app", run)
+		if got.State != GrokOriginFailed || got.Detail != "check timed out" {
+			t.Fatalf("%+v", got)
 		}
 	})
 }

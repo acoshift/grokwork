@@ -420,6 +420,7 @@ func TestAuthOnMemberCannotViewConfig(t *testing.T) {
 			"/config", "/config/projects/proj", "/config/projects/proj/workflow",
 			"/config/projects/proj/integrations", "/config/projects/proj/danger",
 			"/config/models", "/partials/config/lists",
+			"/partials/config/projects/proj/grok-origin",
 		} {
 			req := httptest.NewRequest(http.MethodGet, path, nil)
 			req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: sid})

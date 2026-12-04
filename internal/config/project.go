@@ -48,15 +48,13 @@ type ProjectConfig struct {
 	// fetches that checkout once. New worktrees always
 	// fetch with a short hardcoded throttle (see gitworktree.CreateFetchThrottle).
 	RepoFetchIntervalMinutes *int `json:"repoFetchIntervalMinutes,omitempty"`
-	// PreferGrokOrigin fetches remote-tracking refs from Grok Origin
-	// (origin.cursor.com, formerly Cursor Origin) before GitHub. Pushes still
-	// go to GitHub. When false, GitHub is fetched first and Grok Origin is
-	// used only if that fetch is rate-limited. The GitHub repo must already
-	// be mirrored there.
+	// PreferGrokOrigin fetches remote-tracking refs from the configured Grok
+	// Origin repo before GitHub. It does nothing when GrokOriginRepo is empty.
+	// Pushes still go to GitHub.
 	PreferGrokOrigin bool `json:"preferGrokOrigin,omitzero"`
-	// GrokOriginRepo is an optional "owner/repo" fetched from Grok Origin.
-	// Empty uses the GitHub origin remote's owner and repo. The transport
-	// (SSH or HTTPS) still follows that remote. Pushes are unchanged.
+	// GrokOriginRepo is "owner/repo" on Grok Origin. Empty means fetches stay
+	// on GitHub: no preferred read and no rate-limit backup. The transport
+	// (SSH or HTTPS) still follows the GitHub origin remote. Pushes are unchanged.
 	GrokOriginRepo string `json:"grokOriginRepo,omitempty"`
 	// Disabled turns off this project's background git fetch and GitHub PR
 	// sync (open-PR import and status refresh). Absent or false leaves those
@@ -623,11 +621,11 @@ func (c *Config) SetProjectRepoFetchIntervalMinutes(name string, minutes int) er
 }
 
 // GrokOriginSettings is how this project's data fetches talk to Grok Origin.
+// An empty Repo leaves fetches on GitHub.
 type GrokOriginSettings struct {
-	// Prefer reads the mirror before GitHub.
+	// Prefer reads Repo before GitHub. Ignored when Repo is empty.
 	Prefer bool
-	// Repo is "owner/repo" when the project overrides it. Empty keeps the
-	// GitHub origin remote's owner and repo.
+	// Repo is "owner/repo" on Grok Origin. Empty leaves fetches on GitHub.
 	Repo string
 }
 
@@ -685,9 +683,8 @@ func (c *Config) PreferGrokOriginForPath(path string) bool {
 }
 
 // SetProjectRepoFetch sets the idle interval, the Grok Origin preference,
-// and the optional owner/repo together, so saving the settings form cannot
-// clear one and leave the others. grokOriginRepo empty keeps the GitHub
-// remote's owner and repo.
+// and the owner/repo together, so saving the settings form cannot clear
+// one and leave the others. An empty grokOriginRepo turns Grok Origin off.
 func (c *Config) SetProjectRepoFetch(name string, minutes int, preferGrokOrigin bool, grokOriginRepo string) error {
 	name = strings.TrimSpace(name)
 	if name == "" {

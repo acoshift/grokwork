@@ -708,6 +708,7 @@ func New(cfg *config.Config, sessions *sessionstore.Store, hist *history.Store, 
 	mux.Handle("GET /partials/prs/{owner}/{repo}/{n}/ask/run", s.requireAuth(hime.Handler(s.partialPRAskRun)))
 	mux.Handle("GET /partials/config/lists", s.requireAdmin(hime.Handler(s.partialConfigLists)))
 	mux.Handle("GET /partials/config/channels", s.requireAdmin(hime.Handler(s.partialConfigChannels)))
+	mux.Handle("GET /partials/config/projects/{name}/grok-origin", s.requireAdmin(hime.Handler(s.partialGrokOriginStatus)))
 
 	// Admin + CSRF mutations (no-op gates when auth disabled)
 	mux.Handle("POST /worktrees/prune", s.requireAdmin(hime.Handler(s.pruneWorktree)))
@@ -867,12 +868,13 @@ type pageData struct {
 	Skills []skills.Info
 	// Per-project settings tabs (/config/projects/{name}[/tab]).
 	ProjectItem      config.ProjectItem
-	DiscordUserNames map[string]string // Discord user id → display name (best-effort)
-	ProjectTab       string            // access | workflow | integrations | danger
-	Members          []memberRow       // Access: direct-member roster
-	TeamRoster       []teamRosterRow   // Access: teams + their members
-	CapMatrix        []capMatrixRow    // Access: role → capability legend
-	CapNames         []string          // Access: legend column labels
+	GrokOriginLink   gitworktree.GrokOriginLink // Integrations badge; filled by the status fragment
+	DiscordUserNames map[string]string          // Discord user id → display name (best-effort)
+	ProjectTab       string                     // access | workflow | integrations | danger
+	Members          []memberRow                // Access: direct-member roster
+	TeamRoster       []teamRosterRow            // Access: teams + their members
+	CapMatrix        []capMatrixRow             // Access: role → capability legend
+	CapNames         []string                   // Access: legend column labels
 	// Effective role for roster members without an explicit one (safe team
 	// off → builder, on → the project's default template).
 	DefaultRoleFallback string

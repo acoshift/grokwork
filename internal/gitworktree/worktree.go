@@ -47,10 +47,11 @@ var ManagedPrefixes = []string{
 type EnsureOpts struct {
 	BranchPrefix     string
 	PreferredPrimary string // short name; empty = origin/HEAD heuristic
-	// PreferGrokOrigin makes the pre-create fetch read Grok Origin first.
+	// PreferGrokOrigin makes the pre-create fetch read Grok Origin first
+	// when GrokOriginRepo is set.
 	PreferGrokOrigin bool
-	// GrokOriginRepo is an optional "owner/repo" for that fetch. Empty keeps
-	// the GitHub origin remote's owner and repo.
+	// GrokOriginRepo is "owner/repo" for that fetch. Empty leaves the fetch
+	// on GitHub.
 	GrokOriginRepo string
 }
 

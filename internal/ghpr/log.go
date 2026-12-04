@@ -49,7 +49,7 @@ type CommitListOpts struct {
 // Fetch updates remote-tracking branches in cwd (git fetch --all --prune).
 // Shallow clones are converted to full history (--unshallow) so the commits
 // browser can load the complete log. Does not move local branch tips or touch
-// the working tree. A GitHub rate limit falls back to Grok Origin.
+// the working tree. Grok Origin is used only when FetchWithOpts is given a repo.
 func Fetch(ctx context.Context, cwd string) error {
 	return FetchWith(ctx, defaultRunner, cwd)
 }

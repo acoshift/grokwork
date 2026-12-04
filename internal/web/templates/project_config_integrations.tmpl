@@ -529,7 +529,9 @@
     Default is <span class="mono">5</span> minutes when unset; <span class="mono">0</span> disables idle fetch.
     Merging a pull request here fetches that repo’s checkout in the background, including when idle fetch is off.
     New worktrees always fetch first, independent of this setting.
-    If GitHub rate-limits a fetch, Grok Origin (formerly Cursor Origin) is tried as a backup and its branches update the same <span class="mono">origin/*</span> refs.
+    Grok Origin (formerly Cursor Origin) is used only when a repo is set below.
+    Leave that field blank and every fetch stays on GitHub, including a rate limit and including when Prefer Grok Origin is checked.
+    When it is set, a rate limit updates the same <span class="mono">origin/*</span> refs from that repo.
     Pushes still go to GitHub.
   </p>
   <form method="post" action="{{route "config.setProjectFetch"}}">
@@ -545,17 +547,24 @@
       Prefer Grok Origin
     </label>
     <p class="sub" style="margin:0.35rem 0 0">
-      Read the Grok Origin mirror first and skip GitHub when that succeeds. The GitHub repo must already be mirrored there.
+      Read the Grok Origin repo below first and skip GitHub when that succeeds.
+      Does nothing until that repo is set.
       A mirror that is behind GitHub is what the commits list, new worktrees, and deploys will show.
     </p>
     <div style="margin-top:0.75rem">
-      <label for="project-grok-origin-repo">Grok Origin repo</label>
+      <label for="project-grok-origin-repo">Grok Origin repo
+        <span id="grok-origin-status" class="badge status-running"
+          hx-get="/partials/config/projects/{{.ProjectItem.Name}}/grok-origin"
+          hx-trigger="load" hx-swap="outerHTML"
+          title="Checking the saved Grok Origin repo">checking</span>
+      </label>
       <input id="project-grok-origin-repo" type="text" name="grokOriginRepo" maxlength="200"
         value="{{.ProjectItem.GrokOriginRepo}}" placeholder="user/repo" autocomplete="off" style="max-width:20rem">
     </div>
     <p class="sub" style="margin:0.35rem 0 0">
-      Optional <span class="mono">owner/repo</span> on Grok Origin. Leave blank to use the GitHub remote’s owner and repo.
-      SSH or HTTPS still follows that remote. Pushes still go to GitHub.
+      <span class="mono">owner/repo</span> on Grok Origin. Leave blank and grokwork never reads Grok Origin.
+      Filling it turns on the rate-limit backup; Prefer Grok Origin then reads that mirror first.
+      The badge checks the saved value. SSH or HTTPS still follows the GitHub remote. Pushes still go to GitHub.
     </p>
     <div class="form-actions"><button type="submit">Save</button></div>
   </form>
@@ -585,4 +594,14 @@
   </form>
 </div>
 </div>
+{{end}}
+
+{{define "grok_origin_status"}}
+{{- if eq .GrokOriginLink.State "connected" -}}
+<span id="grok-origin-status" class="badge status-done" title="Grok Origin answered HEAD">connected</span>
+{{- else if eq .GrokOriginLink.State "failed" -}}
+<span id="grok-origin-status" class="badge status-error" title="{{or .GrokOriginLink.Detail "could not read Grok Origin"}}">not connected</span>
+{{- else -}}
+<span id="grok-origin-status" class="badge status-warn" title="Set owner/repo to use Grok Origin">not configured</span>
+{{- end -}}
 {{end}}

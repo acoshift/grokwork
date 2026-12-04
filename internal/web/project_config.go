@@ -1,12 +1,16 @@
 package web
 
 import (
+	"context"
 	"fmt"
+	"net/http"
 	"strings"
+	"time"
 
 	"github.com/moonrhythm/hime"
 
 	"github.com/acoshift/grokwork/internal/config"
+	"github.com/acoshift/grokwork/internal/gitworktree"
 )
 
 // ── Per-project settings tabs (/config/projects/{name}[/tab]) ────────────
@@ -339,6 +343,32 @@ func (s *Server) projectConfigWorkflowPage(ctx *hime.Context) error {
 
 func (s *Server) projectConfigIntegrationsPage(ctx *hime.Context) error {
 	return s.projectConfigTab(ctx, "integrations", "project_config_integrations", nil)
+}
+
+// grokOriginProbeTimeout bounds the settings-page badge. The page itself
+// renders a placeholder and loads this fragment, so a slow ls-remote cannot
+// hold the rest of Integrations.
+const grokOriginProbeTimeout = 8 * time.Second
+
+// partialGrokOriginStatus reports whether the saved Grok Origin repo answers.
+// The repo comes from config, not the query string, so the badge cannot be
+// pointed at an arbitrary URL.
+func (s *Server) partialGrokOriginStatus(ctx *hime.Context) error {
+	name := ctx.PathValue("name")
+	path, err := s.projectPath(name)
+	if err != nil {
+		return ctx.Status(http.StatusNotFound).Error("unknown project")
+	}
+	link := gitworktree.GrokOriginLink{State: gitworktree.GrokOriginUnconfigured}
+	repo := s.cfg.ProjectGrokOriginSettings(name).Repo
+	if norm, ok := gitworktree.NormalizeGrokOriginRepo(repo); ok && norm != "" {
+		probeCtx, cancel := context.WithTimeout(ctx.Request.Context(), grokOriginProbeTimeout)
+		defer cancel()
+		link = gitworktree.ProbeGrokOrigin(probeCtx, path, norm)
+	}
+	d := s.basePage(ctx)
+	d.GrokOriginLink = link
+	return s.viewFragment(ctx, "project_config_integrations", "grok_origin_status", d)
 }
 
 func (s *Server) projectConfigDangerPage(ctx *hime.Context) error {

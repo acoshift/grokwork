@@ -445,6 +445,7 @@ func TestPagesRender(t *testing.T) {
 			{"/partials/today/list", `id="today-list"`, ""},
 			{"/partials/issues/table?project=proj&owner=acme&repo=app", "No issues.", ""},
 			{"/partials/config/lists", "Projects", "config"},
+			{"/partials/config/projects/proj/grok-origin", "not configured", ""},
 		}
 		for _, tc := range paths {
 			req := httptest.NewRequest(http.MethodGet, tc.path, nil)
@@ -3020,6 +3021,10 @@ func TestProjectConfigPage(t *testing.T) {
 			`id="project-prefer-grok-origin" type="checkbox" name="preferGrokOrigin" value="1" checked`,
 			`id="project-grok-origin-repo" type="text" name="grokOriginRepo" maxlength="200"`,
 			`value="cursoruser/app"`,
+			`id="grok-origin-status" class="badge status-running"`,
+			`hx-get="/partials/config/projects/proj/grok-origin"`,
+			`hx-trigger="load"`,
+			">checking<",
 		}},
 		{"/config/projects/proj/danger", []string{
 			`id="page-project-config-danger"`,
@@ -3039,6 +3044,61 @@ func TestProjectConfigPage(t *testing.T) {
 				t.Fatalf("%s missing %q", pg.path, want)
 			}
 		}
+	}
+}
+
+func TestGrokOriginStatusPartial(t *testing.T) {
+	srv, cfg, _ := testServer(t)
+	h := srv.Handler()
+	get := func(path string) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req.Header.Set("HX-Request", "true")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		return w
+	}
+
+	w := get("/partials/config/projects/proj/grok-origin")
+	if w.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+	}
+	body := w.Body.String()
+	if !strings.Contains(body, `id="grok-origin-status"`) || !strings.Contains(body, "not configured") {
+		t.Fatalf("body=%s", body)
+	}
+	if strings.Contains(body, "<nav") || strings.Contains(body, "not connected") || strings.Contains(body, "hx-trigger") {
+		t.Fatalf("body=%s", body)
+	}
+
+	path, ok := cfg.ProjectPath("proj")
+	if !ok {
+		t.Fatal("missing project path")
+	}
+	if err := exec.Command("git", "init", "-q", path).Run(); err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.SetProjectRepoFetch("proj", 5, true, "cursoruser/app"); err != nil {
+		t.Fatal(err)
+	}
+	w = get("/partials/config/projects/proj/grok-origin")
+	if w.Code != http.StatusOK {
+		t.Fatalf("configured status=%d body=%s", w.Code, w.Body.String())
+	}
+	body = w.Body.String()
+	for _, want := range []string{
+		`class="badge status-error"`,
+		">not connected<",
+		`title="origin remote is not available"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("missing %q body=%s", want, body)
+		}
+	}
+
+	w = get("/partials/config/projects/missing/grok-origin")
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("missing project status=%d body=%s", w.Code, w.Body.String())
 	}
 }
 

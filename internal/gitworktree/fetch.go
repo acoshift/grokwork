@@ -41,8 +41,8 @@ func MaybeFetch(ctx context.Context, repo string, interval time.Duration) (ran b
 	return MaybeFetchOpts(ctx, repo, interval, FetchOpts{})
 }
 
-// MaybeFetchOpts is MaybeFetch with a Grok Origin preference. A GitHub rate
-// limit still falls back to the mirror when the option is off.
+// MaybeFetchOpts is MaybeFetch with Grok Origin options. A rate-limit backup
+// runs only when opts.GrokOriginRepo is set.
 func MaybeFetchOpts(ctx context.Context, repo string, interval time.Duration, opts FetchOpts) (ran bool, err error) {
 	if interval <= 0 {
 		return false, nil
