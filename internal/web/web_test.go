@@ -3024,6 +3024,8 @@ func TestProjectConfigPage(t *testing.T) {
 			`id="grok-origin-status" class="badge status-running"`,
 			`hx-get="/partials/config/projects/proj/grok-origin"`,
 			`hx-trigger="load"`,
+			`hx-target="this"`,
+			`hx-select="unset"`,
 			">checking<",
 		}},
 		{"/config/projects/proj/danger", []string{

@@ -555,7 +555,7 @@
       <label for="project-grok-origin-repo">Grok Origin repo
         <span id="grok-origin-status" class="badge status-running"
           hx-get="/partials/config/projects/{{.ProjectItem.Name}}/grok-origin"
-          hx-trigger="load" hx-swap="outerHTML"
+          hx-trigger="load" hx-target="this" hx-select="unset" hx-swap="outerHTML"
           title="Checking the saved Grok Origin repo">checking</span>
       </label>
       <input id="project-grok-origin-repo" type="text" name="grokOriginRepo" maxlength="200"
