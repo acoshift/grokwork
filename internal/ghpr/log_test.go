@@ -2,10 +2,12 @@ package ghpr
 
 import (
 	"context"
-	"fmt"
+	"errors"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/acoshift/grokwork/internal/gitworktree"
 )
 
 func TestParseCommitLog(t *testing.T) {
@@ -113,7 +115,34 @@ func TestFetchWithUnshallowsShallowRepo(t *testing.T) {
 	}
 }
 
-func TestFetchWithFallsBackToGrokOrigin(t *testing.T) {
+func TestFetchWithRateLimitStaysOnGitHubWithoutRepo(t *testing.T) {
+	rateErr := errors.New("git fetch --all --prune: The requested URL returned error: 429")
+	var calls []string
+	run := func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
+		joined := strings.Join(append([]string{name}, args...), " ")
+		calls = append(calls, joined)
+		if len(args) > 0 && args[0] == "rev-parse" {
+			return []byte("false\n"), nil
+		}
+		if len(args) > 0 && args[0] == "remote" {
+			t.Fatalf("origin URL read without a configured Grok Origin repo: %s", joined)
+		}
+		if len(args) > 1 && args[1] == "--all" {
+			return nil, rateErr
+		}
+		t.Fatalf("unexpected git: %s", joined)
+		return nil, nil
+	}
+	if err := FetchWith(t.Context(), run, "/repo"); !errors.Is(err, rateErr) {
+		t.Fatalf("err %v", err)
+	}
+	if len(calls) != 2 || calls[1] != "git fetch --all --prune" {
+		t.Fatalf("calls %v", calls)
+	}
+}
+
+func TestFetchWithOptsFallsBackToGrokOrigin(t *testing.T) {
+	rateErr := errors.New("git fetch --all --prune: The requested URL returned error: 429")
 	var calls []string
 	run := func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
 		joined := strings.Join(append([]string{name}, args...), " ")
@@ -125,11 +154,12 @@ func TestFetchWithFallsBackToGrokOrigin(t *testing.T) {
 			return []byte("https://github.com/acme/app.git\n"), nil
 		}
 		if len(args) > 1 && args[1] == "--all" {
-			return nil, fmt.Errorf("git fetch --all --prune: The requested URL returned error: 429")
+			return nil, rateErr
 		}
 		return []byte("ok\n"), nil
 	}
-	if err := FetchWith(t.Context(), run, "/repo"); err != nil {
+	opts := gitworktree.FetchOpts{GrokOriginRepo: "acme/app"}
+	if err := FetchWithOpts(t.Context(), run, "/repo", opts); err != nil {
 		t.Fatal(err)
 	}
 	want := "git fetch -- https://origin.cursor.com/acme/app.git refs/heads/*:refs/remotes/origin/*"
