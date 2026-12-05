@@ -73,17 +73,14 @@ func writeEnabledServer(t *testing.T) (*Server, *config.Config, *[]string) {
 			}`), nil
 		case strings.Contains(joined, "pr checks"):
 			return []byte(`[{"name":"ci","state":"SUCCESS","bucket":"pass"}]`), nil
-		case strings.Contains(joined, "pr merge"):
+		case isRESTPullMerge(joined):
 			if strings.Contains(joined, "--admin") {
 				t.Fatal("admin flag")
 			}
-			if !strings.Contains(joined, "--squash") {
+			if !strings.Contains(joined, "merge_method=squash") {
 				t.Fatalf("want squash: %s", joined)
 			}
-			if !strings.Contains(joined, "--repo acme/app") {
-				t.Fatalf("want --repo: %s", joined)
-			}
-			return []byte("merged"), nil
+			return []byte(restMergeOK), nil
 		default:
 			t.Fatalf("unexpected: %s", joined)
 			return nil, nil
@@ -381,6 +378,17 @@ func TestIssueCloseRequiresBody(t *testing.T) {
 	}
 }
 
+const restMergeOK = `{"sha":"abc","merged":true,"message":"Pull Request successfully merged"}`
+
+func isRESTPullMerge(joined string) bool {
+	return strings.Contains(joined, "--method PUT") &&
+		strings.Contains(joined, "repos/acme/app/pulls/9/merge") &&
+		strings.Contains(joined, "merge_method=") &&
+		!strings.Contains(joined, "graphql") &&
+		!strings.Contains(joined, "merge-async") &&
+		!strings.Contains(joined, "bypass")
+}
+
 func TestMemberCanMerge(t *testing.T) {
 	srv, _, calls := writeEnabledServer(t)
 	sid, csrf, err := srv.LoginAs("member-1", "M", config.WebRoleMember)
@@ -397,11 +405,11 @@ func TestMemberCanMerge(t *testing.T) {
 		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
 	}
 	joined := strings.Join(*calls, " | ")
-	if !strings.Contains(joined, "pr merge") || !strings.Contains(joined, "--squash") {
+	if !isRESTPullMerge(joined) || !strings.Contains(joined, "merge_method=squash") {
 		t.Fatalf("calls=%v", *calls)
 	}
 	for _, c := range *calls {
-		if strings.Contains(c, "pr view") || strings.Contains(c, "pr checks") || strings.Contains(c, "mergeable") {
+		if strings.Contains(c, "pr view") || strings.Contains(c, "pr checks") || strings.Contains(c, "mergeable") || strings.Contains(c, "graphql") {
 			t.Fatalf("merge asked GitHub for status: %s", c)
 		}
 	}
@@ -448,7 +456,7 @@ func TestAdminMergeUpdatesSessions(t *testing.T) {
 		t.Fatalf("merge status=%d body=%s", w.Code, w.Body.String())
 	}
 	joined := strings.Join(*calls, " | ")
-	if !strings.Contains(joined, "pr merge") || !strings.Contains(joined, "--squash") {
+	if !isRESTPullMerge(joined) || !strings.Contains(joined, "merge_method=squash") {
 		t.Fatalf("calls=%v", *calls)
 	}
 	// Sessions updated or cleaned
@@ -554,8 +562,8 @@ func TestMergeBlockedPreflightShowsAlert(t *testing.T) {
 		if strings.Contains(joined, "pr view") || strings.Contains(joined, "pr checks") || strings.Contains(joined, "mergeable") {
 			t.Errorf("merge asked GitHub for status: %s", joined)
 		}
-		if strings.Contains(joined, "pr merge") {
-			return nil, &mergeGHError{msg: "gh pr merge 9 --squash --repo acme/app: GraphQL: At least 1 approving review is required by reviewers with write access. (mergePullRequest)"}
+		if isRESTPullMerge(joined) {
+			return nil, &mergeGHError{msg: "gh api --method PUT repos/acme/app/pulls/9/merge -f merge_method=squash: HTTP 405: At least 1 approving review is required by reviewers with write access."}
 		}
 		t.Errorf("unexpected gh: %s", joined)
 		return nil, nil
@@ -588,12 +596,12 @@ func TestMergeBlockedPreflightShowsAlert(t *testing.T) {
 	}
 	var merged bool
 	for _, c := range *calls {
-		if strings.Contains(c, "pr merge") {
+		if isRESTPullMerge(c) {
 			merged = true
 		}
 	}
 	if !merged {
-		t.Fatalf("protection is gh pr merge's answer: %v", *calls)
+		t.Fatalf("protection is the merge call's answer: %v", *calls)
 	}
 }
 
@@ -628,8 +636,8 @@ func TestOfflineMergeGate(t *testing.T) {
 				if strings.Contains(joined, "pr view") || strings.Contains(joined, "pr checks") {
 					t.Errorf("merge asked GitHub for status: %s", joined)
 				}
-				if strings.Contains(joined, "pr merge") {
-					return []byte("merged"), nil
+				if isRESTPullMerge(joined) {
+					return []byte(restMergeOK), nil
 				}
 				t.Errorf("unexpected gh: %s", joined)
 				return nil, nil
@@ -648,7 +656,7 @@ func TestOfflineMergeGate(t *testing.T) {
 			w := httptest.NewRecorder()
 			srv.Handler().ServeHTTP(w, req)
 			joined := strings.Join(*calls, " | ")
-			merged := strings.Contains(joined, "pr merge")
+			merged := isRESTPullMerge(joined)
 			if merged != tc.wantMerge {
 				t.Fatalf("merge=%v want %v calls=%v", merged, tc.wantMerge, *calls)
 			}
@@ -709,8 +717,8 @@ func TestMergeGHErrorShowsAlertWhenStatusClean(t *testing.T) {
 		if strings.HasPrefix(joined, "pr checks") {
 			return []byte(`[{"name":"ci","state":"SUCCESS","bucket":"pass"}]`), nil
 		}
-		if strings.Contains(joined, "pr merge") {
-			return nil, &mergeGHError{msg: "gh pr merge 9 --squash --repo acme/app: GraphQL: At least 1 approving review is required by reviewers with write access. (mergePullRequest)"}
+		if isRESTPullMerge(joined) {
+			return nil, &mergeGHError{msg: "gh api --method PUT repos/acme/app/pulls/9/merge -f merge_method=squash: HTTP 405: At least 1 approving review is required by reviewers with write access."}
 		}
 		return nil, nil
 	}
@@ -733,7 +741,7 @@ func TestMergeGHErrorShowsAlertWhenStatusClean(t *testing.T) {
 	if !strings.Contains(trig, "approving review") {
 		t.Fatalf("HX-Trigger=%q want gh review-required reason", trig)
 	}
-	if strings.Contains(trig, "gh pr merge") {
+	if strings.Contains(trig, "gh api") || strings.Contains(trig, "merge_method") {
 		t.Fatalf("HX-Trigger still has gh command prefix: %s", trig)
 	}
 }
@@ -745,6 +753,10 @@ func (e *mergeGHError) Error() string { return e.msg }
 func TestUserFacingErrStripsGHPrefix(t *testing.T) {
 	got := userFacingErr(&mergeGHError{msg: "gh pr merge 9 --squash --repo o/r: GraphQL: Review required"})
 	if got != "GraphQL: Review required" {
+		t.Fatalf("got %q", got)
+	}
+	got = userFacingErr(&mergeGHError{msg: "gh api --method PUT repos/o/r/pulls/4/merge -f merge_method=squash: HTTP 405: Review required"})
+	if got != "HTTP 405: Review required" {
 		t.Fatalf("got %q", got)
 	}
 	if userFacingErr(nil) != "" {

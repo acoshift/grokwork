@@ -533,28 +533,82 @@ func TestMergePRDefaultSquashNoAdmin(t *testing.T) {
 	var last []string
 	run := func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
 		last = append([]string{name}, args...)
-		for _, a := range args {
-			if a == "--admin" {
-				t.Fatal("must not pass --admin")
-			}
+		joined := strings.Join(args, " ")
+		if strings.Contains(joined, "--admin") || strings.Contains(joined, "bypass_rules") || strings.Contains(joined, "graphql") || strings.Contains(joined, "merge-async") {
+			t.Fatalf("refusing merge args: %s", joined)
 		}
-		return nil, nil
+		return []byte(`{"sha":"abc","merged":true,"message":"Pull Request successfully merged"}`), nil
 	}
-	if err := MergePRWith(context.Background(), run, "/r", "o", "r", 4, MergeOpts{}); err != nil {
+	if err := MergePRWith(t.Context(), run, "/r", "o", "r", 4, MergeOpts{}); err != nil {
 		t.Fatal(err)
 	}
 	joined := strings.Join(last, " ")
-	if !strings.Contains(joined, "pr merge 4") || !strings.Contains(joined, "--squash") {
+	if !strings.Contains(joined, "--method PUT") || !strings.Contains(joined, "repos/o/r/pulls/4/merge") || !strings.Contains(joined, "merge_method=squash") {
 		t.Fatalf("%v", last)
 	}
-	if !strings.Contains(joined, "--repo o/r") {
-		t.Fatalf("%v", last)
-	}
-	if err := MergePRWith(context.Background(), run, "/r", "o", "r", 4, MergeOpts{Method: MergeMerge}); err != nil {
+	if err := MergePRWith(t.Context(), run, "/r", "o", "r", 4, MergeOpts{Method: MergeMerge}); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(strings.Join(last, " "), "--merge") {
+	if !strings.Contains(strings.Join(last, " "), "merge_method=merge") {
 		t.Fatalf("%v", last)
+	}
+	if err := MergePRWith(t.Context(), run, "/r", "o", "r", 4, MergeOpts{Method: MergeRebase}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(strings.Join(last, " "), "merge_method=rebase") {
+		t.Fatalf("%v", last)
+	}
+}
+
+func TestMergePRRESTRefusals(t *testing.T) {
+	run := func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
+		t.Fatal("invalid repository must not call gh")
+		return nil, nil
+	}
+	for _, tc := range []struct{ owner, repo string }{
+		{"", "r"},
+		{"o", ""},
+		{"acme/evil", "app"},
+		{"..", "app"},
+		{"o", "app/../other"},
+	} {
+		if err := MergePRWith(t.Context(), run, "/r", tc.owner, tc.repo, 4, MergeOpts{}); err == nil {
+			t.Fatalf("owner=%q repo=%q", tc.owner, tc.repo)
+		}
+	}
+
+	unmerged := func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
+		return []byte(`{"message":"At least 1 approving review is required by reviewers with write access.","documentation_url":"https://docs.github.com/rest"}`), nil
+	}
+	err := MergePRWith(t.Context(), unmerged, "/r", "o", "r", 4, MergeOpts{})
+	if err == nil || !strings.Contains(err.Error(), "approving review") {
+		t.Fatalf("got %v", err)
+	}
+
+	notJSON := func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
+		return []byte("merged"), nil
+	}
+	if err := MergePRWith(t.Context(), notJSON, "/r", "o", "r", 4, MergeOpts{}); err == nil {
+		t.Fatal("non-json success must not count as merged")
+	}
+
+	ghErr := func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
+		return nil, fmt.Errorf("gh api --method PUT repos/o/r/pulls/4/merge -f merge_method=squash: HTTP 405: Pull Request is not mergeable")
+	}
+	err = MergePRWith(t.Context(), ghErr, "/r", "o", "r", 4, MergeOpts{})
+	if err == nil || !strings.Contains(err.Error(), "not mergeable") {
+		t.Fatalf("got %v", err)
+	}
+
+	bypassRepo := func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
+		joined := strings.Join(args, " ")
+		if !strings.Contains(joined, "repos/acme/bypass/pulls/4/merge") || strings.Contains(joined, "bypass_rules") {
+			t.Fatalf("path: %s", joined)
+		}
+		return []byte(`{"sha":"abc","merged":true,"message":"ok"}`), nil
+	}
+	if err := MergePRWith(t.Context(), bypassRepo, "/r", "acme", "bypass", 4, MergeOpts{}); err != nil {
+		t.Fatal(err)
 	}
 }
 

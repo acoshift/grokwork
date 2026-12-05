@@ -216,7 +216,7 @@ type Bot struct {
 	// githubLimitedUntil is the unix-nano time until which background polls do
 	// not call gh (views, checks, and open-PR import). One query that does not
 	// fit in the remaining GraphQL budget fails, and the next 90s cycle would
-	// spend the refill on that same poll, so a merge never gets a point.
+	// spend the refill on that same poll.
 	githubLimitedUntil atomic.Int64
 	// githubResetUnix is the GraphQL window reset learned from the last probe,
 	// so a rate-limit error pauses until that reset instead of a fixed 15 minutes.

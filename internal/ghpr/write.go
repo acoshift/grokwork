@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"os"
@@ -445,10 +446,11 @@ func ClosePRWith(ctx context.Context, run Runner, repoDir, owner, repo string, n
 	return err
 }
 
-// MergeOpts controls gh pr merge (never includes bypass flags).
+// MergeOpts controls a pull-request merge. The call is the REST merge
+// endpoint, never an admin or rules bypass.
 type MergeOpts struct {
 	Method        MergeMethod
-	AttemptAnyway bool // allow when checks failing; still no --admin
+	AttemptAnyway bool // allow when checks failing; still no protection bypass
 }
 
 // MergePreflight is the pure allow/deny decision before calling gh.
@@ -484,7 +486,7 @@ func CheckMergePreflight(d PRDetail, attemptAnyway bool) MergePreflight {
 // CheckOfflineMergePreflight is the merge gate that does not ask GitHub
 // whether the pull request is mergeable. Git can prove a conflict. It cannot
 // see branch protection, so BEHIND, BLOCKED, HAS_HOOKS, and UNKNOWN are not
-// refusals here: gh pr merge is that gate. An empty state is not a refusal
+// refusals here: the merge call is that gate. An empty state is not a refusal
 // either — a pull request we have not stored yet still gets one merge call.
 func CheckOfflineMergePreflight(d PRDetail, attemptAnyway bool) MergePreflight {
 	st := strings.ToUpper(strings.TrimSpace(d.State))
@@ -514,7 +516,10 @@ func ChecksFailing(checks string) bool {
 	return strings.Contains(c, "✗") || strings.Contains(strings.ToLower(c), "fail")
 }
 
-// MergePR merges a PR with the given method (default squash). Never passes --admin.
+// MergePR merges a PR with the given method (default squash).
+// The request is PUT /repos/{owner}/{repo}/pulls/{n}/merge, which draws on
+// the REST core rate limit rather than the GraphQL point budget. It never
+// bypasses branch protection.
 func MergePR(ctx context.Context, repoDir, owner, repo string, number int, opts MergeOpts) error {
 	return MergePRWith(ctx, defaultRunner, repoDir, owner, repo, number, opts)
 }
@@ -527,19 +532,67 @@ func MergePRWith(ctx context.Context, run Runner, repoDir, owner, repo string, n
 	if number <= 0 {
 		return fmt.Errorf("invalid PR number")
 	}
-	method := NormalizeMergeMethod(string(opts.Method))
-	args := []string{"pr", "merge", strconv.Itoa(number), "--" + string(method)}
-	if o, r := strings.TrimSpace(owner), strings.TrimSpace(repo); o != "" && r != "" {
-		args = append(args, "--repo", o+"/"+r)
+	owner = strings.TrimSpace(owner)
+	repo = strings.TrimSpace(repo)
+	if !validRepoSegment(owner) || !validRepoSegment(repo) {
+		return fmt.Errorf("invalid repository")
 	}
-	// Explicitly never add --admin, --disable-auto, etc. that weaken protection.
+	method := NormalizeMergeMethod(string(opts.Method))
+	// Sync merge only. The async endpoint can enqueue a merge queue and
+	// accepts bypass_rules; a 200 here means the pull request merged.
+	endpoint := fmt.Sprintf("repos/%s/%s/pulls/%d/merge", owner, repo, number)
+	args := []string{
+		"api", "--method", "PUT",
+		endpoint,
+		"-f", "merge_method=" + string(method),
+	}
 	for _, a := range args {
-		if a == "--admin" || strings.Contains(a, "bypass") {
+		// Match the flag, not the repository path: a repo named "bypass"
+		// is a normal merge target.
+		if a == "--admin" || strings.Contains(a, "bypass_rules") {
 			return fmt.Errorf("refusing merge args that bypass protection")
 		}
 	}
-	_, err := run(ctx, repoDir, "gh", args...)
-	return err
+	raw, err := run(ctx, repoDir, "gh", args...)
+	if err != nil {
+		return err
+	}
+	// gh writes an error JSON body to stdout and exits non-zero. The runner
+	// treats that stdout as success, so merged:false is the refusal.
+	return parseRESTMerge(raw)
+}
+
+func parseRESTMerge(raw []byte) error {
+	var resp struct {
+		Merged  bool   `json:"merged"`
+		Message string `json:"message"`
+	}
+	if err := jsonv2.Unmarshal(raw, &resp); err != nil {
+		return fmt.Errorf("merge response: %w", err)
+	}
+	if resp.Merged {
+		return nil
+	}
+	msg := strings.TrimSpace(resp.Message)
+	if msg == "" {
+		msg = "GitHub did not merge the pull request"
+	}
+	return errors.New(msg)
+}
+
+func validRepoSegment(s string) bool {
+	if s == "" || s == "." || s == ".." || len(s) > 100 {
+		return false
+	}
+	for _, r := range s {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
+		case r == '.' || r == '_' || r == '-':
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 func writeBodyFile(body string) (path string, cleanup func(), err error) {

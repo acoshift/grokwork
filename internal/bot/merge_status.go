@@ -299,7 +299,7 @@ func mergeJobBaseRef(job mergeStatusJob) string {
 // not left on "calculating" until the next poll.
 // Reviews and required checks stay on the poll's gh pr view and gh pr checks.
 // The merge button does not ask GitHub for mergeability. Protection is
-// enforced by gh pr merge.
+// enforced by the REST merge call.
 func (b *Bot) refreshTrackedMergeStatus(ctx context.Context, project, repoDir, selector string, info ghpr.Info, pr sessionstore.TrackedPR, acceptStale bool, gen uint64) {
 	if b == nil {
 		return
@@ -361,7 +361,7 @@ func (b *Bot) mergeStatusFromGit(ctx context.Context, repoDir, base, head string
 // It does not call gh. State, draft, review, and checks come from a tracked
 // session. DIRTY, BEHIND, and CLEAN come from the git cache, or from git when
 // the cache misses and both tips are known. A pull request we do not track
-// is a zero detail, and the caller still runs gh pr merge.
+// is a zero detail, and the caller still runs the merge.
 func (b *Bot) OfflineMergeDetail(ctx context.Context, project, repoDir, owner, repo string, number int) ghpr.PRDetail {
 	var d ghpr.PRDetail
 	if pr, ok := b.trackedMergePR(project, owner, repo, number); ok {

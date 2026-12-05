@@ -8,7 +8,9 @@ import (
 )
 
 // GraphQL budget query. One point. The poller reads it before spending the
-// rest of a cycle so a merge still has points left when the hour runs low.
+// rest of a cycle so reviews, update-branch, and page loads still have
+// points when the hour runs low. Merging a pull request uses the REST core
+// bucket and does not draw on this.
 const graphQLBudgetQuery = "query { rateLimit { remaining resetAt } }"
 
 // ReadGraphQLBudget returns the authenticated user's remaining GraphQL points

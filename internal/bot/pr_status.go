@@ -159,9 +159,10 @@ var prViewInterval = 10 * time.Minute
 // pollChecksPerCycle caps gh pr checks in one poll. Pending rollups go first.
 var pollChecksPerCycle = 5
 
-// githubPollReserve is the GraphQL points left for merges, reviews, and page
-// loads. Background polling stops until the window resets when a probe sees
-// fewer than this.
+// githubPollReserve is the GraphQL points left for reviews, update-branch,
+// and page loads. Merges use the REST core bucket and do not draw on this.
+// Background polling stops until the window resets when a probe sees fewer
+// than this.
 const githubPollReserve = 400
 
 type checksStamp struct {

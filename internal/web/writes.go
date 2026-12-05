@@ -222,9 +222,8 @@ func (s *Server) postPRMerge(ctx *hime.Context) error {
 	}
 	owner, repo = ref.Owner, ref.Repo
 	// Conflicts come from git. Open, draft, and the stored checks rollup come
-	// from the session. gh pr merge is the only GitHub call: branch protection
-	// and required reviews are its answer, and asking for mergeable here is
-	// the query that exhausts the GraphQL budget.
+	// from the session. The merge is one REST call: branch protection and
+	// required reviews are its answer, and it does not spend GraphQL points.
 	var detail ghpr.PRDetail
 	if s.bot != nil {
 		detail = s.bot.OfflineMergeDetail(ctx.Context(), project, cwd, owner, repo, n)

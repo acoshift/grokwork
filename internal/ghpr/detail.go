@@ -44,7 +44,7 @@ type PRDetail struct {
 // mergeable and mergeStateStatus are absent. GitHub calculates them lazily,
 // and that query is what exhausted the GraphQL budget. Conflicts and behind
 // are decided with git. The merge button reads that result and then calls
-// gh pr merge, which is the protection gate.
+// the REST merge endpoint, which is the protection gate.
 const prDetailFields = "number,url,title,state,isDraft,reviewDecision,headRefOid,headRefName,baseRefName,baseRefOid,body,author,additions,deletions,changedFiles"
 
 // PRDetailOptions selects the parts of a snapshot that cost an extra round trip.
