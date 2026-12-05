@@ -35,7 +35,9 @@ func (b *Bot) ciNotice(s *discordgo.Session, threadID, content string) {
 // maybeHandleCIFailure posts a debounced CI digest and optionally queues /fix-ci for one PR.
 // budget is the poll cycle's GitHub allowance. Nil means a direct call, which
 // still lists checks. A cycle that has already seen a rate limit does not.
-func (b *Bot) maybeHandleCIFailure(s *discordgo.Session, threadID string, info ghpr.Info, budget *ghPollBudget) {
+// prefetched is non-nil when this poll already listed checks; the digest uses
+// that list instead of calling gh again.
+func (b *Bot) maybeHandleCIFailure(s *discordgo.Session, threadID string, info ghpr.Info, budget *ghPollBudget, prefetched *[]ghpr.Check) {
 	if s == nil || threadID == "" || info.Number <= 0 {
 		return
 	}
@@ -74,26 +76,40 @@ func (b *Bot) maybeHandleCIFailure(s *discordgo.Session, threadID string, info g
 	if headSHA != "" && headSHA == pr.CINotifiedSHA {
 		return
 	}
+	// A rollup that is already known to be green does not need another
+	// gh pr checks. Empty means this call is the lookup.
+	if info.Checks != "" && !strings.Contains(info.Checks, "✗") {
+		return
+	}
 	if b.checksPollPaused() || (budget != nil && budget.checksStopped.Load()) {
 		return
 	}
 
 	repoDir := prRepoDir(e)
-	if repoDir == "" {
-		return
-	}
-
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 
-	checks, err := ghpr.ListChecksWith(ctx, b.ghRun(), repoDir, sel)
-	if err != nil {
-		b.noteGitHubRateLimit(budget, err)
-		log.Printf("ci-triage: list checks thread=%s pr=%s: %v", threadID, sel, err)
+	var checks []ghpr.Check
+	if prefetched != nil {
+		checks = *prefetched
+	} else if budget != nil && !budget.allowChecks() {
 		if !strings.Contains(info.Checks, "✗") {
 			return
 		}
-		checks = nil
+	} else {
+		if repoDir == "" {
+			return
+		}
+		var err error
+		checks, err = ghpr.ListChecksWith(ctx, b.ghRun(), repoDir, sel)
+		if err != nil {
+			b.noteGitHubRateLimit(budget, err)
+			log.Printf("ci-triage: list checks thread=%s pr=%s: %v", threadID, sel, err)
+			if !strings.Contains(info.Checks, "✗") {
+				return
+			}
+			checks = nil
+		}
 	}
 	failed := ghpr.FailedChecks(checks)
 	if len(failed) == 0 && !strings.Contains(info.Checks, "✗") {
@@ -113,7 +129,7 @@ func (b *Bot) maybeHandleCIFailure(s *discordgo.Session, threadID string, info g
 	if branch == "" {
 		branch = info.HeadRef
 	}
-	if branch != "" {
+	if branch != "" && repoDir != "" {
 		snippet = ghpr.FailedLogSnippet(ctx, repoDir, branch, headSHA, ciLogSnippetRunes)
 	}
 	if snippet != "" {

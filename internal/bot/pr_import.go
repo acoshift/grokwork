@@ -17,7 +17,7 @@ import (
 // opens the other repos on feature branches, which the importer treats as
 // human PRs until the creating session records them.
 func (b *Bot) importOpenGitHubPRs() int {
-	if b == nil || b.cfg == nil || b.sessions == nil {
+	if b == nil || b.cfg == nil || b.sessions == nil || b.checksPollPaused() {
 		return 0
 	}
 	ctx := b.bgContext()
@@ -53,7 +53,7 @@ func (b *Bot) importOpenGitHubPRsForProject(project string) int {
 	}
 	created := 0
 	for _, ref := range catalog {
-		if b.bgContext().Err() != nil {
+		if b.bgContext().Err() != nil || b.checksPollPaused() {
 			break
 		}
 		list, listErr := ghpr.ListPRsWith(b.bgContext(), b.ghRun(), cwd, ghpr.PRListOpts{
@@ -63,6 +63,10 @@ func (b *Bot) importOpenGitHubPRsForProject(project string) int {
 			Limit: ghpr.DefaultPRListLimit,
 		})
 		if listErr != nil {
+			if githubAPIRateLimited(listErr) {
+				b.noteGitHubRateLimit(nil, listErr)
+				break
+			}
 			log.Printf("pr-import: list project=%s repo=%s/%s: %v", project, ref.Owner, ref.Repo, listErr)
 			continue
 		}

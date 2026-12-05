@@ -557,9 +557,21 @@ func (s *Server) prDetailPageData(ctx *hime.Context, full bool) (pageData, error
 	selector := fmt.Sprintf("https://github.com/%s/%s/pull/%d", owner, repo, n)
 	// The gates partial repaints the strip on sse:ship. It does not render the
 	// conversation, so it must not pay for comments on every tick.
-	// Mergeability is not on this call either: GitHub calculates it lazily, and
-	// the page reads a status the background cycle already retained.
-	detail, viewErr := ghpr.ViewPRDetailOpts(ctx.Context(), s.ghRun(), cwd, selector, ghpr.PRDetailOptions{Comments: full})
+	// A fresh poller snapshot is enough for that strip. Mergeability is not on
+	// the live call either: GitHub calculates it lazily, and the page reads a
+	// status the background cycle already retained.
+	var detail ghpr.PRDetail
+	var viewErr error
+	cached := false
+	if !full && s.bot != nil {
+		if d, ok := s.bot.FreshPolledPR(project, owner, repo, n); ok {
+			detail = d
+			cached = true
+		}
+	}
+	if !cached {
+		detail, viewErr = ghpr.ViewPRDetailOpts(ctx.Context(), s.ghRun(), cwd, selector, ghpr.PRDetailOptions{Comments: full})
+	}
 	if viewErr == nil {
 		s.applyCachedMergeStatus(project, owner, repo, n, &detail)
 	}

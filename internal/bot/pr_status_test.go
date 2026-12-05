@@ -334,7 +334,7 @@ func TestMaybeHandleCIFailureDebounceSkipsGH(t *testing.T) {
 	b.maybeHandleCIFailure(&discordgo.Session{}, "w_ci_debounce", ghpr.Info{
 		Number: 7, State: "OPEN", Owner: "acme", Repo: "app",
 		URL: "https://github.com/acme/app/pull/7", HeadSHA: "abc", Checks: "✗ 1",
-	}, nil)
+	}, nil, nil)
 }
 
 // Regression: cleanup must not run while the job is still held (executeTask path),

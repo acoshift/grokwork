@@ -54,6 +54,9 @@ func TestMergeStatusBackgroundCycle(t *testing.T) {
 	}
 	b.SetGHRunner(func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
 		joined := strings.Join(args, " ")
+		if raw, ok := graphQLBudgetReply(joined); ok {
+			return raw, nil
+		}
 		fields := ghJSONFields(args)
 		if ghJSONField(fields, "mergeable") || ghJSONField(fields, "mergeStateStatus") {
 			t.Errorf("poll asked GitHub for mergeability: %s", joined)
@@ -98,6 +101,11 @@ func TestMergeStatusBackgroundCycle(t *testing.T) {
 	mu.Lock()
 	viewBase = mergeBaseMoved
 	mu.Unlock()
+	// The poll reuses a view for prViewInterval. A base move is seen on the
+	// next read after that snapshot expires.
+	b.viewMu.Lock()
+	b.viewAt[mergeStatusKey("acme", "app", 7)] = time.Now().Add(-prViewInterval - time.Second)
+	b.viewMu.Unlock()
 	b.runPRStatusPollCycle("tick")
 	mu.Lock()
 	gotCalcs = calcs
@@ -167,6 +175,9 @@ func TestMergeStatusCycleSkipsDisabledProject(t *testing.T) {
 	}
 	b.SetGHRunner(func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
 		joined := strings.Join(args, " ")
+		if raw, ok := graphQLBudgetReply(joined); ok {
+			return raw, nil
+		}
 		if strings.Contains(joined, "acme/quiet") || strings.Contains(joined, "quiet/pull") {
 			t.Errorf("gh touched the disabled project: %s", joined)
 		}
@@ -248,6 +259,9 @@ func TestMergeStatusRefreshesInParallel(t *testing.T) {
 	}
 	b.SetGHRunner(func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
 		joined := strings.Join(args, " ")
+		if raw, ok := graphQLBudgetReply(joined); ok {
+			return raw, nil
+		}
 		fields := ghJSONFields(args)
 		if ghJSONField(fields, "mergeable") || ghJSONField(fields, "mergeStateStatus") {
 			t.Errorf("poll asked GitHub for mergeability: %s", joined)
@@ -370,6 +384,9 @@ func TestMergeStatusDoesNotAskGitHub(t *testing.T) {
 	installMergeGit(t, b, &mu, &calcs, "CLEAN", "MERGEABLE")
 	b.SetGHRunner(func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
 		joined := strings.Join(args, " ")
+		if raw, ok := graphQLBudgetReply(joined); ok {
+			return raw, nil
+		}
 		fields := ghJSONFields(args)
 		if ghJSONField(fields, "mergeable") || ghJSONField(fields, "mergeStateStatus") {
 			t.Errorf("poll asked GitHub for mergeability: %s", joined)
@@ -474,10 +491,21 @@ func installMergeGit(t *testing.T, b *Bot, mu *sync.Mutex, calcs *int, status, m
 	}
 }
 
+func graphQLBudgetReply(joined string) ([]byte, bool) {
+	if !strings.Contains(joined, "rateLimit") {
+		return nil, false
+	}
+	reset := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
+	return []byte(`{"data":{"rateLimit":{"remaining":5000,"resetAt":"` + reset + `"}}}`), true
+}
+
 func mergeStatusView(t *testing.T) func(context.Context, string, string, ...string) ([]byte, error) {
 	t.Helper()
 	return func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
 		joined := strings.Join(args, " ")
+		if raw, ok := graphQLBudgetReply(joined); ok {
+			return raw, nil
+		}
 		fields := ghJSONFields(args)
 		if ghJSONField(fields, "mergeable") || ghJSONField(fields, "mergeStateStatus") {
 			t.Errorf("poll asked GitHub for mergeability: %s", joined)
@@ -1199,6 +1227,7 @@ func TestPollSkipsChecksAfterGitHubRateLimit(t *testing.T) {
 			case strings.HasPrefix(joined, "pr view") && strings.Contains(joined, "/pull/7"):
 				return nil, fmt.Errorf("gh pr view: %s", rateLimit)
 			case strings.HasPrefix(joined, "pr view"):
+				t.Errorf("gh pr view after a rate limit: %s", joined)
 				return rateLimitViewJSON(joined), nil
 			default:
 				t.Fatalf("unexpected gh: %s", joined)
@@ -1259,11 +1288,11 @@ func TestCITriageStopsChecksAfterRateLimit(t *testing.T) {
 		return nil, fmt.Errorf("gh pr checks: GraphQL: API rate limit already exceeded for user ID 1")
 	})
 	budget := &ghPollBudget{}
-	b.maybeHandleCIFailure(&discordgo.Session{}, "thr", info, budget)
+	b.maybeHandleCIFailure(&discordgo.Session{}, "thr", info, budget, nil)
 	if calls != 1 || !budget.checksStopped.Load() {
 		t.Fatalf("calls=%d stopped=%v", calls, budget.checksStopped.Load())
 	}
-	b.maybeHandleCIFailure(&discordgo.Session{}, "thr", info, budget)
+	b.maybeHandleCIFailure(&discordgo.Session{}, "thr", info, budget, nil)
 	if calls != 1 {
 		t.Fatalf("rate limit did not stop the next checks call: %d", calls)
 	}
@@ -1274,8 +1303,8 @@ func TestCITriageStopsChecksAfterRateLimit(t *testing.T) {
 		calls++
 		return nil, fmt.Errorf("gh pr checks: temporary failure")
 	})
-	b.maybeHandleCIFailure(&discordgo.Session{}, "thr", info, fresh)
-	b.maybeHandleCIFailure(&discordgo.Session{}, "thr", info, fresh)
+	b.maybeHandleCIFailure(&discordgo.Session{}, "thr", info, fresh, nil)
+	b.maybeHandleCIFailure(&discordgo.Session{}, "thr", info, fresh, nil)
 	if calls != 3 {
 		t.Fatalf("non-rate-limit errors stopped checks: calls=%d", calls)
 	}

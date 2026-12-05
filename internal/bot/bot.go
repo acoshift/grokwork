@@ -213,16 +213,23 @@ type Bot struct {
 	// one at process start and another at the top of each cycle.
 	mergeFillMu sync.Mutex
 
-	// githubLimitedUntil is the unix-nano time until which the poll does not
-	// call gh pr checks. One checks query that does not fit in the remaining
-	// GraphQL budget fails, and the next 90s cycle would spend the refill on
-	// that same query, so a merge or a page load never gets a point.
+	// githubLimitedUntil is the unix-nano time until which background polls do
+	// not call gh (views, checks, and open-PR import). One query that does not
+	// fit in the remaining GraphQL budget fails, and the next 90s cycle would
+	// spend the refill on that same poll, so a merge never gets a point.
 	githubLimitedUntil atomic.Int64
-	// checksAt is the last successful checks read for a pull request head.
+	// githubResetUnix is the GraphQL window reset learned from the last probe,
+	// so a rate-limit error pauses until that reset instead of a fixed 15 minutes.
+	githubResetUnix atomic.Int64
+	// checksAt is the last checks attempt for a pull request head.
 	// A settled rollup does not change until the head moves or someone reruns
-	// a job, so it is not read again on every poll.
+	// a job, so it is not read again on every poll. An empty rollup waits out
+	// the same interval.
 	checksMu sync.Mutex
 	checksAt map[string]checksStamp
+	// viewAt is the last successful gh pr view for a pull request.
+	viewMu sync.Mutex
+	viewAt map[string]time.Time
 }
 
 func New(cfg *config.Config, sessions *sessionstore.Store, hist *history.Store) *Bot {

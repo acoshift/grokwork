@@ -23,9 +23,9 @@
 {{if .Flash}}<div class="flash">{{.Flash}}</div>{{end}}
 {{if .Error}}<div class="flash err"{{if .ErrorAlertTitle}} data-app-alert data-app-alert-title="{{.ErrorAlertTitle}}"{{end}}>{{.Error}}</div>{{end}}
 
-{{/* Checks / review / mergeable strip: re-fetch on sse:ship when the PR poller
-     updates session store (CI green/fail, state flips). Live gh call on each
-     partial so the strip matches GitHub, not the poller cache alone. */}}
+{{/* Checks / review / mergeable strip. sse:ship repaints it from the poller
+     snapshot while that snapshot is fresh, and does one live gh read when it
+     is not. */}}
 <div class="live-region"
      id="live-pr-gates"
      hx-get="/partials/prs/{{.ActiveOwner}}/{{.ActiveRepo}}/{{.PRNumber}}/gates{{if .Project}}?project={{urlquery .Project}}{{end}}"

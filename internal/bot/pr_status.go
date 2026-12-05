@@ -1,6 +1,7 @@
 package bot
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"log"
@@ -82,14 +83,17 @@ func (b *Bot) runPRStatusPollCycle(reason string) {
 	if n := b.dropShadowImportedPRs(); n > 0 {
 		log.Printf("bg: pr-status dropped %d shadow imported PR session(s)", n)
 	}
+	if !b.checksPollPaused() {
+		b.considerGitHubBudget(b.bgContext())
+	}
 	imported := 0
-	if b.shouldImportOpenPRs(reason, start) {
+	if !b.checksPollPaused() && b.shouldImportOpenPRs(reason, start) {
 		imported = b.importOpenGitHubPRs()
 		b.notePRImport(start)
 	}
 	stats := b.pollPRStatuses(b.Discord())
-	log.Printf("bg: pr-status poll done reason=%s imported=%d sessions=%d with_pr=%d open=%d busy=%d updated=%d merge_status=%d elapsed=%s",
-		reason, imported, stats.Sessions, stats.WithPR, stats.Open, stats.Busy, stats.Updated, stats.Merge,
+	log.Printf("bg: pr-status poll done reason=%s imported=%d sessions=%d with_pr=%d open=%d busy=%d updated=%d viewed=%d checks=%d reused=%d merge_status=%d elapsed=%s",
+		reason, imported, stats.Sessions, stats.WithPR, stats.Open, stats.Busy, stats.Updated, stats.Viewed, stats.Checks, stats.Reused, stats.Merge,
 		time.Since(start).Round(time.Millisecond))
 }
 
@@ -121,26 +125,44 @@ type prPollStats struct {
 	Open     int
 	Busy     int
 	Updated  int
+	Viewed   int // gh pr view calls
+	Checks   int // gh pr checks calls
+	Reused   int // open PRs served from the last snapshot
 	Merge    int // open PRs whose merge status was calculated or queued this cycle
 }
 
 // ghPollBudget is one PR poll cycle. checksStopped is set after the first
-// GitHub rate-limit error so the rest of the cycle does not call gh pr checks.
-// The error also starts githubRateLimitCooldown. The next cycles keep skipping
-// checks until that deadline, instead of spending the refill on the same query.
+// GitHub rate-limit error so the rest of the cycle does not call gh.
+// The error also starts the background pause. Later cycles stay off GitHub
+// until that deadline, instead of spending the refill on the same poll.
 type ghPollBudget struct {
 	checksStopped atomic.Bool
+	checksCalls   atomic.Int32
 }
 
-// githubRateLimitCooldown is how long checks stay quiet after GitHub says the
-// GraphQL budget is already spent. Views keep running: they are the cheap
-// poll. Checks are the query that does not fit in the remainder.
+// githubRateLimitCooldown is the fallback pause when GitHub says the GraphQL
+// budget is already spent and this process has not seen the window reset.
+// A probe that learned resetAt pauses until then instead.
 var githubRateLimitCooldown = 15 * time.Minute
 
-// checksSettledInterval is how long a settled checks rollup is reused for one
-// head. Pending checks are read every poll. A rerun on the same commit shows
-// up on the next interval.
+// checksSettledInterval is how long a checks rollup is reused for one head.
+// Pending checks (the rollup contains …) are still eligible every poll, but
+// only pollChecksPerCycle of them run. A rerun on the same commit shows up
+// on the next interval.
 var checksSettledInterval = 10 * time.Minute
+
+// prViewInterval is how long a successful gh pr view is reused. Pending CI
+// still re-reads the pull request every poll so a new head is not stuck
+// behind the interval.
+var prViewInterval = 10 * time.Minute
+
+// pollChecksPerCycle caps gh pr checks in one poll. Pending rollups go first.
+var pollChecksPerCycle = 5
+
+// githubPollReserve is the GraphQL points left for merges, reviews, and page
+// loads. Background polling stops until the window resets when a probe sees
+// fewer than this.
+const githubPollReserve = 400
 
 type checksStamp struct {
 	head string
@@ -156,15 +178,67 @@ func githubAPIRateLimited(err error) bool {
 }
 
 func (b *Bot) noteGitHubRateLimit(budget *ghPollBudget, err error) {
-	if budget == nil || !githubAPIRateLimited(err) {
+	if !githubAPIRateLimited(err) {
 		return
 	}
+	until := time.Now().Add(githubRateLimitCooldown)
 	if b != nil {
-		b.githubLimitedUntil.Store(time.Now().Add(githubRateLimitCooldown).UnixNano())
+		if resetNano := b.githubResetUnix.Load(); resetNano > 0 {
+			if reset := time.Unix(0, resetNano); reset.After(until) {
+				until = reset
+			}
+		}
 	}
-	if budget.checksStopped.CompareAndSwap(false, true) {
-		log.Printf("pr-status: GitHub rate limit hit; skipping gh pr checks for %s: %v",
-			githubRateLimitCooldown, err)
+	extended := b != nil && b.pauseGitHubPoll(until)
+	stopped := budget != nil && budget.checksStopped.CompareAndSwap(false, true)
+	if !extended && !stopped {
+		return
+	}
+	left := githubRateLimitCooldown
+	if b != nil {
+		if d := b.checksPauseLeft(); d > 0 {
+			left = d
+		}
+	}
+	log.Printf("pr-status: GitHub rate limit hit; pausing background gh for %s: %v",
+		left.Round(time.Second), err)
+}
+
+// pauseGitHubPoll holds background gh calls until until. A later call does not
+// shorten a pause that already lasts longer. Reports whether the deadline moved.
+func (b *Bot) pauseGitHubPoll(until time.Time) bool {
+	if b == nil || !until.After(time.Now()) {
+		return false
+	}
+	next := until.UnixNano()
+	for {
+		cur := b.githubLimitedUntil.Load()
+		if cur != 0 && cur >= next {
+			return false
+		}
+		if b.githubLimitedUntil.CompareAndSwap(cur, next) {
+			return true
+		}
+	}
+}
+
+// allowChecks reports whether this cycle may start another gh pr checks.
+// A nil budget is a direct call, outside the poll cap.
+func (g *ghPollBudget) allowChecks() bool {
+	if g == nil {
+		return true
+	}
+	if g.checksStopped.Load() {
+		return false
+	}
+	for {
+		n := g.checksCalls.Load()
+		if int(n) >= pollChecksPerCycle {
+			return false
+		}
+		if g.checksCalls.CompareAndSwap(n, n+1) {
+			return true
+		}
 	}
 }
 
@@ -185,6 +259,94 @@ func (b *Bot) checksPauseLeft() time.Duration {
 
 func (b *Bot) checksPollPaused() bool {
 	return b.checksPauseLeft() > 0
+}
+
+// considerGitHubBudget reads the GraphQL window once per poll. Below the
+// reserve, background gh waits until resetAt so a merge still fits.
+func (b *Bot) considerGitHubBudget(ctx context.Context) {
+	if b == nil || b.checksPollPaused() {
+		return
+	}
+	rem, reset, err := ghpr.ReadGraphQLBudget(ctx, b.ghRun())
+	if err != nil {
+		if githubAPIRateLimited(err) {
+			b.noteGitHubRateLimit(nil, err)
+		} else {
+			log.Printf("pr-status: graphql budget: %v", err)
+		}
+		return
+	}
+	if reset.After(time.Now()) {
+		b.githubResetUnix.Store(reset.UnixNano())
+	}
+	if rem >= githubPollReserve {
+		return
+	}
+	until := reset
+	if !until.After(time.Now()) {
+		until = time.Now().Add(githubRateLimitCooldown)
+	}
+	if b.pauseGitHubPoll(until) {
+		log.Printf("pr-status: GitHub budget %d points left; pausing background gh for %s",
+			rem, b.checksPauseLeft().Round(time.Second))
+	}
+}
+
+// NotePRViewed records a successful gh pr view so the next polls and the PR
+// page can reuse it until prViewInterval elapses.
+func (b *Bot) NotePRViewed(owner, repo string, number int) {
+	if b == nil || number <= 0 || strings.TrimSpace(owner) == "" || strings.TrimSpace(repo) == "" {
+		return
+	}
+	b.viewMu.Lock()
+	defer b.viewMu.Unlock()
+	if b.viewAt == nil {
+		b.viewAt = map[string]time.Time{}
+	}
+	b.viewAt[mergeStatusKey(owner, repo, number)] = time.Now()
+}
+
+func (b *Bot) viewFresh(owner, repo string, number int) bool {
+	if b == nil || number <= 0 {
+		return false
+	}
+	b.viewMu.Lock()
+	at, ok := b.viewAt[mergeStatusKey(owner, repo, number)]
+	b.viewMu.Unlock()
+	return ok && time.Since(at) < prViewInterval
+}
+
+func checksPending(checks string) bool {
+	return strings.Contains(checks, "…")
+}
+
+func (b *Bot) checksAttempt(owner, repo string, number int, head string) (time.Time, bool) {
+	if b == nil || number <= 0 || strings.TrimSpace(head) == "" {
+		return time.Time{}, false
+	}
+	b.checksMu.Lock()
+	defer b.checksMu.Unlock()
+	st, ok := b.checksAt[mergeStatusKey(owner, repo, number)]
+	if !ok || !strings.EqualFold(st.head, strings.TrimSpace(head)) {
+		return time.Time{}, false
+	}
+	return st.at, true
+}
+
+// checksWanted is true when this poll should try gh pr checks, before the
+// per-cycle cap. Pending CI is always wanted. A recent attempt, including an
+// empty rollup, waits out checksSettledInterval.
+func (b *Bot) checksWanted(owner, repo string, number int, head, checks string) bool {
+	if checksPending(checks) {
+		return true
+	}
+	if b.checksFresh(owner, repo, number, head, checks) {
+		return false
+	}
+	if at, ok := b.checksAttempt(owner, repo, number, head); ok && time.Since(at) < checksSettledInterval {
+		return false
+	}
+	return true
 }
 
 // checksSettled is true when another read cannot change the badge until the
@@ -233,18 +395,17 @@ func (b *Bot) noteChecksFetched(owner, repo string, number int, head string) {
 	}
 }
 
-// fillPollChecks loads the checks rollup unless this cycle has already hit a
-// GitHub rate limit, checks are in the cooldown, or the stored rollup for
-// this head is still settled. A skipped or rate-limited call keeps the checks
-// already stored on the session: an empty rollup would wipe a badge we did
-// not re-read.
-func (b *Bot) fillPollChecks(ctx context.Context, repoDir string, info *ghpr.Info, stored sessionstore.TrackedPR, budget *ghPollBudget) {
+// fillPollChecks loads the checks rollup. The caller already decided this PR
+// is due and fits in the cycle cap. A failed call keeps the checks already
+// stored on the session and stamps the attempt so an empty rollup is not
+// retried on the next 90s tick. The returned list is nil when nothing was read.
+func (b *Bot) fillPollChecks(ctx context.Context, repoDir string, info *ghpr.Info, stored sessionstore.TrackedPR, budget *ghPollBudget) ([]ghpr.Check, bool) {
 	if info == nil {
-		return
+		return nil, false
 	}
 	if b.checksPollPaused() || (budget != nil && budget.checksStopped.Load()) {
 		info.Checks = stored.Checks
-		return
+		return nil, false
 	}
 	owner, repo, number := info.Owner, info.Repo, info.Number
 	if owner == "" {
@@ -260,30 +421,23 @@ func (b *Bot) fillPollChecks(ctx context.Context, repoDir string, info *ghpr.Inf
 	if head == "" {
 		head = strings.TrimSpace(stored.HeadSHA)
 	}
-	storedHead := strings.TrimSpace(stored.HeadSHA)
-	if (storedHead == "" || strings.EqualFold(head, storedHead)) && b.checksFresh(owner, repo, number, head, stored.Checks) {
-		info.Checks = stored.Checks
-		return
-	}
 	sel := strings.TrimSpace(info.URL)
 	if sel == "" {
 		sel = prViewSelector(stored)
 	}
 	if sel == "" {
-		return
+		return nil, false
 	}
-	sum, err := ghpr.ChecksSummaryWith(ctx, b.ghRun(), repoDir, sel)
+	list, err := ghpr.ListChecksWith(ctx, b.ghRun(), repoDir, sel)
 	if err != nil {
-		b.noteGitHubRateLimit(budget, err)
-		if githubAPIRateLimited(err) {
-			info.Checks = stored.Checks
-		}
-		return
-	}
-	info.Checks = sum
-	if checksSettled(sum) {
 		b.noteChecksFetched(owner, repo, number, head)
+		b.noteGitHubRateLimit(budget, err)
+		info.Checks = stored.Checks
+		return nil, false
 	}
+	info.Checks = ghpr.SummarizeChecks(list)
+	b.noteChecksFetched(owner, repo, number, head)
+	return list, true
 }
 
 // pollPRStatuses refreshes session PR state (and Discord cards when s != nil).
@@ -300,7 +454,7 @@ func (b *Bot) pollPRStatuses(s *discordgo.Session) prPollStats {
 	stats.Merge += b.refreshStoredMergeStatuses(bg)
 	budget := &ghPollBudget{}
 	if left := b.checksPauseLeft(); left > 0 {
-		log.Printf("pr-status: GitHub checks paused for %s after a rate limit", left.Round(time.Second))
+		log.Printf("pr-status: GitHub background calls paused for %s", left.Round(time.Second))
 	}
 	list := b.sessions.List()
 	stats.Sessions = len(list)
@@ -344,6 +498,11 @@ func (b *Bot) pollPRStatuses(s *discordgo.Session) prPollStats {
 		stats.Merge++
 		mergeJobs <- job
 	}
+	var (
+		work   []pollWork
+		seen   = map[string]*pollShared{}
+		stopGH bool
+	)
 	for _, listed := range list {
 		if bg.Err() != nil {
 			log.Printf("pr-status: poll aborted (stopping) after %d with_pr=%d updated=%d",
@@ -393,15 +552,18 @@ func (b *Bot) pollPRStatuses(s *discordgo.Session) prPollStats {
 			continue
 		}
 		stats.Open++
+		if stopGH || b.checksPollPaused() {
+			continue
+		}
 
 		// Prefer a real git worktree; fall back to project/session path so full
 		// PR URLs still work when the configured project root is a multi-repo
 		// folder without its own .git (gh pr view <url> does not need a repo).
 		repoDir := b.prViewCwd(e)
-
-		ctx, cancel := context.WithTimeout(bg, 90*time.Second)
-		var merges []mergeStatusJob
 		for _, pr := range e.PRs {
+			if stopGH {
+				break
+			}
 			if ghpr.IsTerminal(pr.State) {
 				continue // keep terminal cards as-is until all done
 			}
@@ -410,46 +572,315 @@ func (b *Bot) pollPRStatuses(s *discordgo.Session) prPollStats {
 				log.Printf("pr-status: skip thread=%s: no PR selector (need URL or number)", threadID)
 				continue
 			}
-			info, err := ghpr.ViewSnapshotWith(ctx, b.ghRun(), repoDir, sel)
-			if err != nil {
-				b.noteGitHubRateLimit(budget, err)
-				log.Printf("pr-status: poll thread=%s pr=%s cwd=%q: %v", threadID, sel, repoDir, err)
+			sh, hitLimit := b.resolvePollPR(bg, repoDir, sel, pr, budget, seen, &stats)
+			if hitLimit {
+				stopGH = true
+				break
+			}
+			if sh == nil {
 				continue
 			}
-			b.fillPollChecks(ctx, repoDir, &info, pr, budget)
-			if err := b.applyPRInfo(s, threadID, info); err != nil {
-				log.Printf("pr-status: apply thread=%s: %v", threadID, err)
-				continue
+			work = append(work, pollWork{
+				threadID: threadID,
+				project:  e.Project,
+				repoDir:  repoDir,
+				sel:      sel,
+				stored:   pr,
+				shared:   sh,
+			})
+		}
+	}
+	b.runPollChecks(bg, work, budget, &stats)
+	b.finishPollWork(s, bg, work, budget, enqueueMerge, &stats)
+	return stats
+}
+
+// pollShared is one GitHub pull request inside a poll, shared by every session
+// that tracks it so the cycle reads it once.
+type pollShared struct {
+	info       ghpr.Info
+	baseChecks string
+	stored     sessionstore.TrackedPR
+	pending    bool
+	triedAt    time.Time
+	viewed     bool
+	wantChecks bool
+	fetched    bool
+	checks     []ghpr.Check
+	repoDir    string
+	sel        string
+}
+
+type pollWork struct {
+	threadID string
+	project  string
+	repoDir  string
+	sel      string
+	stored   sessionstore.TrackedPR
+	shared   *pollShared
+}
+
+// resolvePollPR returns the shared snapshot for pr. hitLimit is true when
+// GitHub refused the view and the rest of the cycle must stay off gh.
+func (b *Bot) resolvePollPR(ctx context.Context, repoDir, sel string, pr sessionstore.TrackedPR, budget *ghPollBudget, seen map[string]*pollShared, stats *prPollStats) (*pollShared, bool) {
+	pr.FillOwnerRepoFromURL()
+	key := strictPRID(pr)
+	if key != "" {
+		if sh, ok := seen[key]; ok {
+			stats.Reused++
+			return sh, false
+		}
+	}
+	if b.checksPollPaused() || (budget != nil && budget.checksStopped.Load()) {
+		return nil, true
+	}
+	pending := checksPending(pr.Checks)
+	var info ghpr.Info
+	viewed := false
+	if b.viewFresh(pr.Owner, pr.Repo, pr.Number) && !pending {
+		info = infoFromStored(pr)
+		stats.Reused++
+	} else {
+		callCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
+		var err error
+		info, err = ghpr.ViewSnapshotWith(callCtx, b.ghRun(), repoDir, sel)
+		cancel()
+		if err != nil {
+			b.noteGitHubRateLimit(budget, err)
+			log.Printf("pr-status: poll pr=%s cwd=%q: %v", sel, repoDir, err)
+			return nil, githubAPIRateLimited(err)
+		}
+		viewed = true
+		stats.Viewed++
+		owner, repo, number := info.Owner, info.Repo, info.Number
+		if owner == "" {
+			owner = pr.Owner
+		}
+		if repo == "" {
+			repo = pr.Repo
+		}
+		if number <= 0 {
+			number = pr.Number
+		}
+		b.NotePRViewed(owner, repo, number)
+		if info.Owner == "" {
+			info.Owner = pr.Owner
+		}
+		if info.Repo == "" {
+			info.Repo = pr.Repo
+		}
+	}
+	head := strings.TrimSpace(info.HeadSHA)
+	if head == "" {
+		head = strings.TrimSpace(pr.HeadSHA)
+	}
+	owner, repo, number := info.Owner, info.Repo, info.Number
+	if owner == "" {
+		owner = pr.Owner
+	}
+	if repo == "" {
+		repo = pr.Repo
+	}
+	if number <= 0 {
+		number = pr.Number
+	}
+	sh := &pollShared{
+		info:       info,
+		baseChecks: pr.Checks,
+		stored:     pr,
+		pending:    pending,
+		viewed:     viewed,
+		wantChecks: b.checksWanted(owner, repo, number, head, pr.Checks),
+		repoDir:    repoDir,
+		sel:        sel,
+	}
+	if at, ok := b.checksAttempt(owner, repo, number, head); ok {
+		sh.triedAt = at
+	}
+	if key == "" {
+		key = strictPRID(sessionstore.TrackedPR{Owner: owner, Repo: repo, Number: number})
+	}
+	if key != "" {
+		seen[key] = sh
+	}
+	return sh, false
+}
+
+func (b *Bot) runPollChecks(ctx context.Context, work []pollWork, budget *ghPollBudget, stats *prPollStats) {
+	var due []*pollShared
+	seen := map[*pollShared]struct{}{}
+	for _, w := range work {
+		sh := w.shared
+		if sh == nil || !sh.wantChecks {
+			continue
+		}
+		if _, ok := seen[sh]; ok {
+			continue
+		}
+		seen[sh] = struct{}{}
+		due = append(due, sh)
+	}
+	slices.SortStableFunc(due, func(a, b *pollShared) int {
+		ar, br := 1, 1
+		if a.pending {
+			ar = 0
+		}
+		if b.pending {
+			br = 0
+		}
+		if ar != br {
+			return cmp.Compare(ar, br)
+		}
+		return a.triedAt.Compare(b.triedAt)
+	})
+	for _, sh := range due {
+		if b.checksPollPaused() || (budget != nil && budget.checksStopped.Load()) {
+			break
+		}
+		if budget != nil && !budget.allowChecks() {
+			break
+		}
+		callCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
+		list, ok := b.fillPollChecks(callCtx, sh.repoDir, &sh.info, sh.stored, budget)
+		cancel()
+		if ok {
+			sh.fetched = true
+			sh.checks = list
+			stats.Checks++
+		}
+	}
+}
+
+func (b *Bot) finishPollWork(s *discordgo.Session, ctx context.Context, work []pollWork, budget *ghPollBudget, enqueue func(mergeStatusJob), stats *prPollStats) {
+	threads := map[string]struct{}{}
+	for _, w := range work {
+		sh := w.shared
+		if sh == nil {
+			continue
+		}
+		if !sh.fetched {
+			sh.info.Checks = sh.baseChecks
+		}
+		if err := b.applyPRInfo(s, w.threadID, sh.info); err != nil {
+			log.Printf("pr-status: apply thread=%s: %v", w.threadID, err)
+			continue
+		}
+		stats.Updated++
+		if !ghpr.IsTerminal(sh.info.State) {
+			var pre *[]ghpr.Check
+			if sh.fetched {
+				copied := slices.Clone(sh.checks)
+				pre = &copied
 			}
-			if !ghpr.IsTerminal(info.State) {
-				b.maybeHandleCIFailure(s, threadID, info, budget)
-				merges = append(merges, mergeStatusJob{
-					project:  e.Project,
-					repoDir:  b.mergeCheckout(ctx, e.Project, repoDir, info.Owner, info.Repo),
-					selector: sel, info: info, pr: pr,
+			b.maybeHandleCIFailure(s, w.threadID, sh.info, budget, pre)
+			if sh.viewed {
+				enqueue(mergeStatusJob{
+					project:  w.project,
+					repoDir:  b.mergeCheckout(ctx, w.project, w.repoDir, sh.info.Owner, sh.info.Repo),
+					selector: w.sel,
+					info:     sh.info,
+					pr:       w.stored,
 				})
 			}
-			stats.Updated++
 		}
-		cancel()
-		// The 90s budget covers gh pr view only. A full merge queue must wait
-		// here, after that context is cancelled, so the wait cannot expire the
-		// next session's view.
-		for _, job := range merges {
-			enqueueMerge(job)
+		threads[w.threadID] = struct{}{}
+	}
+	for threadID := range threads {
+		e2, ok := b.sessions.Get(threadID)
+		if !ok {
+			continue
 		}
-
-		// Re-check after updates: all may now be terminal.
-		if e2, ok := b.sessions.Get(threadID); ok {
-			e2.NormalizePRs()
-			if e2.AllPRsTerminal() && !b.isThreadBusy(threadID) {
-				if err := b.cleanupWhenAllPRsDone(threadID); err != nil {
-					log.Printf("pr-status: cleanup after poll thread=%s: %v", threadID, err)
-				}
+		e2.NormalizePRs()
+		if e2.AllPRsTerminal() && !b.isThreadBusy(threadID) {
+			if err := b.cleanupWhenAllPRsDone(threadID); err != nil {
+				log.Printf("pr-status: cleanup after poll thread=%s: %v", threadID, err)
 			}
 		}
 	}
-	return stats
+}
+
+// FreshPolledPR is the pull request last read by the background poll, when
+// that read is still inside prViewInterval. While background gh is paused it
+// returns the stored pull request anyway, so a ship tick does not spend a
+// GraphQL point. The bool is false when the page should read GitHub itself.
+func (b *Bot) FreshPolledPR(project, owner, repo string, number int) (ghpr.PRDetail, bool) {
+	pr, ok := b.trackedPR(project, owner, repo, number)
+	if !ok {
+		return ghpr.PRDetail{}, false
+	}
+	if !b.checksPollPaused() && !b.viewFresh(pr.Owner, pr.Repo, pr.Number) {
+		return ghpr.PRDetail{}, false
+	}
+	return detailFromTracked(pr), true
+}
+
+func (b *Bot) trackedPR(project, owner, repo string, number int) (sessionstore.TrackedPR, bool) {
+	if b == nil || b.sessions == nil || number <= 0 {
+		return sessionstore.TrackedPR{}, false
+	}
+	want := strictPRID(sessionstore.TrackedPR{Owner: owner, Repo: repo, Number: number})
+	if want == "" {
+		return sessionstore.TrackedPR{}, false
+	}
+	var (
+		found sessionstore.TrackedPR
+		ok    bool
+	)
+	for _, listed := range b.sessions.List() {
+		if project != "" && !strings.EqualFold(listed.Project, project) {
+			continue
+		}
+		e := listed.Entry
+		e.NormalizePRs()
+		for _, pr := range e.PRs {
+			if strictPRID(pr) != want {
+				continue
+			}
+			found = pr
+			ok = true
+		}
+	}
+	return found, ok
+}
+
+func detailFromTracked(pr sessionstore.TrackedPR) ghpr.PRDetail {
+	pr.FillOwnerRepoFromURL()
+	return ghpr.PRDetail{
+		Number:         pr.Number,
+		URL:            pr.URL,
+		Title:          pr.Title,
+		State:          pr.State,
+		IsDraft:        pr.IsDraft,
+		ReviewDecision: pr.Review,
+		HeadSHA:        pr.HeadSHA,
+		HeadRef:        pr.HeadRef,
+		Checks:         pr.Checks,
+		Owner:          pr.Owner,
+		Repo:           pr.Repo,
+		CreatedAt:      pr.CreatedAt,
+		BaseRef:        pr.BaseRef,
+		BaseSHA:        pr.BaseSHA,
+	}
+}
+
+func infoFromStored(pr sessionstore.TrackedPR) ghpr.Info {
+	pr.FillOwnerRepoFromURL()
+	return ghpr.Info{
+		Number:         pr.Number,
+		URL:            pr.URL,
+		Title:          pr.Title,
+		State:          pr.State,
+		IsDraft:        pr.IsDraft,
+		ReviewDecision: pr.Review,
+		HeadSHA:        pr.HeadSHA,
+		HeadRef:        pr.HeadRef,
+		BaseRef:        pr.BaseRef,
+		BaseSHA:        pr.BaseSHA,
+		Checks:         pr.Checks,
+		Owner:          pr.Owner,
+		Repo:           pr.Repo,
+		CreatedAt:      pr.CreatedAt,
+	}
 }
 
 // refreshPRAfterTask discovers/updates PR state after a Grok run.
@@ -1013,7 +1444,11 @@ func (b *Bot) cleanupWhenAllPRsDone(threadID string) error {
 	// gh pr list, and the remote-branch delete). Skip them while the project
 	// is disabled. The local worktree remove below still runs. An open case
 	// returns before that remove, so skipping the checklist is what keeps
-	// the next poll off GitHub.
+	// the next poll off GitHub. A GitHub pause leaves the worktree in place
+	// so the cleanup can talk to GitHub once the pause ends.
+	if b.checksPollPaused() {
+		return nil
+	}
 	disabled := b.cfg != nil && b.cfg.ProjectDisabled(e.Project)
 	if !disabled {
 		b.syncEpicChecklist(threadID, e)
