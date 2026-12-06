@@ -68,6 +68,30 @@ func TestCommitMergeStatus(t *testing.T) {
 	}
 }
 
+func TestIsAncestor(t *testing.T) {
+	repo := initMergeRepo(t)
+	parent := gitRev(t, repo, "HEAD")
+	runMergeGit(t, repo, "commit", "--allow-empty", "-m", "child")
+	child := gitRev(t, repo, "HEAD")
+
+	yes, err := IsAncestor(t.Context(), repo, parent, child)
+	if err != nil || !yes {
+		t.Fatalf("parent of child: %v %v", yes, err)
+	}
+	same, err := IsAncestor(t.Context(), repo, child, child)
+	if err != nil || !same {
+		t.Fatalf("commit is its own ancestor: %v %v", same, err)
+	}
+	no, err := IsAncestor(t.Context(), repo, child, parent)
+	if err != nil || no {
+		t.Fatalf("child is not an ancestor of its parent: %v %v", no, err)
+	}
+	_, err = IsAncestor(t.Context(), repo, "0123456789abcdef0123456789abcdef01234567", child)
+	if !errors.Is(err, ErrCommitsMissing) {
+		t.Fatalf("missing commit: %v", err)
+	}
+}
+
 func TestLocalBaseTip(t *testing.T) {
 	repo := initMergeRepo(t)
 	want := gitRev(t, repo, "HEAD")

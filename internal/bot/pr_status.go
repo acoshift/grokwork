@@ -762,6 +762,7 @@ func (b *Bot) finishPollWork(s *discordgo.Session, ctx context.Context, work []p
 		if !sh.fetched {
 			sh.info.Checks = sh.baseChecks
 		}
+		b.alignMergeBase(ctx, w.project, w.repoDir, &sh.info)
 		if err := b.applyPRInfo(s, w.threadID, sh.info); err != nil {
 			log.Printf("pr-status: apply thread=%s: %v", w.threadID, err)
 			continue
@@ -1151,6 +1152,9 @@ func (b *Bot) applyPRInfo(s *discordgo.Session, threadID string, info ghpr.Info)
 	}
 
 	e, ok := b.sessions.Get(threadID)
+	if ok {
+		b.alignMergeBase(b.bgContext(), e.Project, b.prViewCwd(e), &info)
+	}
 	if !ok {
 		e = sessionstore.Entry{}
 	}

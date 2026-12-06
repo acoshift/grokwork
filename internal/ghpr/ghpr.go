@@ -26,8 +26,10 @@ type Info struct {
 	// BaseRef is the base branch name (baseRefName). The merge checker reads
 	// that branch's local tip after a merge. It is not a mergeability result.
 	BaseRef string
-	// BaseSHA is the base branch tip (baseRefOid). It is not a mergeability
-	// result — requesting it does not make GitHub calculate one.
+	// BaseSHA is GitHub's baseRefOid. It is not a mergeability result —
+	// requesting it does not make GitHub calculate one. GitHub leaves it at
+	// an older commit until it next updates the pull request, so it can lag
+	// the base branch tip the merge checker has to use.
 	BaseSHA string
 	Checks  string // human rollup, e.g. "✓ 3 · ✗ 1 · … 2"
 	Owner   string

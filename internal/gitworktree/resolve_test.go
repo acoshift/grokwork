@@ -3,10 +3,52 @@ package gitworktree
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 )
+
+func TestFindRepoCheckout(t *testing.T) {
+	parent := t.TempDir()
+	child := mkRepo(t, filepath.Join(parent, "platform"))
+	other := mkRepo(t, t.TempDir())
+	got := FindRepoCheckout(t.Context(), []string{other, parent}, "healthathome", "platform")
+	if got != child {
+		t.Fatalf("got %s want %s", got, child)
+	}
+	if FindRepoCheckout(t.Context(), []string{other}, "healthathome", "platform") != "" {
+		t.Fatal("unrelated git root was used")
+	}
+}
+
+func TestFindRepoCheckoutSkipsDifferentOrigin(t *testing.T) {
+	parent := t.TempDir()
+	child := filepath.Join(parent, "platform")
+	if err := os.MkdirAll(child, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	git := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", child}, args...)...)
+		cmd.Env = append(os.Environ(),
+			"GIT_AUTHOR_NAME=test", "GIT_AUTHOR_EMAIL=test@example.com",
+			"GIT_COMMITTER_NAME=test", "GIT_COMMITTER_EMAIL=test@example.com",
+		)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	git("init", "-b", "main")
+	git("remote", "add", "origin", "git@github.com:acme/other.git")
+	if FindRepoCheckout(t.Context(), []string{parent}, "healthathome", "platform") != "" {
+		t.Fatal("child whose origin is a different repo was used")
+	}
+	git("remote", "set-url", "origin", "git@github.com:healthathome/platform.git")
+	if got := FindRepoCheckout(t.Context(), []string{parent}, "healthathome", "platform"); got != child {
+		t.Fatalf("matching origin: got %s", got)
+	}
+}
 
 // mkRepo makes dir look like a git root to IsRepo (filesystem probe only).
 func mkRepo(t *testing.T, dir string) string {

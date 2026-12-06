@@ -1374,6 +1374,106 @@ func TestPollRereadsPendingChecks(t *testing.T) {
 	}
 }
 
+func TestFrozenGitHubBaseUsesLocalTip(t *testing.T) {
+	b, store := testBotSessions(t)
+	drainBotOnCleanup(t, b)
+	b.baseRefTip = func(ctx context.Context, repo, branch string) (string, error) {
+		if branch != "main" {
+			return "", fmt.Errorf("no ref %s", branch)
+		}
+		return mergeBaseMoved, nil
+	}
+	b.commitAncestor = func(ctx context.Context, repo, ancestor, descendant string) (bool, error) {
+		return ancestor == mergeBase && descendant == mergeBaseMoved, nil
+	}
+	var gotBase string
+	b.mergeCommits = func(ctx context.Context, repo, base, head string) (gitworktree.CommitMerge, error) {
+		gotBase = base
+		return gitworktree.CommitMerge{Mergeable: "MERGEABLE", MergeStateStatus: "BEHIND"}, nil
+	}
+	// A merge already tombstoned the oid GitHub still reports and cached the
+	// branch tip. The poll must not spend the rest of the day rejecting that
+	// oid, and a later view must not write it back over the tip.
+	if !b.RememberMergeStatus("acme", "app", 8, ghpr.MergeStatus{
+		HeadSHA: mergeHead, BaseTip: mergeBaseMoved, Mergeable: "MERGEABLE", MergeStateStatus: "CLEAN",
+	}, mergeHead, mergeBaseMoved) {
+		t.Fatal("prime")
+	}
+	b.mergeStale = map[string]map[string]struct{}{
+		mergeStatusKey("acme", "app", 8): {mergeBase: {}},
+	}
+	const url = "https://github.com/acme/app/pull/8"
+	e := sessionstore.Entry{Project: "app", SessionID: "s", UpdatedAt: "2026-08-02T00:00:00Z"}
+	e.UpsertPR(sessionstore.TrackedPR{
+		URL: url, Number: 8, State: "OPEN", Title: "sibling",
+		HeadSHA: mergeHead, BaseSHA: mergeBase, BaseRef: "main", Owner: "acme", Repo: "app",
+	})
+	if err := store.Set("sib", e); err != nil {
+		t.Fatal(err)
+	}
+	b.refreshTrackedMergeStatus(t.Context(), "app", t.TempDir(), url, ghpr.Info{
+		Owner: "acme", Repo: "app", Number: 8, URL: url, State: "OPEN",
+		HeadSHA: mergeHead, BaseSHA: mergeBase, BaseRef: "main",
+	}, e.PRs[0], false, 0)
+	if gotBase != mergeBaseMoved {
+		t.Fatalf("calculated against %s", gotBase)
+	}
+	st, ok := b.CurrentMergeStatus("acme", "app", 8, mergeHead, mergeBaseMoved)
+	if !ok || st.MergeStateStatus != "BEHIND" {
+		t.Fatalf("tip status %+v ok=%v", st, ok)
+	}
+	if _, ok := b.CurrentMergeStatus("acme", "app", 8, mergeHead, mergeBase); ok {
+		t.Fatal("frozen GitHub base still matches")
+	}
+	got, ok := store.Get("sib")
+	if !ok {
+		t.Fatal("session missing")
+	}
+	got.NormalizePRs()
+	if got.PRs[0].BaseSHA != mergeBaseMoved || got.UpdatedAt != "2026-08-02T00:00:00Z" {
+		t.Fatalf("base=%s updated=%s", got.PRs[0].BaseSHA, got.UpdatedAt)
+	}
+
+	if err := b.applyPRInfo(nil, "sib", ghpr.Info{
+		Number: 8, URL: url, Title: "sibling", State: "OPEN",
+		Owner: "acme", Repo: "app", HeadSHA: mergeHead, HeadRef: "feat",
+		BaseRef: "main", BaseSHA: mergeBase,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got, ok = store.Get("sib")
+	if !ok {
+		t.Fatal("session missing after view")
+	}
+	got.NormalizePRs()
+	if got.PRs[0].BaseSHA != mergeBaseMoved {
+		t.Fatalf("view restored the frozen base %s", got.PRs[0].BaseSHA)
+	}
+	board := b.ListShipBoard("app", "open")
+	if len(board.Rows) != 1 || board.Rows[0].MergeState != "BEHIND" {
+		t.Fatalf("ship board %+v", board.Rows)
+	}
+}
+
+func TestMergeCheckoutFindsRenamedProject(t *testing.T) {
+	b, _ := testBotSessions(t)
+	parent := t.TempDir()
+	child := filepath.Join(parent, "platform")
+	if err := os.MkdirAll(filepath.Join(child, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	other := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(other, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	b.cfg.Projects["healthathome"] = config.ProjectConfig{Path: parent}
+	b.cfg.Projects["unrelated"] = config.ProjectConfig{Path: other}
+	got := b.mergeCheckout(t.Context(), "hah-platform", "", "healthathome", "platform")
+	if got != child {
+		t.Fatalf("got %s want %s", got, child)
+	}
+}
+
 func TestOfflineMergeDetailUsesGit(t *testing.T) {
 	b, store := testBotSessions(t)
 	drainBotOnCleanup(t, b)

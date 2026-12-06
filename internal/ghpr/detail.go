@@ -26,8 +26,10 @@ type PRDetail struct {
 	Mergeable        string // MERGEABLE, CONFLICTING, UNKNOWN, … (git trees only)
 	MergeStateStatus string // CLEAN, BLOCKED, DIRTY, BEHIND, UNSTABLE, HAS_HOOKS, UNKNOWN
 	BaseRef          string
-	// BaseSHA is the base branch tip (baseRefOid) at view time. It is not a
-	// mergeability fact: requesting it does not make GitHub calculate one.
+	// BaseSHA starts as GitHub's baseRefOid. The page replaces it with the
+	// local base-branch tip when that oid is an older commit on the branch.
+	// It is not a mergeability fact: requesting it does not make GitHub
+	// calculate one.
 	BaseSHA      string
 	Author       string
 	Additions    int

@@ -309,8 +309,13 @@ func (b *Bot) refreshTrackedMergeStatus(ctx context.Context, project, repoDir, s
 	}
 	job := mergeStatusJob{info: info, pr: pr}
 	owner, repo, number := mergeJobIdentity(job)
-	head, base := mergeJobTips(job)
-	if number <= 0 || strings.TrimSpace(owner) == "" || strings.TrimSpace(repo) == "" || head == "" || base == "" {
+	head, reported := mergeJobTips(job)
+	if number <= 0 || strings.TrimSpace(owner) == "" || strings.TrimSpace(repo) == "" || head == "" || reported == "" {
+		return
+	}
+	repoDir = b.mergeCheckout(ctx, project, repoDir, owner, repo)
+	base := b.resolveMergeBase(ctx, repoDir, mergeJobBaseRef(job), reported)
+	if base == "" {
 		return
 	}
 	calculated, err := b.mergeCommitStatus(ctx, project, repoDir, base, head)
@@ -318,7 +323,71 @@ func (b *Bot) refreshTrackedMergeStatus(ctx context.Context, project, repoDir, s
 		log.Printf("pr-status: merge status pr=%s: %v", selector, err)
 		return
 	}
-	b.rememberMergeStatus(owner, repo, number, calculated, head, base, acceptStale, gen)
+	if b.rememberMergeStatus(owner, repo, number, calculated, head, base, acceptStale, gen) && !sameMergeTip(base, reported) {
+		b.stampTrackedBase(owner, repo, number, head, base)
+	}
+}
+
+// resolveMergeBase is the commit merge status is calculated against.
+// reported is GitHub's baseRefOid. GitHub leaves that oid at an older commit
+// until it next updates the pull request. When that commit is an ancestor of
+// the local origin/<branch> tip, the branch has moved and the tip is the base.
+// A local checkout that is behind reported keeps reported: the fetch has not
+// caught the branch yet, and substituting the older tip would hide that.
+func (b *Bot) resolveMergeBase(ctx context.Context, repoDir, branch, reported string) string {
+	reported = strings.TrimSpace(reported)
+	branch = strings.TrimSpace(branch)
+	repoDir = strings.TrimSpace(repoDir)
+	if b == nil || branch == "" || repoDir == "" {
+		return reported
+	}
+	tip, err := b.readBaseTip(ctx, repoDir, branch)
+	tip = strings.TrimSpace(tip)
+	if err != nil || tip == "" {
+		return reported
+	}
+	if reported == "" || sameMergeTip(tip, reported) {
+		return tip
+	}
+	older, err := b.baseIsAncestor(ctx, repoDir, reported, tip)
+	if err != nil || !older {
+		return reported
+	}
+	return tip
+}
+
+// AlignMergeBaseSHA is resolveMergeBase for a page that just read GitHub.
+// repoDir may be empty; the catalog checkout is used when the session's
+// project no longer names one.
+func (b *Bot) AlignMergeBaseSHA(ctx context.Context, project, repoDir, owner, repo, branch, reported string) string {
+	if b == nil {
+		return strings.TrimSpace(reported)
+	}
+	dir := b.mergeCheckout(ctx, project, repoDir, owner, repo)
+	return b.resolveMergeBase(ctx, dir, branch, reported)
+}
+
+// alignMergeBase rewrites info.BaseSHA when GitHub's baseRefOid is an older
+// commit on the base branch. A merged or closed pull request keeps the oid
+// GitHub reported: that base is history, not a branch to merge into.
+func (b *Bot) alignMergeBase(ctx context.Context, project, repoDir string, info *ghpr.Info) {
+	if b == nil || info == nil || ghpr.IsTerminal(info.State) {
+		return
+	}
+	owner, repo := strings.TrimSpace(info.Owner), strings.TrimSpace(info.Repo)
+	if owner == "" || repo == "" {
+		if parsed := ghpr.ParseGitHubPRURLs(info.URL); len(parsed) > 0 {
+			owner, repo = parsed[0].Owner, parsed[0].Repo
+		}
+	}
+	info.BaseSHA = b.AlignMergeBaseSHA(ctx, project, repoDir, owner, repo, info.BaseRef, info.BaseSHA)
+}
+
+func (b *Bot) baseIsAncestor(ctx context.Context, repo, ancestor, descendant string) (bool, error) {
+	if b != nil && b.commitAncestor != nil {
+		return b.commitAncestor(ctx, repo, ancestor, descendant)
+	}
+	return gitworktree.IsAncestor(ctx, repo, ancestor, descendant)
 }
 
 // mergeCommitStatus merges head into base with git. When the commits are not
@@ -384,7 +453,10 @@ func (b *Bot) OfflineMergeDetail(ctx context.Context, project, repoDir, owner, r
 		return d
 	}
 	head := strings.TrimSpace(d.HeadSHA)
-	base := strings.TrimSpace(d.BaseSHA)
+	dir := b.mergeCheckout(ctx, project, repoDir, owner, repo)
+	base := b.resolveMergeBase(ctx, dir, d.BaseRef, d.BaseSHA)
+	d.BaseSHA = base
+	repoDir = dir
 	if st, ok := b.CurrentMergeStatus(owner, repo, number, head, base); ok {
 		d.Mergeable = st.Mergeable
 		d.MergeStateStatus = st.MergeStateStatus
@@ -393,7 +465,6 @@ func (b *Bot) OfflineMergeDetail(ctx context.Context, project, repoDir, owner, r
 	if head == "" || base == "" {
 		return d
 	}
-	dir := b.mergeCheckout(ctx, project, repoDir, owner, repo)
 	gctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	st, err := b.mergeStatusFromGit(gctx, dir, base, head)
@@ -501,15 +572,35 @@ func (b *Bot) mergeCheckout(ctx context.Context, project, dir, owner, repo strin
 	if b == nil || b.cfg == nil {
 		return dir
 	}
-	root, ok := b.cfg.ProjectPath(project)
-	if !ok {
-		return dir
+	if root, ok := b.cfg.ProjectPath(project); ok {
+		local, err := gitworktree.ResolveLocalRepo(ctx, root, owner, repo)
+		if err == nil && gitworktree.IsRepo(local) {
+			return local
+		}
 	}
-	local, err := gitworktree.ResolveLocalRepo(ctx, root, owner, repo)
-	if err != nil || !gitworktree.IsRepo(local) {
-		return dir
+	// A session can outlive its project name (the checkout moved under
+	// another project). An empty dir would run merge-tree in the bot's
+	// own repository and stay on "calculating" forever.
+	if local := gitworktree.FindRepoCheckout(ctx, b.projectCheckoutRoots(), owner, repo); local != "" {
+		return local
 	}
-	return local
+	return dir
+}
+
+func (b *Bot) projectCheckoutRoots() []string {
+	if b == nil || b.cfg == nil {
+		return nil
+	}
+	names := b.cfg.ProjectNames()
+	roots := make([]string, 0, len(names))
+	for _, name := range names {
+		root, ok := b.cfg.ProjectPath(name)
+		if !ok || strings.TrimSpace(root) == "" {
+			continue
+		}
+		roots = append(roots, root)
+	}
+	return roots
 }
 
 func (b *Bot) readBaseTip(ctx context.Context, repo, branch string) (string, error) {

@@ -204,6 +204,10 @@ type Bot struct {
 	// baseRefTip reads the local origin tip of a base branch. Nil uses git.
 	// Tests set it so a post-merge refresh does not call gh pr view.
 	baseRefTip func(ctx context.Context, repo, branch string) (string, error)
+	// commitAncestor reports whether ancestor is contained in descendant.
+	// Nil uses git. Tests set it with baseRefTip so a frozen GitHub base
+	// oid can be told apart from the branch tip without a real repository.
+	commitAncestor func(ctx context.Context, repo, ancestor, descendant string) (bool, error)
 	// mergeFetched limits a missing-object fetch to one per checkout per
 	// mergeFetchGap, so a tip the mirror does not have yet is not fetched
 	// once per open PR per poll.

@@ -89,6 +89,49 @@ func findChildByRemote(ctx context.Context, projectPath, owner, repo string) (st
 	return "", fmt.Errorf("not found")
 }
 
+// FindRepoCheckout returns a checkout of owner/repo under one of roots.
+// A root that is itself a repository counts only when its origin is that
+// GitHub repo. A root that is a directory of checkouts resolves like
+// ResolveLocalRepo, and a child whose origin is a different repo is skipped.
+// A child with no readable origin is kept: the directory name was the match.
+func FindRepoCheckout(ctx context.Context, roots []string, owner, repo string) string {
+	owner = strings.TrimSpace(owner)
+	repo = strings.TrimSpace(repo)
+	if owner == "" || repo == "" {
+		return ""
+	}
+	want := owner + "/" + repo
+	for _, root := range roots {
+		root = strings.TrimSpace(root)
+		if root == "" {
+			continue
+		}
+		if IsRepo(root) {
+			if slug, ok := originSlug(ctx, root); ok && strings.EqualFold(slug, want) {
+				return root
+			}
+			continue
+		}
+		local, err := ResolveLocalRepo(ctx, root, owner, repo)
+		if err != nil || !IsRepo(local) {
+			continue
+		}
+		if slug, ok := originSlug(ctx, local); ok && !strings.EqualFold(slug, want) {
+			continue
+		}
+		return local
+	}
+	return ""
+}
+
+func originSlug(ctx context.Context, dir string) (string, bool) {
+	raw, err := gitOutput(ctx, dir, "remote", "get-url", "origin")
+	if err != nil {
+		return "", false
+	}
+	return parseGitHubRemote(raw)
+}
+
 // parseGitHubRemote extracts "owner/repo" from common GitHub remote URL forms.
 // Kept local so this package does not depend on config.
 func parseGitHubRemote(remote string) (string, bool) {

@@ -573,7 +573,7 @@ func (s *Server) prDetailPageData(ctx *hime.Context, full bool) (pageData, error
 		detail, viewErr = ghpr.ViewPRDetailOpts(ctx.Context(), s.ghRun(), cwd, selector, ghpr.PRDetailOptions{Comments: full})
 	}
 	if viewErr == nil {
-		s.applyCachedMergeStatus(project, owner, repo, n, &detail)
+		s.applyCachedMergeStatus(ctx.Context(), project, cwd, owner, repo, n, &detail)
 	}
 	d := s.basePage(ctx)
 	d.Title = fmt.Sprintf("%s/%s#%d", owner, repo, n)
@@ -669,7 +669,7 @@ const mergeStatusCalculating = "CALCULATING"
 // ask GitHub to calculate them, and a stale or missing cache must not look
 // resolved. An open PR with no current status shows as calculating. An inactive
 // project neither reads the cache nor starts a calculation, so it stays unresolved.
-func (s *Server) applyCachedMergeStatus(project, owner, repo string, n int, detail *ghpr.PRDetail) {
+func (s *Server) applyCachedMergeStatus(ctx context.Context, project, cwd, owner, repo string, n int, detail *ghpr.PRDetail) {
 	if detail == nil {
 		return
 	}
@@ -677,6 +677,9 @@ func (s *Server) applyCachedMergeStatus(project, owner, repo string, n int, deta
 	detail.MergeStateStatus = ""
 	if s == nil || s.bot == nil || s.cfg == nil || s.cfg.ProjectDisabled(project) {
 		return
+	}
+	if !ghpr.IsTerminal(detail.State) {
+		detail.BaseSHA = s.bot.AlignMergeBaseSHA(ctx, project, cwd, owner, repo, detail.BaseRef, detail.BaseSHA)
 	}
 	st, ok := s.bot.CurrentMergeStatus(owner, repo, n, detail.HeadSHA, detail.BaseSHA)
 	if !ok {

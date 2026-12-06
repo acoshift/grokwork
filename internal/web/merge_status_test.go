@@ -4,6 +4,8 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -119,12 +121,12 @@ func TestPRDetailMergeStatusDisabledProject(t *testing.T) {
 func TestMergeStatusCalculatingOnlyWhilePending(t *testing.T) {
 	srv := workflowServer(t)
 	open := ghpr.PRDetail{State: "OPEN", HeadSHA: "nope", BaseSHA: "nope"}
-	srv.applyCachedMergeStatus("proj", "acme", "app", 9, &open)
+	srv.applyCachedMergeStatus(t.Context(), "proj", "", "acme", "app", 9, &open)
 	if open.MergeStateStatus != mergeStatusCalculating || open.Mergeable != "" {
 		t.Fatalf("open miss=%+v", open)
 	}
 	merged := ghpr.PRDetail{State: "MERGED", HeadSHA: "nope", BaseSHA: "nope"}
-	srv.applyCachedMergeStatus("proj", "acme", "app", 9, &merged)
+	srv.applyCachedMergeStatus(t.Context(), "proj", "", "acme", "app", 9, &merged)
 	if merged.MergeStateStatus != "" || merged.Mergeable != "" {
 		t.Fatalf("merged=%+v", merged)
 	}
@@ -132,9 +134,48 @@ func TestMergeStatusCalculatingOnlyWhilePending(t *testing.T) {
 		t.Fatal(err)
 	}
 	inactive := ghpr.PRDetail{State: "OPEN", HeadSHA: "abc", BaseSHA: "baseabc"}
-	srv.applyCachedMergeStatus("proj", "acme", "app", 9, &inactive)
+	srv.applyCachedMergeStatus(t.Context(), "proj", "", "acme", "app", 9, &inactive)
 	if inactive.MergeStateStatus != "" || inactive.Mergeable != "" {
 		t.Fatalf("inactive=%+v", inactive)
+	}
+}
+
+func TestPRMergeStatusUsesBranchTipWhenGitHubBaseIsOld(t *testing.T) {
+	srv := workflowServer(t)
+	proj, ok := srv.cfg.ProjectPath("proj")
+	if !ok {
+		t.Fatal("proj path missing")
+	}
+	gitOut := func(dir string, args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+		cmd.Env = append(os.Environ(),
+			"GIT_AUTHOR_NAME=test", "GIT_AUTHOR_EMAIL=t@e.com",
+			"GIT_COMMITTER_NAME=test", "GIT_COMMITTER_EMAIL=t@e.com",
+		)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	frozen := gitOut(proj, "rev-parse", "HEAD")
+	bare := t.TempDir()
+	gitOut(bare, "init", "--bare")
+	gitOut(proj, "remote", "add", "origin", bare)
+	gitOut(proj, "push", "origin", "HEAD:refs/heads/main")
+	gitOut(proj, "commit", "--allow-empty", "-m", "main moves")
+	gitOut(proj, "push", "origin", "HEAD:refs/heads/main")
+	tip := gitOut(proj, "rev-parse", "HEAD")
+	if !srv.bot.RememberMergeStatus("acme", "app", 9, ghpr.MergeStatus{
+		HeadSHA: tip, BaseTip: tip, Mergeable: "MERGEABLE", MergeStateStatus: "BEHIND",
+	}, tip, tip) {
+		t.Fatal("prime")
+	}
+	detail := ghpr.PRDetail{State: "OPEN", HeadSHA: tip, BaseSHA: frozen, BaseRef: "main"}
+	srv.applyCachedMergeStatus(t.Context(), "proj", proj, "acme", "app", 9, &detail)
+	if detail.BaseSHA != tip || detail.MergeStateStatus != "BEHIND" || detail.Mergeable != "MERGEABLE" {
+		t.Fatalf("page kept the frozen base %s: %+v", frozen, detail)
 	}
 }
 

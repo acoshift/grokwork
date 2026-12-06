@@ -77,6 +77,30 @@ func commitPresent(ctx context.Context, repo, sha string) bool {
 	return err == nil && code == 0
 }
 
+// IsAncestor reports whether ancestor is an ancestor of descendant (or the
+// same commit). A missing object is ErrCommitsMissing, not "not an ancestor".
+func IsAncestor(ctx context.Context, repo, ancestor, descendant string) (bool, error) {
+	ancestor = strings.TrimSpace(ancestor)
+	descendant = strings.TrimSpace(descendant)
+	if !validCommitSHA(ancestor) || !validCommitSHA(descendant) {
+		return false, fmt.Errorf("merge status: bad commit")
+	}
+	if !commitPresent(ctx, repo, ancestor) || !commitPresent(ctx, repo, descendant) {
+		return false, ErrCommitsMissing
+	}
+	code, err := gitStatus(ctx, repo, "merge-base", "--is-ancestor", ancestor, descendant)
+	if err != nil {
+		return false, err
+	}
+	if code == 0 {
+		return true, nil
+	}
+	if code == 1 {
+		return false, nil
+	}
+	return false, fmt.Errorf("git merge-base: exit %d", code)
+}
+
 func validCommitSHA(s string) bool {
 	if len(s) < 4 || len(s) > 64 {
 		return false
