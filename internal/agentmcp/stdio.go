@@ -89,6 +89,11 @@ func RunStdioList(ctx context.Context, call CallFunc, list ListFunc, token strin
 					"content": []map[string]any{{"type": "text", "text": err.Error()}},
 					"isError": true,
 				}
+			} else if blocks := contentBlocksOf(out); blocks != nil {
+				resp.Result = map[string]any{
+					"content": blocks,
+					"isError": false,
+				}
 			} else {
 				raw, _ := json.Marshal(out)
 				resp.Result = map[string]any{
@@ -112,6 +117,23 @@ func RunStdioList(ctx context.Context, call CallFunc, list ListFunc, token strin
 		}
 	}
 	return sc.Err()
+}
+
+// contentBlocksOf lets a tool return MCP content blocks (text and image)
+// instead of one JSON text blob. A nil or empty result falls through to JSON.
+func contentBlocksOf(out any) []map[string]any {
+	type blocker interface {
+		ContentBlocks() []map[string]any
+	}
+	b, ok := out.(blocker)
+	if !ok || b == nil {
+		return nil
+	}
+	blocks := b.ContentBlocks()
+	if len(blocks) == 0 {
+		return nil
+	}
+	return blocks
 }
 
 // RunStdioDefaultList serves MCP on stdin/stdout with a custom tools/list.

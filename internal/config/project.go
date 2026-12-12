@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/acoshift/grokwork/internal/gitworktree"
 )
@@ -28,6 +29,15 @@ type ProjectClickUpConfig struct {
 	WorkspaceID    string `json:"workspaceId,omitempty"`    // ClickUp workspace (API team_id)
 	ListID         string `json:"listId,omitempty"`         // home list for web list page
 	CustomIdPrefix string `json:"customIdPrefix,omitempty"` // e.g. "DEV" for bare PREFIX-N bind
+}
+
+// ProjectFigmaConfig is per-project Figma read access (opt-in).
+// APIKey is the account: a personal access token or a plan access token.
+// Different projects store different tokens and never share one.
+type ProjectFigmaConfig struct {
+	Enabled      bool   `json:"enabled,omitempty"`
+	APIKey       string `json:"apiKey,omitempty"`       // secret; never log or send to Discord
+	AccountLabel string `json:"accountLabel,omitempty"` // operator-typed name for the account, not a secret
 }
 
 // ProjectConfig is one named project entry (path + optional integrations).
@@ -104,6 +114,7 @@ type ProjectConfig struct {
 	GitHub         *ProjectGitHubConfig  `json:"github,omitempty"`
 	Linear         *ProjectLinearConfig  `json:"linear,omitempty"`
 	ClickUp        *ProjectClickUpConfig `json:"clickup,omitempty"`
+	Figma          *ProjectFigmaConfig   `json:"figma,omitempty"`
 	// Errors is per-provider production error-source opt-in (GCP / Sentry / deploys.app).
 	// nil means none configured. This is not grokwork's own deploy pipeline.
 	Errors *ProjectErrorsConfig `json:"errors,omitempty"`
@@ -204,6 +215,16 @@ func (m *ProjectsMap) UnmarshalJSON(b []byte) error {
 			pc.ClickUp.ListID = strings.TrimSpace(pc.ClickUp.ListID)
 			pc.ClickUp.CustomIdPrefix = strings.ToUpper(strings.TrimSpace(pc.ClickUp.CustomIdPrefix))
 		}
+		if pc.Figma != nil {
+			pc.Figma.APIKey = strings.TrimSpace(pc.Figma.APIKey)
+			pc.Figma.AccountLabel = cleanFigmaAccountLabel(pc.Figma.AccountLabel)
+			if utf8.RuneCountInString(pc.Figma.AccountLabel) > figmaAccountLabelMax {
+				pc.Figma.AccountLabel = string([]rune(pc.Figma.AccountLabel)[:figmaAccountLabelMax])
+			}
+			if !pc.Figma.Enabled && pc.Figma.APIKey == "" && pc.Figma.AccountLabel == "" {
+				pc.Figma = nil
+			}
+		}
 		if pc.GitHub != nil {
 			for i := range pc.GitHub.Repos {
 				pc.GitHub.Repos[i].Owner = strings.TrimSpace(pc.GitHub.Repos[i].Owner)
@@ -274,6 +295,7 @@ func (m ProjectsMap) MarshalJSON() ([]byte, error) {
 		GitHub                   *ProjectGitHubConfig    `json:"github,omitempty"`
 		Linear                   *ProjectLinearConfig    `json:"linear,omitempty"`
 		ClickUp                  *ProjectClickUpConfig   `json:"clickup,omitempty"`
+		Figma                    *ProjectFigmaConfig     `json:"figma,omitempty"`
 		Errors                   *ProjectErrorsConfig    `json:"errors,omitempty"`
 		Deploy                   *ProjectDeployConfig    `json:"deploy,omitempty"`
 		Actions                  *ProjectActionsConfig   `json:"actions,omitempty"`
@@ -308,6 +330,7 @@ func (m ProjectsMap) MarshalJSON() ([]byte, error) {
 			GitHub:                   cloneProjectGitHub(pc.GitHub),
 			Linear:                   cloneProjectLinear(pc.Linear),
 			ClickUp:                  cloneProjectClickUp(pc.ClickUp),
+			Figma:                    cloneProjectFigma(pc.Figma),
 			Errors:                   cloneProjectErrors(pc.Errors),
 			Deploy:                   cloneProjectDeploy(pc.Deploy),
 			Actions:                  cloneProjectActions(pc.Actions),
@@ -337,6 +360,14 @@ func cloneProjectClickUp(c *ProjectClickUpConfig) *ProjectClickUpConfig {
 		return nil
 	}
 	cp := *c
+	return &cp
+}
+
+func cloneProjectFigma(f *ProjectFigmaConfig) *ProjectFigmaConfig {
+	if f == nil {
+		return nil
+	}
+	cp := *f
 	return &cp
 }
 
@@ -373,6 +404,7 @@ func cloneProjectsMap(m ProjectsMap) ProjectsMap {
 			GitHub:                   cloneProjectGitHub(v.GitHub),
 			Linear:                   cloneProjectLinear(v.Linear),
 			ClickUp:                  cloneProjectClickUp(v.ClickUp),
+			Figma:                    cloneProjectFigma(v.Figma),
 			Errors:                   cloneProjectErrors(v.Errors),
 			Deploy:                   cloneProjectDeploy(v.Deploy),
 			Actions:                  cloneProjectActions(v.Actions),
@@ -1497,6 +1529,120 @@ func (c *Config) SetProjectClickUp(name string, enabled bool, workspaceID, listI
 		pc.ClickUp = nil
 	} else {
 		pc.ClickUp = cu
+	}
+	c.Projects[name] = pc
+	return c.saveLocked()
+}
+
+// figmaAccountLabelMax is the cap for the operator-typed account name.
+// It is shown on the integrations card and in the agent prompt.
+const figmaAccountLabelMax = 80
+
+// cleanFigmaAccountLabel collapses whitespace. It does not enforce the
+// length cap; callers that persist a label check figmaAccountLabelMax.
+func cleanFigmaAccountLabel(s string) string {
+	return strings.Join(strings.Fields(s), " ")
+}
+
+func figmaTokenFromEnv(project string) string {
+	suf := ProjectEnvKeySuffix(project)
+	if suf == "" {
+		return ""
+	}
+	return strings.TrimSpace(os.Getenv("FIGMA_TOKEN_" + suf))
+}
+
+// ProjectFigmaEnabled reports whether Figma is opted in for the project.
+func (c *Config) ProjectFigmaEnabled(name string) bool {
+	if c == nil {
+		return false
+	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	pc, ok := c.Projects[name]
+	return ok && pc.Figma != nil && pc.Figma.Enabled
+}
+
+// ProjectFigmaAPIKey returns the effective token for the project:
+// config value if set, else FIGMA_TOKEN_<PROJECT> env.
+func (c *Config) ProjectFigmaAPIKey(name string) string {
+	if c == nil {
+		return ""
+	}
+	c.mu.RLock()
+	var fromConfig string
+	if pc, ok := c.Projects[name]; ok && pc.Figma != nil {
+		fromConfig = strings.TrimSpace(pc.Figma.APIKey)
+	}
+	c.mu.RUnlock()
+	if fromConfig != "" {
+		return fromConfig
+	}
+	return figmaTokenFromEnv(name)
+}
+
+// ProjectFigmaAccountLabel returns the operator-typed account name, or empty.
+func (c *Config) ProjectFigmaAccountLabel(name string) string {
+	if c == nil {
+		return ""
+	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	pc, ok := c.Projects[name]
+	if !ok || pc.Figma == nil {
+		return ""
+	}
+	return cleanFigmaAccountLabel(pc.Figma.AccountLabel)
+}
+
+// ProjectFigmaCanResolve is true when Figma is enabled and a token is available.
+func (c *Config) ProjectFigmaCanResolve(name string) bool {
+	return c.ProjectFigmaEnabled(name) && c.ProjectFigmaAPIKey(name) != ""
+}
+
+// SetProjectFigma updates Figma settings for an existing project and persists.
+// apiKey empty means leave the stored token unchanged; clearAPIKey true clears it.
+func (c *Config) SetProjectFigma(name string, enabled bool, accountLabel, apiKey string, clearAPIKey bool) error {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return fmt.Errorf("project name is required")
+	}
+	accountLabel = cleanFigmaAccountLabel(accountLabel)
+	if utf8.RuneCountInString(accountLabel) > figmaAccountLabelMax {
+		return fmt.Errorf("figma account label is too long")
+	}
+	if strings.Contains(strings.ToLower(accountLabel), "figd_") {
+		return fmt.Errorf("figma account label must not contain a token")
+	}
+	apiKey = strings.TrimSpace(apiKey)
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	pc, ok := c.Projects[name]
+	if !ok {
+		return fmt.Errorf("project %q not found", name)
+	}
+	fg := pc.Figma
+	if fg == nil {
+		fg = &ProjectFigmaConfig{}
+	} else {
+		cp := *fg
+		fg = &cp
+	}
+	fg.Enabled = enabled
+	fg.AccountLabel = accountLabel
+	if clearAPIKey {
+		fg.APIKey = ""
+	} else if apiKey != "" {
+		fg.APIKey = apiKey
+	}
+	if fg.APIKey != "" && fg.APIKey == fg.AccountLabel {
+		return fmt.Errorf("figma account label must not be the token")
+	}
+	if !fg.Enabled && fg.APIKey == "" && fg.AccountLabel == "" {
+		pc.Figma = nil
+	} else {
+		pc.Figma = fg
 	}
 	c.Projects[name] = pc
 	return c.saveLocked()

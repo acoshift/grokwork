@@ -145,7 +145,7 @@ func TestToolDefsForInvestigateOmitsWrites(t *testing.T) {
 	for _, d := range defs {
 		got[d.Name] = true
 	}
-	for _, name := range []string{ToolSessionGet, ToolSessionSendFile, ToolPRsList, ToolIssuesList, ToolStorageGet, ToolStorageList, ToolClickUpGetTask, ToolLinearGetIssue, ToolDeploysErrorsGet, ToolDeploysErrorsList} {
+	for _, name := range []string{ToolSessionGet, ToolSessionSendFile, ToolPRsList, ToolIssuesList, ToolStorageGet, ToolStorageList, ToolClickUpGetTask, ToolLinearGetIssue, ToolFigmaGet, ToolFigmaImage, ToolDeploysErrorsGet, ToolDeploysErrorsList} {
 		if !got[name] {
 			t.Fatalf("missing read tool %s: %+v", name, defs)
 		}

@@ -64,7 +64,7 @@ func TestDefaultShipCapsIncludeDeploysErrorsRead(t *testing.T) {
 func TestDefaultInvestigateCapsAreReadOnly(t *testing.T) {
 	c := DefaultInvestigateCaps()
 	if !c.SessionRead || !c.PRsList || !c.IssuesList || !c.StorageRead || !c.ClickUpRead || !c.LinearRead ||
-		!c.GCPErrorsRead || !c.SentryRead || !c.DeploysErrorsRead {
+		!c.FigmaRead || !c.GCPErrorsRead || !c.SentryRead || !c.DeploysErrorsRead {
 		t.Fatalf("missing reads: %+v", c)
 	}
 	if !c.SessionFiles {

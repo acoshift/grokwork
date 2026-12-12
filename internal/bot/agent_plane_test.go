@@ -167,6 +167,9 @@ func TestPrepareAgentMCPStripsDisabledErrorCaps(t *testing.T) {
 	if !cred.Caps.LinearRead || !cred.Caps.ClickUpRead {
 		t.Fatalf("must not strip Linear/ClickUp: %+v", cred.Caps)
 	}
+	if cred.Caps.FigmaRead {
+		t.Fatalf("figma must be stripped when the project has no token: %+v", cred.Caps)
+	}
 	if err := b.cfg.SetProjectErrorsDeploys("app", true, "acme", "loc", "api", "tok", false); err != nil {
 		t.Fatal(err)
 	}
@@ -184,13 +187,47 @@ func TestPrepareAgentMCPStripsDisabledErrorCaps(t *testing.T) {
 	if cred2.Caps.SentryRead || cred2.Caps.GCPErrorsRead {
 		t.Fatalf("other error caps still on: %+v", cred2.Caps)
 	}
+	if err := b.cfg.SetProjectFigma("app", true, "Acme org", "figd_test", false); err != nil {
+		t.Fatal(err)
+	}
+	_, tok3, ok := b.prepareAgentMCP("t-strip3", "app", "actor", grokrun.AgentClaude, RunPolicy{})
+	if !ok {
+		t.Fatal("expected mint")
+	}
+	cred3, err := b.agent.Auth.Verify(tok3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cred3.Caps.FigmaRead {
+		t.Fatal("enabled figma with a token must keep FigmaRead")
+	}
+	if !strings.Contains(b.agentMCPPromptForToken(tok3), `"Acme org"`) {
+		t.Fatalf("prompt missing account label:\n%s", b.agentMCPPromptForToken(tok3))
+	}
 	b.revokeAgentThread("t-strip")
 	b.revokeAgentThread("t-strip2")
+	b.revokeAgentThread("t-strip3")
+}
+
+func TestAgentMCPPromptContractFigma(t *testing.T) {
+	t.Parallel()
+	p := agentMCPPromptContract(agentauth.DefaultShipCaps(), "Acme org")
+	for _, want := range []string{"figma_get", "figma_image", "not api.figma.com", "Do not invent Figma tokens", "Do not paste local paths", `"Acme org"`} {
+		if !strings.Contains(p, want) {
+			t.Fatalf("missing %q in\n%s", want, p)
+		}
+	}
+	off := agentauth.DefaultShipCaps()
+	off.FigmaRead = false
+	p = agentMCPPromptContract(off, "Acme org")
+	if strings.Contains(strings.ToLower(p), "figma") {
+		t.Fatalf("figma leaked into a run without the cap:\n%s", p)
+	}
 }
 
 func TestAgentMCPPromptContractDeploys(t *testing.T) {
 	t.Parallel()
-	p := agentMCPPromptContract(agentauth.DefaultShipCaps())
+	p := agentMCPPromptContract(agentauth.DefaultShipCaps(), "")
 	for _, want := range []string{"deploys_errors_get", "not deploys.app HTTP", "Do not invent deploys.app tokens", "Do not resolve, mute"} {
 		if !strings.Contains(p, want) {
 			t.Fatalf("missing %q in\n%s", want, p)
@@ -200,7 +237,7 @@ func TestAgentMCPPromptContractDeploys(t *testing.T) {
 
 func TestAgentMCPPromptContractInvestigateOmitsWrites(t *testing.T) {
 	t.Parallel()
-	p := agentMCPPromptContract(agentauth.DefaultInvestigateCaps())
+	p := agentMCPPromptContract(agentauth.DefaultInvestigateCaps(), "")
 	for _, name := range []string{"session_get", "session_send_file", "prs_list", "clickup_get_task", "linear_get_issue", "storage_get"} {
 		if !strings.Contains(p, name) {
 			t.Fatalf("missing %q in %s", name, p)
@@ -225,7 +262,7 @@ func TestAgentMCPPromptContractOperate(t *testing.T) {
 	t.Parallel()
 	caps := agentauth.DefaultInvestigateCaps()
 	caps.Operate = true
-	p := agentMCPPromptContract(caps)
+	p := agentMCPPromptContract(caps, "")
 	for _, name := range []string{"ops_catalog", "ops_workflows", "ops_log", "ops_deploy", "ops_dispatch", "ops_cherry_pick", "SESSION_DONE"} {
 		if !strings.Contains(p, name) {
 			t.Fatalf("missing %q in\n%s", name, p)

@@ -29,6 +29,8 @@ const (
 	ToolClickUpList       = "clickup_list_tasks"
 	ToolLinearGetIssue    = "linear_get_issue"
 	ToolLinearList        = "linear_list_issues"
+	ToolFigmaGet          = "figma_get"
+	ToolFigmaImage        = "figma_image"
 	ToolDeploysErrorsList = "deploys_errors_list"
 	ToolDeploysErrorsGet  = "deploys_errors_get"
 	ToolSentryListIssues  = "sentry_list_issues"
@@ -84,6 +86,8 @@ func ToolDefs() []ToolDef {
 		{Name: ToolClickUpList, Description: "List recent ClickUp tasks on this project's configured list.", InputSchema: obj(map[string]any{"limit": num})},
 		{Name: ToolLinearGetIssue, Description: "Get one Linear issue by TEAM-N or a Linear issue URL. Uses this project's Linear key; do not call Linear HTTP.", InputSchema: obj(map[string]any{"ref": str}, "ref")},
 		{Name: ToolLinearList, Description: "List recent Linear issues on this project's configured team.", InputSchema: obj(map[string]any{"limit": num})},
+		{Name: ToolFigmaGet, Description: "Read a Figma design this project's token can see. ref is a figma.com/design or /file URL, or a file key. node is a node id when ref has none (URL node-id=1-2 is accepted). Returns a trimmed outline. Do not call api.figma.com.", InputSchema: obj(map[string]any{"ref": str, "node": str}, "ref")},
+		{Name: ToolFigmaImage, Description: "Render one Figma node to PNG with this project's token. ref is a URL or file key; node is required when the URL has no node-id. A render that is too large says to narrow the node. Do not call api.figma.com.", InputSchema: obj(map[string]any{"ref": str, "node": str}, "ref")},
 		{Name: ToolDeploysErrorsList, Description: "List deploys.app error groups for this project's configured deploys.app project. Optional location/name narrow the list; do not call deploys.app HTTP.", InputSchema: obj(map[string]any{
 			"status": str, "sort": str, "limit": num, "cursor": str, "location": str, "name": str,
 		})},
@@ -132,6 +136,8 @@ func toolAllowed(name string, c agentauth.Caps) bool {
 		return c.ClickUpRead
 	case ToolLinearGetIssue, ToolLinearList:
 		return c.LinearRead
+	case ToolFigmaGet, ToolFigmaImage:
+		return c.FigmaRead
 	case ToolDeploysErrorsList, ToolDeploysErrorsGet:
 		return c.DeploysErrorsRead
 	case ToolSentryListIssues, ToolSentryGetIssue:
@@ -215,6 +221,10 @@ func Call(ctx context.Context, svc *agentapi.Service, token, name string, args m
 		return svc.GetLinearIssue(ctx, token, strArg(args, "ref"))
 	case ToolLinearList:
 		return svc.ListLinearIssues(ctx, token, intArg(args, "limit"))
+	case ToolFigmaGet:
+		return svc.GetFigma(ctx, token, strArg(args, "ref"), strArg(args, "node"))
+	case ToolFigmaImage:
+		return svc.FigmaImage(ctx, token, strArg(args, "ref"), strArg(args, "node"))
 	case ToolDeploysErrorsList:
 		return svc.ListDeploysErrors(ctx, token, strArg(args, "status"), intArg(args, "limit"),
 			strArg(args, "cursor"), strArg(args, "sort"), strArg(args, "location"), strArg(args, "name"))

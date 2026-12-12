@@ -152,6 +152,39 @@
   </form>
 </div>
 
+<div class="section card" id="project-figma">
+  <h2>Figma</h2>
+  <p class="sub" style="margin-top:0">
+    Opt-in read access for agents on this project.
+    The token is the account (personal access token or plan access token, scope <span class="mono">file_content:read</span>).
+    A different project uses a different token.
+    {{if .ProjectItem.FigmaAPIKeySet}}<span class="badge status-done">token set</span>{{else}}<span class="badge">no token</span>{{end}}
+    · env alternative: <span class="mono">{{.ProjectItem.FigmaEnvHint}}</span>
+  </p>
+  <form method="post" action="{{route "config.setProjectFigma"}}">
+    {{template "csrf" $}}
+    <input type="hidden" name="name" value="{{.ProjectItem.Name}}">
+    <div class="inline" style="grid-template-columns: auto 1fr 1fr; margin-bottom:0.65rem;">
+      <label class="check">
+        <input type="checkbox" name="enabled" value="1" {{if .ProjectItem.FigmaEnabled}}checked{{end}}>
+        Enabled
+      </label>
+      <div>
+        <label for="project-figma-label">Account label</label>
+        <input id="project-figma-label" type="text" name="accountLabel" value="{{.ProjectItem.FigmaAccountLabel}}" maxlength="80" placeholder="Acme org" autocomplete="off">
+      </div>
+      <div>
+        <label for="project-figma-key">Token</label>
+        <input id="project-figma-key" type="password" name="apiKey" placeholder="leave blank to keep" autocomplete="off">
+      </div>
+    </div>
+    <label class="check">
+      <input type="checkbox" name="clearApiKey" value="1"> Clear stored token
+    </label>
+    <div class="form-actions"><button type="submit">Save Figma</button></div>
+  </form>
+</div>
+
 <div class="section card" id="project-errors-gcp">
   <h2>GCP Error Reporting</h2>
   <p class="sub" style="margin-top:0">

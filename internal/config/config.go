@@ -239,6 +239,10 @@ type ProjectItem struct {
 	ClickUpCustomIdPrefix string
 	ClickUpAPIKeySet      bool
 	ClickUpEnvHint        string // e.g. CLICKUP_API_KEY_APP
+	FigmaEnabled          bool
+	FigmaAccountLabel     string
+	FigmaAPIKeySet        bool   // true when config or env has a token (never expose the secret)
+	FigmaEnvHint          string // e.g. FIGMA_TOKEN_APP
 	GCPErrorsEnabled      bool
 	GCPProjectID          string
 	GCPProjectNumber      string
@@ -1564,6 +1568,14 @@ func (c *Config) Snapshot() Snapshot {
 			item.ClickUpAPIKeySet = strings.TrimSpace(pc.ClickUp.APIKey) != "" || clickupAPIKeyFromEnv(n) != ""
 		} else if clickupAPIKeyFromEnv(n) != "" {
 			item.ClickUpAPIKeySet = true
+		}
+		item.FigmaEnvHint = "FIGMA_TOKEN_" + ProjectEnvKeySuffix(n)
+		if pc.Figma != nil {
+			item.FigmaEnabled = pc.Figma.Enabled
+			item.FigmaAccountLabel = cleanFigmaAccountLabel(pc.Figma.AccountLabel)
+			item.FigmaAPIKeySet = strings.TrimSpace(pc.Figma.APIKey) != "" || figmaTokenFromEnv(n) != ""
+		} else if figmaTokenFromEnv(n) != "" {
+			item.FigmaAPIKeySet = true
 		}
 		item.SentryEnvHint = "SENTRY_AUTH_TOKEN_" + ProjectEnvKeySuffix(n)
 		item.DeploysEnvHint = "DEPLOYS_API_TOKEN_" + ProjectEnvKeySuffix(n) + " — not DEPLOYS_TOKEN"

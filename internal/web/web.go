@@ -235,6 +235,7 @@ func New(cfg *config.Config, sessions *sessionstore.Store, hist *history.Store, 
 		"config.removeProject":               "/config/projects/remove",
 		"config.setProjectLinear":            "/config/projects/linear",
 		"config.setProjectClickUp":           "/config/projects/clickup",
+		"config.setProjectFigma":             "/config/projects/figma",
 		"config.setProjectErrorsGCP":         "/config/projects/errors-gcp",
 		"config.setProjectErrorsSentry":      "/config/projects/errors-sentry",
 		"config.setProjectErrorsDeploys":     "/config/projects/errors-deploys",
@@ -724,6 +725,7 @@ func New(cfg *config.Config, sessions *sessionstore.Store, hist *history.Store, 
 	mux.Handle("POST /config/projects/remove", s.requireAdmin(hime.Handler(s.removeProject)))
 	mux.Handle("POST /config/projects/linear", s.requireAdmin(hime.Handler(s.setProjectLinear)))
 	mux.Handle("POST /config/projects/clickup", s.requireAdmin(hime.Handler(s.setProjectClickUp)))
+	mux.Handle("POST /config/projects/figma", s.requireAdmin(hime.Handler(s.setProjectFigma)))
 	mux.Handle("POST /config/projects/errors-gcp", s.requireAdmin(hime.Handler(s.setProjectErrorsGCP)))
 	mux.Handle("POST /config/projects/errors-sentry", s.requireAdmin(hime.Handler(s.setProjectErrorsSentry)))
 	mux.Handle("POST /config/projects/errors-deploys", s.requireAdmin(hime.Handler(s.setProjectErrorsDeploys)))
@@ -1695,6 +1697,22 @@ func (s *Server) setProjectLinear(ctx *hime.Context) error {
 	err := s.cfg.SetProjectLinear(name, enabled, teamKey, apiKey, clearKey)
 	s.auditAction(ctx, audit.ActionConfigSetLinear, err, map[string]any{"name": name, "enabled": enabled})
 	return s.projectConfigTabRedirect(ctx, name, "integrations", fmt.Sprintf("Updated Linear for project %q", name), err)
+}
+
+func (s *Server) setProjectFigma(ctx *hime.Context) error {
+	name := ctx.PostFormValue("name")
+	enabled := ctx.PostFormValue("enabled") == "1" || strings.EqualFold(ctx.PostFormValue("enabled"), "on")
+	clearKey := ctx.PostFormValue("clearApiKey") == "1" || strings.EqualFold(ctx.PostFormValue("clearApiKey"), "on")
+	label := ctx.PostFormValue("accountLabel")
+	err := s.cfg.SetProjectFigma(name, enabled, label, ctx.PostFormValue("apiKey"), clearKey)
+	detailLabel := strings.TrimSpace(label)
+	if strings.Contains(strings.ToLower(detailLabel), "figd_") {
+		detailLabel = "[redacted]"
+	}
+	s.auditAction(ctx, audit.ActionConfigSetFigma, err, map[string]any{
+		"name": name, "enabled": enabled, "accountLabel": detailLabel,
+	})
+	return s.projectConfigTabRedirect(ctx, name, "integrations", fmt.Sprintf("Updated Figma for project %q", name), err)
 }
 
 func (s *Server) setProjectClickUp(ctx *hime.Context) error {

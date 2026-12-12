@@ -14,6 +14,7 @@ import (
 	"github.com/acoshift/grokwork/internal/errsrc/deploys"
 	"github.com/acoshift/grokwork/internal/errsrc/gcperr"
 	"github.com/acoshift/grokwork/internal/errsrc/sentry"
+	"github.com/acoshift/grokwork/internal/figma"
 	"github.com/acoshift/grokwork/internal/ghpr"
 	"github.com/acoshift/grokwork/internal/history"
 	"github.com/acoshift/grokwork/internal/linear"
@@ -68,6 +69,10 @@ type Service struct {
 	LinearAPIKey  func(project string) string
 	LinearTeamKey func(project string) string
 	LinearNew     func(apiKey string) *linear.Client
+
+	FigmaEnabled func(project string) bool
+	FigmaAPIKey  func(project string) string
+	FigmaNew     func(apiKey string) *figma.Client
 
 	DeploysErrorsEnabled func(project string) bool
 	DeploysAPIToken      func(project string) string

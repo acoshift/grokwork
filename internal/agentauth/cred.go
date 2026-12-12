@@ -25,6 +25,7 @@ type Caps struct {
 	SessionFiles      bool
 	ClickUpRead       bool
 	LinearRead        bool
+	FigmaRead         bool
 	GCPErrorsRead     bool
 	SentryRead        bool
 	DeploysErrorsRead bool
@@ -47,6 +48,7 @@ func DefaultShipCaps() Caps {
 		SessionFiles:      true,
 		ClickUpRead:       true,
 		LinearRead:        true,
+		FigmaRead:         true,
 		GCPErrorsRead:     true,
 		SentryRead:        true,
 		DeploysErrorsRead: true,
@@ -67,6 +69,7 @@ func DefaultInvestigateCaps() Caps {
 		SessionFiles:      true,
 		ClickUpRead:       true,
 		LinearRead:        true,
+		FigmaRead:         true,
 		GCPErrorsRead:     true,
 		SentryRead:        true,
 		DeploysErrorsRead: true,

@@ -49,6 +49,11 @@
         "listId": "",
         "customIdPrefix": ""
       },
+      "figma": {
+        "enabled": false,
+        "apiKey": "",
+        "accountLabel": ""
+      },
       "errors": {
         "gcp": {
           "enabled": false,

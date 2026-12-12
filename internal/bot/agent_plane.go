@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -20,6 +21,7 @@ import (
 	"github.com/acoshift/grokwork/internal/errsrc/deploys"
 	"github.com/acoshift/grokwork/internal/errsrc/gcperr"
 	"github.com/acoshift/grokwork/internal/errsrc/sentry"
+	"github.com/acoshift/grokwork/internal/figma"
 	"github.com/acoshift/grokwork/internal/grokrun"
 	"github.com/acoshift/grokwork/internal/linear"
 	"github.com/acoshift/grokwork/internal/projstore"
@@ -83,6 +85,9 @@ func (b *Bot) initAgentPlane() {
 		LinearAPIKey:         b.cfg.ProjectLinearAPIKey,
 		LinearTeamKey:        b.cfg.ProjectLinearTeamKey,
 		LinearNew:            linear.New,
+		FigmaEnabled:         b.cfg.ProjectFigmaEnabled,
+		FigmaAPIKey:          b.cfg.ProjectFigmaAPIKey,
+		FigmaNew:             figma.New,
 		DeploysErrorsEnabled: b.cfg.ProjectDeploysErrorsEnabled,
 		DeploysAPIToken:      b.cfg.ProjectDeploysAPIToken,
 		DeploysBasicUser: func(project string) string {
@@ -348,6 +353,11 @@ func (b *Bot) prepareAgentMCP(threadID, project, actorID string, agent grokrun.A
 	if !b.cfg.ProjectDeploysErrorsEnabled(project) {
 		caps.DeploysErrorsRead = false
 	}
+	// Figma is opt-in per project. Leave the tool off unless this project
+	// has its own token, so one account is never offered on another project.
+	if !b.cfg.ProjectFigmaCanResolve(project) {
+		caps.FigmaRead = false
+	}
 	if strings.TrimSpace(threadID) == "" || strings.TrimSpace(project) == "" {
 		return "", "", false
 	}
@@ -415,11 +425,16 @@ func (b *Bot) agentMCPPromptForToken(tok string) string {
 	if err != nil {
 		return ""
 	}
-	return agentMCPPromptContract(cred.Caps)
+	label := ""
+	if cred.Caps.FigmaRead && b.cfg != nil {
+		label = b.cfg.ProjectFigmaAccountLabel(cred.Project)
+	}
+	return agentMCPPromptContract(cred.Caps, label)
 }
 
 // agentMCPPromptContract is appended when MCP was actually attached.
-func agentMCPPromptContract(caps agentauth.Caps) string {
+// figmaAccount is the operator-typed label for this project's token, or empty.
+func agentMCPPromptContract(caps agentauth.Caps, figmaAccount string) string {
 	defs := agentmcp.ToolDefsFor(caps)
 	names := make([]string, 0, len(defs))
 	for _, d := range defs {
@@ -443,6 +458,15 @@ func agentMCPPromptContract(caps agentauth.Caps) string {
 			"Linear refs (TEAM-N or a Linear issue URL) go to linear_get_issue — not issues_list, and not Linear HTTP.",
 			"Do not invent Linear API keys. Do not call Linear issueUpdate.",
 		)
+	}
+	if caps.FigmaRead {
+		lines = append(lines,
+			"Figma file URLs (figma.com/design or /file) go to figma_get and figma_image — not api.figma.com.",
+			"Do not invent Figma tokens. Do not paste local paths.",
+		)
+		if label := strings.Join(strings.Fields(figmaAccount), " "); label != "" {
+			lines = append(lines, "This project's Figma account is "+strconv.Quote(label)+".")
+		}
 	}
 	if caps.DeploysErrorsRead {
 		lines = append(lines,
