@@ -211,7 +211,7 @@ func (s *Server) updateModelRates(ctx *hime.Context) error {
 }
 
 // fillModelRatesFromOfficial copies list prices from each agent's official
-// docs (xAI, Anthropic, Cursor) onto matched rows. Matched figures are
+// docs (xAI, Anthropic) onto matched rows. Matched figures are
 // replaced so a price change can be refreshed; unmatched custom names stay.
 func (s *Server) fillModelRatesFromOfficial(ctx *hime.Context) error {
 	cat, err := config.FetchOfficialRates(ctx.Request.Context(), s.officialRateHTTP, s.officialRateURLs)

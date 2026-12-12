@@ -446,12 +446,8 @@ func TestFillModelRatesFromOfficial(t *testing.T) {
 | --- | --- | --- | --- | --- |
 | Claude Opus 5 | $5 / MTok | $6.25 / MTok | $0.50 / MTok | $25 / MTok |
 `)
-	cur := doc(`| Model | Provider | Input | Cache write | Cache read | Output |
-| --- | --- | --- | --- | --- | --- |
-| Composer 2.5 | Cursor | $0.5 | - | $0.2 | $2.5 |
-`)
 	srv.officialRateHTTP = xai.Client()
-	srv.officialRateURLs = config.OfficialRateURLs{XAI: xai.URL, Anthropic: anth.URL, Cursor: cur.URL}
+	srv.officialRateURLs = config.OfficialRateURLs{XAI: xai.URL, Anthropic: anth.URL}
 	h := srv.Handler()
 
 	req := httptest.NewRequest(http.MethodGet, "/config/model-rates", nil)
@@ -490,17 +486,12 @@ func TestFillModelRatesFromOfficial(t *testing.T) {
 	if !ok || grok.InputPerMTok == nil || *grok.InputPerMTok != 2 {
 		t.Fatalf("existing grok-4.6 not replaced: %+v %v", grok, ok)
 	}
-	comp, ok := cfg.ModelRateFor("composer-2.5")
-	if !ok || comp.InputPerMTok == nil || *comp.InputPerMTok != 0.5 {
-		t.Fatalf("cursor composer not filled: %+v %v", comp, ok)
-	}
-
 	fail := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		http.Error(w, "nope", http.StatusBadGateway)
 	}))
 	t.Cleanup(fail.Close)
 	srv.officialRateHTTP = fail.Client()
-	srv.officialRateURLs = config.OfficialRateURLs{XAI: fail.URL, Anthropic: fail.URL, Cursor: fail.URL}
+	srv.officialRateURLs = config.OfficialRateURLs{XAI: fail.URL, Anthropic: fail.URL}
 	bad := httptest.NewRequest(http.MethodPost, "/config/model-rates/official", nil)
 	w = httptest.NewRecorder()
 	h.ServeHTTP(w, bad)

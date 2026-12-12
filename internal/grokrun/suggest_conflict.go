@@ -13,8 +13,6 @@ func suggestConflictTools(a Agent) string {
 	switch a.Resolve() {
 	case AgentClaude:
 		return "Read,Glob,Grep,Edit,Write"
-	case AgentCursor:
-		return "Read,Glob,Grep,Edit,Write"
 	default:
 		return "read_file,list_dir,grep,write_file"
 	}

@@ -239,8 +239,6 @@ func (c *Config) cliLocked(a grokrun.Agent, model string) AgentCLI {
 	case grokrun.AgentClaude:
 		out.Bin = strings.TrimSpace(c.ClaudeBin)
 		out.ExtraArgs = slices.Clone(c.ClaudeExtraArgs)
-	case grokrun.AgentCursor:
-		out.Bin = strings.TrimSpace(c.CursorBin)
 	default:
 		out.Bin = strings.TrimSpace(c.GrokBin)
 		out.ExtraArgs = slices.Clone(c.ExtraArgs)
@@ -248,10 +246,15 @@ func (c *Config) cliLocked(a grokrun.Agent, model string) AgentCLI {
 	if out.Bin == "" {
 		out.Bin = a.DefaultBin()
 	}
-	if m := strings.TrimSpace(model); m != "" {
+	m := strings.TrimSpace(model)
+	if next, changed := grokrun.MigrateRetiredCursorModel(m); changed {
+		m = next
+	}
+	if m != "" {
 		if owner, ok := grokrun.AgentForModel(m); !ok || owner == a {
 			// Unowned names are passed through so a custom or self-hosted model id
-			// still reaches the CLI it was configured for.
+			// still reaches the CLI it was configured for. A retired cursor-only
+			// id was already dropped above.
 			out.Model = m
 		}
 	}
@@ -304,6 +307,10 @@ func (c *Config) PinnedAgentCLI(agent, model string) AgentCLI {
 		return AgentCLI{Agent: grokrun.AgentGrok, Bin: grokrun.AgentGrok.DefaultBin()}
 	}
 	stamped := strings.TrimSpace(agent) != ""
+	if grokrun.RetiredCursorAgent(agent) {
+		agent = string(grokrun.AgentGrok)
+		model, _ = grokrun.MigrateRetiredCursorModel(model)
+	}
 	a, ok := grokrun.ParseAgent(agent)
 	if !ok {
 		a = grokrun.AgentGrok
@@ -366,7 +373,6 @@ func modelGroups(current string, deny []string) []ModelGroup {
 	groups := []ModelGroup{
 		{Agent: grokrun.AgentGrok.String(), Label: grokrun.AgentGrok.Label()},
 		{Agent: grokrun.AgentClaude.String(), Label: grokrun.AgentClaude.Label()},
-		{Agent: grokrun.AgentCursor.String(), Label: grokrun.AgentCursor.Label()},
 	}
 	add := func(agent grokrun.Agent, choice ModelChoice) {
 		name := agent.String()
@@ -441,7 +447,6 @@ type AgentSettings struct {
 	AskModel            string
 	GrokBin             string
 	ClaudeBin           string
-	CursorBin           string
 	IncludeAnthropicEnv bool
 }
 
@@ -475,7 +480,6 @@ func (c *Config) SetAgentSettings(in AgentSettings) error {
 	c.AskModel = strings.TrimSpace(in.AskModel)
 	c.GrokBin = binOrDefault(in.GrokBin, grokrun.AgentGrok)
 	c.ClaudeBin = binOrDefault(in.ClaudeBin, grokrun.AgentClaude)
-	c.CursorBin = binOrDefault(in.CursorBin, grokrun.AgentCursor)
 	c.ClaudeIncludeAnthropicEnv = &in.IncludeAnthropicEnv
 	return c.saveLocked()
 }

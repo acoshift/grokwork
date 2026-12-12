@@ -141,7 +141,7 @@ func (grokDriver) decodeFinal(stdout []byte) (finalOut, bool) {
 var effortSuffixes = []string{"xhigh", "medium", "high", "low", "max"}
 
 // splitEffortSuffix peels a trailing effort token off a picker/stamp name.
-// Grok and Claude take effort as --effort; cursor-agent bakes it into the id.
+// Grok and Claude take effort as --effort.
 func splitEffortSuffix(name string) (base, effort string) {
 	name = strings.TrimSpace(name)
 	if name == "" {
@@ -158,18 +158,21 @@ func splitEffortSuffix(name string) (base, effort string) {
 
 // grokCLIModel maps a picker/stamp name onto the grok CLI's -m value and an
 // optional --effort. The CLI catalog is model ids only (`grok models` lists
-// grok-4.7, grok-4.7-build-fast, grok-4.6, grok-4.5); effort is a flag, unlike
-// cursor-agent where xhigh/low are part of the model name. Passing
+// grok-4.7, grok-4.7-build-fast, grok-4.6, grok-4.5); effort is a flag. Passing
 // grok-4.7-xhigh as -m fails with "unknown model id". grok-4.7-build-fast is
 // a catalog id (Grok 4.7 Fast), so only the trailing effort peels off and
-// "fast" stays on -m. Cursor-hosted grok ids are left alone.
+// "fast" stays on -m. A retired cursor-grok-* alias is rewritten to that grok
+// id first; any other cursor-only id is dropped so -m is omitted.
 func grokCLIModel(name string) (model, effort string) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return "", ""
 	}
-	if strings.Contains(strings.ToLower(name), "cursor") {
-		return name, ""
+	if next, changed := MigrateRetiredCursorModel(name); changed {
+		name = next
+	}
+	if name == "" {
+		return "", ""
 	}
 	base, effort := splitEffortSuffix(name)
 	if effort == "" {
@@ -180,7 +183,8 @@ func grokCLIModel(name string) (model, effort string) {
 
 // RateModel is the name rates are stored and looked up under. Grok and Claude
 // picker aliases share the unsuffixed catalog id (grok-4.6-xhigh → grok-4.6).
-// Cursor catalog ids already include effort and are left alone.
+// Retired cursor-agent ids are left alone so an existing rate row still matches
+// the name a past turn recorded.
 func RateModel(name string) string {
 	name = strings.ToLower(strings.TrimSpace(name))
 	if name == "" {

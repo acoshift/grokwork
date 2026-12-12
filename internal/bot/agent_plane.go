@@ -294,18 +294,13 @@ func (b *Bot) AgentAPI() *agentapi.Service {
 // caps to mint. Grok investigate stays off unless always is set: --deny
 // MCPTool is what blocks ambient user-scope MCP, and dropping it would
 // attach every configured server. Claude can attach only our server via
-// --mcp-config + --strict-mcp-config. cursor-agent has no --mcp-config, so
-// it never attaches — writing .cursor/mcp.json into the worktree would
-// pollute the session branch. always is the per-project AgentMCPAlways
-// opt-in (trusted teams); tools-off and explain still never attach.
-// Operate attaches even for grok: the ops tools are the only mutation path,
-// and grok cannot allow one named server. Dropping --deny MCPTool also
-// attaches every ambient server in the operator's user config — the same
-// side effect ship already accepts. Cursor never attaches.
+// --mcp-config + --strict-mcp-config. always is the per-project
+// AgentMCPAlways opt-in (trusted teams); tools-off and explain still never
+// attach. Operate attaches even for grok: the ops tools are the only
+// mutation path, and grok cannot allow one named server. Dropping --deny
+// MCPTool also attaches every ambient server in the operator's user config
+// — the same side effect ship already accepts.
 func mcpCapsForRun(agent grokrun.Agent, pol RunPolicy, always bool) (agentauth.Caps, bool) {
-	if agent == grokrun.AgentCursor {
-		return agentauth.Caps{}, false
-	}
 	// Explain is file-read, not ticket-digging. A non-empty allowlist would
 	// otherwise attach Claude (and grok when always) the same as investigate.
 	if pol.Mode == ModeExplain || pol.PrefixKind == "explain" {

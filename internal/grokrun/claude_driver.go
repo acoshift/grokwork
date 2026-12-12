@@ -120,8 +120,8 @@ func claudeDenyList(opt Options) string {
 }
 
 // claudeCLIModel maps a picker/stamp name onto the Claude CLI's --model and an
-// optional --effort. Cursor's thinking variants keep the full id — those are
-// catalog names, not a Claude Code effort suffix.
+// optional --effort. A retired cursor-agent thinking id keeps the full name —
+// "thinking" is part of that id, not a Claude Code effort suffix.
 func claudeCLIModel(name string) (model, effort string) {
 	name = strings.TrimSpace(name)
 	if name == "" {

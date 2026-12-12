@@ -95,10 +95,6 @@ func TestPrepareAgentMCPAlwaysAttachesGrokInvestigate(t *testing.T) {
 	if ok {
 		t.Fatal("explain must not get MCP even when always is set")
 	}
-	_, _, ok = b.prepareAgentMCP("t-always", "app", "actor", grokrun.AgentCursor, RunPolicy{})
-	if ok {
-		t.Fatal("cursor must not get MCP even when always is set")
-	}
 	b.revokeAgentThread("t-always")
 }
 
@@ -130,21 +126,12 @@ func TestMCPCapsForRun(t *testing.T) {
 	if _, ok := mcpCapsForRun(grokrun.AgentClaude, RunPolicy{PrefixKind: "explain", Tools: &explain}, true); ok {
 		t.Fatal("explain PrefixKind must not get MCP")
 	}
-	if _, ok := mcpCapsForRun(grokrun.AgentCursor, RunPolicy{}, true); ok {
-		t.Fatal("cursor-agent has no --mcp-config")
-	}
-	if _, ok := mcpCapsForRun(grokrun.AgentCursor, RunPolicy{Tools: &tools}, true); ok {
-		t.Fatal("cursor investigate")
-	}
 	op := RunPolicy{Mode: ModeOperate, PrefixKind: "operate", Tools: &explain}
 	for _, agent := range []grokrun.Agent{grokrun.AgentGrok, grokrun.AgentClaude} {
 		caps, ok := mcpCapsForRun(agent, op, false)
 		if !ok || !caps.Operate || caps.SessionDone || caps.StorageWrite {
 			t.Fatalf("%s operate: %+v ok=%v", agent, caps, ok)
 		}
-	}
-	if _, ok := mcpCapsForRun(grokrun.AgentCursor, op, true); ok {
-		t.Fatal("cursor operate must not attach MCP")
 	}
 }
 

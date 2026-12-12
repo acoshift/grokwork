@@ -7,7 +7,7 @@ import (
 
 func TestSuggestConflictToolsNoShell(t *testing.T) {
 	t.Parallel()
-	for _, a := range []Agent{AgentGrok, AgentClaude, AgentCursor} {
+	for _, a := range []Agent{AgentGrok, AgentClaude} {
 		got := suggestConflictTools(a)
 		for _, bad := range []string{"run_terminal_command", "Bash", "Shell"} {
 			if strings.Contains(got, bad) {

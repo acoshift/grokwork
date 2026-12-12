@@ -18,9 +18,9 @@ func TestParseAgent(t *testing.T) {
 		{"claude", AgentClaude, true},
 		{"Claude-Code", AgentClaude, true},
 		{"cc", AgentClaude, true},
-		{"cursor", AgentCursor, true},
-		{"cursor-agent", AgentCursor, true},
-		{"Cursor-Agent", AgentCursor, true},
+		{"cursor", AgentGrok, false},
+		{"cursor-agent", AgentGrok, false},
+		{"Cursor-Agent", AgentGrok, false},
 		{"gpt", AgentGrok, false},
 	}
 	for _, c := range cases {
@@ -43,8 +43,12 @@ func TestAgentZeroValueIsGrok(t *testing.T) {
 	if _, isClaude := AgentClaude.driver().(claudeDriver); !isClaude {
 		t.Fatalf("claude picked %T", AgentClaude.driver())
 	}
-	if _, isCursor := AgentCursor.driver().(cursorDriver); !isCursor {
-		t.Fatalf("cursor picked %T", AgentCursor.driver())
+	if RetiredCursorAgent("cursor") && RetiredCursorAgent("cursor-agent") && RetiredCursorAgent("Cursor") {
+		if _, isGrok := Agent("cursor").driver().(grokDriver); !isGrok {
+			t.Fatal("a retired cursor stamp must run on the grok driver")
+		}
+	} else {
+		t.Fatal("cursor and cursor-agent must be recognized as retired")
 	}
 }
 
@@ -63,12 +67,6 @@ func TestAgentToolVocabularyDiffers(t *testing.T) {
 	if got := AgentClaude.InvestigateTools(true); got != "Read,Grep,Glob,Write,Bash" {
 		t.Errorf("claude shell tools=%q", got)
 	}
-	if got := AgentCursor.DefaultInvestigateTools(); got != "Read,Grep,Glob" {
-		t.Errorf("cursor file tools=%q", got)
-	}
-	if got := AgentCursor.InvestigateTools(true); got != "Read,Grep,Glob" {
-		t.Errorf("cursor has no shell tool; investigate-with-shell=%q", got)
-	}
 	if AgentGrok.InvestigateTools(true) == AgentClaude.InvestigateTools(true) {
 		t.Error("agents must not share a tool allowlist")
 	}
@@ -77,9 +75,6 @@ func TestAgentToolVocabularyDiffers(t *testing.T) {
 	}
 	if got := AgentClaude.ExplainTools(); got != "Read,Grep,Glob" {
 		t.Errorf("claude explain tools=%q", got)
-	}
-	if got := AgentCursor.ExplainTools(); got != "Read,Grep,Glob" {
-		t.Errorf("cursor explain tools=%q", got)
 	}
 	if strings.Contains(AgentGrok.ExplainTools(), "write") || strings.Contains(AgentClaude.ExplainTools(), "Write") {
 		t.Error("explain must not include write tools")
@@ -119,19 +114,19 @@ func TestModelOptionsMatchInference(t *testing.T) {
 		t.Error("IsKnownModel disagrees with the option list")
 	}
 	// Both agents must be represented, or one CLI becomes unselectable in the UI.
-	var grok, claude, cursor int
+	var grok, claude int
 	for _, opt := range opts {
 		switch opt.Agent {
 		case AgentGrok:
 			grok++
 		case AgentClaude:
 			claude++
-		case AgentCursor:
-			cursor++
+		default:
+			t.Errorf("%q agent %q is not grok or claude", opt.Value, opt.Agent)
 		}
 	}
-	if grok == 0 || claude == 0 || cursor == 0 {
-		t.Fatalf("options cover grok=%d claude=%d cursor=%d; all three must be offered", grok, claude, cursor)
+	if grok == 0 || claude == 0 {
+		t.Fatalf("options cover grok=%d claude=%d; both must be offered", grok, claude)
 	}
 	if opts[0].Value != "grok-4.7-xhigh" || opts[0].Agent != AgentGrok {
 		t.Fatalf("first option is %q/%q; newest grok model must lead", opts[0].Value, opts[0].Agent)
@@ -156,54 +151,23 @@ func TestModelOptionsMatchInference(t *testing.T) {
 	}
 }
 
-// Family grouping is derived from the catalog so bulk "disable Cursor GPT"
-// cannot drift from the names the picker actually offers.
+// Family grouping is derived from the catalog. Grok and Claude each have one
+// family, so the admin page does not add a second heading inside the agent.
 func TestModelFamilyFollowsCatalog(t *testing.T) {
 	if got := ModelFamily("not-a-model"); got != "" {
 		t.Fatalf("uncurated family=%q", got)
 	}
-	cursorFamilies := map[string]int{}
+	if got := ModelFamily("composer-2.5"); got != "" {
+		t.Fatalf("retired cursor id family=%q", got)
+	}
 	for _, opt := range ModelOptions() {
 		fam := ModelFamily(opt.Value)
-		if fam == "" {
-			t.Errorf("%q has no family", opt.Value)
-			continue
-		}
-		switch opt.Agent {
-		case AgentGrok, AgentClaude:
-			if fam != opt.Agent.String() {
-				t.Errorf("%q agent=%s family=%q want the agent name", opt.Value, opt.Agent, fam)
-			}
-		case AgentCursor:
-			cursorFamilies[fam]++
+		if fam != opt.Agent.String() {
+			t.Errorf("%q agent=%s family=%q want the agent name", opt.Value, opt.Agent, fam)
 		}
 	}
-	if cursorFamilies["gpt"] == 0 {
-		t.Fatal("Cursor catalog has no gpt family; bulk disable of Cursor GPT would be a no-op")
-	}
-	if len(cursorFamilies) < 2 {
-		t.Fatalf("Cursor families=%v; the admin page groups only when an agent has more than one", cursorFamilies)
-	}
-	if got := ModelFamily("gpt-5.6-sol-medium"); got != "gpt" {
-		t.Fatalf("gpt-5.6-sol-medium family=%q", got)
-	}
-	if got := ModelFamily("composer-2.5"); got != "composer" {
-		t.Fatalf("composer-2.5 family=%q", got)
-	}
-	if got := ModelFamily("gemini-3.8-flash-high"); got != "gemini" {
-		t.Fatalf("gemini-3.8-flash-high family=%q", got)
-	}
-	if got := ModelFamily("cursor-claude-opus-5-5-high"); got != "claude" {
-		t.Fatalf("cursor-claude-opus-5-5-high family=%q", got)
-	}
-	if got := ModelFamily("cursor-claude-sonnet-5-5-high"); got != "claude" {
-		t.Fatalf("cursor-claude-sonnet-5-5-high family=%q", got)
-	}
-	if got := ModelFamily("claude-haiku-5-5-thinking-high"); got != "claude" {
-		t.Fatalf("claude-haiku-5-5-thinking-high family=%q", got)
-	}
-	if ModelFamilyLabel("gpt") != "GPT" {
-		t.Fatalf("label=%q", ModelFamilyLabel("gpt"))
+	if ModelFamilyLabel("grok") != "Grok" || ModelFamilyLabel("claude") != "Claude" {
+		t.Fatalf("labels grok=%q claude=%q", ModelFamilyLabel("grok"), ModelFamilyLabel("claude"))
 	}
 }
 
@@ -251,50 +215,32 @@ func TestAgentForModel(t *testing.T) {
 		{"  SONNET  ", AgentClaude, true},
 		// Third-party hosts prefix the vendor.
 		{"us.anthropic.claude-sonnet-4-5-20250929-v1:0", AgentClaude, true},
-		// cursor-agent. Thinking/speed infixes are Cursor catalog ids and must
-		// not route to Claude Code, whose effort aliases are -high/-xhigh.
-		{"composer-2.5", AgentCursor, true},
-		{"claude-fable-5-1-thinking-xhigh", AgentCursor, true},
-		{"claude-fable-5-1-thinking-high", AgentCursor, true},
-		{"claude-opus-5-thinking-high", AgentCursor, true},
-		{"claude-haiku-5-5-thinking-xhigh", AgentCursor, true},
-		{"claude-haiku-5-5-thinking-high", AgentCursor, true},
-		// Opus 5.5 and Sonnet 5.5 catalog ids are claude-*-5-5-<effort>, which
-		// collide with Claude Code effort aliases. The picker prefixes cursor-
-		// and the driver strips it. Listed -high/-xhigh belong to Claude Code.
-		// An unlisted effort (medium) still belongs to cursor-agent.
-		{"cursor-claude-opus-5-5-xhigh", AgentCursor, true},
-		{"cursor-claude-opus-5-5-high", AgentCursor, true},
-		{"cursor-claude-sonnet-5-5-xhigh", AgentCursor, true},
-		{"cursor-claude-sonnet-5-5-high", AgentCursor, true},
-		{"claude-opus-5-5-medium", AgentCursor, true},
-		{"claude-sonnet-5-5-medium", AgentCursor, true},
-		{"claude-haiku-5-5-medium", AgentCursor, true},
-		{"claude-fable-5-thinking-xhigh", AgentCursor, true},
-		// Unlisted Cursor Claude effort ids still belong to cursor-agent.
-		{"claude-opus-5-medium", AgentCursor, true},
-		// grok-4.7-<effort> above is the grok CLI alias. Cursor's catalog uses
-		// that same spelling; the picker offers cursor-grok-4.7-<effort> and
-		// the driver strips the prefix. The bare spelling stays grok.
-		{"cursor-grok-4.7-xhigh", AgentCursor, true},
-		{"cursor-grok-4.7-high", AgentCursor, true},
-		{"cursor-grok-4.6-xhigh", AgentCursor, true},
-		{"cursor-grok-4.6-high", AgentCursor, true},
-		{"gpt-5", AgentCursor, true},
-		{"gemini-3-pro", AgentCursor, true},
-		{"gemini-3.8-flash-high", AgentCursor, true},
-		{"gemini-3.7-flash-high", AgentCursor, true},
-		{"glm-5.2-high", AgentCursor, true},
-		{"glm-5.2-max", AgentCursor, true},
-		{"kimi-k3-max", AgentCursor, true},
-		{"kimi-k2.7-code", AgentCursor, true},
-		// Unlisted effort variants still belong to cursor-agent.
-		{"kimi-k3-high", AgentCursor, true},
-		{"glm-4.7", AgentCursor, true},
+		// An unlisted Claude effort still belongs to Claude Code.
+		{"claude-opus-5-5-medium", AgentClaude, true},
+		{"claude-sonnet-5-5-medium", AgentClaude, true},
+		{"claude-haiku-5-5-medium", AgentClaude, true},
+		{"claude-opus-5-medium", AgentClaude, true},
+		// Retired cursor-agent catalog ids must not be guessed onto grok or
+		// Claude. Thinking infixes and the cursor- prefix were that catalog.
+		{"composer-2.5", "", false},
+		{"claude-fable-5-1-thinking-xhigh", "", false},
+		{"claude-opus-5-thinking-high", "", false},
+		{"claude-haiku-5-5-thinking-high", "", false},
+		{"claude-fable-5-thinking-xhigh", "", false},
+		{"cursor-claude-opus-5-5-high", "", false},
+		{"cursor-claude-sonnet-5-5-xhigh", "", false},
+		{"cursor-grok-4.7-xhigh", "", false},
+		{"cursor-grok-4.6-high", "", false},
+		{"gpt-5", "", false},
+		{"gemini-3-pro", "", false},
+		{"gemini-3.8-flash-high", "", false},
+		{"glm-5.2-high", "", false},
+		{"kimi-k3-max", "", false},
+		{"kimi-k2.7-code", "", false},
 		// Unknown names must not be guessed at — the caller falls back to the
 		// configured agent, and the CLI reports the bad model itself.
-		{"", AgentGrok, false},
-		{"some-self-hosted-42", AgentGrok, false},
+		{"", "", false},
+		{"some-self-hosted-42", "", false},
 	}
 	for _, c := range cases {
 		got, ok := AgentForModel(c.in)
@@ -309,26 +255,48 @@ func TestAgentForModel(t *testing.T) {
 }
 
 func TestAgentLimitations(t *testing.T) {
-	if got := AgentCursor.Limitations(); got == "" || !containsAll(got, "MCP", "Investigate") {
-		t.Errorf("cursor limitations=%q", got)
-	}
 	if got := AgentGrok.Limitations(); got == "" || !containsAll(got, "Investigate", "MCP") {
 		t.Errorf("grok limitations=%q", got)
 	}
 	if got := AgentClaude.Limitations(); got != "" {
 		t.Errorf("claude should have no picker caveat, got %q", got)
 	}
-	if got := LimitationsForModel("composer-2.5", AgentGrok); got != AgentCursor.Limitations() {
-		t.Errorf("composer limitations=%q", got)
+	if got := LimitationsForModel("composer-2.5", AgentGrok); got != AgentGrok.Limitations() {
+		t.Errorf("retired cursor id should use the fallback caveat, got %q", got)
 	}
 	if got := LimitationsForModel("claude-opus-5", AgentGrok); got != "" {
 		t.Errorf("claude model limitations=%q", got)
 	}
-	if got := LimitationsForModel("", AgentCursor); got != AgentCursor.Limitations() {
+	if got := LimitationsForModel("", AgentGrok); got != AgentGrok.Limitations() {
 		t.Errorf("empty model should use fallback, got %q", got)
 	}
 	if got := LimitationsForModel("not-a-model", AgentGrok); got != AgentGrok.Limitations() {
 		t.Errorf("unknown model should use fallback, got %q", got)
+	}
+}
+
+func TestMigrateRetiredCursorModel(t *testing.T) {
+	cases := []struct {
+		in, want string
+		changed  bool
+	}{
+		{"cursor-grok-4.7-high", "grok-4.7-high", true},
+		{"cursor-grok-4.6-xhigh", "grok-4.6-xhigh", true},
+		{" CURSOR-GROK-4.7-LOW ", "grok-4.7-low", true},
+		{"composer-2.5", "", true},
+		{"cursor-claude-opus-5-5-high", "", true},
+		{"claude-opus-5-thinking-high", "", true},
+		// A custom or leftover gpt id is not wiped. It stays a pass-through.
+		{"gpt-5.6-sol-medium", "gpt-5.6-sol-medium", false},
+		{"grok-4.7-high", "grok-4.7-high", false},
+		{"claude-opus-5-high", "claude-opus-5-high", false},
+		{"", "", false},
+	}
+	for _, c := range cases {
+		got, changed := MigrateRetiredCursorModel(c.in)
+		if got != c.want || changed != c.changed {
+			t.Errorf("MigrateRetiredCursorModel(%q)=%q,%v want %q,%v", c.in, got, changed, c.want, c.changed)
+		}
 	}
 }
 
@@ -345,8 +313,8 @@ func TestCLIResolvedFillsDefaultBin(t *testing.T) {
 	if got := (CLI{Agent: AgentClaude}).Resolved().Bin; got != "claude" {
 		t.Errorf("claude bin=%q", got)
 	}
-	if got := (CLI{Agent: AgentCursor}).Resolved().Bin; got != "cursor-agent" {
-		t.Errorf("cursor bin=%q", got)
+	if got := (CLI{Agent: "cursor"}).Resolved().Bin; got != "grok" {
+		t.Errorf("retired cursor stamp bin=%q", got)
 	}
 	if got := (CLI{}).Resolved().Bin; got != "grok" {
 		t.Errorf("default bin=%q", got)

@@ -4,25 +4,26 @@ import "strings"
 
 // Agent selects which coding CLI backs a run. The zero value is AgentGrok so
 // existing callers that never set Options.Agent keep their behavior.
+//
+// cursor-agent used to be a third CLI. It merged into the grok CLI, so a stored
+// "cursor" stamp is not an agent anymore — see RetiredCursorAgent.
 type Agent string
 
 const (
 	AgentGrok   Agent = "grok"
 	AgentClaude Agent = "claude"
-	AgentCursor Agent = "cursor"
 )
 
 // ParseAgent normalizes user/config input. Empty means "unset" and resolves to
 // AgentGrok; ok is false for anything unrecognized so callers can reject typos
-// instead of silently falling back.
+// instead of silently falling back. "cursor" and "cursor-agent" are unrecognized:
+// those sessions are migrated by RetiredCursorAgent, not accepted as a CLI.
 func ParseAgent(s string) (Agent, bool) {
 	switch strings.ToLower(strings.TrimSpace(s)) {
 	case "", "grok":
 		return AgentGrok, true
 	case "claude", "cc", "claude-code":
 		return AgentClaude, true
-	case "cursor", "cursor-agent":
-		return AgentCursor, true
 	default:
 		return AgentGrok, false
 	}
@@ -30,7 +31,19 @@ func ParseAgent(s string) (Agent, bool) {
 
 // KnownAgents is the closed set ParseAgent accepts, for error messages.
 func KnownAgents() string {
-	return `"` + string(AgentGrok) + `", "` + string(AgentClaude) + `", or "` + string(AgentCursor) + `"`
+	return `"` + string(AgentGrok) + `" or "` + string(AgentClaude) + `"`
+}
+
+// RetiredCursorAgent reports a stored agent name from the removed cursor-agent
+// CLI. Callers run that session on grok and rewrite its model with
+// MigrateRetiredCursorModel. The name is not a selectable agent.
+func RetiredCursorAgent(s string) bool {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "cursor", "cursor-agent":
+		return true
+	default:
+		return false
+	}
 }
 
 // claudeModelMarkers are substrings that identify a Claude model. The CLI's own
@@ -38,16 +51,12 @@ func KnownAgents() string {
 // vendor-prefixed ids ("us.anthropic.claude-sonnet-4-5-…"), so both shapes match.
 var claudeModelMarkers = []string{"claude", "anthropic", "opus", "sonnet", "haiku", "fable"}
 
-// cursorModelMarkers identify names that belong to cursor-agent. Checked before
-// grok/claude because the catalog reuses those vendors' names
-// (cursor-grok-4.7-high, claude-opus-5-thinking-high, glm-5.2-high, kimi-k3-max).
-var cursorModelMarkers = []string{"composer", "cursor-", "gpt-", "codex", "gemini", "glm", "kimi"}
-
-// cursorClaudeQualifiers are suffixes the Cursor catalog adds to Claude family
-// ids. Curated Claude Code names may also carry -high/-xhigh (picker aliases
-// for --effort); those are claimed by ModelOptions first. An unlisted name
-// with both a Claude marker and a qualifier is Cursor's.
-var cursorClaudeQualifiers = []string{"thinking", "-fast", "-low", "-medium", "-high", "-xhigh", "-max"}
+// retiredCursorModelMarkers are substrings of catalog ids that belonged only to
+// cursor-agent. Checked before grok/claude because those ids reuse vendor
+// spellings (cursor-grok-*, claude-*-thinking-*). An unrecognized name is not
+// guessed onto either remaining CLI. "gpt-" is deliberately absent: a
+// hand-edited custom id such as gpt-9 must stay a pass-through, not a wipe.
+var retiredCursorModelMarkers = []string{"cursor", "thinking", "composer", "gemini", "glm", "kimi"}
 
 // AgentForModel infers which CLI owns a model name.
 //
@@ -60,19 +69,18 @@ func AgentForModel(model string) (Agent, bool) {
 	if m == "" {
 		return "", false
 	}
-	// Curated names win first so a listed Cursor Claude id cannot be stolen by
-	// the Claude-marker heuristic, and a listed Claude id cannot be stolen by a
-	// qualifier that happens to appear in some other spelling.
+	// Curated names win first so a listed id cannot be stolen by a marker that
+	// happens to appear in some other spelling.
 	for _, opt := range ModelOptions() {
 		if strings.EqualFold(opt.Value, m) {
 			return opt.Agent, true
 		}
 	}
-	if looksLikeCursorModel(m) {
-		return AgentCursor, true
+	if retiredCursorModelName(m) {
+		return "", false
 	}
 	// grok before Claude so a vendor-qualified name that happens to contain a
-	// Claude marker still resolves to grok. cursor-grok-* already matched above.
+	// Claude marker still resolves to grok.
 	if strings.Contains(m, "grok") {
 		return AgentGrok, true
 	}
@@ -84,30 +92,33 @@ func AgentForModel(model string) (Agent, bool) {
 	return "", false
 }
 
-func looksLikeCursorModel(m string) bool {
-	for _, marker := range cursorModelMarkers {
+func retiredCursorModelName(m string) bool {
+	for _, marker := range retiredCursorModelMarkers {
 		if strings.Contains(m, marker) {
-			return true
-		}
-	}
-	if !hasClaudeMarker(m) {
-		return false
-	}
-	for _, q := range cursorClaudeQualifiers {
-		if strings.Contains(m, q) {
 			return true
 		}
 	}
 	return false
 }
 
-func hasClaudeMarker(m string) bool {
-	for _, marker := range claudeModelMarkers {
-		if strings.Contains(m, marker) {
-			return true
-		}
+// MigrateRetiredCursorModel maps a cursor-agent model stamp onto the grok CLI.
+// cursor-grok-4.7-high becomes grok-4.7-high (the same catalog id, without the
+// prefix that existed only to keep the two CLIs apart). Every other cursor-only
+// id is dropped so grok uses its own default instead of rejecting a name it
+// does not have. changed is false when name is left as stored.
+func MigrateRetiredCursorModel(name string) (next string, changed bool) {
+	raw := strings.TrimSpace(name)
+	if raw == "" {
+		return "", false
 	}
-	return false
+	lower := strings.ToLower(raw)
+	if rest, ok := strings.CutPrefix(lower, "cursor-grok-"); ok && rest != "" {
+		return "grok-" + rest, true
+	}
+	if retiredCursorModelName(lower) {
+		return "", true
+	}
+	return raw, false
 }
 
 // ModelOption is one selectable model for the config UI.
@@ -153,7 +164,7 @@ func ModelOptions() []ModelOption {
 
 		// claude (Claude Code CLI). Every name carries -high / -xhigh:
 		// claudeCLIModel passes --model <base> --effort <level>. Rates key
-		// on the unsuffixed base. Cursor thinking ids are listed below.
+		// on the unsuffixed base.
 		{Value: "claude-fable-5-1-xhigh", Label: "claude-fable-5-1-xhigh", Agent: AgentClaude},
 		{Value: "claude-fable-5-1-high", Label: "claude-fable-5-1-high", Agent: AgentClaude},
 		{Value: "claude-opus-5-5-xhigh", Label: "claude-opus-5-5-xhigh", Agent: AgentClaude},
@@ -172,45 +183,6 @@ func ModelOptions() []ModelOption {
 		{Value: "claude-haiku-4-5-high", Label: "claude-haiku-4-5-high", Agent: AgentClaude},
 		{Value: "claude-fable-5-xhigh", Label: "claude-fable-5-xhigh", Agent: AgentClaude},
 		{Value: "claude-fable-5-high", Label: "claude-fable-5-high", Agent: AgentClaude},
-
-		// cursor-agent. Claude-family ids here are Cursor's effort/speed variants,
-		// distinct from the Claude Code names above — picking one is how a start
-		// task runs Claude-quality models on cursor-agent.
-		//
-		// cursor-claude-opus-5-5-* and cursor-claude-sonnet-5-5-* are picker
-		// ids. The catalog ids are claude-opus-5-5-<effort> and
-		// claude-sonnet-5-5-<effort> (no thinking infix). Those spellings are
-		// also what claudeCLIModel would turn into --model <base> --effort
-		// <level>. The prefix keeps the two apart; cursorCLIModel strips it.
-		// Haiku 5.5's thinking ids already differ from the Claude Code alias.
-		{Value: "cursor-claude-opus-5-5-xhigh", Label: "cursor-claude-opus-5-5-xhigh", Agent: AgentCursor},
-		{Value: "cursor-claude-opus-5-5-high", Label: "cursor-claude-opus-5-5-high", Agent: AgentCursor},
-		{Value: "cursor-claude-sonnet-5-5-xhigh", Label: "cursor-claude-sonnet-5-5-xhigh", Agent: AgentCursor},
-		{Value: "cursor-claude-sonnet-5-5-high", Label: "cursor-claude-sonnet-5-5-high", Agent: AgentCursor},
-		{Value: "claude-haiku-5-5-thinking-xhigh", Label: "claude-haiku-5-5-thinking-xhigh", Agent: AgentCursor},
-		{Value: "claude-haiku-5-5-thinking-high", Label: "claude-haiku-5-5-thinking-high", Agent: AgentCursor},
-		{Value: "composer-2.5", Label: "composer-2.5", Agent: AgentCursor},
-		{Value: "composer-2.5-fast", Label: "composer-2.5-fast", Agent: AgentCursor},
-		{Value: "claude-fable-5-1-thinking-xhigh", Label: "claude-fable-5-1-thinking-xhigh", Agent: AgentCursor},
-		{Value: "claude-fable-5-1-thinking-high", Label: "claude-fable-5-1-thinking-high", Agent: AgentCursor},
-		{Value: "claude-opus-5-thinking-high", Label: "claude-opus-5-thinking-high", Agent: AgentCursor},
-		{Value: "claude-sonnet-5-thinking-high", Label: "claude-sonnet-5-thinking-high", Agent: AgentCursor},
-		{Value: "claude-fable-5-thinking-xhigh", Label: "claude-fable-5-thinking-xhigh", Agent: AgentCursor},
-		{Value: "claude-fable-5-thinking-high", Label: "claude-fable-5-thinking-high", Agent: AgentCursor},
-		{Value: "gpt-5.6-sol-medium", Label: "gpt-5.6-sol-medium", Agent: AgentCursor},
-		// cursor-grok-4.7-* is the picker id. cursor-agent's catalog id dropped
-		// the prefix (grok-4.7-high); cursorCLIModel strips it. Keeping the
-		// prefix here is what stops the name colliding with the grok CLI alias.
-		{Value: "cursor-grok-4.7-xhigh", Label: "cursor-grok-4.7-xhigh", Agent: AgentCursor},
-		{Value: "cursor-grok-4.7-high", Label: "cursor-grok-4.7-high", Agent: AgentCursor},
-		{Value: "cursor-grok-4.6-xhigh", Label: "cursor-grok-4.6-xhigh", Agent: AgentCursor},
-		{Value: "cursor-grok-4.6-high", Label: "cursor-grok-4.6-high", Agent: AgentCursor},
-		{Value: "gemini-3.8-flash-high", Label: "gemini-3.8-flash-high", Agent: AgentCursor},
-		{Value: "gemini-3.7-flash-high", Label: "gemini-3.7-flash-high", Agent: AgentCursor},
-		{Value: "glm-5.2-high", Label: "glm-5.2-high", Agent: AgentCursor},
-		{Value: "glm-5.2-max", Label: "glm-5.2-max", Agent: AgentCursor},
-		{Value: "kimi-k3-max", Label: "kimi-k3-max", Agent: AgentCursor},
-		{Value: "kimi-k2.7-code", Label: "kimi-k2.7-code", Agent: AgentCursor},
 	}
 }
 
@@ -225,70 +197,26 @@ func IsKnownModel(name string) bool {
 	return false
 }
 
-// ModelFamily is the vendor family of a curated name within its agent. It is
-// how an admin disables "every GPT model of Cursor" without taking Composer
-// with them. Empty for a name that is not curated.
-//
-// Cursor families follow the catalog prefix (gpt-*, composer-*, claude-*,
-// cursor-claude-*, cursor-grok-*, gemini-*, glm-*, kimi-*). Grok and Claude
-// each have a single family matching the agent, so callers that only group
-// when an agent has more than one family leave those lists flat.
+// ModelFamily is the vendor family of a curated name within its agent. Empty
+// for a name that is not curated. Grok and Claude each have a single family
+// matching the agent, so the admin page leaves those lists flat.
 func ModelFamily(name string) string {
 	name = strings.TrimSpace(name)
 	for _, opt := range ModelOptions() {
 		if opt.Value == name {
-			return familyOf(opt)
+			return opt.Agent.String()
 		}
 	}
 	return ""
 }
 
-func familyOf(opt ModelOption) string {
-	n := strings.ToLower(opt.Value)
-	switch opt.Agent {
-	case AgentCursor:
-		switch {
-		case strings.HasPrefix(n, "gpt-") || strings.Contains(n, "codex"):
-			return "gpt"
-		case strings.HasPrefix(n, "composer"):
-			return "composer"
-		case strings.Contains(n, "claude") || strings.Contains(n, "anthropic"):
-			return "claude"
-		case strings.Contains(n, "grok"):
-			return "grok"
-		case strings.HasPrefix(n, "gemini"):
-			return "gemini"
-		case strings.HasPrefix(n, "glm"):
-			return "glm"
-		case strings.HasPrefix(n, "kimi"):
-			return "kimi"
-		default:
-			return "other"
-		}
-	default:
-		return opt.Agent.String()
-	}
-}
-
 // ModelFamilyLabel is the operator-facing name of a family key.
 func ModelFamilyLabel(family string) string {
 	switch strings.ToLower(strings.TrimSpace(family)) {
-	case "gpt":
-		return "GPT"
-	case "composer":
-		return "Composer"
 	case "claude":
 		return "Claude"
 	case "grok":
 		return "Grok"
-	case "gemini":
-		return "Gemini"
-	case "glm":
-		return "GLM"
-	case "kimi":
-		return "Kimi"
-	case "other":
-		return "Other"
 	default:
 		return strings.TrimSpace(family)
 	}
@@ -309,8 +237,6 @@ func (a Agent) Label() string {
 	switch a.Resolve() {
 	case AgentClaude:
 		return "Claude"
-	case AgentCursor:
-		return "Cursor"
 	default:
 		return "Grok"
 	}
@@ -318,13 +244,11 @@ func (a Agent) Label() string {
 
 // Limitations is the operator-facing caveat for this CLI, shown next to the
 // model picker. Empty means the harness has nothing the picker must warn
-// about. Keep this in lockstep with mcpCapsForRun and the driver flags:
-// cursor-agent has no --mcp-config, and grok investigate cannot allow one
-// named MCP server (--deny MCPTool) unless the project sets agentMCPAlways.
+// about. Keep this in lockstep with mcpCapsForRun: grok investigate cannot
+// allow one named MCP server (--deny MCPTool) unless the project sets
+// agentMCPAlways.
 func (a Agent) Limitations() string {
 	switch a.Resolve() {
-	case AgentCursor:
-		return "Cannot use grokwork MCP (tickets, Linear, ClickUp, storage). Investigate is read-only ask mode — no tool allowlist and no shell."
 	case AgentGrok:
 		return "Investigate cannot use grokwork MCP (the CLI cannot allow one named server). Ship and Fix still attach MCP."
 	default:
@@ -354,10 +278,6 @@ func (a Agent) DefaultInvestigateTools() string {
 	switch a.Resolve() {
 	case AgentClaude:
 		return "Read,Grep,Glob,Write"
-	case AgentCursor:
-		// cursor-agent has no --tools flag; the driver maps a non-nil Tools
-		// pointer to --mode ask. Ask mode cannot write, so Write is omitted.
-		return "Read,Grep,Glob"
 	default:
 		return "read_file,grep,write_file"
 	}
@@ -368,10 +288,6 @@ func (a Agent) ShellInvestigateTool() string {
 	switch a.Resolve() {
 	case AgentClaude:
 		return "Bash"
-	case AgentCursor:
-		// Ask mode is read-only, so investigate-with-shell still cannot open a
-		// write path. Empty keeps InvestigateTools(true) file-only.
-		return ""
 	default:
 		return "run_terminal_command"
 	}
@@ -398,7 +314,7 @@ func (a Agent) InvestigateTools(shell bool) string {
 // would re-open host shell on a customer-draft turn.
 func (a Agent) ExplainTools() string {
 	switch a.Resolve() {
-	case AgentClaude, AgentCursor:
+	case AgentClaude:
 		return "Read,Grep,Glob"
 	default:
 		return "read_file,list_dir,grep"
@@ -410,8 +326,6 @@ func (a Agent) DefaultBin() string {
 	switch a.Resolve() {
 	case AgentClaude:
 		return "claude"
-	case AgentCursor:
-		return "cursor-agent"
 	default:
 		return "grok"
 	}
@@ -439,8 +353,6 @@ func (a Agent) driver() driver {
 	switch a.Resolve() {
 	case AgentClaude:
 		return claudeDriver{}
-	case AgentCursor:
-		return cursorDriver{}
 	default:
 		return grokDriver{}
 	}

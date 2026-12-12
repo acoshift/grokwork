@@ -19,18 +19,16 @@ import (
 const (
 	defaultXAIRatesURL       = "https://docs.x.ai/developers/models.md"
 	defaultAnthropicRatesURL = "https://platform.claude.com/docs/en/about-claude/pricing.md"
-	defaultCursorRatesURL    = "https://cursor.com/docs/models-and-pricing.md"
 	officialRatesUserAgent   = "grokwork"
 	maxOfficialRatesBody     = 2 << 20
 	officialRatesHTTPTimeout = 15 * time.Second
 )
 
-// OfficialRateURLs overrides the three vendor markdown docs. Empty fields use
-// the public defaults. Tests point each field at an httptest.Server.
+// OfficialRateURLs overrides the vendor markdown docs. Empty fields use the
+// public defaults. Tests point each field at an httptest.Server.
 type OfficialRateURLs struct {
 	XAI       string
 	Anthropic string
-	Cursor    string
 }
 
 // OfficialRateCatalog is list prices from each agent's official docs, already
@@ -55,9 +53,9 @@ type officialSource struct {
 	parse func(body []byte) map[string]ModelRate
 }
 
-// FetchOfficialRates GETs xAI, Anthropic, and Cursor markdown pricing pages in
+// FetchOfficialRates GETs the xAI and Anthropic markdown pricing pages in
 // parallel and maps them onto grokwork model names. One failed source does not
-// fail the others; the catalog errors only when every source fails.
+// fail the other; the catalog errors only when every source fails.
 func FetchOfficialRates(ctx context.Context, client *http.Client, urls OfficialRateURLs) (OfficialRateCatalog, error) {
 	if client == nil {
 		client = &http.Client{Timeout: officialRatesHTTPTimeout}
@@ -65,7 +63,6 @@ func FetchOfficialRates(ctx context.Context, client *http.Client, urls OfficialR
 	sources := []officialSource{
 		{name: "xAI", url: cmp.Or(strings.TrimSpace(urls.XAI), defaultXAIRatesURL), parse: parseXAIRates},
 		{name: "Anthropic", url: cmp.Or(strings.TrimSpace(urls.Anthropic), defaultAnthropicRatesURL), parse: parseAnthropicRates},
-		{name: "Cursor", url: cmp.Or(strings.TrimSpace(urls.Cursor), defaultCursorRatesURL), parse: parseCursorRates},
 	}
 	var (
 		mu  sync.Mutex
@@ -213,29 +210,6 @@ func parseAnthropicRates(body []byte) map[string]ModelRate {
 	return out
 }
 
-func parseCursorRates(body []byte) map[string]ModelRate {
-	out := map[string]ModelRate{}
-	for _, row := range pricedRows(string(body)) {
-		name := cursorModelKey(row["model"])
-		if name == "" {
-			continue
-		}
-		r, ok := rateFromCells(row)
-		if !ok {
-			continue
-		}
-		aliases := cursorAliases(name)
-		if len(aliases) == 0 {
-			out[name] = r
-			continue
-		}
-		for _, alias := range aliases {
-			out[alias] = r
-		}
-	}
-	return out
-}
-
 func rateFromCells(row map[string]string) (ModelRate, bool) {
 	r := ModelRate{
 		InputPerMTok:      parseUSDRate(row["input"]),
@@ -320,61 +294,6 @@ func anthropicModelKey(cell string) string {
 		return ""
 	}
 	return key
-}
-
-func cursorModelKey(cell string) string {
-	cell = strings.TrimSpace(stripMDLink(cell))
-	if cell == "" {
-		return ""
-	}
-	fast := strings.Contains(strings.ToLower(cell), "(fast)")
-	// Drop other parentheticals after capturing Fast.
-	for {
-		start := strings.Index(cell, "(")
-		end := strings.Index(cell, ")")
-		if start < 0 || end < 0 || end < start {
-			break
-		}
-		cell = strings.TrimSpace(cell[:start] + cell[end+1:])
-	}
-	fields := strings.Fields(strings.ToLower(cell))
-	if len(fields) == 0 {
-		return ""
-	}
-	key := strings.Join(fields, "-")
-	if fast {
-		key += "-fast"
-	}
-	return key
-}
-
-// cursorAliases maps a Cursor docs slug onto the grokwork picker names that
-// bill at that price (effort suffixes, cursor- prefix).
-func cursorAliases(key string) []string {
-	switch {
-	case key == "grok-4.7" || key == "grok-4.6" || key == "grok-4.5":
-		return []string{"cursor-" + key + "-high", "cursor-" + key + "-xhigh"}
-	case key == "claude-opus-5.5" || key == "claude-sonnet-5.5":
-		// Docs write "Claude Opus 5.5" / "Claude Sonnet 5.5". The catalog id
-		// is claude-*-5-5-<effort> with no thinking infix, which is also the
-		// Claude Code effort alias. The picker prefixes cursor-.
-		id := "cursor-" + strings.ReplaceAll(key, ".", "-")
-		return []string{id + "-high", id + "-xhigh"}
-	case strings.HasPrefix(key, "claude-"):
-		// Docs write "Claude Fable 5.1"; picker ids hyphenate the minor
-		// (claude-fable-5-1-thinking-high), matching the Claude CLI id.
-		id := strings.ReplaceAll(key, ".", "-")
-		return []string{id + "-thinking-high", id + "-thinking-xhigh"}
-	case key == "gpt-5.6-sol":
-		return []string{"gpt-5.6-sol-medium"}
-	case key == "gemini-3.7-flash" || key == "gemini-3.8-flash":
-		return []string{key + "-high"}
-	case key == "glm-5.2":
-		return []string{"glm-5.2-high", "glm-5.2-max"}
-	case key == "kimi-k3":
-		return []string{"kimi-k3-max"}
-	}
-	return nil
 }
 
 func stripMDLink(s string) string {

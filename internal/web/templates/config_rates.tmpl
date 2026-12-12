@@ -17,7 +17,7 @@
 </p>
 <p class="sub">
   <strong>Fill from official docs</strong> pulls list prices from each agent’s
-  own docs (xAI, Anthropic, Cursor) and writes them onto matched rows, including
+  own docs (xAI, Anthropic) and writes them onto matched rows, including
   cells that already have a figure. Custom names the docs do not list are left
   alone. This is a convenience, not a bill — a negotiated rate you want to keep
   can be typed back after the fill.
@@ -66,7 +66,7 @@
       <button type="submit">Save</button>
     </div>
   </form>
-  <form method="post" action="{{route "config.rates.official"}}" data-confirm="Replace matched rows with list prices from the official xAI, Anthropic, and Cursor docs? Custom unmatched models are left alone." data-confirm-title="Fill from official docs" data-confirm-ok="Replace rates">
+  <form method="post" action="{{route "config.rates.official"}}" data-confirm="Replace matched rows with list prices from the official xAI and Anthropic docs? Custom unmatched models are left alone." data-confirm-title="Fill from official docs" data-confirm-ok="Replace rates">
     {{template "csrf" $}}
     <div class="form-actions">
       <button type="submit" class="btn-secondary">Fill from official docs</button>

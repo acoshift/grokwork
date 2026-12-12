@@ -63,8 +63,8 @@ func (c *Config) SetAgentModelsDisabled(agent string, disabled bool) error {
 	return c.setNamesDisabled(names, disabled)
 }
 
-// SetFamilyModelsDisabled expands to every curated name of that agent+family
-// (e.g. Cursor GPT). Individual re-enable of one name after a bulk disable
+// SetFamilyModelsDisabled expands to every curated name of that agent+family.
+// Individual re-enable of one name after a bulk disable
 // works because the store is the expanded list, not a parallel family flag.
 func (c *Config) SetFamilyModelsDisabled(agent, family string, disabled bool) error {
 	a, err := parseExplicitAgent(agent)
@@ -183,9 +183,8 @@ type ModelAvailChoice struct {
 	Family  string
 }
 
-// ModelAvailFamily is one vendor family within an agent. Cursor has several
-// (GPT, Composer, …); Grok and Claude each have one, and the page hides the
-// extra heading when ShowFamilies is false on the parent group.
+// ModelAvailFamily is one vendor family within an agent. Grok and Claude each
+// have one, and the page hides the extra heading when ShowFamilies is false.
 type ModelAvailFamily struct {
 	Key     string
 	Label   string
@@ -217,7 +216,6 @@ func modelAvailabilityFrom(deny []string) []ModelAvailGroup {
 	groups := []ModelAvailGroup{
 		{Agent: grokrun.AgentGrok.String(), Label: grokrun.AgentGrok.Label()},
 		{Agent: grokrun.AgentClaude.String(), Label: grokrun.AgentClaude.Label()},
-		{Agent: grokrun.AgentCursor.String(), Label: grokrun.AgentCursor.Label()},
 	}
 	familyIndex := map[string]map[string]int{} // agent → family → index in Families
 	for i := range groups {

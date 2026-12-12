@@ -25,16 +25,13 @@ func TestDisabledModelsConfigPageAndSave(t *testing.T) {
 	for _, want := range []string{
 		`id="page-config-models"`,
 		`data-agent="claude"`,
-		`data-agent="cursor"`,
-		`data-family="gpt"`,
+		`data-agent="grok"`,
 		`name="model" value="claude-opus-5-high"`,
-		`name="model" value="gpt-5.6-sol-medium"`,
+		`name="model" value="grok-4.6-high"`,
 		`name="action" value="disable-agent"`,
 		`name="agent" value="claude"`,
-		`name="action" value="disable-family"`,
-		`name="family" value="gpt"`,
 		"Disable all Claude",
-		"Disable all GPT",
+		"Disable all Grok",
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("models page missing %q", want)
@@ -66,17 +63,17 @@ func TestDisabledModelsConfigPageAndSave(t *testing.T) {
 
 	bulk := post(url.Values{
 		"action": {"disable-family"},
-		"agent":  {"cursor"},
-		"family": {"gpt"},
+		"agent":  {"grok"},
+		"family": {"grok"},
 	})
 	if bulk.Code != http.StatusSeeOther && bulk.Code != http.StatusFound {
 		t.Fatalf("disable family status=%d body=%s", bulk.Code, bulk.Body.String())
 	}
-	if cfg.ModelAllowed("gpt-5.6-sol-medium") {
-		t.Fatal("Cursor GPT family disable did not persist")
+	if cfg.ModelAllowed("grok-4.6-high") {
+		t.Fatal("Grok family disable did not persist")
 	}
-	if !cfg.ModelAllowed("composer-2.5") {
-		t.Fatal("Cursor non-GPT was disabled with the GPT family")
+	if !cfg.ModelAllowed("claude-haiku-4-5-high") {
+		t.Fatal("Claude was disabled with the Grok family")
 	}
 
 	// Reload the page: disabled names stay listed (admin can re-enable) and the
@@ -113,7 +110,7 @@ func TestAttachModelPickerSkipsDisabledDefaultLabel(t *testing.T) {
 	srv, cfg, _ := testServer(t)
 	if err := cfg.SetAgentSettings(config.AgentSettings{
 		Agent: "grok", Model: "claude-opus-5-high",
-		GrokBin: "grok", ClaudeBin: "claude", CursorBin: "cursor-agent",
+		GrokBin: "grok", ClaudeBin: "claude",
 	}); err != nil {
 		t.Fatal(err)
 	}

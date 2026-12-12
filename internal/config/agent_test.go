@@ -39,12 +39,9 @@ func TestAgentDefaultsToGrok(t *testing.T) {
 	if got := cfg.DefaultAgent(); got != grokrun.AgentGrok {
 		t.Fatalf("default agent=%q", got)
 	}
-	// An unset claudeBin/cursorBin still resolves so those agents work without extra config.
+	// An unset claudeBin still resolves so claude works without extra config.
 	if got := cfg.ClaudeBin; got != "claude" {
 		t.Fatalf("claudeBin=%q", got)
-	}
-	if got := cfg.CursorBin; got != "cursor-agent" {
-		t.Fatalf("cursorBin=%q", got)
 	}
 }
 
@@ -57,8 +54,39 @@ func TestAgentUnknownNameRejected(t *testing.T) {
 	if _, err := loadAgentConfig(t, `, "agent": "claude"`); err != nil {
 		t.Fatalf("claude should be accepted: %v", err)
 	}
-	if _, err := loadAgentConfig(t, `, "agent": "cursor"`); err != nil {
-		t.Fatalf("cursor should be accepted: %v", err)
+}
+
+// A stored cursor-agent choice boots as grok. The CLI merged into grok, so an
+// old config must not fail load or keep selecting a binary that is gone.
+func TestRetiredCursorAgentLoadsAsGrok(t *testing.T) {
+	cfg, err := loadAgentConfig(t, `, "agent": "cursor", "model": "cursor-grok-4.7-high", "reviewModel": "composer-2.5", "cursorBin": "/opt/cursor-agent"`)
+	if err != nil {
+		t.Fatalf("retired cursor config must load: %v", err)
+	}
+	if cfg.Agent != "grok" {
+		t.Fatalf("agent=%q", cfg.Agent)
+	}
+	if cfg.Model != "grok-4.7-high" {
+		t.Fatalf("model=%q", cfg.Model)
+	}
+	if cfg.ReviewModel != "" {
+		t.Fatalf("reviewModel=%q, cursor-only id must be cleared", cfg.ReviewModel)
+	}
+	got := cfg.DefaultAgent()
+	if got != grokrun.AgentGrok {
+		t.Fatalf("default agent=%q", got)
+	}
+	cli := cfg.ResolveAgentCLI("")
+	if cli.Agent != grokrun.AgentGrok || cli.Bin != "grok" || cli.Model != "grok-4.7-high" {
+		t.Fatalf("cli=%+v", cli)
+	}
+	pinned := cfg.PinnedAgentCLI("cursor", "composer-2.5")
+	if pinned.Agent != grokrun.AgentGrok || pinned.Bin != "grok" || pinned.Model != "" {
+		t.Fatalf("pinned cursor session cli=%+v", pinned)
+	}
+	aliased := cfg.PinnedAgentCLI("cursor-agent", "cursor-grok-4.6-xhigh")
+	if aliased.Agent != grokrun.AgentGrok || aliased.Model != "grok-4.6-xhigh" {
+		t.Fatalf("pinned cursor-grok alias cli=%+v", aliased)
 	}
 }
 
@@ -82,20 +110,20 @@ func TestModelNamePicksTheAgent(t *testing.T) {
 	}
 }
 
-// Cursor-hosted Claude ids must not route to the claude CLI.
-func TestCursorModelNamePicksCursorAgent(t *testing.T) {
+// A retired cursor Claude id must not be handed to Claude Code. Load clears it
+// so the fallback agent runs with the CLI's own default model.
+func TestRetiredCursorClaudeIDIsCleared(t *testing.T) {
 	cfg, err := loadAgentConfig(t, `,
 		"agent": "grok",
-		"model": "claude-opus-5-thinking-high",
-		"cursorBin": "/opt/cursor-agent"`)
+		"model": "claude-opus-5-thinking-high"`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := cfg.DefaultAgent(); got != grokrun.AgentCursor {
-		t.Fatalf("default agent=%q, want cursor from the model name", got)
+	if cfg.Model != "" {
+		t.Fatalf("model=%q, thinking id must be cleared", cfg.Model)
 	}
 	got := cfg.ResolveAgentCLI("")
-	if got.Agent != grokrun.AgentCursor || got.Bin != "/opt/cursor-agent" || got.Model != "claude-opus-5-thinking-high" {
+	if got.Agent != grokrun.AgentGrok || got.Bin != "grok" || got.Model != "" {
 		t.Fatalf("cli=%+v", got)
 	}
 }
@@ -106,16 +134,14 @@ func TestResolveAgentCLIKeepsBinariesAndArgsSeparate(t *testing.T) {
 		"grokBin": "/usr/local/bin/grok",
 		"extraArgs": ["--no-plan"],
 		"claudeBin": "/opt/claude",
-		"cursorBin": "/opt/cursor-agent",
 		"claudeExtraArgs": ["--effort", "high"]`)
 	if err != nil {
 		t.Fatal(err)
 	}
 	g := cfg.ResolveAgentCLI("grok")
 	c := cfg.ResolveAgentCLI("claude")
-	cur := cfg.ResolveAgentCLI("cursor")
-	if g.Bin != "/usr/local/bin/grok" || c.Bin != "/opt/claude" || cur.Bin != "/opt/cursor-agent" {
-		t.Fatalf("bins g=%q c=%q cursor=%q", g.Bin, c.Bin, cur.Bin)
+	if g.Bin != "/usr/local/bin/grok" || c.Bin != "/opt/claude" {
+		t.Fatalf("bins g=%q c=%q", g.Bin, c.Bin)
 	}
 	if len(g.ExtraArgs) != 1 || g.ExtraArgs[0] != "--no-plan" {
 		t.Fatalf("grok extraArgs=%v", g.ExtraArgs)
@@ -224,7 +250,6 @@ func TestSnapshotCarriesAgentSettings(t *testing.T) {
 
 func TestModelGroupsCarryLimits(t *testing.T) {
 	want := map[string]struct{ agent, limits string }{
-		"composer-2.5":  {agent: "cursor", limits: grokrun.AgentCursor.Limitations()},
 		"grok-4.6-high":      {agent: "grok", limits: grokrun.AgentGrok.Limitations()},
 		"claude-opus-5-high": {agent: "claude", limits: ""},
 	}
@@ -429,12 +454,8 @@ func TestRequestedAgentCLIRejectsUncuratedName(t *testing.T) {
 	if err != nil || got.Model != "grok-4" {
 		t.Fatalf("empty request must use config: cli=%+v err=%v", got, err)
 	}
-	cur, err := cfg.RequestedAgentCLI("composer-2.5")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if cur.Agent != grokrun.AgentCursor || cur.Model != "composer-2.5" {
-		t.Fatalf("cursor request cli=%+v", cur)
+	if _, err := cfg.RequestedAgentCLI("composer-2.5"); err == nil {
+		t.Fatal("retired cursor model must be refused")
 	}
 }
 

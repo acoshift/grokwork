@@ -32,10 +32,12 @@ func TestGrokCLIModel(t *testing.T) {
 		{"grok-4.5-medium", "grok-4.5", "medium"},
 		{"grok-4.5-low", "grok-4.5", "low"},
 		{" GROK-4.5-LOW ", "grok-4.5", "low"},
-		// Cursor's xhigh id is a real catalog name and must not be rewritten
-		// if it ever reaches this helper.
-		{"cursor-grok-4.7-xhigh", "cursor-grok-4.7-xhigh", ""},
-		{"cursor-grok-4.6-xhigh", "cursor-grok-4.6-xhigh", ""},
+		// Retired cursor-agent aliases for the same grok catalog id.
+		{"cursor-grok-4.7-xhigh", "grok-4.7", "xhigh"},
+		{"cursor-grok-4.6-xhigh", "grok-4.6", "xhigh"},
+		// A cursor-only id is not a grok model; omit -m.
+		{"composer-2.5", "", ""},
+		{"cursor-claude-opus-5-5-high", "", ""},
 		{"", "", ""},
 	}
 	for _, c := range cases {
@@ -82,7 +84,9 @@ func TestRateModelStripsGrokAndClaudeEffort(t *testing.T) {
 		{"claude-sonnet-5-5-xhigh", "claude-sonnet-5-5"},
 		{"claude-haiku-5-5-high", "claude-haiku-5-5"},
 		{"claude-opus-5", "claude-opus-5"},
-		// Cursor catalog ids keep their effort token.
+		// An unlisted Claude effort still prices on the Claude base.
+		{"claude-opus-5-5-medium", "claude-opus-5-5"},
+		// Retired cursor-agent ids keep the name a past turn recorded.
 		{"cursor-grok-4.7-xhigh", "cursor-grok-4.7-xhigh"},
 		{"cursor-grok-4.6-xhigh", "cursor-grok-4.6-xhigh"},
 		{"cursor-claude-opus-5-5-high", "cursor-claude-opus-5-5-high"},

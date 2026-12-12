@@ -43,7 +43,7 @@ func TestDisabledModelsRoundTripThroughLoadAndSave(t *testing.T) {
 	if cfg.ModelAllowed("claude-opus-5-high") || cfg.ModelAllowed("grok-4.5-high") {
 		t.Fatal("names still allowed after disable")
 	}
-	if !cfg.ModelAllowed("composer-2.5") {
+	if !cfg.ModelAllowed("grok-4.6-high") {
 		t.Fatal("unrelated name was disabled")
 	}
 
@@ -54,7 +54,7 @@ func TestDisabledModelsRoundTripThroughLoadAndSave(t *testing.T) {
 	if reloaded.ModelAllowed("claude-opus-5-high") || reloaded.ModelAllowed("grok-4.5-high") {
 		t.Fatal("disable did not survive reload")
 	}
-	if !reloaded.ModelAllowed("composer-2.5") {
+	if !reloaded.ModelAllowed("grok-4.6-high") {
 		t.Fatal("unrelated name disabled after reload")
 	}
 }
@@ -138,46 +138,37 @@ func TestDisableAllClaudeAgentModels(t *testing.T) {
 	}
 }
 
-func TestDisableCursorGPTFamily(t *testing.T) {
+func TestDisableGrokFamilyLeavesClaude(t *testing.T) {
 	cfg, err := loadAgentConfig(t, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := cfg.SetFamilyModelsDisabled("cursor", "gpt", true); err != nil {
+	if err := cfg.SetFamilyModelsDisabled("grok", "grok", true); err != nil {
 		t.Fatal(err)
 	}
-	var gpt, other int
+	var grok, claude int
 	for _, opt := range grokrun.ModelOptions() {
-		if opt.Agent != grokrun.AgentCursor {
-			if !cfg.ModelAllowed(opt.Value) {
-				t.Errorf("non-cursor %q disabled", opt.Value)
-			}
-			continue
-		}
-		fam := grokrun.ModelFamily(opt.Value)
 		allowed := cfg.ModelAllowed(opt.Value)
-		if fam == "gpt" {
-			gpt++
+		switch opt.Agent {
+		case grokrun.AgentGrok:
+			grok++
 			if allowed {
-				t.Errorf("cursor gpt %q still allowed", opt.Value)
+				t.Errorf("grok %q still allowed", opt.Value)
 			}
-		} else if !allowed {
-			t.Errorf("cursor %s %q was disabled with GPT", fam, opt.Value)
-		} else {
-			other++
+		case grokrun.AgentClaude:
+			claude++
+			if !allowed {
+				t.Errorf("claude %q was disabled with grok", opt.Value)
+			}
+		default:
+			t.Errorf("unexpected agent %q on %q", opt.Agent, opt.Value)
 		}
 	}
-	if gpt == 0 {
-		t.Fatal("catalog has no Cursor GPT names to disable")
+	if grok == 0 || claude == 0 {
+		t.Fatalf("catalog grok=%d claude=%d", grok, claude)
 	}
-	if other == 0 {
-		t.Fatal("catalog has no Cursor non-GPT names to keep enabled")
-	}
-	if cfg.ModelAllowed("gpt-5.6-sol-medium") {
-		t.Fatal("gpt-5.6-sol-medium must be disabled")
-	}
-	if !cfg.ModelAllowed("composer-2.5") || !cfg.ModelAllowed("cursor-grok-4.6-high") {
-		t.Fatal("Cursor non-GPT names must stay enabled")
+	if err := cfg.SetFamilyModelsDisabled("cursor", "gpt", true); err == nil {
+		t.Fatal("retired cursor agent must be refused")
 	}
 }
 
@@ -198,7 +189,7 @@ func TestPickerModelGroupsOmitsDisabledNames(t *testing.T) {
 	if seen["claude-opus-5-high"] {
 		t.Fatal("picker still lists a disabled name")
 	}
-	if !seen["claude-haiku-4-5-high"] || !seen["grok-4.6-high"] || !seen["composer-2.5"] {
+	if !seen["claude-haiku-4-5-high"] || !seen["grok-4.6-high"] {
 		t.Fatalf("picker dropped an enabled name: %v", seen)
 	}
 	// Admin default dropdowns keep the full catalog so a stored default stays visible.
@@ -269,56 +260,31 @@ func TestPinnedAgentCLIIgnoresDisable(t *testing.T) {
 	}
 }
 
-func TestModelAvailabilityGroupsClaudeAndCursorGPT(t *testing.T) {
+func TestModelAvailabilityIsFlatPerAgent(t *testing.T) {
 	cfg, err := loadAgentConfig(t, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := cfg.SetFamilyModelsDisabled("cursor", "gpt", true); err != nil {
-		t.Fatal(err)
-	}
-	var sawClaude, sawCursorGPT, cursorGPTDisabled, composerEnabled bool
+	var sawGrok, sawClaude bool
 	for _, g := range cfg.ModelAvailability() {
+		if g.Agent == "cursor" {
+			t.Fatal("cursor must not be an availability group")
+		}
+		if g.ShowFamilies {
+			t.Fatalf("%s is one family; the page must not extra-group it", g.Agent)
+		}
+		if len(g.Families) == 0 || len(g.Families[0].Choices) == 0 {
+			t.Fatalf("%s block is empty", g.Agent)
+		}
 		switch g.Agent {
+		case "grok":
+			sawGrok = true
 		case "claude":
 			sawClaude = true
-			if g.ShowFamilies {
-				t.Fatal("Claude is one family; the page must not extra-group it")
-			}
-			if len(g.Families) == 0 || len(g.Families[0].Choices) == 0 {
-				t.Fatal("Claude block is empty")
-			}
-		case "cursor":
-			if !g.ShowFamilies {
-				t.Fatal("Cursor has several families; the page must group them")
-			}
-			for _, f := range g.Families {
-				if f.Key == "gpt" {
-					sawCursorGPT = true
-					for _, c := range f.Choices {
-						if c.Enabled {
-							t.Errorf("cursor gpt %q still enabled in availability", c.Value)
-						}
-						if c.Value == "gpt-5.6-sol-medium" {
-							cursorGPTDisabled = !c.Enabled
-						}
-					}
-				}
-				if f.Key == "composer" {
-					for _, c := range f.Choices {
-						if c.Value == "composer-2.5" && c.Enabled {
-							composerEnabled = true
-						}
-					}
-				}
-			}
 		}
 	}
-	if !sawClaude || !sawCursorGPT {
-		t.Fatalf("availability missing claude=%v cursor-gpt=%v", sawClaude, sawCursorGPT)
-	}
-	if !cursorGPTDisabled || !composerEnabled {
-		t.Fatalf("gpt disabled=%v composer enabled=%v", cursorGPTDisabled, composerEnabled)
+	if !sawGrok || !sawClaude {
+		t.Fatalf("availability grok=%v claude=%v", sawGrok, sawClaude)
 	}
 }
 
@@ -362,7 +328,7 @@ func TestDisableRejectsUnknownNameAndEmptyAgent(t *testing.T) {
 	if err := cfg.SetAgentModelsDisabled("", true); err == nil {
 		t.Fatal("empty agent must be refused (ParseAgent treats empty as grok)")
 	}
-	if err := cfg.SetFamilyModelsDisabled("cursor", "", true); err == nil {
+	if err := cfg.SetFamilyModelsDisabled("grok", "", true); err == nil {
 		t.Fatal("empty family must be refused")
 	}
 }
@@ -456,11 +422,11 @@ func TestRequestedAgentCLIDisabledErrorMatchesUncurated(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := cfg.SetModelDisabled("composer-2.5", true); err != nil {
+	if err := cfg.SetModelDisabled("grok-4.6-high", true); err != nil {
 		t.Fatal(err)
 	}
 	_, uncurated := cfg.RequestedAgentCLI("gpt-9")
-	_, disabled := cfg.RequestedAgentCLI("composer-2.5")
+	_, disabled := cfg.RequestedAgentCLI("grok-4.6-high")
 	if uncurated == nil || disabled == nil {
 		t.Fatal("both must error")
 	}

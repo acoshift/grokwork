@@ -73,14 +73,13 @@ type Config struct {
 	Projects            ProjectsMap       `json:"projects"`
 	Channels            map[string]string `json:"channels"` // channel ID → project name
 	GrokBin             string            `json:"grokBin"`
-	// Agent is the default coding CLI for new sessions: "grok" (default),
-	// "claude", or "cursor". Sessions stamp the agent they were created with
-	// and keep it, since a session id cannot be resumed by the other CLI.
+	// Agent is the default coding CLI for new sessions: "grok" (default) or
+	// "claude". Sessions stamp the agent they were created with and keep it,
+	// since a session id cannot be resumed by the other CLI. A stored "cursor"
+	// is retired (that CLI merged into grok) and rewritten to grok on load.
 	Agent string `json:"agent,omitempty"`
 	// ClaudeBin is the claude CLI binary. Empty → "claude" on PATH.
 	ClaudeBin string `json:"claudeBin,omitempty"`
-	// CursorBin is the cursor-agent CLI binary. Empty → "cursor-agent" on PATH.
-	CursorBin string `json:"cursorBin,omitempty"`
 	// SummarizeModel overrides Model for thread-title summarization only. That
 	// call is one turn with tools off and returns a few words, so it is worth
 	// pointing at a cheap model. Like Model it takes a name from either vendor
@@ -353,10 +352,9 @@ type Snapshot struct {
 	HTTPListen   string
 	GrokBin      string
 	Model        string
-	// Agent is the default coding CLI for new sessions ("grok", "claude", or "cursor").
+	// Agent is the default coding CLI for new sessions ("grok" or "claude").
 	Agent     string
 	ClaudeBin string
-	CursorBin string
 	// SummarizeModel / ReviewModel / AskModel are the raw configured values
 	// (empty = "use the next fallback"), not the effective ones, so the config
 	// form shows a placeholder rather than a fabricated value.
@@ -892,9 +890,7 @@ func Load() (*Config, error) {
 	if c.ClaudeBin == "" {
 		c.ClaudeBin = grokrun.AgentClaude.DefaultBin()
 	}
-	if c.CursorBin == "" {
-		c.CursorBin = grokrun.AgentCursor.DefaultBin()
-	}
+	retireCursorSettings(&c)
 	// Reject an unknown agent rather than silently running the default: a typo
 	// would otherwise route every session to the wrong CLI.
 	if _, ok := grokrun.ParseAgent(c.Agent); !ok {
@@ -926,6 +922,34 @@ func Load() (*Config, error) {
 	return &c, nil
 }
 
+// retireCursorSettings rewrites a stored cursor-agent choice onto grok.
+// cursor-agent merged into the grok CLI, so a config that still names it must
+// boot and run rather than fail load or exec a binary that is gone. The rewrite
+// is in memory; the next explicit save persists it and drops cursorBin.
+func retireCursorSettings(c *Config) {
+	if grokrun.RetiredCursorAgent(c.Agent) {
+		fmt.Fprintf(os.Stderr, "[warn] agent %q is retired (cursor-agent merged into the grok CLI); using grok\n", c.Agent)
+		c.Agent = string(grokrun.AgentGrok)
+	}
+	migrate := func(label string, field *string) {
+		next, changed := grokrun.MigrateRetiredCursorModel(*field)
+		if !changed {
+			return
+		}
+		was := strings.TrimSpace(*field)
+		if next == "" {
+			fmt.Fprintf(os.Stderr, "[warn] %s %q belonged to cursor-agent and is not a grok or Claude model; clearing it\n", label, was)
+		} else {
+			fmt.Fprintf(os.Stderr, "[warn] %s %q was a cursor-agent alias; using %s\n", label, was, next)
+		}
+		*field = next
+	}
+	migrate("model", &c.Model)
+	migrate("summarizeModel", &c.SummarizeModel)
+	migrate("reviewModel", &c.ReviewModel)
+	migrate("askModel", &c.AskModel)
+}
+
 // Save writes the mutable config fields back to ConfigPath.
 func (c *Config) Save() error {
 	c.mu.RLock()
@@ -948,7 +972,6 @@ func (c *Config) saveLocked() error {
 		GrokBin                   string               `json:"grokBin"`
 		Agent                     string               `json:"agent,omitempty"`
 		ClaudeBin                 string               `json:"claudeBin,omitempty"`
-		CursorBin                 string               `json:"cursorBin,omitempty"`
 		SummarizeModel            string               `json:"summarizeModel,omitempty"`
 		ReviewModel               string               `json:"reviewModel,omitempty"`
 		AskModel                  string               `json:"askModel,omitempty"`
@@ -1000,7 +1023,6 @@ func (c *Config) saveLocked() error {
 		GrokBin:                   c.GrokBin,
 		Agent:                     c.Agent,
 		ClaudeBin:                 c.ClaudeBin,
-		CursorBin:                 c.CursorBin,
 		SummarizeModel:            c.SummarizeModel,
 		ReviewModel:               c.ReviewModel,
 		AskModel:                  c.AskModel,
@@ -1702,10 +1724,6 @@ func (c *Config) Snapshot() Snapshot {
 	if claudeBin == "" {
 		claudeBin = grokrun.AgentClaude.DefaultBin()
 	}
-	cursorBin := strings.TrimSpace(c.CursorBin)
-	if cursorBin == "" {
-		cursorBin = grokrun.AgentCursor.DefaultBin()
-	}
 	rateItems := modelRateItemsFrom(c.ModelRates)
 	ratesSet := 0
 	for _, it := range rateItems {
@@ -1723,7 +1741,6 @@ func (c *Config) Snapshot() Snapshot {
 		Model:                     c.Model,
 		Agent:                     agent.String(),
 		ClaudeBin:                 claudeBin,
-		CursorBin:                 cursorBin,
 		SummarizeModel:            strings.TrimSpace(c.SummarizeModel),
 		ReviewModel:               strings.TrimSpace(c.ReviewModel),
 		AskModel:                  strings.TrimSpace(c.AskModel),

@@ -320,7 +320,7 @@ func TestBuildRunPolicyIgnoresForeignToolOverride(t *testing.T) {
 
 // Explain mode is file-read for every agent (grep/read/list; no write, no shell).
 func TestBuildRunPolicyExplainFileReadNoShell(t *testing.T) {
-	for _, agent := range []grokrun.Agent{grokrun.AgentGrok, grokrun.AgentClaude, grokrun.AgentCursor} {
+	for _, agent := range []grokrun.Agent{grokrun.AgentGrok, grokrun.AgentClaude} {
 		pol := BuildRunPolicy(PolicyInput{
 			RequestedMode:    ModeExplain,
 			Agent:            agent,

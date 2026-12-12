@@ -95,8 +95,8 @@ type Server struct {
 	deployScanLimit int
 	linearNew       func(apiKey string) *linear.Client
 	clickupNew      func(apiKey string) *clickup.Client
-	// Official vendor pricing docs (nil/empty → xAI + Anthropic + Cursor
-	// markdown URLs + 15s client). Tests point these at httptest.Server.
+	// Official vendor pricing docs (nil/empty → xAI + Anthropic markdown
+	// URLs + 15s client). Tests point these at httptest.Server.
 	officialRateHTTP *http.Client
 	officialRateURLs config.OfficialRateURLs
 	deploysNew       func(opts deploys.Options) *deploys.Client
@@ -2388,7 +2388,6 @@ func (s *Server) updateAgentSettings(ctx *hime.Context) error {
 		AskModel:       strings.TrimSpace(ctx.PostFormValue("askModel")),
 		GrokBin:        strings.TrimSpace(ctx.PostFormValue("grokBin")),
 		ClaudeBin:      strings.TrimSpace(ctx.PostFormValue("claudeBin")),
-		CursorBin:      strings.TrimSpace(ctx.PostFormValue("cursorBin")),
 		IncludeAnthropicEnv: ctx.PostFormValue("claudeIncludeAnthropicEnv") == "1" ||
 			strings.EqualFold(ctx.PostFormValue("claudeIncludeAnthropicEnv"), "on"),
 	}
