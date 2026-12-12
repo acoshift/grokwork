@@ -2049,6 +2049,16 @@
       background-color: var(--surface);
       color: var(--text);
     }
+    /* The selected option otherwise paints the OS highlight — a light blue
+       with dark text — on top of background-color. A gradient is what those
+       engines honor, and -webkit-text-fill-color is what restores the theme
+       text: the color property loses to the highlight. */
+    select option:checked:not(:disabled) {
+      background-color: var(--surface-l2);
+      background-image: linear-gradient(var(--surface-l2), var(--surface-l2));
+      color: var(--text);
+      -webkit-text-fill-color: var(--text);
+    }
     select option:disabled {
       color: var(--muted);
     }

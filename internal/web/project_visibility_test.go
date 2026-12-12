@@ -154,7 +154,8 @@ func TestAcrossProjectsHidesUnauthorizedProjects(t *testing.T) {
 		t.Fatalf("ship project filter lists secret: %s", ship)
 	}
 
-	sessions := get("/sessions")
+	// owner= is explicit Anyone. The default is mine, and these rows are unowned.
+	sessions := get("/sessions?owner=")
 	if !strings.Contains(sessions, "th-public") {
 		t.Fatalf("sessions missing public thread: %s", sessions)
 	}

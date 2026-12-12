@@ -1083,6 +1083,8 @@ func TestSessionsFilter(t *testing.T) {
 	// (terminal fixtures carry a recent turn stamp above).
 	body := get("/sessions")
 	has(body, "/sessions", `id="sessions-filters"`)
+	// Auth off has no viewer, so the default stays Anyone. Mine would match nothing.
+	has(body, "/sessions", `<option value="" selected>Anyone</option>`)
 	has(body, "/sessions", `name="project"`)
 	has(body, "/sessions", `name="state"`)
 	has(body, "/sessions", `name="owner"`)
@@ -1209,7 +1211,31 @@ func TestSessionsFilterMine(t *testing.T) {
 		t.Fatal("mine option not selected")
 	}
 
-	anyone := getPageBody(t, srv, sid, "/sessions?state=all")
+	// No owner param is mine for a signed-in viewer, including on the workspace list.
+	def := getPageBody(t, srv, sid, "/sessions?state=all")
+	if !strings.Contains(def, `<option value="mine" selected>Mine</option>`) {
+		t.Fatal("default view must select Mine")
+	}
+	for _, id := range []string{"th-mine", "th-co"} {
+		if !strings.Contains(def, "/sessions/"+id) {
+			t.Fatalf("default owner filter dropped %s", id)
+		}
+	}
+	for _, id := range []string{"th-theirs", "th-engineer", "th-unowned"} {
+		if strings.Contains(def, "/sessions/"+id) {
+			t.Fatalf("default owner filter included %s", id)
+		}
+	}
+	scopedDefault := getPageBody(t, srv, sid, "/projects/proj/sessions?state=all")
+	if !strings.Contains(scopedDefault, "/sessions/th-mine") || strings.Contains(scopedDefault, "/sessions/th-theirs") {
+		t.Fatal("workspace default owner filter did not stay mine")
+	}
+
+	// Anyone is the explicit empty value the option posts.
+	anyone := getPageBody(t, srv, sid, "/sessions?state=all&owner=")
+	if !strings.Contains(anyone, `<option value="" selected>Anyone</option>`) {
+		t.Fatal("explicit anyone did not select Anyone")
+	}
 	for _, id := range []string{"th-mine", "th-co", "th-theirs", "th-engineer", "th-unowned"} {
 		if !strings.Contains(anyone, "/sessions/"+id) {
 			t.Fatalf("anyone dropped %s", id)

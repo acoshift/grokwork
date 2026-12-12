@@ -494,8 +494,7 @@ func (s *Server) sessionsScoped(ctx *hime.Context) error {
 	if err := s.ensureProjectAccess(ctx, project); err != nil {
 		return forbiddenProject(ctx, err)
 	}
-	f := parseSessionFilters(ctx, false)
-	f.ViewerID = strings.TrimSpace(s.fixActor(ctx).ID)
+	f := parseSessionFilters(ctx, false, s.fixActor(ctx).ID)
 	threads := s.projectThreads(project)
 	annotateSessionRunning(threads, s.bot)
 	f.Total = len(threads)

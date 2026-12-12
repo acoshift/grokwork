@@ -28,7 +28,10 @@ type sessionFilters struct {
 	Project  string   // global hub only ("" = all projects; workspace fixes it via path)
 	Projects []string // dropdown options on the global hub
 	Total    int      // row count before filtering (for "x of y" chrome)
-	// Owner is "" (anyone) or sessionOwnerMine.
+	// Owner is "" (anyone) or sessionOwnerMine. A missing owner query defaults
+	// to mine when a viewer is signed in. The Anyone option posts an empty
+	// value, which stays anyone. With no viewer, mine would match nothing, so
+	// the default stays anyone.
 	Owner string
 	// ViewerID is who "mine" means. Set by the list handlers from the signed-in
 	// actor; an empty id makes "mine" match nothing.
@@ -43,10 +46,12 @@ func (f sessionFilters) Filtered() bool {
 // parseSessionFilters reads the sessions list query params. withProject is
 // true on the global hub, where ?project= is a data filter like /ship (the
 // shell stays global — see navScopeFromURL). No state (and unknown state
-// values, e.g. stale URLs) means the default Active view.
-func parseSessionFilters(ctx *hime.Context, withProject bool) sessionFilters {
+// values, e.g. stale URLs) means the default Active view. viewerID is the
+// signed-in actor; it is who the default owner filter means.
+func parseSessionFilters(ctx *hime.Context, withProject bool, viewerID string) sessionFilters {
 	f := sessionFilters{
-		Query: strings.TrimSpace(ctx.FormValue("q")),
+		Query:    strings.TrimSpace(ctx.FormValue("q")),
+		ViewerID: strings.TrimSpace(viewerID),
 	}
 	if withProject {
 		f.Project = strings.TrimSpace(ctx.FormValue("project"))
@@ -64,9 +69,15 @@ func parseSessionFilters(ctx *hime.Context, withProject bool) sessionFilters {
 		}
 	}
 	f.State = state
-	owner := strings.ToLower(strings.TrimSpace(ctx.FormValue("owner")))
-	if owner == sessionOwnerMine {
-		f.Owner = owner
+	// FormValue cannot tell a missing owner key from the empty value the
+	// Anyone option posts, so the raw query decides. Unknown values stay
+	// anyone, same as an explicit empty.
+	if _, set := ctx.URL.Query()["owner"]; set {
+		if strings.EqualFold(strings.TrimSpace(ctx.FormValue("owner")), sessionOwnerMine) {
+			f.Owner = sessionOwnerMine
+		}
+	} else if f.ViewerID != "" {
+		f.Owner = sessionOwnerMine
 	}
 	return f
 }
