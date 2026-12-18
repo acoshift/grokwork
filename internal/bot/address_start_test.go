@@ -411,11 +411,76 @@ func TestStartContinueImportedPRKeepsExisting(t *testing.T) {
 	if !strings.Contains(prompt, "fix the lint") {
 		t.Fatalf("%q", prompt)
 	}
-	if !strings.Contains(prompt, "Update the existing PR; do not open a new one; do not merge.") {
-		t.Fatalf("want continue-existing-PR suffix: %q", prompt)
+	if !strings.Contains(prompt, continueExistingPRNote) {
+		t.Fatalf("want continue-existing-PR note: %q", prompt)
+	}
+	if strings.Contains(prompt, "do not open a new one") {
+		t.Fatalf("must not forbid a new PR: %q", prompt)
 	}
 	if strings.Contains(prompt, "When you open or update a PR") {
-		t.Fatalf("must not invite opening a new PR: %q", prompt)
+		t.Fatalf("must not use the no-PR note: %q", prompt)
+	}
+}
+
+func TestStartContinueExplicitNewPRNotForbidden(t *testing.T) {
+	b, _ := testAddressBot(t)
+	t.Cleanup(func() { WaitIdleForTest(b, 5*time.Second) })
+	e := sessionstore.Entry{Project: "app", Origin: SourceWeb}
+	e.UpsertPR(sessionstore.TrackedPR{
+		Owner: "acme", Repo: "app", Number: 1370, State: "OPEN", HeadRef: "grokwork/158-qw-query",
+		URL: "https://github.com/acme/app/pull/1370",
+	})
+	if err := b.sessions.Set("stack-cont", e); err != nil {
+		t.Fatal(err)
+	}
+	res, err := b.StartContinue(ContinueOpts{
+		ThreadID: "stack-cont",
+		Prompt:   "create new PR to disable dual insert to old and new indexes",
+		Actor:    Actor{ID: "u", DisplayName: "U"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Created || res.ThreadID != "stack-cont" {
+		t.Fatalf("%+v", res)
+	}
+	waitHistory(t, b, "stack-cont", 1)
+	th, _ := b.history.Get("stack-cont")
+	prompt := th.Turns[0].Prompt
+	if !strings.Contains(prompt, "create new PR to disable dual insert") {
+		t.Fatalf("user ask missing: %q", prompt)
+	}
+	if strings.Contains(prompt, "do not open a new one") {
+		t.Fatalf("explicit new PR must not be forbidden: %q", prompt)
+	}
+	if !strings.Contains(prompt, "open that instead") {
+		t.Fatalf("want allow-new-PR note: %q", prompt)
+	}
+}
+
+func TestStartContinueSeveralOpenPRsKeepUpdateNote(t *testing.T) {
+	b, _ := testAddressBot(t)
+	t.Cleanup(func() { WaitIdleForTest(b, 5*time.Second) })
+	e := sessionstore.Entry{Project: "app", Origin: SourceWeb}
+	e.UpsertPR(sessionstore.TrackedPR{Owner: "acme", Repo: "app", Number: 1370, State: "OPEN"})
+	e.UpsertPR(sessionstore.TrackedPR{Owner: "acme", Repo: "app", Number: 1384, State: "OPEN"})
+	if err := b.sessions.Set("multi-cont", e); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.StartContinue(ContinueOpts{
+		ThreadID: "multi-cont", Prompt: "fix the lint on 1370",
+		Actor: Actor{ID: "u", DisplayName: "U"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	waitHistory(t, b, "multi-cont", 1)
+	th, _ := b.history.Get("multi-cont")
+	prompt := th.Turns[0].Prompt
+	if !strings.Contains(prompt, continueExistingPRNote) {
+		t.Fatalf("several open PRs still update unless asked: %q", prompt)
+	}
+	if strings.Contains(prompt, "When you open or update a PR") {
+		t.Fatalf("must not use the no-PR note: %q", prompt)
 	}
 }
 

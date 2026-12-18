@@ -1378,10 +1378,17 @@ func remoteWorkPromptPrefix(branch string) string {
 	return remoteWorkPromptPrefixMode(branch, false, "")
 }
 
-// remoteWorkPromptContinuePR is the contract for a session already bound to an
-// open GitHub PR: push this branch, do not open a second PR.
+// remoteWorkPromptContinuePR is the contract for a session that already
+// tracks one open GitHub PR. Follow-ups push that PR. An explicit request
+// for another pull request is allowed to open one.
 func remoteWorkPromptContinuePR(branch, primary string, pr sessionstore.TrackedPR) string {
-	return remoteWorkPrompt(branch, false, primary, pr)
+	return remoteWorkPromptContinuePRs(branch, primary, []sessionstore.TrackedPR{pr})
+}
+
+// remoteWorkPromptContinuePRs is the same contract for every open PR on the
+// session. Several open PRs are normal (stacked work on one worktree).
+func remoteWorkPromptContinuePRs(branch, primary string, prs []sessionstore.TrackedPR) string {
+	return remoteWorkPrompt(branch, false, primary, prs)
 }
 
 // remoteWorkPromptPrefixMode builds the remote-work contract.
@@ -1389,16 +1396,17 @@ func remoteWorkPromptContinuePR(branch, primary string, pr sessionstore.TrackedP
 // Without a branch, direct mode falls back to PR-mode wording (ship is skipped).
 // primary is the configured project primary (empty = heuristic / main-master wording).
 func remoteWorkPromptPrefixMode(branch string, direct bool, primary string) string {
-	return remoteWorkPrompt(branch, direct, primary, sessionstore.TrackedPR{})
+	return remoteWorkPrompt(branch, direct, primary, nil)
 }
 
-func remoteWorkPrompt(branch string, direct bool, primary string, existing sessionstore.TrackedPR) string {
+func remoteWorkPrompt(branch string, direct bool, primary string, existing []sessionstore.TrackedPR) string {
 	primary = strings.TrimSpace(primary)
+	open := trackedPRsForPrompt(existing)
 	lines := []string{
 		"You are working on a shared workflow unit (Discord thread and/or web session) on a remote machine — not a local interactive session.",
 	}
 	useDirect := direct && branch != ""
-	continuePR := !useDirect && (existing.Number > 0 || strings.TrimSpace(existing.URL) != "")
+	continuePR := !useDirect && len(open) > 0
 	if branch != "" {
 		lines = append(lines,
 			"Isolated git worktree for this workflow unit / thread.",
@@ -1406,9 +1414,7 @@ func remoteWorkPrompt(branch string, direct bool, primary string, existing sessi
 			"Stay in this worktree; do not switch to the main checkout.",
 		)
 		if continuePR {
-			if sel := existingPRPromptLabel(existing); sel != "" {
-				lines = append(lines, "This session is bound to existing pull request "+sel+".")
-			}
+			lines = append(lines, continuePRIntroLines(branch, open)...)
 		}
 		if useDirect {
 			primaryName := "the project primary"
@@ -1435,13 +1441,7 @@ func remoteWorkPrompt(branch string, direct bool, primary string, existing sessi
 				"If the task legitimately touches another repository, you may open a PR there; still do not open a PR for this project repo.",
 			)
 		} else if continuePR {
-			lines = append(lines,
-				"When you make code changes you MUST:",
-				"1. "+scrutinizeBeforeShipStep,
-				"2. Commit on this branch only (never commit to main/master).",
-				"3. Push the branch to the remote (`git push -u origin HEAD`).",
-				"4. Do NOT open a new pull request (`gh pr create` is forbidden). Push updates the existing PR.",
-			)
+			lines = append(lines, continuePRChangeLines(branch, primary, open, true)...)
 		} else {
 			prCreate := "4. Open a pull request with `gh pr create` (or push to update an existing PR for this branch)."
 			if primary != "" {
@@ -1457,17 +1457,8 @@ func remoteWorkPrompt(branch string, direct bool, primary string, existing sessi
 		}
 		lines = append(lines, artifactPromptLines(true)...)
 	} else if continuePR {
-		if sel := existingPRPromptLabel(existing); sel != "" {
-			lines = append(lines, "This session is bound to existing pull request "+sel+".")
-		}
-		lines = append(lines,
-			"When you make code changes in a git repository you MUST:",
-			"1. "+scrutinizeBeforeShipStep,
-			"2. Stay on the existing PR branch (never commit directly to main/master).",
-			"3. Commit on that branch.",
-			"4. Push the branch. Do NOT open a new pull request (`gh pr create` is forbidden).",
-			"If this is not a git repository, skip PR steps and say so.",
-		)
+		lines = append(lines, continuePRIntroLines("", open)...)
+		lines = append(lines, continuePRChangeLines("", primary, open, false)...)
 		lines = append(lines, artifactPromptLines(false)...)
 	} else {
 		lines = append(lines,
@@ -1504,6 +1495,119 @@ func remoteWorkPrompt(branch string, direct bool, primary string, existing sessi
 		"",
 	)
 	return strings.Join(lines, "\n")
+}
+
+// trackedPRsForPrompt drops entries that do not identify a pull request.
+func trackedPRsForPrompt(prs []sessionstore.TrackedPR) []sessionstore.TrackedPR {
+	if len(prs) == 0 {
+		return nil
+	}
+	out := make([]sessionstore.TrackedPR, 0, len(prs))
+	for _, pr := range prs {
+		if pr.Number > 0 || strings.TrimSpace(pr.URL) != "" {
+			out = append(out, pr)
+		}
+	}
+	return out
+}
+
+// promptRef is a branch name safe to embed in a prompt command.
+// Anything with shell or quoting metacharacters is dropped so the model
+// cannot be handed a `--base` value that is not a branch.
+func promptRef(ref string) string {
+	ref = strings.TrimSpace(ref)
+	if ref == "" || strings.HasPrefix(ref, "-") || strings.ContainsAny(ref, " \t\r\n`\"'$\\;&|<>(){}") {
+		return ""
+	}
+	return ref
+}
+
+func continuePRIntroLines(worktreeBranch string, open []sessionstore.TrackedPR) []string {
+	if len(open) == 1 {
+		return continueOnePRIntro(worktreeBranch, open[0])
+	}
+	lines := []string{"This session tracks these open pull requests:"}
+	for _, pr := range open {
+		sel := existingPRPromptLabel(pr)
+		if sel == "" {
+			continue
+		}
+		line := "- " + sel
+		if head := promptRef(pr.HeadRef); head != "" {
+			line += " on branch " + head
+		}
+		lines = append(lines, line)
+	}
+	lines = append(lines, "A follow-up updates the pull request it belongs to. Open another pull request only when the user asks for a new, separate, or stacked one.")
+	return lines
+}
+
+func continueOnePRIntro(worktreeBranch string, pr sessionstore.TrackedPR) []string {
+	var lines []string
+	if sel := existingPRPromptLabel(pr); sel != "" {
+		lines = append(lines, "This session tracks open pull request "+sel+".")
+	}
+	head := promptRef(pr.HeadRef)
+	wt := promptRef(worktreeBranch)
+	switch {
+	case head != "" && wt != "" && head != wt:
+		lines = append(lines, "Its head branch is "+head+", not this worktree's "+wt+". Follow-ups to it commit on "+head+".")
+	case head != "":
+		lines = append(lines, "Its head branch is "+head+".")
+	}
+	lines = append(lines, "A follow-up updates that pull request. Open another pull request only when the user asks for a new, separate, or stacked one.")
+	return lines
+}
+
+func continuePRChangeLines(worktreeBranch, primary string, open []sessionstore.TrackedPR, inWorktree bool) []string {
+	header := "When you make code changes you MUST:"
+	if !inWorktree {
+		header = "When you make code changes in a git repository you MUST:"
+	}
+	lines := []string{
+		header,
+		"1. " + scrutinizeBeforeShipStep,
+		"2. Use one of the two paths below (never commit to main/master). A follow-up uses the first. A request for a new, separate, or stacked pull request uses the second, and that request wins.",
+		continuePRFollowUpLine(worktreeBranch, open),
+		anotherPRPromptLine(primary, open),
+	}
+	if !inWorktree {
+		lines = append(lines, "If this is not a git repository, skip PR steps and say so.")
+	}
+	return lines
+}
+
+func continuePRFollowUpLine(worktreeBranch string, open []sessionstore.TrackedPR) string {
+	if len(open) != 1 {
+		return "Follow-up path: commit on the head branch of the pull request this change belongs to and push that branch (`git push -u origin HEAD`). That updates it. Do not run `gh pr create` for the same change."
+	}
+	head := promptRef(open[0].HeadRef)
+	if head == "" {
+		head = promptRef(worktreeBranch)
+	}
+	if head == "" {
+		return "Follow-up path: commit on the open pull request's branch and push that branch (`git push -u origin HEAD`). That updates it. Do not run `gh pr create` for the same change."
+	}
+	return "Follow-up path: commit on " + head + " and push that branch (`git push -u origin HEAD`). That updates it. Do not run `gh pr create` for the same change."
+}
+
+func anotherPRPromptLine(primary string, open []sessionstore.TrackedPR) string {
+	var b strings.Builder
+	b.WriteString("New pull request path: when the user asks for a new, separate, or stacked pull request, that request wins. Create a new branch, commit only that change, push, and open it with `gh pr create`.")
+	if len(open) == 1 {
+		if head := promptRef(open[0].HeadRef); head != "" {
+			b.WriteString(" To stack on the open pull request, pass `--base " + head + "`.")
+		} else {
+			b.WriteString(" To stack on the open pull request, pass `--base` as its head branch.")
+		}
+	} else {
+		b.WriteString(" To stack on one of them, pass `--base` as that pull request's head branch.")
+	}
+	if p := promptRef(primary); p != "" {
+		b.WriteString(" A pull request that is not stacked on an open one uses `--base " + p + "`.")
+	}
+	b.WriteString(" Do not refuse because this session already has a pull request. Do not put that change on an existing pull request, and do not rewrite or force-push its branch.")
+	return b.String()
 }
 
 // assembleRunPrompt prepends the policy prefix. When the user prompt starts with
@@ -2357,14 +2461,12 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) {
 		if b.cfg != nil {
 			primary = b.cfg.ProjectPrimaryBranch(proj.Name)
 		}
-		var existingPR sessionstore.TrackedPR
+		var openPRs []sessionstore.TrackedPR
 		if e, ok := b.sessions.Get(threadID); ok && pol.AllowPR {
-			if pr, prOK := existingPRForPrompt(e); prOK {
-				existingPR = pr
-			}
+			openPRs = openPRsForPrompt(e)
 		}
-		if existingPR.Number > 0 || strings.TrimSpace(existingPR.URL) != "" {
-			prefix += remoteWorkPromptContinuePR(wtBranch, primary, existingPR)
+		if len(openPRs) > 0 {
+			prefix += remoteWorkPromptContinuePRs(wtBranch, primary, openPRs)
 		} else {
 			prefix += remoteWorkPromptPrefixMode(wtBranch, promptDirect, primary)
 		}

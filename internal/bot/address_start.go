@@ -103,6 +103,12 @@ func (b *Bot) resolveDispatchCLI(project string, actor Actor, model string) (con
 	return b.cfg.ReviewAgentCLI(model)
 }
 
+// continueExistingPRNote is appended to a web follow-up when the session
+// already tracks an open pull request. The ask for a new pull request comes
+// first: a note that only says "update the existing PR" is read as a ban on
+// gh pr create, and the agent then refuses a stacked PR the user just asked for.
+const continueExistingPRNote = "(If this message asks for a new, separate, or stacked pull request, open that instead and do not put the change on an existing one. Otherwise update the existing pull request. Do not merge.)"
+
 // ContinueOpts queues a freeform follow-up on an existing thread only.
 type ContinueOpts struct {
 	ThreadID        string
@@ -141,11 +147,14 @@ func (b *Bot) StartContinue(opts ContinueOpts) (FixStartResult, error) {
 	// direct-to-primary sessions never open a PR — do not tell the continue
 	// prompt otherwise (a "push to main" follow-up plus "do not merge" is
 	// what makes the agent refuse a land-on-primary request).
+	// A session with an open PR updates it by default. An explicit ask for a
+	// new, separate, or stacked pull request must still be able to open one:
+	// forbidding that makes the agent land the change on the open PR.
 	if e.Mode != ModePlan && e.Mode != ModeOperate && !e.IsDirectShip() && !strings.Contains(strings.ToLower(prompt), "do not merge") {
-		if _, ok := existingPRForPrompt(e); ok {
-			prompt = prompt + "\n\n(Update the existing PR; do not open a new one; do not merge.)"
+		if len(openPRsForPrompt(e)) > 0 {
+			prompt += "\n\n" + continueExistingPRNote
 		} else {
-			prompt = prompt + "\n\n(When you open or update a PR: do not merge.)"
+			prompt += "\n\n(When you open or update a PR: do not merge.)"
 		}
 	}
 	project := strings.TrimSpace(opts.Project)

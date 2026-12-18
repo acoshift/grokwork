@@ -74,6 +74,19 @@ func TestExistingPRForPrompt(t *testing.T) {
 	if _, ok := existingPRForPrompt(e); ok {
 		t.Fatal("review units do not continue-PR")
 	}
+	if openPRsForPrompt(e) != nil {
+		t.Fatal("review units have no prompt PRs")
+	}
+
+	several := sessionstore.Entry{Project: "app"}
+	several.UpsertPR(sessionstore.TrackedPR{Owner: "acme", Repo: "app", Number: 9, State: "OPEN"})
+	several.UpsertPR(sessionstore.TrackedPR{Owner: "acme", Repo: "app", Number: 10, State: "OPEN"})
+	if _, ok := existingPRForPrompt(several); ok {
+		t.Fatal("several open PRs are not a single continue target")
+	}
+	if got := openPRsForPrompt(several); len(got) != 2 {
+		t.Fatalf("open PRs=%d want 2", len(got))
+	}
 }
 
 func TestResolveRunCwdAdoptsImportedPRHead(t *testing.T) {
@@ -554,9 +567,15 @@ func TestRemoteWorkPromptContinuePR(t *testing.T) {
 		"Branch: feat-x",
 		"acme/app#12",
 		"https://github.com/acme/app/pull/12",
-		"Do NOT open a new pull request",
-		"`gh pr create` is forbidden",
-		"Push updates the existing PR",
+		"Its head branch is feat-x.",
+		"Follow-up path: commit on feat-x",
+		"Do not run `gh pr create` for the same change",
+		"that request wins",
+		"New pull request path:",
+		"`gh pr create`",
+		"--base feat-x",
+		"--base main",
+		"Do not refuse",
 		"Do not merge",
 		"SCRUTINIZE_VERDICT:",
 	} {
@@ -564,8 +583,109 @@ func TestRemoteWorkPromptContinuePR(t *testing.T) {
 			t.Fatalf("missing %q in:\n%s", want, p)
 		}
 	}
-	if strings.Contains(p, "4. Open a pull request with `gh pr create`") {
-		t.Fatalf("must not instruct opening a PR:\n%s", p)
+	for _, bad := range []string{
+		"`gh pr create` is forbidden",
+		"4. Open a pull request with `gh pr create`",
+		"not this worktree",
+	} {
+		if strings.Contains(p, bad) {
+			t.Fatalf("must not contain %q:\n%s", bad, p)
+		}
+	}
+}
+
+func TestRemoteWorkPromptContinuePRHeadDiffersFromWorktree(t *testing.T) {
+	pr := sessionstore.TrackedPR{
+		Owner: "acme", Repo: "app", Number: 1370,
+		URL:     "https://github.com/acme/app/pull/1370",
+		HeadRef: "grokwork/158-qw-query",
+	}
+	p := remoteWorkPromptContinuePR("grokwork/158", "main", pr)
+	for _, want := range []string{
+		"Branch: grokwork/158",
+		"Its head branch is grokwork/158-qw-query, not this worktree's grokwork/158.",
+		"commit on grokwork/158-qw-query",
+		"--base grokwork/158-qw-query",
+		"that request wins",
+		"Do not refuse",
+	} {
+		if !strings.Contains(p, want) {
+			t.Fatalf("missing %q in:\n%s", want, p)
+		}
+	}
+}
+
+func TestRemoteWorkPromptContinueMultiplePRs(t *testing.T) {
+	prs := []sessionstore.TrackedPR{
+		{
+			Owner: "acme", Repo: "app", Number: 1370, State: "OPEN",
+			URL: "https://github.com/acme/app/pull/1370", HeadRef: "grokwork/158-qw-query",
+		},
+		{
+			Owner: "acme", Repo: "app", Number: 1384, State: "OPEN",
+			URL: "https://github.com/acme/app/pull/1384", HeadRef: "grokwork/158-qw-v3-insert",
+		},
+	}
+	p := remoteWorkPromptContinuePRs("grokwork/158", "main", prs)
+	for _, want := range []string{
+		"these open pull requests",
+		"acme/app#1370",
+		"on branch grokwork/158-qw-query",
+		"acme/app#1384",
+		"on branch grokwork/158-qw-v3-insert",
+		"that request wins",
+		"Do not run `gh pr create` for the same change",
+		"Do not refuse",
+	} {
+		if !strings.Contains(p, want) {
+			t.Fatalf("missing %q in:\n%s", want, p)
+		}
+	}
+	if strings.Contains(p, "is forbidden") {
+		t.Fatalf("several open PRs must not forbid gh pr create:\n%s", p)
+	}
+	if strings.Contains(p, "This session tracks open pull request ") {
+		t.Fatalf("singular binding must not be used for several PRs:\n%s", p)
+	}
+}
+
+func TestRemoteWorkPromptContinuePRNoWorktree(t *testing.T) {
+	pr := sessionstore.TrackedPR{
+		Owner: "acme", Repo: "app", Number: 12,
+		URL: "https://github.com/acme/app/pull/12", HeadRef: "feat-x",
+	}
+	p := remoteWorkPromptContinuePR("", "main", pr)
+	if strings.Contains(p, "Branch: ") {
+		t.Fatalf("no worktree branch line:\n%s", p)
+	}
+	for _, want := range []string{
+		"acme/app#12",
+		"commit on feat-x",
+		"that request wins",
+		"not a git repository",
+	} {
+		if !strings.Contains(p, want) {
+			t.Fatalf("missing %q in:\n%s", want, p)
+		}
+	}
+	if strings.Contains(p, "is forbidden") {
+		t.Fatalf("no-worktree continue must not forbid gh pr create:\n%s", p)
+	}
+}
+
+func TestRemoteWorkPromptContinuePRSkipsUnsafeHead(t *testing.T) {
+	pr := sessionstore.TrackedPR{
+		Number: 4, URL: "https://github.com/acme/app/pull/4", HeadRef: "feat;rm",
+	}
+	p := remoteWorkPromptContinuePR("grokwork/1", "", pr)
+	if strings.Contains(p, "feat;rm") || strings.Contains(p, "--base feat") {
+		t.Fatalf("unsafe ref leaked:\n%s", p)
+	}
+	if !strings.Contains(p, "that request wins") {
+		t.Fatalf("missing allow-new-PR rule:\n%s", p)
+	}
+	if !strings.Contains(p, "pass `--base` as its head branch") {
+		t.Fatalf("unsafe head should fall back to unnamed base:\n%s", p)
 	}
 }
 

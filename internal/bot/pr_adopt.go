@@ -146,12 +146,19 @@ func (b *Bot) stampAdoptedWorktree(threadID, path, branch, mainCwd string) {
 	}
 }
 
-// existingPRForPrompt is the PR a ship run should update rather than recreate.
-func existingPRForPrompt(e sessionstore.Entry) (sessionstore.TrackedPR, bool) {
+// openPRsForPrompt is every open pull request a ship run may update.
+// Review and ask units do not ship, so they have none.
+func openPRsForPrompt(e sessionstore.Entry) []sessionstore.TrackedPR {
 	if e.IsPRReview() || e.IsPRAsk() {
-		return sessionstore.TrackedPR{}, false
+		return nil
 	}
-	open := e.OpenPRs()
+	return e.OpenPRs()
+}
+
+// existingPRForPrompt is the one open PR a ship run should update rather than recreate.
+// Several open PRs have no single target; callers use openPRsForPrompt for that.
+func existingPRForPrompt(e sessionstore.Entry) (sessionstore.TrackedPR, bool) {
+	open := openPRsForPrompt(e)
 	if len(open) != 1 {
 		return sessionstore.TrackedPR{}, false
 	}
