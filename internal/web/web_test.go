@@ -1688,6 +1688,45 @@ func TestIOSStatusBarIsFlatAndDiffTextDoesNotInflate(t *testing.T) {
 	}
 }
 
+// TestDiffFileHeaderClearsReviewBar pins the sticky file header on the diff
+// review page. The review bar's height is not a constant — it wraps on a
+// phone — and a rem offset then sticks the header behind the bar. --rv-stick
+// is that measured border-box height, shared by the header, the file rail,
+// and anchor scroll padding.
+func TestDiffFileHeaderClearsReviewBar(t *testing.T) {
+	srv, _, _ := testServer(t)
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	w := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("status=%d", w.Code)
+	}
+	body := w.Body.String()
+	blocks := parseCSSBlocks(stripCSSComments(extractStyles(t, body)))
+	head, ok := ruleWithSelector(blocks, ".fhead")
+	if !ok || !strings.Contains(head, "position: sticky") || !strings.Contains(head, "var(--rv-stick, 4.5rem)") || !strings.Contains(head, "z-index: 5") {
+		t.Fatalf("file header must stick below the measured review bar, got %q", head)
+	}
+	if strings.Contains(head, "4.35rem") {
+		t.Fatal("file header still uses a fixed offset that the wrapped review bar covers")
+	}
+	rail, ok := ruleWithSelector(blocks, ".file-rail")
+	if !ok || !strings.Contains(rail, "var(--rv-stick, 4.6rem)") {
+		t.Fatal("file rail must clear the same measured review bar")
+	}
+	pad, ok := ruleWithSelector(blocks, "html:has(#diff-review)")
+	if !ok || !strings.Contains(pad, "var(--rv-stick, 4.5rem)") {
+		t.Fatal("file jumps must land below the measured review bar")
+	}
+	bar, ok := ruleWithSelector(blocks, ".review-bar")
+	if !ok || !strings.Contains(bar, "z-index: 30") {
+		t.Fatal("review bar must stay above the file header")
+	}
+	if !strings.Contains(body, `style.setProperty("--rv-stick", h + "px")`) || !strings.Contains(body, "bar.offsetHeight") {
+		t.Fatal("diff review script does not publish the review bar's border-box height")
+	}
+}
+
 // TestOverviewMobileBrowseListsWorkspaceSections pins the phone-only Browse
 // block on the project overview: every workspace section that is not a bottom
 // tab (or the Start-task top-bar chip) must appear here, or mobile users have

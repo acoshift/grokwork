@@ -4778,7 +4778,11 @@
     /* Index-only page; hunks stream per file. content-visibility keeps
        loaded-but-offscreen diffs out of layout/paint so huge changesets
        stay smooth. */
-    html:has(#diff-review) { scroll-padding-top: calc(7rem + env(safe-area-inset-top, 0px)); }
+    /* File anchors and j/k land just under the review bar. --rv-stick is that
+       bar's border-box height, measured by the diff-review script: a wrapped
+       phone bar is more than twice the one-row desktop height, and a constant
+       offset parks the file header behind it. */
+    html:has(#diff-review) { scroll-padding-top: calc(var(--rv-stick, 4.5rem) + env(safe-area-inset-top, 0px)); }
     .rv-tadd { color: var(--ok); font-weight: 600; }
     .rv-tdel { color: var(--danger); font-weight: 600; }
     .review-bar {
@@ -4812,8 +4816,8 @@
     }
     .review-cols { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 1.1rem; align-items: start; }
     .file-rail {
-      position: sticky; top: calc(4.6rem + env(safe-area-inset-top, 0px));
-      max-height: calc(100vh - 5.6rem - env(safe-area-inset-top, 0px));
+      position: sticky; top: calc(var(--rv-stick, 4.6rem) + env(safe-area-inset-top, 0px));
+      max-height: calc(100vh - var(--rv-stick, 4.6rem) - 1rem - env(safe-area-inset-top, 0px));
       overflow-y: auto; overscroll-behavior: contain;
       background: var(--surface); border: 1px solid var(--border);
       border-radius: var(--radius-lg); box-shadow: var(--shadow-1);
@@ -4861,7 +4865,10 @@
     }
     .fcard.is-current { border-color: var(--focus-border); box-shadow: 0 0 0 1px var(--focus-border), var(--shadow-1); }
     .fhead {
-      position: sticky; top: calc(4.35rem + env(safe-area-inset-top, 0px)); z-index: 5;
+      /* Flush under the stuck review bar. top is the bar's real height
+         (--rv-stick), not a rem guess — on a phone the bar wraps to two
+         rows and the guess leaves this header stuck behind it. */
+      position: sticky; top: calc(var(--rv-stick, 4.5rem) + env(safe-area-inset-top, 0px)); z-index: 5;
       display: flex; align-items: center; gap: 0.55rem;
       padding: 0.5rem 0.75rem;
       background: var(--surface);
@@ -8286,7 +8293,18 @@
     // re-applies state after each navigation.
     (function () {
       var spy = null;
+      var stickObs = null;
       var currentIdx = -1;
+
+      // The review bar sticks at the safe-area top with its border box flush
+      // to that edge (its margin does not pad the stuck box). File headers
+      // and the rail have to clear whatever height the bar actually is.
+      function syncStick(r) {
+        var bar = r.querySelector(".review-bar");
+        if (!bar) return;
+        var h = bar.offsetHeight;
+        if (h > 0) document.documentElement.style.setProperty("--rv-stick", h + "px");
+      }
 
       function root() { return document.getElementById("diff-review"); }
       function storeKey(r) { return "gw-viewed:" + (r.getAttribute("data-review-key") || ""); }
@@ -8349,8 +8367,18 @@
       function setup() {
         var r = root();
         if (spy) { spy.disconnect(); spy = null; }
+        if (stickObs) { stickObs.disconnect(); stickObs = null; }
         currentIdx = -1;
-        if (!r) return;
+        if (!r) {
+          document.documentElement.style.removeProperty("--rv-stick");
+          return;
+        }
+        syncStick(r);
+        var bar = r.querySelector(".review-bar");
+        if (bar && window.ResizeObserver) {
+          stickObs = new ResizeObserver(function () { syncStick(r); });
+          stickObs.observe(bar);
+        }
         var set = loadViewed(r);
         cards(r).forEach(function (card) {
           applyViewed(r, card, set.has(card.getAttribute("data-path") || ""));
