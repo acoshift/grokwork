@@ -2,6 +2,7 @@ package web
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
@@ -160,6 +161,43 @@ func TestCommitsForcePushFF(t *testing.T) {
 		t.Fatalf("staging=%s want %s", got, sha)
 	}
 	assertAuditAction(t, srv, audit.ActionGitForcePush, true)
+}
+
+// The confirm modal posts with HX-Request and stays on the page until this
+// returns. A 3xx would make the browser unload the document immediately, which
+// is the blank-tab freeze the modal spinner exists to avoid.
+func TestCommitsForcePushHXRedirect(t *testing.T) {
+	srv, cfg, _ := testServer(t)
+	_, main := setupWebCherryPickRepo(t)
+	pointProjectAt(t, cfg, main)
+	if err := cfg.SetProjectCherryPickConfig("proj", []string{"staging"}, true); err != nil {
+		t.Fatal(err)
+	}
+	sha, err := gitworktreeOutput(t, main, "rev-parse", "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	form := url.Values{
+		"owner": {"acme"}, "repo": {"app"}, "target": {"staging"}, "sha": {sha},
+	}
+	req := httptest.NewRequest(http.MethodPost, "/projects/proj/commits/force-push", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("HX-Request", "true")
+	w := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(w, req)
+	if w.Code != http.StatusNoContent {
+		t.Fatalf("status=%d hx=%s body=%s", w.Code, w.Header().Get("HX-Redirect"), w.Body.String())
+	}
+	if loc := w.Header().Get("Location"); loc != "" {
+		t.Fatalf("Location=%q want only HX-Redirect", loc)
+	}
+	loc := w.Header().Get("HX-Redirect")
+	if strings.Contains(loc, "err=") || !strings.Contains(loc, "ok=") {
+		t.Fatalf("HX-Redirect=%q", loc)
+	}
+	if !strings.HasPrefix(loc, "/projects/proj/commits/") {
+		t.Fatalf("HX-Redirect=%q", loc)
+	}
 }
 
 func TestCommitsForcePushCreatesMissingBranch(t *testing.T) {

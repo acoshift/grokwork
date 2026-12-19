@@ -2471,8 +2471,10 @@
       margin-top: 1.1rem;
     }
     .gw-confirm-modal.is-alert #gw-confirm-cancel { display: none; }
-    /* data-confirm-wait: keep the dialog up while the underlying form POSTs
-       (native navigation, e.g. cherry-pick). Cancel/Esc/backdrop are ignored. */
+    /* data-confirm-wait: the dialog stays up, confirm button spinning, while
+       the POST runs via fetch. A native submit unloads the page immediately,
+       so the tab would sit blank until git finishes. Cancel/Esc/backdrop
+       are ignored once that POST has started. */
     .gw-confirm-modal.is-busy { cursor: progress; }
     .gw-confirm-modal.is-busy .gw-confirm-field { pointer-events: none; opacity: 0.7; }
     .gw-confirm-modal.is-busy #gw-confirm-cancel { opacity: 0.5; }
@@ -6483,9 +6485,11 @@
       if (!resolve) return;
       resolve({ ok: !!ok, value: fieldSelect.value, text: textArea.value });
     }
-    // data-confirm-wait: Confirm must not close the dialog. method="dialog"
-    // would tear it down before the underlying POST starts, leaving the page
-    // frozen with no spinner while git fetch/cherry-pick/push runs.
+    // data-confirm-wait: Confirm must not close the dialog. The POST is a
+    // fetch() (see postWait) so this document — and the spinner — stay up
+    // while git fetch/cherry-pick/push runs. A native form submit navigates
+    // immediately and the tab sits blank with no spinner until the response
+    // arrives, which is the freeze.
     // Every other submit settles here, from the button, rather than from the
     // dialog's close event. Chrome 158 closes a method="dialog" form without
     // firing close, and returnValue is still empty while submit is dispatched,
@@ -6601,10 +6605,82 @@
       setTimeout(presentAppAlerts, 0);
     });
 
+    // Same-origin path from an HX-Redirect value. Anything else is dropped:
+    // the header is server-controlled, but a bad value must not navigate off-site.
+    function sameOriginNav(header) {
+      var raw = (header || "").trim();
+      if (!raw) return "";
+      try {
+        var u = new URL(raw, location.href);
+        if (u.origin !== location.origin) return "";
+        if (u.protocol !== "http:" && u.protocol !== "https:") return "";
+        return u.pathname + u.search + u.hash;
+      } catch (err) {
+        return "";
+      }
+    }
+    function waitErrorText(status, body) {
+      var t = (body || "").replace(/\s+/g, " ").trim();
+      if (!t || t.charAt(0) === "<") return "Request failed (" + status + ").";
+      if (t.length > 500) t = t.slice(0, 500);
+      return t;
+    }
+    // The dialog is already busy. Put it back and surface the failure as an
+    // alert so Cancel/Esc work again — leaving is-busy up is a permanent freeze.
+    function endWait(message) {
+      waitOnOk = false;
+      dlg.classList.remove("is-busy");
+      dlg.removeAttribute("aria-busy");
+      okBtn.disabled = false;
+      okBtn.classList.remove("is-loading");
+      cancelBtn.disabled = false;
+      fieldSelect.disabled = false;
+      textArea.disabled = false;
+      if (dlg.open) dlg.close();
+      var msg = (message || "").trim();
+      if (msg) showAppAlert({ title: "Action failed", message: msg });
+    }
+    // POST the confirmed form without navigating. HX-Request (not boosted)
+    // makes Redirect answer 204 + HX-Redirect, so the slow git work finishes
+    // before this document is replaced. redirect:manual keeps a stray 302
+    // from being followed into a second full-page download we cannot read.
+    function postWait(form, submitter) {
+      var params = new URLSearchParams();
+      new FormData(form).forEach(function (v, k) {
+        if (typeof v === "string") params.append(k, v);
+      });
+      if (submitter && submitter.name && submitter.isConnected) {
+        params.append(submitter.name, submitter.value);
+      }
+      var method = (form.getAttribute("method") || "GET").toUpperCase();
+      return fetch(form.action, {
+        method: method,
+        body: method === "GET" ? undefined : params,
+        credentials: "same-origin",
+        redirect: "manual",
+        headers: { "Accept": "text/html", "HX-Request": "true" }
+      }).then(function (res) {
+        var raw = (res.headers.get("HX-Redirect") || "").trim();
+        var loc = sameOriginNav(raw);
+        if (raw && !loc) throw new Error("The server redirected without a page to open.");
+        if (loc && (res.ok || res.status === 204)) {
+          window.location.assign(loc);
+          return;
+        }
+        if (res.type === "opaqueredirect" || (res.status >= 300 && res.status < 400)) {
+          throw new Error("The server redirected without a page to open.");
+        }
+        return res.text().then(function (body) {
+          throw new Error(waitErrorText(res.status, body));
+        });
+      });
+    }
+
     // Capture phase: runs before htmx's boost listener on the form, so
     // stopPropagation keeps the boosted request from ever being issued for
     // an unconfirmed submit. On OK the form is re-submitted with a one-shot
-    // flag and takes its normal (boosted or native) path.
+    // flag and takes its normal (boosted or native) path. data-confirm-wait
+    // posts with fetch instead — see postWait.
     document.addEventListener("submit", function (e) {
       var form = e.target;
       if (!form || form.tagName !== "FORM" || form === dlgForm) return;
@@ -6638,9 +6714,22 @@
         select: pickEl ? { label: src.dataset.confirmSelectLabel, from: pickEl } : null,
         text: textEl ? { label: src.dataset.confirmTextLabel, from: textEl } : null
       }).then(function (r) {
-        if (!r.ok || !form.isConnected) return; // SSE swap may replace the form while open
+        var waiting = src.hasAttribute("data-confirm-wait");
+        if (!r.ok) return;
+        // SSE swap may replace the form while open. A wait confirm is already
+        // is-busy with Cancel disabled; bailing silently leaves that freeze.
+        if (!form.isConnected) {
+          if (waiting) endWait("This page changed before the request could start. Try again.");
+          return;
+        }
         if (pickEl && pickEl.isConnected) pickEl.value = r.value;
         if (textEl && textEl.isConnected) textEl.value = r.text || "";
+        if (waiting) {
+          postWait(form, s).catch(function (err) {
+            endWait((err && err.message) || "The request failed.");
+          });
+          return;
+        }
         form.dataset.gwConfirmed = "1";
         if (s && s.isConnected) form.requestSubmit(s);
         else form.requestSubmit();
