@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/acoshift/grokwork/internal/bot"
 	"github.com/acoshift/grokwork/internal/config"
 )
 
@@ -30,6 +31,9 @@ func TestMergeFetchesCheckoutInBackground(t *testing.T) {
 	}
 
 	postMerge(t, srv, nil)
+	if job, ok := bot.WaitMergeJobForTest(srv.bot, "acme", "app", 9, 3*time.Second); !ok || job.Status != bot.MergeJobMerged {
+		t.Fatalf("merge job=%+v ok=%v", job, ok)
+	}
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		got := gitOut(t, clone, "rev-parse", "refs/remotes/origin/main")
@@ -55,7 +59,16 @@ func TestMergePreflightDoesNotFetch(t *testing.T) {
 	seedTrackedMerge(t, srv, "DIRTY", "CONFLICTING", "", "OPEN", false)
 
 	srv.ghRunner = func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
-		t.Errorf("conflict preflight called gh: %s", strings.Join(args, " "))
+		joined := strings.Join(args, " ")
+		if strings.Contains(joined, "pulls/9/merge") {
+			t.Errorf("conflicted PR merged: %s", joined)
+		}
+		if strings.Contains(joined, "pr view") {
+			return []byte(`{"number":9,"url":"https://github.com/acme/app/pull/9","title":"T","state":"OPEN","isDraft":false,"headRefOid":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","headRefName":"f","baseRefName":"main","body":"","author":{"login":"z"}}`), nil
+		}
+		if strings.Contains(joined, "pr checks") {
+			return []byte(`[{"name":"ci","state":"SUCCESS","bucket":"pass"}]`), nil
+		}
 		return nil, nil
 	}
 
@@ -63,8 +76,8 @@ func TestMergePreflightDoesNotFetch(t *testing.T) {
 		if code != http.StatusFound && code != http.StatusSeeOther {
 			t.Fatalf("status=%d", code)
 		}
-		if !strings.Contains(loc, "err=") {
-			t.Fatalf("Location=%q want err", loc)
+		if strings.Contains(loc, "err=") {
+			t.Fatalf("Location=%q want merging", loc)
 		}
 	})
 	time.Sleep(500 * time.Millisecond)

@@ -712,6 +712,8 @@ func New(cfg *config.Config, sessions *sessionstore.Store, hist *history.Store, 
 	mux.Handle("GET /partials/nav/counts", s.requireAuth(hime.Handler(s.partialNavCounts)))
 	mux.Handle("GET /partials/prs/{owner}/{repo}/{n}/gates", s.requireAuth(hime.Handler(s.partialPRGates)))
 	mux.Handle("GET /partials/prs/{owner}/{repo}/{n}/branch", s.requireAuth(hime.Handler(s.partialPRBranch)))
+	mux.Handle("GET /partials/prs/{owner}/{repo}/{n}/merge", s.requireAuth(hime.Handler(s.partialPRMerge)))
+	mux.Handle("GET /partials/prs/{owner}/{repo}/{n}/state", s.requireAuth(hime.Handler(s.partialPRState)))
 	mux.Handle("GET /partials/prs/{owner}/{repo}/{n}/ask", s.requireAuth(hime.Handler(s.partialPRAsk)))
 	mux.Handle("GET /partials/prs/{owner}/{repo}/{n}/ask/run", s.requireAuth(hime.Handler(s.partialPRAskRun)))
 	mux.Handle("GET /partials/config/lists", s.requireAdmin(hime.Handler(s.partialConfigLists)))
@@ -1041,6 +1043,9 @@ type pageData struct {
 	ActionsJobURL         string
 	PR                    ghpr.PRDetail
 	PRNumber              int
+	// PRMergeJob is the background merge started from this page, if any.
+	PRMergeJob bot.MergeJob
+	PRMerging  bool
 	// PR detail shippability strip (nil when the PR snapshot failed to load).
 	PRGates     []prGate
 	PRShipReady bool // every gate green → merge affordance opens expanded

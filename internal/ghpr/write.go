@@ -516,6 +516,40 @@ func ChecksFailing(checks string) bool {
 	return strings.Contains(c, "✗") || strings.Contains(strings.ToLower(c), "fail")
 }
 
+// ChecksPending reports whether a checks rollup still has unfinished jobs.
+func ChecksPending(checks string) bool {
+	return strings.Contains(checks, "…")
+}
+
+// ChecksReadyToMerge is true when checks have been read and none are failing
+// or pending. Empty means the rollup is not known yet, so a merge must wait.
+// "none" means GitHub reported no checks.
+func ChecksReadyToMerge(checks string) bool {
+	c := strings.TrimSpace(checks)
+	if c == "" {
+		return false
+	}
+	if strings.EqualFold(c, "none") {
+		return true
+	}
+	return !ChecksFailing(c) && !ChecksPending(c)
+}
+
+// CheckMergeEnqueuePreflight is the only local refusal before a background
+// merge starts. Conflicts and failing checks are handled by the job: it waits,
+// starts a fix session, and continues. Draft and terminal pull requests still
+// refuse immediately.
+func CheckMergeEnqueuePreflight(d PRDetail) MergePreflight {
+	st := strings.ToUpper(strings.TrimSpace(d.State))
+	if st != "" && st != "OPEN" {
+		return MergePreflight{Allow: false, Reason: "PR is not OPEN (state=" + st + ")"}
+	}
+	if d.IsDraft {
+		return MergePreflight{Allow: false, Reason: "PR is a draft"}
+	}
+	return MergePreflight{Allow: true}
+}
+
 // MergePR merges a PR with the given method (default squash).
 // The request is PUT /repos/{owner}/{repo}/pulls/{n}/merge, which draws on
 // the REST core rate limit rather than the GraphQL point budget. It never

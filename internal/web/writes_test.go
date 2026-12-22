@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/acoshift/grokwork/internal/audit"
+	"github.com/acoshift/grokwork/internal/bot"
 	"github.com/acoshift/grokwork/internal/config"
 	"github.com/acoshift/grokwork/internal/ghpr"
 	"github.com/acoshift/grokwork/internal/identity"
@@ -25,6 +27,11 @@ func writeEnabledServer(t *testing.T) (*Server, *config.Config, *[]string) {
 	cfg.WebAuth.Features.GitHubWrites = true
 	cfg.WebAuth.Features.Merge = true
 	cfg.WebMergeMethod = "squash"
+	bot.SetMergeJobTickForTest(srv.bot, 20*time.Millisecond)
+	bot.SetMergeFixHooksForTest(srv.bot,
+		func(bot.MergeJob) (string, error) { return "w_ci_fix", nil },
+		func(bot.MergeJob) (string, error) { return "w_conflict_fix", nil },
+	)
 	if err := cfg.SetProjectGitHubRepos("proj", []config.GitHubRepoRef{{Owner: "acme", Repo: "app"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -380,6 +387,15 @@ func TestIssueCloseRequiresBody(t *testing.T) {
 
 const restMergeOK = `{"sha":"abc","merged":true,"message":"Pull Request successfully merged"}`
 
+func waitMergeJob(t *testing.T, srv *Server) bot.MergeJob {
+	t.Helper()
+	job, ok := bot.WaitMergeJobForTest(srv.bot, "acme", "app", 9, 3*time.Second)
+	if !ok {
+		t.Fatalf("merge job did not finish: %+v", job)
+	}
+	return job
+}
+
 func isRESTPullMerge(joined string) bool {
 	return strings.Contains(joined, "--method PUT") &&
 		strings.Contains(joined, "repos/acme/app/pulls/9/merge") &&
@@ -404,14 +420,16 @@ func TestMemberCanMerge(t *testing.T) {
 	if w.Code != http.StatusFound && w.Code != http.StatusSeeOther {
 		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
 	}
+	if !strings.Contains(w.Header().Get("Location"), "Merging") {
+		t.Fatalf("Location=%q want Merging", w.Header().Get("Location"))
+	}
+	job := waitMergeJob(t, srv)
+	if job.Status != bot.MergeJobMerged {
+		t.Fatalf("job=%+v", job)
+	}
 	joined := strings.Join(*calls, " | ")
 	if !isRESTPullMerge(joined) || !strings.Contains(joined, "merge_method=squash") {
 		t.Fatalf("calls=%v", *calls)
-	}
-	for _, c := range *calls {
-		if strings.Contains(c, "pr view") || strings.Contains(c, "pr checks") || strings.Contains(c, "mergeable") || strings.Contains(c, "graphql") {
-			t.Fatalf("merge asked GitHub for status: %s", c)
-		}
 	}
 }
 
@@ -455,6 +473,10 @@ func TestAdminMergeUpdatesSessions(t *testing.T) {
 	if w.Code != http.StatusFound && w.Code != http.StatusSeeOther {
 		t.Fatalf("merge status=%d body=%s", w.Code, w.Body.String())
 	}
+	job := waitMergeJob(t, srv)
+	if job.Status != bot.MergeJobMerged {
+		t.Fatalf("job=%+v", job)
+	}
 	joined := strings.Join(*calls, " | ")
 	if !isRESTPullMerge(joined) || !strings.Contains(joined, "merge_method=squash") {
 		t.Fatalf("calls=%v", *calls)
@@ -482,14 +504,31 @@ func TestAdminMergeUpdatesSessions(t *testing.T) {
 
 func TestMergePreflightConflict(t *testing.T) {
 	srv, _, calls := writeEnabledServer(t)
-	seedTrackedMerge(t, srv, "DIRTY", "CONFLICTING", "", "OPEN", false)
-	var mu sync.Mutex
+	seedTrackedMerge(t, srv, "DIRTY", "CONFLICTING", "✓ 1", "OPEN", false)
+	var (
+		mu       sync.Mutex
+		conflict int
+	)
+	bot.SetMergeFixHooksForTest(srv.bot, nil, func(bot.MergeJob) (string, error) {
+		mu.Lock()
+		conflict++
+		mu.Unlock()
+		return "w_conflict_fix", nil
+	})
 	srv.ghRunner = func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
 		joined := strings.Join(args, " ")
 		mu.Lock()
 		*calls = append(*calls, joined)
 		mu.Unlock()
-		t.Errorf("conflict preflight called gh: %s", joined)
+		if strings.Contains(joined, "pr view") {
+			return []byte(`{"number":9,"url":"https://github.com/acme/app/pull/9","title":"T","state":"OPEN","isDraft":false,"headRefOid":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","headRefName":"f","baseRefName":"main","body":"","author":{"login":"z"}}`), nil
+		}
+		if strings.Contains(joined, "pr checks") {
+			return []byte(`[{"name":"ci","state":"SUCCESS","bucket":"pass"}]`), nil
+		}
+		if isRESTPullMerge(joined) {
+			t.Errorf("conflicted PR must not merge yet: %s", joined)
+		}
 		return nil, nil
 	}
 	sid, csrf, err := srv.LoginAs("admin-1", "A", config.WebRoleAdmin)
@@ -502,32 +541,49 @@ func TestMergePreflightConflict(t *testing.T) {
 	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: sid})
 	w := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(w, req)
-	// Preflight failure without HX-Request → classic redirect + flash.
 	if w.Code != http.StatusFound && w.Code != http.StatusSeeOther {
 		t.Fatalf("status=%d", w.Code)
 	}
 	loc := w.Header().Get("Location")
-	if !strings.Contains(loc, "err=") {
-		t.Fatalf("Location=%q want err=", loc)
+	if strings.Contains(loc, "err=") {
+		t.Fatalf("Location=%q want merging, not an immediate refusal", loc)
 	}
-	if !strings.Contains(strings.ToLower(loc), "conflict") {
-		t.Fatalf("Location=%q want conflict reason", loc)
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		mu.Lock()
+		n := conflict
+		mu.Unlock()
+		if n > 0 {
+			job, _ := srv.bot.MergeJobFor("acme", "app", 9)
+			if !job.Active() {
+				t.Fatalf("job finished while still conflicted: %+v", job)
+			}
+			return
+		}
+		time.Sleep(15 * time.Millisecond)
 	}
-	if !strings.Contains(loc, "alert=") || !strings.Contains(loc, "Merge") {
-		t.Fatalf("Location=%q want alert=Merge failed", loc)
-	}
+	t.Fatal("conflict did not start a fix session")
 }
 
-func TestMergePreflightConflictHTMXTrigger(t *testing.T) {
-	srv, _, calls := writeEnabledServer(t)
-	seedTrackedMerge(t, srv, "DIRTY", "CONFLICTING", "", "OPEN", false)
-	var mu sync.Mutex
+func TestMergeConflictShowsMergingState(t *testing.T) {
+	srv, _, _ := writeEnabledServer(t)
+	seedTrackedMerge(t, srv, "DIRTY", "CONFLICTING", "✓ 1", "OPEN", false)
+	started := make(chan struct{}, 1)
+	bot.SetMergeFixHooksForTest(srv.bot, nil, func(bot.MergeJob) (string, error) {
+		select {
+		case started <- struct{}{}:
+		default:
+		}
+		return "w_conflict_fix", nil
+	})
 	srv.ghRunner = func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
 		joined := strings.Join(args, " ")
-		mu.Lock()
-		*calls = append(*calls, joined)
-		mu.Unlock()
-		t.Errorf("conflict preflight called gh: %s", joined)
+		if strings.Contains(joined, "pr view") {
+			return []byte(`{"number":9,"url":"https://github.com/acme/app/pull/9","title":"T","state":"OPEN","isDraft":false,"headRefOid":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","headRefName":"f","baseRefName":"main","body":"","author":{"login":"z"}}`), nil
+		}
+		if strings.Contains(joined, "pr checks") {
+			return []byte(`[{"name":"ci","state":"SUCCESS","bucket":"pass"}]`), nil
+		}
 		return nil, nil
 	}
 	sid, csrf, err := srv.LoginAs("admin-1", "A", config.WebRoleAdmin)
@@ -537,17 +593,27 @@ func TestMergePreflightConflictHTMXTrigger(t *testing.T) {
 	form := url.Values{"project": {"proj"}, "csrf": {csrf}}
 	req := httptest.NewRequest(http.MethodPost, "/prs/acme/app/9/merge", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("HX-Request", "true")
-	req.Header.Set("HX-Boosted", "true")
 	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: sid})
 	w := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(w, req)
-	if w.Code != http.StatusNoContent {
-		t.Fatalf("status=%d want 204", w.Code)
+	if w.Code != http.StatusFound && w.Code != http.StatusSeeOther {
+		t.Fatalf("status=%d", w.Code)
 	}
-	trig := w.Header().Get("HX-Trigger")
-	if !strings.Contains(trig, "app-alert") || !strings.Contains(strings.ToLower(trig), "conflict") {
-		t.Fatalf("HX-Trigger=%q", trig)
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("conflict fix session not started")
+	}
+	req = httptest.NewRequest(http.MethodGet, "/prs/acme/app/9?project=proj", nil)
+	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: sid})
+	w = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(w, req)
+	body := w.Body.String()
+	if !strings.Contains(body, "MERGING") {
+		t.Fatalf("missing MERGING badge")
+	}
+	if !strings.Contains(body, "Resolving conflicts") {
+		t.Fatalf("missing conflict phase: %s", body)
 	}
 }
 
@@ -559,8 +625,11 @@ func TestMergeBlockedPreflightShowsAlert(t *testing.T) {
 		mu.Lock()
 		*calls = append(*calls, joined)
 		mu.Unlock()
-		if strings.Contains(joined, "pr view") || strings.Contains(joined, "pr checks") || strings.Contains(joined, "mergeable") {
-			t.Errorf("merge asked GitHub for status: %s", joined)
+		if strings.Contains(joined, "pr view") {
+			return []byte(`{"number":9,"url":"https://github.com/acme/app/pull/9","title":"T","state":"OPEN","isDraft":false,"headRefOid":"a","headRefName":"f","baseRefName":"main","body":"","author":{"login":"z"}}`), nil
+		}
+		if strings.Contains(joined, "pr checks") {
+			return []byte(`[{"name":"ci","state":"SUCCESS","bucket":"pass"}]`), nil
 		}
 		if isRESTPullMerge(joined) {
 			return nil, &mergeGHError{msg: "gh api --method PUT repos/acme/app/pulls/9/merge -f merge_method=squash: HTTP 405: At least 1 approving review is required by reviewers with write access."}
@@ -581,25 +650,24 @@ func TestMergeBlockedPreflightShowsAlert(t *testing.T) {
 	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: sid})
 	w := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(w, req)
-	if w.Code != http.StatusNoContent {
-		t.Fatalf("status=%d body=%s want 204", w.Code, w.Body.String())
+	if w.Code != http.StatusFound && w.Code != http.StatusSeeOther && w.Code != http.StatusNoContent {
+		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
 	}
-	trig := w.Header().Get("HX-Trigger")
-	if !strings.Contains(trig, `"app-alert"`) {
-		t.Fatalf("HX-Trigger=%q want app-alert", trig)
+	job := waitMergeJob(t, srv)
+	if job.Status != bot.MergeJobFailed {
+		t.Fatalf("job=%+v", job)
 	}
-	if !strings.Contains(trig, "Merge failed") {
-		t.Fatalf("HX-Trigger=%q want title Merge failed", trig)
-	}
-	if !strings.Contains(strings.ToLower(trig), "approving review") {
-		t.Fatalf("HX-Trigger=%q want review-required reason from gh pr merge", trig)
+	if !strings.Contains(strings.ToLower(job.Error), "approving review") {
+		t.Fatalf("error=%q want review-required reason", job.Error)
 	}
 	var merged bool
+	mu.Lock()
 	for _, c := range *calls {
 		if isRESTPullMerge(c) {
 			merged = true
 		}
 	}
+	mu.Unlock()
 	if !merged {
 		t.Fatalf("protection is the merge call's answer: %v", *calls)
 	}
@@ -615,11 +683,11 @@ func TestOfflineMergeGate(t *testing.T) {
 		draft     bool
 		attempt   bool
 		wantMerge bool
+		wantFix   bool
 		wantErr   string
 	}{
 		{name: "behind", status: "BEHIND", mergeable: "MERGEABLE", checks: "✓ 2", state: "OPEN", wantMerge: true},
-		{name: "failing", status: "CLEAN", mergeable: "MERGEABLE", checks: "✗ 1", state: "OPEN", wantErr: "checks"},
-		{name: "attempt", status: "CLEAN", mergeable: "MERGEABLE", checks: "✗ 1", state: "OPEN", attempt: true, wantMerge: true},
+		{name: "failing", status: "CLEAN", mergeable: "MERGEABLE", checks: "✗ 1", state: "OPEN", wantFix: true},
 		{name: "draft", status: "CLEAN", mergeable: "MERGEABLE", state: "OPEN", draft: true, wantErr: "draft"},
 		{name: "merged", state: "MERGED", wantErr: "merged"},
 	}
@@ -627,14 +695,33 @@ func TestOfflineMergeGate(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			srv, _, calls := writeEnabledServer(t)
 			seedTrackedMerge(t, srv, tc.status, tc.mergeable, tc.checks, tc.state, tc.draft)
-			var mu sync.Mutex
+			var (
+				mu    sync.Mutex
+				fixed int
+			)
+			bot.SetMergeFixHooksForTest(srv.bot, func(bot.MergeJob) (string, error) {
+				mu.Lock()
+				fixed++
+				mu.Unlock()
+				return "w_ci_fix", nil
+			}, nil)
 			srv.ghRunner = func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
 				joined := strings.Join(args, " ")
 				mu.Lock()
 				*calls = append(*calls, joined)
 				mu.Unlock()
-				if strings.Contains(joined, "pr view") || strings.Contains(joined, "pr checks") {
-					t.Errorf("merge asked GitHub for status: %s", joined)
+				if strings.Contains(joined, "pr view") {
+					state := tc.state
+					if state == "" {
+						state = "OPEN"
+					}
+					return []byte(fmt.Sprintf(`{"number":9,"url":"https://github.com/acme/app/pull/9","title":"T","state":%q,"isDraft":%v,"headRefOid":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","headRefName":"f","baseRefName":"main","body":"","author":{"login":"z"}}`, state, tc.draft)), nil
+				}
+				if strings.Contains(joined, "pr checks") {
+					if strings.Contains(tc.checks, "✗") {
+						return []byte(`[{"name":"ci","state":"FAILURE","bucket":"fail"}]`), nil
+					}
+					return []byte(`[{"name":"ci","state":"SUCCESS","bucket":"pass"}]`), nil
 				}
 				if isRESTPullMerge(joined) {
 					return []byte(restMergeOK), nil
@@ -647,23 +734,39 @@ func TestOfflineMergeGate(t *testing.T) {
 				t.Fatal(err)
 			}
 			form := url.Values{"project": {"proj"}, "csrf": {csrf}, "method": {"squash"}}
-			if tc.attempt {
-				form.Set("attemptAnyway", "1")
-			}
 			req := httptest.NewRequest(http.MethodPost, "/prs/acme/app/9/merge", strings.NewReader(form.Encode()))
 			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 			req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: sid})
 			w := httptest.NewRecorder()
 			srv.Handler().ServeHTTP(w, req)
-			joined := strings.Join(*calls, " | ")
-			merged := isRESTPullMerge(joined)
-			if merged != tc.wantMerge {
-				t.Fatalf("merge=%v want %v calls=%v", merged, tc.wantMerge, *calls)
-			}
 			if tc.wantErr != "" {
 				loc := w.Header().Get("Location")
 				if !strings.Contains(strings.ToLower(loc), strings.ToLower(tc.wantErr)) {
 					t.Fatalf("Location=%q want %s", loc, tc.wantErr)
+				}
+				return
+			}
+			if tc.wantFix {
+				deadline := time.Now().Add(2 * time.Second)
+				for time.Now().Before(deadline) {
+					mu.Lock()
+					n := fixed
+					merged := isRESTPullMerge(strings.Join(*calls, " | "))
+					mu.Unlock()
+					if merged {
+						t.Fatal("failing checks merged")
+					}
+					if n > 0 {
+						return
+					}
+					time.Sleep(15 * time.Millisecond)
+				}
+				t.Fatal("failing checks did not start a fix session")
+			}
+			if tc.wantMerge {
+				job := waitMergeJob(t, srv)
+				if job.Status != bot.MergeJobMerged {
+					t.Fatalf("job=%+v", job)
 				}
 			}
 		})
@@ -734,15 +837,15 @@ func TestMergeGHErrorShowsAlertWhenStatusClean(t *testing.T) {
 	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: sid})
 	w := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(w, req)
-	if w.Code != http.StatusNoContent {
-		t.Fatalf("status=%d want 204", w.Code)
+	if w.Code != http.StatusFound && w.Code != http.StatusSeeOther && w.Code != http.StatusNoContent {
+		t.Fatalf("status=%d", w.Code)
 	}
-	trig := w.Header().Get("HX-Trigger")
-	if !strings.Contains(trig, "approving review") {
-		t.Fatalf("HX-Trigger=%q want gh review-required reason", trig)
+	job := waitMergeJob(t, srv)
+	if job.Status != bot.MergeJobFailed {
+		t.Fatalf("job=%+v", job)
 	}
-	if strings.Contains(trig, "gh api") || strings.Contains(trig, "merge_method") {
-		t.Fatalf("HX-Trigger still has gh command prefix: %s", trig)
+	if !strings.Contains(job.Error, "approving review") {
+		t.Fatalf("error=%q want gh review-required reason", job.Error)
 	}
 }
 
@@ -886,7 +989,7 @@ func TestPRDetailShowsWriteFormsForAdmin(t *testing.T) {
 		`id="pr-close-form"`,
 		`id="pr-merge-form"`,
 		`data-confirm="Close this pull request?"`,
-		`data-confirm="Merge this pull request?"`,
+		`data-confirm="Merge this pull request?`,
 		"squash",
 	} {
 		if !strings.Contains(body, want) {
@@ -914,7 +1017,7 @@ func TestPRDetailShowsWriteFormsForMember(t *testing.T) {
 		`id="pr-close-form"`,
 		`id="pr-merge-form"`,
 		`data-confirm="Close this pull request?"`,
-		`data-confirm="Merge this pull request?"`,
+		`data-confirm="Merge this pull request?`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("missing %q", want)

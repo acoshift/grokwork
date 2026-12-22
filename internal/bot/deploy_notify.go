@@ -16,6 +16,13 @@ func (b *Bot) SendProjectMessage(project, content string) error {
 	if b == nil {
 		return fmt.Errorf("bot: nil")
 	}
+	content = strings.TrimSpace(content)
+	if content == "" {
+		return fmt.Errorf("bot: empty message")
+	}
+	if b.projectSendHook != nil {
+		return b.projectSendHook(project, content)
+	}
 	ch, err := b.cfg.PreferDiscordChannel(project)
 	if err != nil {
 		return err
@@ -23,10 +30,6 @@ func (b *Bot) SendProjectMessage(project, content string) error {
 	s := b.Discord()
 	if s == nil {
 		return fmt.Errorf("bot: no discord session")
-	}
-	content = strings.TrimSpace(content)
-	if content == "" {
-		return fmt.Errorf("bot: empty message")
 	}
 	// Same sanitizer the rest of the bot uses: local paths must never reach
 	// Discord even if a caller assembles them by accident.

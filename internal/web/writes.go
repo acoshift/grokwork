@@ -207,11 +207,9 @@ func (s *Server) postPRMerge(ctx *hime.Context) error {
 	if method == "" || ctx.PostFormValue("method") == "" {
 		method = ghpr.NormalizeMergeMethod(s.cfg.WebMergeMethodValue())
 	}
-	attemptAnyway := ctx.PostFormValue("attemptAnyway") == "1" ||
-		strings.EqualFold(ctx.PostFormValue("attemptAnyway"), "on")
-
-	// Merge failures open the alert modal (required reviews, conflicts, gh
-	// branch protection, …) so the reason is not lost under a page flash.
+	// Merge failures open the alert modal (draft, already merged, …) so the
+	// reason is not lost under a page flash. Checks and conflicts are not
+	// refusals here: the background job waits or starts a fix session.
 	mergeFail := func(err error) error {
 		return s.prRedirectAlert(ctx, owner, repo, n, project, userFacingErr(err), "Merge failed")
 	}
@@ -221,14 +219,11 @@ func (s *Server) postPRMerge(ctx *hime.Context) error {
 		return mergeFail(err)
 	}
 	owner, repo = ref.Owner, ref.Repo
-	// Conflicts come from git. Open, draft, and the stored checks rollup come
-	// from the session. The merge is one REST call: branch protection and
-	// required reviews are its answer, and it does not spend GraphQL points.
-	var detail ghpr.PRDetail
-	if s.bot != nil {
-		detail = s.bot.OfflineMergeDetail(ctx.Context(), project, cwd, owner, repo, n)
+	if s.bot == nil {
+		return mergeFail(errors.New("bot unavailable"))
 	}
-	pre := ghpr.CheckOfflineMergePreflight(detail, attemptAnyway)
+	detail := s.bot.OfflineMergeDetail(ctx.Context(), project, cwd, owner, repo, n)
+	pre := ghpr.CheckMergeEnqueuePreflight(detail)
 	if !pre.Allow {
 		err := errors.New(pre.Reason)
 		s.auditAction(ctx, audit.ActionPRMerge, err, map[string]any{
@@ -236,30 +231,28 @@ func (s *Server) postPRMerge(ctx *hime.Context) error {
 		})
 		return mergeFail(err)
 	}
-	err = ghpr.MergePRWith(ctx.Context(), s.ghRun(), cwd, owner, repo, n, ghpr.MergeOpts{
-		Method:        method,
-		AttemptAnyway: attemptAnyway,
+	job, err := s.bot.StartMerge(bot.StartMergeOpts{
+		Project: project,
+		Owner:   owner,
+		Repo:    repo,
+		Number:  n,
+		CWD:     cwd,
+		Method:  method,
+		Actor:   s.fixActor(ctx),
+		Runner:  s.ghRun(),
 	})
 	detailMap := map[string]any{
 		"owner": owner, "repo": repo, "number": n, "method": string(method),
-		"attemptAnyway": attemptAnyway, "project": project,
+		"project": project, "phase": "queued",
 	}
 	if err != nil {
 		s.auditAction(ctx, audit.ActionPRMerge, err, detailMap)
 		return mergeFail(err)
 	}
-	var threads []string
-	if s.bot != nil {
-		threads = s.bot.ApplyPRTerminalState(owner, repo, n, "MERGED")
-		detailMap["threads"] = threads
-		// Idle fetch may be off or minutes away. Refresh this checkout off the
-		// request so commits, deploys, and new worktrees see the merge.
-		s.bot.ScheduleRepoFetch(project, cwd, fmt.Sprintf("project=%s %s/%s", project, owner, repo))
-	}
 	s.auditAction(ctx, audit.ActionPRMerge, nil, detailMap)
-	msg := "PR merged (" + string(method) + ")"
-	if len(threads) > 0 {
-		msg += fmt.Sprintf("; updated %d session(s)", len(threads))
+	msg := "Merging"
+	if job.Phase != "" {
+		msg = "Merging — " + job.Phase
 	}
 	return s.prRedirect(ctx, owner, repo, n, project, msg, nil)
 }

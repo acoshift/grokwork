@@ -82,6 +82,24 @@ func (b *Bot) ApplyPRTerminalState(owner, repo string, number int, state string)
 	// this repo are calculated again without waiting for the next poll.
 	if state == "MERGED" {
 		b.scheduleSiblingMergeStatus(owner, repo, number)
+		project := ""
+		title, url := "", ""
+		if len(affected) > 0 {
+			if e, ok := b.sessions.Get(affected[0]); ok {
+				project = e.Project
+				e.NormalizePRs()
+				for _, pr := range e.PRs {
+					if prMatches(pr, owner, repo, number) {
+						title = pr.Title
+						url = pr.URL
+						break
+					}
+				}
+			}
+		}
+		if project != "" {
+			b.notePRMerged(project, owner, repo, number, title, url)
+		}
 	}
 	return affected
 }

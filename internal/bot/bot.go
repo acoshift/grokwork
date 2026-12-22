@@ -234,15 +234,31 @@ type Bot struct {
 	// viewAt is the last successful gh pr view for a pull request.
 	viewMu sync.Mutex
 	viewAt map[string]time.Time
+
+	// mergeJobs is the in-flight (and last finished) human-requested PR merge
+	// for each pull request. Persisted under data/merge-jobs.json so a restart
+	// continues waiting for checks instead of dropping the click.
+	mergeJobsMu    sync.Mutex
+	mergePersistMu sync.Mutex
+	mergeJobs      map[string]*mergeJobRuntime
+	mergeJobRev    uint64
+	mergeNotified  map[string]struct{}
+	mergeJobTick   time.Duration
+	// Test hooks. Nil in production.
+	mergeFixCIHook       func(MergeJob) (string, error)
+	mergeFixConflictHook func(MergeJob) (string, error)
+	projectSendHook      func(project, content string) error
 }
 
 func New(cfg *config.Config, sessions *sessionstore.Store, hist *history.Store) *Bot {
 	bgCtx, bgCancel := context.WithCancel(context.Background())
 	b := &Bot{
 		cfg: cfg, sessions: sessions, history: hist,
-		shipLocks: map[string]*sync.Mutex{},
-		bgCtx:     bgCtx,
-		bgCancel:  bgCancel,
+		shipLocks:     map[string]*sync.Mutex{},
+		mergeJobs:     map[string]*mergeJobRuntime{},
+		mergeNotified: map[string]struct{}{},
+		bgCtx:         bgCtx,
+		bgCancel:      bgCancel,
 	}
 	if cfg != nil && cfg.DataDir != "" {
 		if store, err := runjournal.New(cfg.DataDir); err != nil {
@@ -287,6 +303,7 @@ func New(cfg *config.Config, sessions *sessionstore.Store, hist *history.Store) 
 	b.startPRStatusPoller()
 	b.startLogTrim()
 	b.startSLAInboxSweep()
+	b.resumeMergeJobs()
 	return b
 }
 

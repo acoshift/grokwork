@@ -537,6 +537,24 @@ func (s *Server) partialPRBranch(ctx *hime.Context) error {
 	return s.viewFragment(ctx, "pr_detail", "pr_branch_actions", d)
 }
 
+// partialPRMerge re-renders the ship rail while a background merge is running.
+func (s *Server) partialPRMerge(ctx *hime.Context) error {
+	d, err := s.prDetailPageData(ctx, true)
+	if err != nil {
+		return err
+	}
+	return s.viewFragment(ctx, "pr_detail", "pr_merge_rail", d)
+}
+
+// partialPRState re-renders the OPEN / MERGING / MERGED badge.
+func (s *Server) partialPRState(ctx *hime.Context) error {
+	d, err := s.prDetailPageData(ctx, false)
+	if err != nil {
+		return err
+	}
+	return s.viewFragment(ctx, "pr_detail", "pr_state_badge", d)
+}
+
 // prDetailPageData loads PR detail for the full page or the gates partial.
 // full=true attaches flash/error query params, fix picker, team review table,
 // and reviewer options; the gates partial only needs the strip fields.
@@ -655,6 +673,12 @@ func (s *Server) prDetailPageData(ctx *hime.Context, full bool) (pageData, error
 	}
 	if viewErr == nil {
 		d.PRGates, d.PRShipReady = buildPRGates(detail, d.TeamRollup)
+	}
+	if s.bot != nil {
+		if job, ok := s.bot.MergeJobFor(owner, repo, n); ok {
+			d.PRMergeJob = job
+			d.PRMerging = job.Active()
+		}
 	}
 	return d, nil
 }

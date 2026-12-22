@@ -509,6 +509,22 @@ func TestCheckOfflineMergePreflight(t *testing.T) {
 	if !CheckOfflineMergePreflight(fail, true).Allow {
 		t.Fatal("attempt anyway should allow failing checks")
 	}
+
+	if !ChecksReadyToMerge("✓ 2") || !ChecksReadyToMerge("none") {
+		t.Fatal("passed or absent checks should be ready")
+	}
+	if ChecksReadyToMerge("") || ChecksReadyToMerge("… 1") || ChecksReadyToMerge("✗ 1") {
+		t.Fatal("unknown, pending, or failing checks must wait")
+	}
+	if pre := CheckMergeEnqueuePreflight(fail); !pre.Allow {
+		t.Fatalf("failing checks must enqueue: %+v", pre)
+	}
+	if pre := CheckMergeEnqueuePreflight(dirty); pre.Allow == false && strings.Contains(pre.Reason, "conflict") {
+		t.Fatal("conflicts must enqueue")
+	}
+	if pre := CheckMergeEnqueuePreflight(dirty); !pre.Allow {
+		t.Fatalf("dirty enqueue: %+v", pre)
+	}
 }
 
 func TestMergeStateHelpers(t *testing.T) {

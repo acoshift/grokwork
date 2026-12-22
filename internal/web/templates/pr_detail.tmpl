@@ -14,7 +14,16 @@
   </div>
 </div>
 <div class="pr-meta">
-  {{if eq .PR.State "OPEN"}}<span class="badge live">OPEN</span>{{else if eq .PR.State "MERGED"}}<span class="badge status-merged">MERGED</span>{{else if eq .PR.State "CLOSED"}}<span class="badge status-cancelled">CLOSED</span>{{else if .PR.State}}<span class="badge">{{.PR.State}}</span>{{end}}
+  <span class="live-region"
+        id="live-pr-state"
+        hx-get="/partials/prs/{{.ActiveOwner}}/{{.ActiveRepo}}/{{.PRNumber}}/state{{if .Project}}?project={{urlquery .Project}}{{end}}"
+        hx-trigger="sse:ship"
+        hx-target="this"
+        hx-select="unset"
+        hx-swap="innerHTML"
+        hx-sync="this:queue last">
+    {{template "pr_state_badge" .}}
+  </span>
   {{if .PR.IsDraft}}<span class="badge">draft</span>{{end}}
   {{if .PR.Author}}<span class="mono">{{.PR.Author}}</span>{{end}}
   {{if .PR.HeadRef}}<span class="mono">{{.PR.HeadRef}} → {{.PR.BaseRef}}</span>{{end}}
@@ -223,27 +232,15 @@
 </div>
 
 {{if and .CanMerge $open}}
-<div class="rail-group" id="pr-merge-form">
-  <div class="rail-group-title">Ship</div>
-  <details class="action"{{if .PRShipReady}} open{{end}}>
-    <summary><span class="action-title">Merge pull request</span>{{if .PRShipReady}}<span class="action-hint ok">ready</span>{{else}}<span class="action-hint">gates pending</span>{{end}}</summary>
-    <div class="action-body">
-      <form method="post" action="/prs/{{.ActiveOwner}}/{{.ActiveRepo}}/{{.PRNumber}}/merge" data-confirm="Merge this pull request?" data-confirm-title="Merge pull request" data-confirm-ok="Merge">
-        {{template "csrf" $}}
-        <input type="hidden" name="project" value="{{.Project}}">
-        <div class="field">
-          <label for="merge-method">Method</label>
-          <select id="merge-method" name="method">
-            <option value="squash" {{if eq .WebMergeMethod "squash"}}selected{{end}}>Squash</option>
-            <option value="merge" {{if eq .WebMergeMethod "merge"}}selected{{end}}>Merge commit</option>
-            <option value="rebase" {{if eq .WebMergeMethod "rebase"}}selected{{end}}>Rebase</option>
-          </select>
-        </div>
-        <label class="check"><input type="checkbox" name="attemptAnyway" value="1"> Attempt even if checks look failing</label>
-        <div class="form-actions"><button type="submit">Merge</button></div>
-      </form>
-    </div>
-  </details>
+<div class="live-region"
+     id="live-pr-merge"
+     hx-get="/partials/prs/{{.ActiveOwner}}/{{.ActiveRepo}}/{{.PRNumber}}/merge{{if .Project}}?project={{urlquery .Project}}{{end}}"
+     hx-trigger="sse:ship"
+     hx-target="this"
+     hx-select="unset"
+     hx-swap="innerHTML show:none focus-scroll:false"
+     hx-sync="this:queue last">
+  {{template "pr_merge_rail" .}}
 </div>
 {{end}}
 
@@ -440,6 +437,44 @@
 
 </aside>
 </div>{{/* /pr-cols */}}
+{{end}}
+
+{{define "pr_state_badge"}}
+{{if .PRMerging}}<span class="badge live">MERGING</span>{{else if eq .PR.State "OPEN"}}<span class="badge live">OPEN</span>{{else if eq .PR.State "MERGED"}}<span class="badge status-merged">MERGED</span>{{else if eq .PR.State "CLOSED"}}<span class="badge status-cancelled">CLOSED</span>{{else if .PR.State}}<span class="badge">{{.PR.State}}</span>{{end}}
+{{end}}
+
+{{define "pr_merge_rail"}}
+{{- $open := eq .PR.State "OPEN"}}
+{{- if and .CanMerge $open}}
+<div class="rail-group" id="pr-merge-form">
+  <div class="rail-group-title">Ship</div>
+  {{if .PRMerging}}
+  <p class="rail-note" id="pr-merge-status">{{if .PRMergeJob.Phase}}{{.PRMergeJob.Phase}}{{else}}Merging{{end}}</p>
+  {{if .PRMergeJob.FixThreadID}}<p class="rail-note"><a href="/sessions/{{.PRMergeJob.FixThreadID}}{{if .Project}}?project={{urlquery .Project}}{{end}}">Open fix session</a></p>{{end}}
+  {{else}}
+  {{if eq .PRMergeJob.Status "failed"}}<p class="rail-note">{{.PRMergeJob.Error}}</p>{{end}}
+  <details class="action"{{if .PRShipReady}} open{{end}}>
+    <summary><span class="action-title">Merge pull request</span>{{if .PRShipReady}}<span class="action-hint ok">ready</span>{{else}}<span class="action-hint">gates pending</span>{{end}}</summary>
+    <div class="action-body">
+      <form method="post" action="/prs/{{.ActiveOwner}}/{{.ActiveRepo}}/{{.PRNumber}}/merge" data-confirm="Merge this pull request? Checks must pass first. Failing checks or conflicts start a fix session, then merge continues." data-confirm-title="Merge pull request" data-confirm-ok="Merge">
+        {{template "csrf" $}}
+        <input type="hidden" name="project" value="{{.Project}}">
+        <div class="field">
+          <label for="merge-method">Method</label>
+          <select id="merge-method" name="method">
+            <option value="squash" {{if eq .WebMergeMethod "squash"}}selected{{end}}>Squash</option>
+            <option value="merge" {{if eq .WebMergeMethod "merge"}}selected{{end}}>Merge commit</option>
+            <option value="rebase" {{if eq .WebMergeMethod "rebase"}}selected{{end}}>Rebase</option>
+          </select>
+        </div>
+        <p class="rail-note">Runs in the background. Waits for checks to pass. Failing checks or conflicts start a session to fix them, then merge continues.</p>
+        <div class="form-actions"><button type="submit">Merge</button></div>
+      </form>
+    </div>
+  </details>
+  {{end}}
+</div>
+{{- end}}
 {{end}}
 
 {{define "pr_gates"}}
