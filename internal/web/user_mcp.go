@@ -1,0 +1,160 @@
+package web
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"strings"
+
+	"github.com/acoshift/grokwork/internal/audit"
+	"github.com/acoshift/grokwork/internal/config"
+	"github.com/acoshift/grokwork/internal/logintoken"
+	"github.com/acoshift/grokwork/internal/usermcp"
+)
+
+type userMCPCtxKey int
+
+const userMCPPrincipalKey userMCPCtxKey = 1
+
+// userMCPPrincipal is the per-request identity for grokwork-user MCP.
+// It is not a cookie session: no CSRF, no TokenLogin, no sliding TTL.
+type userMCPPrincipal struct {
+	ActorID     string
+	DisplayName string
+	Role        config.WebRole
+	TokenID     string
+}
+
+func (s *Server) userMCPEnabled() bool {
+	return s != nil && s.cfg != nil && s.cfg.UserMCPEnabled() && s.cfg.WebAuthEnabled()
+}
+
+func (s *Server) userMCPGates(p userMCPPrincipal) usermcp.Gates {
+	return usermcp.Gates{
+		Role:          p.Role,
+		StartSessions: s.cfg.FeatureStartSessions(),
+		GitHubWrites:  s.cfg.FeatureGitHubWrites(),
+		Merge:         s.cfg.FeatureMerge(),
+		PRReviews:     s.cfg.FeaturePRReviews(),
+		Deploy:        s.cfg.FeatureDeploy(),
+		Storage:       s.cfg.FeatureStorage(),
+	}
+}
+
+func (s *Server) registerUserMCP(mux *http.ServeMux) {
+	h := s.requireLoginTokenBearer(http.HandlerFunc(s.serveUserMCP))
+	mux.Handle("POST /mcp/user", h)
+	mux.Handle("GET /mcp/user", h)
+}
+
+func (s *Server) serveUserMCP(w http.ResponseWriter, r *http.Request) {
+	p := userMCPPrincipalFrom(r.Context())
+	h := &usermcp.Handler{
+		List: func(ctx context.Context) []usermcp.ToolDef {
+			return usermcp.ToolsFor(s.userMCPGates(p))
+		},
+		Call: func(ctx context.Context, name string, args map[string]any) (any, error) {
+			return s.callUserMCPTool(ctx, p, name, args)
+		},
+	}
+	h.ServeHTTP(w, r)
+}
+
+// requireLoginTokenBearer admits a gl_ login token as Authorization Bearer
+// on /mcp/user only. Cookies are ignored. Success does not mint a session
+// or Set-Cookie. Role is re-resolved on every request.
+func (s *Server) requireLoginTokenBearer(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !s.userMCPEnabled() {
+			http.NotFound(w, r)
+			return
+		}
+		if s.loginTokens == nil {
+			s.auditUserMCPDeny(audit.ActorAnonymous, "", "", "bad_token")
+			writeUserMCPUnauthorized(w)
+			return
+		}
+		hdr := r.Header.Get("Authorization")
+		scheme, rest, ok := strings.Cut(hdr, " ")
+		wire := strings.TrimSpace(rest)
+		if !ok || !strings.EqualFold(scheme, "Bearer") || wire == "" {
+			s.auditUserMCPDeny(audit.ActorAnonymous, "", "", "missing_bearer")
+			writeUserMCPUnauthorized(w)
+			return
+		}
+		// Prefix check first: a gw_ machine token is never passed to
+		// apitoken.Authenticate, and a non-gl_ secret is never tried as login.
+		if !strings.HasPrefix(wire, "gl_") {
+			s.auditUserMCPDeny(audit.ActorAnonymous, "", "", "bad_token")
+			writeUserMCPUnauthorized(w)
+			return
+		}
+		rec, err := s.loginTokens.Authenticate(wire)
+		if err != nil {
+			s.auditUserMCPDeny(audit.ActorAnonymous, "", logintoken.AuthTokenID(err), "bad_token")
+			writeUserMCPUnauthorized(w)
+			return
+		}
+		actor := rec.OwnerID
+		if s.identity != nil {
+			actor = s.identity.Canonical(rec.OwnerID)
+		}
+		role, ok := s.cfg.ResolveWebRoleForConfig(actor)
+		if !ok {
+			s.auditUserMCPDeny(actor, "", rec.ID, "not_authorized")
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		name, _ := s.loginTokenProfile(actor)
+		p := userMCPPrincipal{
+			ActorID:     actor,
+			DisplayName: name,
+			Role:        role,
+			TokenID:     rec.ID,
+		}
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), userMCPPrincipalKey, p)))
+	})
+}
+
+func userMCPPrincipalFrom(ctx context.Context) userMCPPrincipal {
+	p, _ := ctx.Value(userMCPPrincipalKey).(userMCPPrincipal)
+	return p
+}
+
+func writeUserMCPUnauthorized(w http.ResponseWriter) {
+	w.Header().Set("WWW-Authenticate", `Bearer realm="grokwork-user"`)
+	http.Error(w, "unauthorized", http.StatusUnauthorized)
+}
+
+func (s *Server) auditUserMCPDeny(actor, role, tokenID, reason string) {
+	s.auditUserMCP(actor, role, audit.ActionAccessDeny, errors.New(reason), map[string]any{
+		"reason": reason,
+	}, tokenID)
+}
+
+func (s *Server) auditUserMCP(actor, role, action string, err error, detail map[string]any, tokenID string) {
+	if s == nil || s.audit == nil {
+		return
+	}
+	if detail == nil {
+		detail = map[string]any{}
+	}
+	detail["source"] = "user-mcp"
+	if id := safeTokenID(tokenID); id != "" {
+		detail["tokenId"] = id
+	}
+	if strings.TrimSpace(actor) == "" {
+		actor = audit.ActorAnonymous
+	}
+	ev := audit.Event{
+		Action: action,
+		Actor:  actor,
+		Role:   role,
+		Detail: detail,
+		OK:     err == nil,
+	}
+	if err != nil {
+		ev.Error = err.Error()
+	}
+	_ = s.audit.Append(ev)
+}

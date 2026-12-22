@@ -1,7 +1,7 @@
 {{define "content"}}
 <h1 id="page-login-tokens">Login tokens</h1>
 <p class="sub">
-  A token signs you in as this account. The secret is shown once, when you create it.
+  A token signs you in as this account, and the same secret can be used as <code>Authorization: Bearer</code> on <code>/mcp/user</code> when user MCP is enabled. The secret is shown once, when you create it. Revoking a token stops new token logins and MCP immediately; an already-open token-login browser tab stays signed in until the cookie expires.
 </p>
 
 {{if .Flash}}<div class="flash">{{.Flash}}</div>{{end}}

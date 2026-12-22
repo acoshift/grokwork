@@ -1,0 +1,1382 @@
+package web
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/acoshift/grokwork/internal/audit"
+	"github.com/acoshift/grokwork/internal/bot"
+	"github.com/acoshift/grokwork/internal/codetree"
+	"github.com/acoshift/grokwork/internal/config"
+	"github.com/acoshift/grokwork/internal/ghpr"
+	"github.com/acoshift/grokwork/internal/gitworktree"
+	"github.com/acoshift/grokwork/internal/history"
+	"github.com/acoshift/grokwork/internal/reviewstore"
+	"github.com/acoshift/grokwork/internal/sessionstore"
+	"github.com/acoshift/grokwork/internal/usermcp"
+)
+
+// callUserMCPBrowse handles extra browse tools. Filled by the browse agent.
+func (s *Server) callUserMCPBrowse(p userMCPPrincipal, name string, args map[string]any) (any, error, bool) {
+	switch name {
+	case usermcp.ToolProjectGet:
+		out, err := s.userMCPProjectGet(p, argString(args, "project"))
+		return out, err, true
+	case usermcp.ToolSessionDiff:
+		out, err := s.userMCPSessionDiff(p, args)
+		return out, err, true
+	case usermcp.ToolSearch:
+		out, err := s.userMCPSearch(p, argString(args, "q"), argString(args, "project"))
+		return out, err, true
+	case usermcp.ToolSessionClaim:
+		out, err := s.userMCPSessionClaim(p, argString(args, "sessionId"))
+		return out, err, true
+	case usermcp.ToolSessionLabel:
+		out, err := s.userMCPSessionLabel(p, argString(args, "sessionId"), argString(args, "label"))
+		return out, err, true
+	case usermcp.ToolSessionGoal:
+		out, err := s.userMCPSessionGoal(p, argString(args, "sessionId"), argString(args, "goal"))
+		return out, err, true
+	case usermcp.ToolSessionReset:
+		out, err := s.userMCPSessionReset(p, argString(args, "sessionId"))
+		return out, err, true
+	case usermcp.ToolSessionDequeue:
+		out, err := s.userMCPSessionDequeue(p, args)
+		return out, err, true
+	case usermcp.ToolSessionWatch:
+		out, err := s.userMCPSessionWatch(p, argString(args, "sessionId"), true)
+		return out, err, true
+	case usermcp.ToolSessionUnwatch:
+		out, err := s.userMCPSessionWatch(p, argString(args, "sessionId"), false)
+		return out, err, true
+	case usermcp.ToolCommitsList:
+		out, err := s.userMCPCommitsList(p, args)
+		return out, err, true
+	case usermcp.ToolCommitGet:
+		out, err := s.userMCPCommitGet(p, args)
+		return out, err, true
+	case usermcp.ToolCommitDiff:
+		out, err := s.userMCPCommitDiff(p, args)
+		return out, err, true
+	case usermcp.ToolCommitReview:
+		out, err := s.userMCPCommitReview(p, args)
+		return out, err, true
+	case usermcp.ToolCodeList:
+		out, err := s.userMCPCodeList(p, args)
+		return out, err, true
+	case usermcp.ToolCodeRead:
+		out, err := s.userMCPCodeRead(p, args)
+		return out, err, true
+	case usermcp.ToolInboxList:
+		out, err := s.userMCPInboxList(p)
+		return out, err, true
+	case usermcp.ToolTodayList:
+		out, err := s.userMCPTodayList(p, argString(args, "project"))
+		return out, err, true
+	case usermcp.ToolShipList:
+		out, err := s.userMCPShipList(p, argString(args, "project"), argString(args, "state"))
+		return out, err, true
+	case usermcp.ToolReviewsList:
+		out, err := s.userMCPReviewsList(p, argString(args, "project"), argString(args, "status"))
+		return out, err, true
+	case usermcp.ToolWorktreesList:
+		out, err := s.userMCPWorktreesList(p, argString(args, "project"))
+		return out, err, true
+	default:
+		return nil, nil, false
+	}
+}
+
+func (s *Server) userMCPBrowseEnsureProject(p userMCPPrincipal, project string) error {
+	project = strings.TrimSpace(project)
+	if project == "" {
+		return errUserMCPNotFound
+	}
+	if s.cfg == nil {
+		return errUserMCPNotFound
+	}
+	if _, ok := s.cfg.ProjectPath(project); !ok {
+		return errUserMCPNotFound
+	}
+	if !s.cfg.CanAccessProject(project, p.ActorID, p.Role) {
+		return errUserMCPNotFound
+	}
+	return nil
+}
+
+func (s *Server) userMCPBrowseActor(p userMCPPrincipal) bot.Actor {
+	name := strings.TrimSpace(p.DisplayName)
+	if name == "" {
+		name = p.ActorID
+	}
+	return bot.Actor{ID: p.ActorID, DisplayName: name}
+}
+
+func (s *Server) userMCPProjectGet(p userMCPPrincipal, project string) (map[string]any, error) {
+	project = strings.TrimSpace(project)
+	if err := s.userMCPBrowseEnsureProject(p, project); err != nil {
+		return nil, err
+	}
+	status := bot.StatusSnapshot{}
+	if s.bot != nil {
+		status = statusForProject(s.bot.StatusSnapshot(), project)
+	}
+	ship := bot.ShipBoard{}
+	cases := bot.CaseBoard{}
+	if s.bot != nil {
+		ship = s.bot.ListShipBoard(project, "open")
+		cases = s.bot.ListCaseBoard(project, "", "", "all")
+	}
+	threads := s.projectThreads(project)
+	if len(threads) > 8 {
+		threads = threads[:8]
+	}
+	annotateSessionRunning(threads, s.bot)
+	recent := make([]map[string]any, 0, len(threads))
+	for _, t := range threads {
+		recent = append(recent, map[string]any{
+			"sessionId": t.ThreadID,
+			"project":   t.Project,
+			"goal":      t.Goal,
+			"label":     t.Label,
+			"mode":      t.Mode,
+			"running":   t.Running,
+			"updatedAt": t.UpdatedAt,
+			"url":       s.sessionPublicURL(t.ThreadID),
+		})
+	}
+	return map[string]any{
+		"project":       project,
+		"running":       status.ActiveCount,
+		"queued":        status.QueuedTotal,
+		"openPRs":       ship.Open,
+		"checksFailing": ship.ChecksFailing,
+		"casesOpen":     cases.OpenTotal,
+		"investigate":   cases.Investigate,
+		"engineering":   cases.Fixing + cases.Shipping,
+		"draft":         ship.Draft,
+		"closed":        cases.Closed,
+		"intake":        cases.Intake,
+		"answered":      cases.Answered,
+		"fixing":        cases.Fixing,
+		"shipping":      cases.Shipping,
+		"recent":        recent,
+	}, nil
+}
+
+func (s *Server) userMCPSessionDiff(p userMCPPrincipal, args map[string]any) (map[string]any, error) {
+	sessionID := strings.TrimSpace(argString(args, "sessionId"))
+	ent, project, err := s.userMCPLoadVisibleSession(p, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	if s.sessions == nil {
+		return nil, errUserMCPNotFound
+	}
+	if _, ok := s.sessions.Get(sessionID); !ok {
+		return nil, errUserMCPNotFound
+	}
+	ctx := context.Background()
+	cwd, resolvedProject := s.resolveSessionDiffCwd(ctx, ent, sessionID)
+	if project == "" {
+		project = resolvedProject
+	}
+	base := s.sessionDiffBase(ctx, ent, cwd, argString(args, "base"))
+	path := strings.TrimSpace(argString(args, "path"))
+	if path == "" {
+		if cwd == "" {
+			return nil, fmt.Errorf("worktree no longer on disk for this session (project=%q)", project)
+		}
+		index, diffErr := ghpr.WorktreeDiffIndexWith(ctx, s.ghRun(), cwd, base)
+		out := userMCPDiffIndexJSON(index)
+		out["sessionId"] = sessionID
+		out["project"] = project
+		out["base"] = base
+		if diffErr != nil {
+			out["error"] = diffErr.Error()
+		}
+		return out, nil
+	}
+	reqPath, ok := cleanDiffPath(path)
+	if !ok {
+		return nil, errors.New("invalid path")
+	}
+	if cwd == "" {
+		return nil, fmt.Errorf("worktree no longer on disk for this session (project=%q)", project)
+	}
+	oldPath, _ := cleanDiffPath(argString(args, "old"))
+	diff, diffErr := ghpr.WorktreeDiffFileWith(ctx, s.ghRun(), cwd, base, reqPath, oldPath, ghpr.FileCaps())
+	out := userMCPDiffFileJSON(diff, reqPath, diffErr)
+	out["sessionId"] = sessionID
+	out["base"] = base
+	return out, nil
+}
+
+func (s *Server) userMCPSearch(p userMCPPrincipal, q, project string) (map[string]any, error) {
+	q = normalizeSearchQuery(q)
+	project = strings.TrimSpace(project)
+	allowed := s.visibleProjectSetFor(p.ActorID, p.Role)
+	if project != "" && !searchVisible(allowed, project) {
+		// Hidden project filter reads as no project, matching /search.
+		project = ""
+	}
+	if key := sessionstore.NormalizeCaseKey(q); key != "" && s.bot != nil {
+		if threadID, ent, ok := s.bot.FindCaseByKey(key); ok && searchVisible(allowed, ent.Project) {
+			return map[string]any{
+				"query": q,
+				"redirect": map[string]any{
+					"sessionId": threadID,
+					"project":   ent.Project,
+					"url":       s.sessionPublicURL(threadID),
+					"caseKey":   ent.CaseKey,
+				},
+			}, nil
+		}
+	}
+	res := s.userMCPRunSearch(q, project, allowed, p)
+	return userMCPSearchJSON(res), nil
+}
+
+// userMCPRunSearch is runSearch with actor visibility instead of a cookie session.
+func (s *Server) userMCPRunSearch(q, project string, allowed map[string]struct{}, p userMCPPrincipal) searchResults {
+	res := searchResults{
+		Query:      q,
+		Project:    project,
+		Projects:   s.cfg.ProjectsVisibleTo(p.ActorID, p.Role),
+		KindCap:    searchKindCap,
+		CommitScan: searchCommitScan,
+	}
+	if q == "" {
+		return res
+	}
+	needle := strings.ToLower(q)
+	back := searchBackHref(q, project)
+
+	var cases, sessions, prs, issues []searchHit
+	if s.sessions != nil {
+		for _, listed := range s.sessions.List() {
+			e := listed.Entry
+			if !searchVisible(allowed, e.Project) {
+				continue
+			}
+			if project != "" && !strings.EqualFold(e.Project, project) {
+				continue
+			}
+			e.NormalizePRs()
+			if e.IsPRAsk() {
+				continue
+			}
+			if e.IsCase() {
+				if h, ok := caseSearchHit(listed.ThreadID, e, needle, back); ok {
+					cases = append(cases, h)
+				}
+			} else if h, ok := sessionSearchHit(listed.ThreadID, e, needle, back); ok {
+				sessions = append(sessions, h)
+			}
+			prs = append(prs, prSearchHits(e, needle)...)
+			issues = append(issues, issueSearchHits(e, needle)...)
+		}
+	}
+
+	commits := s.userMCPSearchCommits(project, needle, allowed, &res)
+
+	for _, g := range []searchGroup{
+		newSearchGroup(searchKindCase, "Cases", cases),
+		newSearchGroup(searchKindSession, "Sessions", sessions),
+		newSearchGroup(searchKindPR, "Pull requests", dedupeSearchHits(prs)),
+		newSearchGroup(searchKindIssue, "Issues", dedupeSearchHits(issues)),
+		newSearchGroup(searchKindCommit, "Commits", commits),
+	} {
+		if g.Total == 0 {
+			continue
+		}
+		res.Groups = append(res.Groups, g)
+		res.Total += g.Total
+		res.Shown += len(g.Hits)
+	}
+	return res
+}
+
+func (s *Server) userMCPSearchCommits(project, needle string, allowed map[string]struct{}, res *searchResults) []searchHit {
+	if project == "" || !searchVisible(allowed, project) {
+		res.CommitNote = searchNoProjectNote
+		return nil
+	}
+	root, err := s.projectPath(project)
+	if err != nil {
+		res.CommitNote = err.Error()
+		return nil
+	}
+	cctx, cancel := context.WithTimeout(context.Background(), searchCommitTimeout)
+	defer cancel()
+	catalog, catErr := s.cfg.ProjectRepoCatalogWith(cctx, project, nil)
+	if catErr != nil {
+		res.CommitNote = catErr.Error()
+		return nil
+	}
+	var active config.GitHubRepoRef
+	if len(catalog) > 0 {
+		picked, pickErr := config.ResolveRepoPicker(catalog, "", "")
+		if pickErr != nil {
+			res.CommitNote = pickErr.Error()
+			return nil
+		}
+		active = picked
+	}
+	repoPath, pathErr := gitworktree.ResolveLocalRepo(cctx, root, active.Owner, active.Repo)
+	if pathErr != nil {
+		res.CommitNote = pathErr.Error()
+		return nil
+	}
+	pref := ""
+	if s.cfg != nil {
+		pref = s.cfg.ProjectPrimaryBranch(project)
+	}
+	ref := gitworktree.PrimaryStartRef(cctx, repoPath, pref)
+	list, logErr := ghpr.ListCommitsWith(cctx, s.ghRun(), repoPath, ghpr.CommitListOpts{
+		Ref:   ref,
+		Limit: searchCommitScan,
+	})
+	if logErr != nil {
+		res.CommitNote = logErr.Error()
+		return nil
+	}
+	res.CommitsSearched = true
+	res.CommitRef = ref
+	if active.Owner != "" && active.Repo != "" {
+		res.CommitRepo = active.Owner + "/" + active.Repo
+	}
+	out := make([]searchHit, 0, len(list))
+	for _, c := range list {
+		score := commitScore(c, needle)
+		if score == 0 {
+			continue
+		}
+		when := ""
+		if !c.AuthorDate.IsZero() {
+			when = c.AuthorDate.UTC().Format(time.RFC3339)
+		}
+		detail := []string{}
+		if a := strings.TrimSpace(c.AuthorName); a != "" {
+			detail = append(detail, a)
+		}
+		if when != "" {
+			detail = append(detail, c.AuthorDate.UTC().Format("2006-01-02"))
+		}
+		out = append(out, searchHit{
+			Kind:    searchKindCommit,
+			Title:   c.Subject,
+			Detail:  strings.Join(detail, " · "),
+			Mono:    c.ShortSHA,
+			Project: project,
+			Badge:   "commit",
+			Href:    commitSearchHref(project, c.SHA, active.Owner, active.Repo),
+			score:   score,
+			when:    when,
+			id:      c.SHA,
+		})
+	}
+	return out
+}
+
+func userMCPSearchJSON(res searchResults) map[string]any {
+	groups := make([]map[string]any, 0, len(res.Groups))
+	for _, g := range res.Groups {
+		hits := make([]map[string]any, 0, len(g.Hits))
+		for _, h := range g.Hits {
+			hits = append(hits, map[string]any{
+				"kind":     h.Kind,
+				"title":    h.Title,
+				"detail":   h.Detail,
+				"mono":     h.Mono,
+				"project":  h.Project,
+				"badge":    h.Badge,
+				"href":     h.Href,
+				"external": h.External,
+			})
+		}
+		groups = append(groups, map[string]any{
+			"kind":   g.Kind,
+			"label":  g.Label,
+			"hits":   hits,
+			"total":  g.Total,
+			"capped": g.Capped,
+		})
+	}
+	projects := res.Projects
+	if projects == nil {
+		projects = []string{}
+	}
+	return map[string]any{
+		"query":           res.Query,
+		"project":         res.Project,
+		"projects":        projects,
+		"groups":          groups,
+		"shown":           res.Shown,
+		"total":           res.Total,
+		"kindCap":         res.KindCap,
+		"commitScan":      res.CommitScan,
+		"commitsSearched": res.CommitsSearched,
+		"commitRepo":      res.CommitRepo,
+		"commitRef":       res.CommitRef,
+		"commitNote":      res.CommitNote,
+	}
+}
+
+func (s *Server) userMCPSessionClaim(p userMCPPrincipal, sessionID string) (map[string]any, error) {
+	_, _, err := s.userMCPLoadVisibleSession(p, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	actor := s.userMCPBrowseActor(p)
+	if strings.TrimSpace(actor.ID) == "" {
+		err := errors.New("claim requires a signed-in identity")
+		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionSessionClaim, err, map[string]any{
+			"threadId": sessionID, "origin": "user-mcp",
+		}, p.TokenID)
+		return nil, err
+	}
+	if ent, ok := s.sessions.Get(sessionID); ok && sessionstore.IsTerminalLabel(ent.EffectiveLabel()) {
+		err := errors.New("cannot claim a done or abandoned session")
+		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionSessionClaim, err, map[string]any{
+			"threadId": sessionID, "origin": "user-mcp",
+		}, p.TokenID)
+		return nil, err
+	}
+	claimErr := s.bot.ClaimThread(sessionID, actor)
+	s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionSessionClaim, claimErr, map[string]any{
+		"threadId": sessionID, "origin": "user-mcp",
+	}, p.TokenID)
+	if claimErr != nil {
+		return nil, claimErr
+	}
+	return map[string]any{"ok": true, "sessionId": sessionID}, nil
+}
+
+func (s *Server) userMCPSessionLabel(p userMCPPrincipal, sessionID, label string) (map[string]any, error) {
+	if _, _, err := s.userMCPLoadVisibleSession(p, sessionID); err != nil {
+		return nil, err
+	}
+	label = strings.TrimSpace(label)
+	if label == "" {
+		return nil, errors.New("label is required")
+	}
+	setErr := s.bot.SetSessionLabel(sessionID, label)
+	s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionSessionLabel, setErr, map[string]any{
+		"threadId": sessionID, "label": label, "origin": "user-mcp",
+	}, p.TokenID)
+	if setErr != nil {
+		return nil, setErr
+	}
+	return map[string]any{"ok": true, "sessionId": sessionID, "label": label}, nil
+}
+
+func (s *Server) userMCPSessionGoal(p userMCPPrincipal, sessionID, goal string) (map[string]any, error) {
+	if _, _, err := s.userMCPLoadVisibleSession(p, sessionID); err != nil {
+		return nil, err
+	}
+	goal = strings.TrimSpace(goal)
+	setErr := s.bot.SetSessionGoal(sessionID, goal)
+	s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionSessionGoal, setErr, map[string]any{
+		"threadId": sessionID, "origin": "user-mcp",
+	}, p.TokenID)
+	if setErr != nil {
+		return nil, setErr
+	}
+	return map[string]any{"ok": true, "sessionId": sessionID, "goal": goal}, nil
+}
+
+func (s *Server) userMCPSessionReset(p userMCPPrincipal, sessionID string) (map[string]any, error) {
+	ent, project, err := s.userMCPLoadVisibleSession(p, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	if !canControlSessionActor(p.ActorID, p.Role, ent) {
+		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionSessionReset, errControlForbidden, map[string]any{
+			"threadId": sessionID, "origin": "user-mcp",
+		}, p.TokenID)
+		return nil, errControlForbidden
+	}
+	if _, hasSession := s.sessions.Get(sessionID); hasSession && sessionstore.IsTerminalLabel(ent.EffectiveLabel()) {
+		return nil, errors.New("Session is already done or abandoned.")
+	}
+	msg, resetErr := s.bot.ResetUnit(sessionID)
+	s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionSessionReset, resetErr, map[string]any{
+		"threadId": sessionID, "project": project, "origin": "user-mcp",
+	}, p.TokenID)
+	if resetErr != nil {
+		if msg != "" {
+			return nil, errors.New(msg)
+		}
+		return nil, resetErr
+	}
+	return map[string]any{"ok": true, "sessionId": sessionID, "message": "Session abandoned."}, nil
+}
+
+func (s *Server) userMCPSessionDequeue(p userMCPPrincipal, args map[string]any) (map[string]any, error) {
+	sessionID := strings.TrimSpace(argString(args, "sessionId"))
+	ent, _, err := s.userMCPLoadVisibleSession(p, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	taskID := strings.TrimSpace(argString(args, "taskId"))
+	if taskID == "" {
+		idx, ok := browseArgInt(args, "index")
+		if !ok {
+			return nil, errors.New("index is required")
+		}
+		items := s.bot.QueueItems(sessionID)
+		taskID = userMCPQueueTaskID(items, idx)
+		if taskID == "" {
+			return nil, errors.New("queue index out of range")
+		}
+	}
+	rmErr := s.bot.RemoveQueuedTask(sessionID, taskID, p.ActorID, canControlSessionActor(p.ActorID, p.Role, ent))
+	s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionSessionDequeue, rmErr, map[string]any{
+		"threadId": sessionID, "taskId": taskID, "origin": "user-mcp",
+	}, p.TokenID)
+	if rmErr != nil {
+		return nil, rmErr
+	}
+	return map[string]any{"ok": true, "sessionId": sessionID, "taskId": taskID}, nil
+}
+
+func userMCPQueueTaskID(items []bot.QueueItem, index int) string {
+	if len(items) == 0 {
+		return ""
+	}
+	// Schema calls this "queue position" (QueueItem.Position is 1-based).
+	// Also accept 0 as the first item.
+	if index == 0 {
+		return items[0].TaskID
+	}
+	for _, it := range items {
+		if it.Position == index {
+			return it.TaskID
+		}
+	}
+	if index > 0 && index <= len(items) {
+		return items[index-1].TaskID
+	}
+	return ""
+}
+
+func (s *Server) userMCPSessionWatch(p userMCPPrincipal, sessionID string, watch bool) (map[string]any, error) {
+	action := audit.ActionSessionWatch
+	if !watch {
+		action = audit.ActionSessionUnwatch
+	}
+	if _, _, err := s.userMCPLoadVisibleSession(p, sessionID); err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(p.ActorID) == "" {
+		err := errors.New("watch requires a signed-in identity")
+		s.auditUserMCP(p.ActorID, string(p.Role), action, err, map[string]any{
+			"threadId": sessionID, "origin": "user-mcp",
+		}, p.TokenID)
+		return nil, err
+	}
+	var changed bool
+	e, ok, err := s.sessions.Patch(sessionID, func(ent *sessionstore.Entry) {
+		if watch {
+			changed = ent.AddWatcher(p.ActorID)
+		} else {
+			changed = ent.RemoveWatcher(p.ActorID)
+		}
+	})
+	detail := map[string]any{"threadId": sessionID, "watchers": len(e.WatcherIDs), "origin": "user-mcp"}
+	if watch {
+		detail["added"] = changed
+	} else {
+		detail["removed"] = changed
+	}
+	auditErr := err
+	if auditErr == nil && !ok {
+		auditErr = errors.New("no session")
+	}
+	s.auditUserMCP(p.ActorID, string(p.Role), action, auditErr, detail, p.TokenID)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, errors.New("No session for this thread yet.")
+	}
+	return map[string]any{"ok": true, "sessionId": sessionID, "watching": watch, "changed": changed}, nil
+}
+
+func (s *Server) userMCPBrowseRepo(project, owner, repo string) (config.GitHubRepoRef, string, error) {
+	root, err := s.projectPath(project)
+	if err != nil {
+		return config.GitHubRepoRef{}, "", err
+	}
+	ctx := context.Background()
+	catalog, catErr := s.cfg.ProjectRepoCatalogWith(ctx, project, nil)
+	if catErr != nil {
+		return config.GitHubRepoRef{}, "", catErr
+	}
+	owner = strings.TrimSpace(owner)
+	repo = strings.TrimSpace(repo)
+	var active config.GitHubRepoRef
+	if owner != "" || repo != "" {
+		active, err = config.ResolveRepoPicker(catalog, owner, repo)
+		if err != nil {
+			return config.GitHubRepoRef{}, "", err
+		}
+	} else if len(catalog) > 0 {
+		active = catalog[0]
+	}
+	path, pathErr := gitworktree.ResolveLocalRepo(ctx, root, active.Owner, active.Repo)
+	if pathErr != nil {
+		return active, "", pathErr
+	}
+	return active, path, nil
+}
+
+func (s *Server) userMCPCommitsList(p userMCPPrincipal, args map[string]any) (map[string]any, error) {
+	project := strings.TrimSpace(argString(args, "project"))
+	if err := s.userMCPBrowseEnsureProject(p, project); err != nil {
+		return nil, err
+	}
+	active, repoPath, err := s.userMCPBrowseRepo(project, argString(args, "owner"), argString(args, "repo"))
+	if err != nil {
+		return nil, err
+	}
+	ref := gitworktree.ResolveCommitsRef(context.Background(), repoPath, argString(args, "ref"))
+	pageSize := ghpr.DefaultCommitListLimit
+	page := 1
+	if n, ok := browseArgInt(args, "page"); ok && n > 0 {
+		page = n
+	}
+	skip := (page - 1) * pageSize
+	list, listErr := ghpr.ListCommitsWith(context.Background(), s.ghRun(), repoPath, ghpr.CommitListOpts{
+		Ref:   ref,
+		Limit: pageSize + 1,
+		Skip:  skip,
+	})
+	hasNext := false
+	if len(list) > pageSize {
+		hasNext = true
+		list = list[:pageSize]
+	}
+	rows := make([]map[string]any, 0, len(list))
+	for _, c := range list {
+		rows = append(rows, userMCPCommitJSON(c))
+	}
+	out := map[string]any{
+		"project": project,
+		"owner":   active.Owner,
+		"repo":    active.Repo,
+		"ref":     ref,
+		"page":    page,
+		"hasNext": hasNext,
+		"commits": rows,
+	}
+	if listErr != nil {
+		out["error"] = listErr.Error()
+	}
+	return out, nil
+}
+
+func (s *Server) userMCPCommitGet(p userMCPPrincipal, args map[string]any) (map[string]any, error) {
+	project := strings.TrimSpace(argString(args, "project"))
+	sha := strings.TrimSpace(argString(args, "sha"))
+	if err := s.userMCPBrowseEnsureProject(p, project); err != nil {
+		return nil, err
+	}
+	if sha == "" {
+		return nil, errors.New("sha is required")
+	}
+	active, repoPath, err := s.userMCPBrowseRepo(project, argString(args, "owner"), argString(args, "repo"))
+	if err != nil {
+		return nil, err
+	}
+	detail, showErr := ghpr.ShowCommitMetaWith(context.Background(), s.ghRun(), repoPath, sha)
+	if showErr != nil {
+		return nil, showErr
+	}
+	out := userMCPCommitJSON(detail.CommitSummary)
+	out["project"] = project
+	out["owner"] = active.Owner
+	out["repo"] = active.Repo
+	out["body"] = detail.Body
+	if detail.SHA != "" {
+		index, idxErr := ghpr.CommitDiffIndexWith(context.Background(), s.ghRun(), repoPath, detail.SHA)
+		for k, v := range userMCPDiffIndexJSON(index) {
+			out[k] = v
+		}
+		if idxErr != nil {
+			out["error"] = idxErr.Error()
+		}
+	}
+	return out, nil
+}
+
+func (s *Server) userMCPCommitDiff(p userMCPPrincipal, args map[string]any) (map[string]any, error) {
+	project := strings.TrimSpace(argString(args, "project"))
+	sha := strings.TrimSpace(argString(args, "sha"))
+	if err := s.userMCPBrowseEnsureProject(p, project); err != nil {
+		return nil, err
+	}
+	if sha == "" {
+		return nil, errors.New("sha is required")
+	}
+	_, repoPath, err := s.userMCPBrowseRepo(project, argString(args, "owner"), argString(args, "repo"))
+	if err != nil {
+		return nil, err
+	}
+	path := strings.TrimSpace(argString(args, "path"))
+	if path == "" {
+		index, idxErr := ghpr.CommitDiffIndexWith(context.Background(), s.ghRun(), repoPath, sha)
+		out := userMCPDiffIndexJSON(index)
+		out["project"] = project
+		out["sha"] = sha
+		if idxErr != nil {
+			out["error"] = idxErr.Error()
+		}
+		return out, nil
+	}
+	reqPath, ok := cleanDiffPath(path)
+	if !ok {
+		return nil, errors.New("invalid path")
+	}
+	oldPath, _ := cleanDiffPath(argString(args, "old"))
+	diff, diffErr := ghpr.ShowCommitFileWith(context.Background(), s.ghRun(), repoPath, sha, reqPath, oldPath, ghpr.FileCaps())
+	out := userMCPDiffFileJSON(diff, reqPath, diffErr)
+	out["project"] = project
+	out["sha"] = sha
+	return out, nil
+}
+
+func (s *Server) userMCPCommitReview(p userMCPPrincipal, args map[string]any) (map[string]any, error) {
+	project := strings.TrimSpace(argString(args, "project"))
+	sha := strings.TrimSpace(argString(args, "sha"))
+	if err := s.userMCPBrowseEnsureProject(p, project); err != nil {
+		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionCommitReviewStart, errUserMCPNotFound, map[string]any{
+			"project": project, "sha": sha, "origin": "user-mcp",
+		}, p.TokenID)
+		return nil, errUserMCPNotFound
+	}
+	if sha == "" {
+		return nil, errors.New("sha is required")
+	}
+	owner := strings.TrimSpace(argString(args, "owner"))
+	repo := strings.TrimSpace(argString(args, "repo"))
+	active, cwd, err := s.userMCPBrowseRepo(project, owner, repo)
+	if err != nil {
+		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionCommitReviewStart, err, map[string]any{
+			"project": project, "sha": sha, "origin": "user-mcp",
+		}, p.TokenID)
+		return nil, err
+	}
+	owner, repo = active.Owner, active.Repo
+	if owner == "" || repo == "" {
+		err := errors.New("owner, repo, and commit sha are required")
+		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionCommitReviewStart, err, map[string]any{
+			"project": project, "sha": sha, "origin": "user-mcp",
+		}, p.TokenID)
+		return nil, err
+	}
+	if err := s.checkStartRateActor(p.ActorID); err != nil {
+		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionCommitReviewStart, err, map[string]any{
+			"project": project, "owner": owner, "repo": repo, "sha": sha, "origin": "user-mcp",
+		}, p.TokenID)
+		return nil, err
+	}
+	detail, showErr := ghpr.ShowCommitMetaWith(context.Background(), s.ghRun(), cwd, sha)
+	if showErr != nil {
+		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionCommitReviewStart, showErr, map[string]any{
+			"project": project, "owner": owner, "repo": repo, "sha": sha, "origin": "user-mcp",
+		}, p.TokenID)
+		return nil, showErr
+	}
+	author := strings.TrimSpace(detail.AuthorName)
+	if detail.AuthorEmail != "" {
+		if author != "" {
+			author += " <" + detail.AuthorEmail + ">"
+		} else {
+			author = detail.AuthorEmail
+		}
+	}
+	date := ""
+	if !detail.AuthorDate.IsZero() {
+		date = detail.AuthorDate.UTC().Format("2006-01-02 15:04 UTC")
+	}
+	model := strings.TrimSpace(argString(args, "model"))
+	res, startErr := s.bot.StartCommitReview(bot.CommitReviewOpts{
+		Project:  project,
+		Actor:    s.userMCPBrowseActor(p),
+		Owner:    owner,
+		Repo:     repo,
+		SHA:      detail.SHA,
+		ShortSHA: detail.ShortSHA,
+		Subject:  detail.Subject,
+		Body:     detail.Body,
+		Author:   author,
+		Date:     date,
+		Model:    model,
+		Extra:    argString(args, "extra"),
+	})
+	detailMap := map[string]any{
+		"project": project, "owner": owner, "repo": repo, "sha": detail.SHA, "model": model,
+		"threadId": res.ThreadID, "status": string(res.Status),
+		"queuePos": res.QueuePos, "created": res.Created, "origin": "user-mcp",
+	}
+	s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionCommitReviewStart, startErr, detailMap, p.TokenID)
+	if startErr != nil {
+		return nil, startErr
+	}
+	return map[string]any{
+		"sessionId": res.ThreadID,
+		"status":    string(res.Status),
+		"queuePos":  res.QueuePos,
+		"created":   res.Created,
+		"url":       s.sessionPublicURL(res.ThreadID),
+	}, nil
+}
+
+func (s *Server) userMCPCodeOpen(p userMCPPrincipal, args map[string]any) (project string, active config.GitHubRepoRef, repoPath, ref, treeOID, clean string, err error) {
+	project = strings.TrimSpace(argString(args, "project"))
+	if err = s.userMCPBrowseEnsureProject(p, project); err != nil {
+		return
+	}
+	active, repoPath, err = s.userMCPBrowseRepo(project, argString(args, "owner"), argString(args, "repo"))
+	if err != nil {
+		return
+	}
+	ctx := context.Background()
+	branches, _ := gitworktree.OriginTrackingRefs(ctx, repoPath)
+	tags, _ := codetree.TagRefs(ctx, s.codeRun(), repoPath)
+	fallback := gitworktree.ResolveCommitsRef(ctx, repoPath, "")
+	rev := pickCodeRef(branches, tags, strings.TrimSpace(argString(args, "ref")), fallback)
+	ref = rev.Ref
+	requested, cErr := normalizeCommit(argString(args, "commit"))
+	if cErr != nil {
+		err = cErr
+		return
+	}
+	tipOID, tipErr := codetree.ResolveCommit(ctx, s.codeRun(), repoPath, rev.Qualified)
+	if tipErr != nil {
+		err = tipErr
+		return
+	}
+	treeOID = tipOID
+	if requested != "" {
+		oid, rErr := codetree.ResolveCommit(ctx, s.codeRun(), repoPath, requested)
+		if rErr != nil {
+			err = rErr
+			return
+		}
+		treeOID = oid
+	}
+	clean, pathErr := codetree.CleanPath(argString(args, "path"))
+	if pathErr != nil {
+		err = errors.New("invalid path")
+		return
+	}
+	return
+}
+
+func (s *Server) userMCPCodeList(p userMCPPrincipal, args map[string]any) (map[string]any, error) {
+	project, active, repoPath, ref, treeOID, clean, err := s.userMCPCodeOpen(p, args)
+	if err != nil {
+		return nil, err
+	}
+	node, readErr := codetree.Read(context.Background(), s.codeRun(), repoPath, treeOID, clean)
+	if readErr != nil {
+		if errors.Is(readErr, codetree.ErrNotFound) {
+			return nil, errUserMCPNotFound
+		}
+		return nil, readErr
+	}
+	if !node.Dir {
+		return nil, errors.New("not a directory")
+	}
+	kids := node.Children
+	clipped := false
+	total := len(kids)
+	if len(kids) > codeListCap {
+		clipped = true
+		kids = kids[:codeListCap]
+	}
+	entries := make([]map[string]any, 0, len(kids))
+	for _, e := range kids {
+		rel := e.Name
+		if clean != "" {
+			rel = clean + "/" + e.Name
+		}
+		row := map[string]any{
+			"name": e.Name,
+			"path": rel,
+			"kind": userMCPCodeKind(e),
+		}
+		if e.Size >= 0 {
+			row["size"] = e.Size
+		}
+		entries = append(entries, row)
+	}
+	return map[string]any{
+		"project": project,
+		"owner":   active.Owner,
+		"repo":    active.Repo,
+		"ref":     ref,
+		"commit":  treeOID,
+		"path":    clean,
+		"entries": entries,
+		"total":   total,
+		"clipped": clipped,
+	}, nil
+}
+
+func (s *Server) userMCPCodeRead(p userMCPPrincipal, args map[string]any) (map[string]any, error) {
+	project, active, repoPath, ref, treeOID, clean, err := s.userMCPCodeOpen(p, args)
+	if err != nil {
+		return nil, err
+	}
+	if clean == "" {
+		return nil, errors.New("path is required")
+	}
+	node, readErr := codetree.Read(context.Background(), s.codeRun(), repoPath, treeOID, clean)
+	if readErr != nil {
+		if errors.Is(readErr, codetree.ErrNotFound) {
+			return nil, errUserMCPNotFound
+		}
+		return nil, readErr
+	}
+	if node.Dir {
+		return nil, errors.New("not a file")
+	}
+	out := map[string]any{
+		"project":   project,
+		"owner":     active.Owner,
+		"repo":      active.Repo,
+		"ref":       ref,
+		"commit":    treeOID,
+		"path":      clean,
+		"size":      node.Entry.Size,
+		"mode":      node.Entry.Mode,
+		"symlink":   node.Symlink,
+		"submodule": node.Submodule,
+	}
+	if node.Submodule {
+		return out, nil
+	}
+	if node.Entry.Size > codetree.MaxBlobBytes {
+		out["tooBig"] = true
+		return out, nil
+	}
+	body, blobErr := codetree.ReadBlob(context.Background(), s.codeRun(), repoPath, node.Entry.OID, node.Entry.Size, codetree.MaxBlobBytes)
+	if errors.Is(blobErr, codetree.ErrTooBig) {
+		out["tooBig"] = true
+		return out, nil
+	}
+	if blobErr != nil {
+		return nil, blobErr
+	}
+	if node.Symlink {
+		if !codetree.Binary(body) {
+			out["linkText"] = string(body)
+		} else {
+			out["binary"] = true
+		}
+		return out, nil
+	}
+	if codetree.Binary(body) {
+		out["binary"] = true
+		return out, nil
+	}
+	if codetree.LFSPointer(body) {
+		out["lfs"] = true
+	}
+	if len(body) == 0 {
+		out["empty"] = true
+		out["content"] = ""
+		return out, nil
+	}
+	parts, tooMany := splitCodeLines(string(body))
+	if tooMany {
+		out["tooMany"] = true
+		return out, nil
+	}
+	out["content"] = strings.Join(parts, "\n")
+	out["lines"] = len(parts)
+	return out, nil
+}
+
+func userMCPCodeKind(e codetree.Entry) string {
+	switch e.Kind() {
+	case codetree.KindDir:
+		return "dir"
+	case codetree.KindSymlink:
+		return "symlink"
+	case codetree.KindSubmodule:
+		return "submodule"
+	default:
+		return "file"
+	}
+}
+
+func (s *Server) userMCPInboxList(p userMCPPrincipal) (map[string]any, error) {
+	rows := []map[string]any{}
+	if strings.TrimSpace(p.ActorID) == "" || s.bot == nil {
+		return map[string]any{"items": rows}, nil
+	}
+	store := s.bot.Inbox()
+	if store == nil {
+		return map[string]any{"items": rows}, nil
+	}
+	items, err := store.List(p.ActorID)
+	if err != nil {
+		return nil, errors.New("could not read your inbox")
+	}
+	cur := store.ReadCursor(p.ActorID)
+	for _, it := range items {
+		if strings.TrimSpace(it.Project) != "" {
+			if err := s.userMCPBrowseEnsureProject(p, it.Project); err != nil {
+				continue
+			}
+		}
+		rows = append(rows, map[string]any{
+			"seq":     it.Seq,
+			"at":      it.At,
+			"kind":    it.Kind,
+			"subject": it.Subject,
+			"body":    it.Body,
+			"url":     it.URL,
+			"unitId":  it.UnitID,
+			"project": it.Project,
+			"unread":  cur.Unread(it.Seq),
+		})
+	}
+	return map[string]any{"items": rows}, nil
+}
+
+func (s *Server) userMCPTodayList(p userMCPPrincipal, project string) (map[string]any, error) {
+	project = strings.TrimSpace(project)
+	if project != "" {
+		if err := s.userMCPBrowseEnsureProject(p, project); err != nil {
+			return nil, err
+		}
+	}
+	q := bot.WaitingQuery{ActorID: p.ActorID}
+	if p.ActorID != "" {
+		q.LookupIDs = s.reviewerLookupIDs(p.ActorID)
+	}
+	if !config.RoleAtLeast(p.Role, config.WebRoleAdmin) {
+		q.Among = s.cfg.ProjectsVisibleTo(p.ActorID, p.Role)
+	}
+	if project != "" {
+		q.Project = project
+	}
+	waiting := bot.WaitingBoard{}
+	if s.bot != nil {
+		waiting = s.bot.ListWaitingOnYou(q)
+	}
+	waitRows := make([]map[string]any, 0, len(waiting.Rows))
+	for _, r := range waiting.Rows {
+		reasons := make([]string, 0, len(r.Reasons))
+		for _, reason := range r.Reasons {
+			reasons = append(reasons, string(reason))
+		}
+		waitRows = append(waitRows, map[string]any{
+			"kind":      r.Kind,
+			"sessionId": r.ThreadID,
+			"project":   r.Project,
+			"title":     r.Title,
+			"caseKey":   r.CaseKey,
+			"url":       r.URL,
+			"reasons":   reasons,
+			"updatedAt": r.UpdatedAt,
+			"prNumber":  r.PRNumber,
+			"prUrl":     r.PRURL,
+		})
+	}
+	sessions, matched := s.userMCPTodaySessions(p, waiting.Project)
+	sessRows := make([]map[string]any, 0, len(sessions))
+	for _, t := range sessions {
+		sessRows = append(sessRows, map[string]any{
+			"sessionId": t.ThreadID,
+			"project":   t.Project,
+			"goal":      t.Goal,
+			"label":     t.Label,
+			"running":   t.Running,
+			"updatedAt": t.UpdatedAt,
+			"url":       s.sessionPublicURL(t.ThreadID),
+		})
+	}
+	return map[string]any{
+		"project":        project,
+		"waiting":        waitRows,
+		"waitingMatched": waiting.Matched,
+		"sessions":       sessRows,
+		"sessionMatched": matched,
+		"sessionShown":   len(sessRows),
+	}, nil
+}
+
+func (s *Server) userMCPTodaySessions(p userMCPPrincipal, project string) ([]history.Summary, int) {
+	actorID := strings.TrimSpace(p.ActorID)
+	if actorID == "" || s.history == nil || s.sessions == nil {
+		return nil, 0
+	}
+	threads, err := s.history.List()
+	if err != nil {
+		return nil, 0
+	}
+	threads = mergeSessionRows(threads, s.sessions.List())
+	threads = s.filterThreadsVisibleFor(p.ActorID, p.Role, threads)
+	threads = dropPRAskRows(threads)
+	annotateSessionRunning(threads, s.bot)
+	return clipTodaySessions(threads, sessionFilters{
+		State:    "active",
+		Owner:    sessionOwnerMine,
+		ViewerID: actorID,
+		Project:  project,
+	}, time.Now())
+}
+
+func (s *Server) userMCPShipList(p userMCPPrincipal, project, state string) (map[string]any, error) {
+	project = strings.TrimSpace(project)
+	if project != "" {
+		if err := s.userMCPBrowseEnsureProject(p, project); err != nil {
+			return nil, err
+		}
+	}
+	var board bot.ShipBoard
+	if s.bot == nil {
+		board = bot.ShipBoard{Rows: []bot.ShipPRRow{}}
+	} else if config.RoleAtLeast(p.Role, config.WebRoleAdmin) {
+		board = s.bot.ListShipBoard(project, state)
+	} else {
+		board = s.bot.ListShipBoardAmong(project, state, s.cfg.ProjectsVisibleTo(p.ActorID, p.Role))
+	}
+	rows := make([]map[string]any, 0, len(board.Rows))
+	for _, r := range board.Rows {
+		rows = append(rows, map[string]any{
+			"sessionId":     r.ThreadID,
+			"project":       r.Project,
+			"ownerId":       r.OwnerID,
+			"ownerName":     r.OwnerName,
+			"goal":          r.Goal,
+			"label":         r.Label,
+			"running":       r.Running,
+			"queue":         r.Queue,
+			"updatedAt":     r.UpdatedAt,
+			"url":           r.URL,
+			"number":        r.Number,
+			"state":         r.State,
+			"title":         r.Title,
+			"checks":        r.Checks,
+			"review":        r.Review,
+			"headRef":       r.HeadRef,
+			"headSha":       r.HeadSHA,
+			"isDraft":       r.IsDraft,
+			"ghOwner":       r.GHOwner,
+			"ghRepo":        r.GHRepo,
+			"checksFailing": r.ChecksFailing,
+			"fromCase":      r.FromCase,
+			"sessionCount":  r.SessionCount,
+		})
+	}
+	return map[string]any{
+		"project":       board.ProjectFilter,
+		"state":         board.StateFilter,
+		"rows":          rows,
+		"open":          board.Open,
+		"draft":         board.Draft,
+		"checksFailing": board.ChecksFailing,
+		"merged":        board.Merged,
+		"closed":        board.Closed,
+		"total":         board.Total,
+	}, nil
+}
+
+func (s *Server) userMCPReviewsList(p userMCPPrincipal, project, status string) (map[string]any, error) {
+	project = strings.TrimSpace(project)
+	if project != "" {
+		if err := s.userMCPBrowseEnsureProject(p, project); err != nil {
+			return nil, err
+		}
+	}
+	status = strings.ToLower(strings.TrimSpace(status))
+	if status == "" {
+		status = reviewstore.StatusPending
+	}
+	rows := []map[string]any{}
+	pending := 0
+	store := s.reviewsStore()
+	if store != nil && p.ActorID != "" {
+		reqs := store.ListForReviewerAny(s.reviewerLookupIDs(p.ActorID), project, status)
+		for _, req := range reqs {
+			if !s.userMCPReviewVisible(p, req.Project) {
+				continue
+			}
+			bucket := store.ListForPR(req.Owner, req.Repo, req.Number)
+			head := bucket.LastHeadSHA
+			rows = append(rows, map[string]any{
+				"id":          req.ID,
+				"owner":       req.Owner,
+				"repo":        req.Repo,
+				"number":      req.Number,
+				"project":     req.Project,
+				"sessionId":   req.ThreadID,
+				"status":      req.Status,
+				"requesterId": req.RequesterID,
+				"reviewerId":  req.ReviewerID,
+				"note":        req.Note,
+				"headSha":     req.HeadSHA,
+				"headNow":     head,
+				"state":       bucket.LastState,
+				"stale":       req.HeadSHA != "" && head != "" && !strings.EqualFold(req.HeadSHA, head),
+				"prUrl":       fmt.Sprintf("https://github.com/%s/%s/pull/%d", req.Owner, req.Repo, req.Number),
+			})
+		}
+		for _, req := range store.ListForReviewerAny(s.reviewerLookupIDs(p.ActorID), project, reviewstore.StatusPending) {
+			if s.userMCPReviewVisible(p, req.Project) {
+				pending++
+			}
+		}
+	}
+	return map[string]any{
+		"project": project,
+		"status":  status,
+		"reviews": rows,
+		"pending": pending,
+	}, nil
+}
+
+func (s *Server) userMCPReviewVisible(p userMCPPrincipal, project string) bool {
+	project = strings.TrimSpace(project)
+	if project != "" {
+		return s.userMCPBrowseEnsureProject(p, project) == nil
+	}
+	return config.RoleAtLeast(p.Role, config.WebRoleAdmin)
+}
+
+func (s *Server) userMCPWorktreesList(p userMCPPrincipal, project string) (map[string]any, error) {
+	project = strings.TrimSpace(project)
+	if project != "" {
+		if err := s.userMCPBrowseEnsureProject(p, project); err != nil {
+			return nil, err
+		}
+	}
+	var list []bot.WorktreeInfo
+	if s.bot != nil {
+		list = s.bot.ListWorktrees()
+	}
+	if !config.RoleAtLeast(p.Role, config.WebRoleAdmin) {
+		allowed := make(map[string]struct{})
+		for _, n := range s.cfg.ProjectsVisibleTo(p.ActorID, p.Role) {
+			allowed[n] = struct{}{}
+		}
+		filtered := make([]bot.WorktreeInfo, 0, len(list))
+		for _, w := range list {
+			if _, ok := allowed[w.Project]; ok {
+				filtered = append(filtered, w)
+			}
+		}
+		list = filtered
+	}
+	if project != "" {
+		list = filterWorktreesProject(list, project)
+	}
+	rows := make([]map[string]any, 0, len(list))
+	for _, w := range list {
+		rows = append(rows, map[string]any{
+			"threadId":     w.ThreadID,
+			"project":      w.Project,
+			"branch":       w.Branch,
+			"lastActiveAt": w.LastActiveAt,
+			"idleFor":      w.IdleFor,
+			"busy":         w.Busy,
+			"onDisk":       w.OnDisk,
+			"hasSession":   w.HasSession,
+			"idlePastTTL":  w.IdlePastTTL,
+		})
+	}
+	return map[string]any{"worktrees": rows}, nil
+}
+
+func userMCPCommitJSON(c ghpr.CommitSummary) map[string]any {
+	out := map[string]any{
+		"sha":         c.SHA,
+		"shortSha":    c.ShortSHA,
+		"subject":     c.Subject,
+		"authorName":  c.AuthorName,
+		"authorEmail": c.AuthorEmail,
+	}
+	if !c.AuthorDate.IsZero() {
+		out["authorDate"] = c.AuthorDate.UTC().Format(time.RFC3339)
+	}
+	return out
+}
+
+func userMCPDiffIndexJSON(index ghpr.DiffIndex) map[string]any {
+	files := make([]map[string]any, 0, len(index.Files))
+	for _, f := range index.Files {
+		files = append(files, map[string]any{
+			"path":    f.Path,
+			"oldPath": f.OldPath,
+			"status":  f.Status,
+			"adds":    f.Adds,
+			"dels":    f.Dels,
+			"binary":  f.Binary,
+		})
+	}
+	return map[string]any{
+		"files":     files,
+		"totalAdds": index.TotalAdds,
+		"totalDels": index.TotalDels,
+		"truncated": index.Truncated,
+	}
+}
+
+func userMCPDiffFileJSON(diff ghpr.Diff, reqPath string, err error) map[string]any {
+	frag := fileFragFromDiff(diff, reqPath)
+	out := map[string]any{
+		"path":      frag.Path,
+		"truncated": frag.Truncated,
+		"hunks":     frag.Hunks,
+	}
+	if err != nil {
+		out["error"] = err.Error()
+	}
+	return out
+}
+
+func browseArgInt(args map[string]any, key string) (int, bool) {
+	if args == nil {
+		return 0, false
+	}
+	v, ok := args[key]
+	if !ok || v == nil {
+		return 0, false
+	}
+	switch t := v.(type) {
+	case int:
+		return t, true
+	case int32:
+		return int(t), true
+	case int64:
+		return int(t), true
+	case float64:
+		return int(t), true
+	case float32:
+		return int(t), true
+	case string:
+		n, err := strconv.Atoi(strings.TrimSpace(t))
+		if err != nil {
+			return 0, false
+		}
+		return n, true
+	default:
+		n, err := strconv.Atoi(strings.TrimSpace(fmt.Sprint(t)))
+		if err != nil {
+			return 0, false
+		}
+		return n, true
+	}
+}

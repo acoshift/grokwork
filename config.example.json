@@ -155,6 +155,9 @@
   "api": {
     "enabled": false
   },
+  "userMCP": {
+    "enabled": false
+  },
   "webAuth": {
     "enabled": false,
     "sessionSecret": "",

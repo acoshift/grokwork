@@ -156,6 +156,9 @@ type Config struct {
 	WebAuth *WebAuthConfig `json:"webAuth,omitempty"`
 	// API is the machine-to-machine HTTP API. Nil/omitted/disabled = no /api/v1 routes.
 	API *APIConfig `json:"api,omitempty"`
+	// UserMCP is the external-agent MCP on POST /mcp/user. Nil/omitted/disabled = 404.
+	// Independent of api.enabled and agentMCP.
+	UserMCP *UserMCPConfig `json:"userMCP,omitempty"`
 	// RiskyPathGlobs flags completion-card paths for review (**, * globs).
 	// nil/omitted → built-in defaults. Empty slice → no risk highlighting.
 	RiskyPathGlobs []string `json:"riskyPathGlobs,omitempty"`
@@ -998,6 +1001,7 @@ func (c *Config) saveLocked() error {
 		DiscordPRLink             string               `json:"discordPRLink,omitempty"`
 		WebAuth                   *WebAuthConfig       `json:"webAuth,omitempty"`
 		API                       *APIConfig           `json:"api,omitempty"`
+		UserMCP                   *UserMCPConfig       `json:"userMCP,omitempty"`
 		RiskyPathGlobs            []string             `json:"riskyPathGlobs,omitempty"`
 		AutoFixCI                 *bool                `json:"autoFixCI,omitempty"`
 		AgentMCP                  *bool                `json:"agentMCP,omitempty"`
@@ -1049,6 +1053,7 @@ func (c *Config) saveLocked() error {
 		DiscordPRLink:             c.DiscordPRLink,
 		WebAuth:                   cloneWebAuth(c.WebAuth),
 		API:                       cloneAPI(c.API),
+		UserMCP:                   cloneUserMCP(c.UserMCP),
 		RiskyPathGlobs:            slices.Clone(c.RiskyPathGlobs),
 		AutoFixCI:                 c.AutoFixCI,
 		AgentMCP:                  cloneBoolPtr(c.AgentMCP),

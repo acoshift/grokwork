@@ -69,8 +69,9 @@ type Server struct {
 	// second one over the same file — see bot.SetIdentity.
 	identity  *identity.Store
 	apiTokens *apitoken.Store
-	// loginTokens are browser login credentials. They are not apiTokens and
-	// are never accepted as Authorization: Bearer.
+	// loginTokens are browser login credentials. They are not apiTokens.
+	// The only HTTP Authorization: Bearer consumer is POST /mcp/user
+	// (user MCP). Cookie login and /api/v1 never accept a gl_ Bearer.
 	loginTokens *logintoken.Store
 	// Test injectables (nil → production defaults).
 	ghRunner   ghpr.Runner
@@ -430,6 +431,7 @@ func New(cfg *config.Config, sessions *sessionstore.Store, hist *history.Store, 
 	mux.Handle("GET /static/", http.StripPrefix("/static/", cacheStatic(http.FileServer(http.FS(static)))))
 	registerPWA(mux)
 	s.registerAPI(mux)
+	s.registerUserMCP(mux)
 	mux.Handle("GET /login", hime.Handler(s.loginPage))
 	mux.Handle("GET /login/token", hime.Handler(s.loginTokenPage))
 	mux.Handle("POST /login", hime.Handler(s.loginWithToken))

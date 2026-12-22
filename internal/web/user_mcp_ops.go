@@ -1,0 +1,1907 @@
+package web
+
+import (
+	"cmp"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"os"
+	"path"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/acoshift/grokwork/internal/apitoken"
+	"github.com/acoshift/grokwork/internal/audit"
+	"github.com/acoshift/grokwork/internal/bot"
+	"github.com/acoshift/grokwork/internal/config"
+	"github.com/acoshift/grokwork/internal/deploy"
+	"github.com/acoshift/grokwork/internal/filestore"
+	"github.com/acoshift/grokwork/internal/ghpr"
+	"github.com/acoshift/grokwork/internal/gitworktree"
+	"github.com/acoshift/grokwork/internal/usermcp"
+)
+
+const userMCPDeployListCap = 20
+
+// callUserMCPOps handles deploy, Actions, files, cherry-pick, and admin tools.
+func (s *Server) callUserMCPOps(p userMCPPrincipal, name string, args map[string]any) (any, error, bool) {
+	switch name {
+	case usermcp.ToolDeployList:
+		out, err := s.userMCPDeployList(p, args)
+		return out, err, true
+	case usermcp.ToolDeployGet:
+		out, err := s.userMCPDeployGet(p, args)
+		return out, err, true
+	case usermcp.ToolDeployLog:
+		out, err := s.userMCPDeployLog(p, args)
+		return out, err, true
+	case usermcp.ToolDeployTrigger:
+		out, err := s.userMCPDeployTrigger(p, args)
+		return out, err, true
+	case usermcp.ToolDeployCancel:
+		out, err := s.userMCPDeployCancel(p, args)
+		return out, err, true
+	case usermcp.ToolDeployRedeploy:
+		out, err := s.userMCPDeployRedeploy(p, args)
+		return out, err, true
+	case usermcp.ToolDeployGenerate:
+		out, err := s.userMCPDeployGenerate(p, args)
+		return out, err, true
+	case usermcp.ToolActionsList:
+		out, err := s.userMCPActionsList(p, args)
+		return out, err, true
+	case usermcp.ToolActionsRun:
+		out, err := s.userMCPActionsRun(p, args)
+		return out, err, true
+	case usermcp.ToolActionsDispatch:
+		out, err := s.userMCPActionsDispatch(p, args)
+		return out, err, true
+	case usermcp.ToolFilesList:
+		out, err := s.userMCPFilesList(p, args)
+		return out, err, true
+	case usermcp.ToolFilesDownload:
+		out, err := s.userMCPFilesDownload(p, args)
+		return out, err, true
+	case usermcp.ToolFilesUpload:
+		out, err := s.userMCPFilesUpload(p, args)
+		return out, err, true
+	case usermcp.ToolFilesDelete:
+		out, err := s.userMCPFilesDelete(p, args)
+		return out, err, true
+	case usermcp.ToolCommitsFetch:
+		out, err := s.userMCPRepoFetch(p, args, "commits")
+		return out, err, true
+	case usermcp.ToolCodeFetch:
+		out, err := s.userMCPRepoFetch(p, args, "code")
+		return out, err, true
+	case usermcp.ToolCommitsCherryPick:
+		out, err := s.userMCPCommitsCherryPick(p, args)
+		return out, err, true
+	case usermcp.ToolConfigGet:
+		out, err := s.userMCPConfigGet(p, args)
+		return out, err, true
+	case usermcp.ToolConfigProjectDisabled:
+		out, err := s.userMCPConfigProjectDisabled(p, args)
+		return out, err, true
+	case usermcp.ToolConfigProjectMembersAdd:
+		out, err := s.userMCPConfigProjectMembersAdd(p, args)
+		return out, err, true
+	case usermcp.ToolConfigProjectMembersRemove:
+		out, err := s.userMCPConfigProjectMembersRemove(p, args)
+		return out, err, true
+	case usermcp.ToolConfigProjectTeamSet:
+		out, err := s.userMCPConfigProjectTeamSet(p, args)
+		return out, err, true
+	case usermcp.ToolConfigProjectTeamRemove:
+		out, err := s.userMCPConfigProjectTeamRemove(p, args)
+		return out, err, true
+	case usermcp.ToolConfigProjectTeamMemberAdd:
+		out, err := s.userMCPConfigProjectTeamMemberAdd(p, args)
+		return out, err, true
+	case usermcp.ToolConfigProjectTeamMemberRemove:
+		out, err := s.userMCPConfigProjectTeamMemberRemove(p, args)
+		return out, err, true
+	case usermcp.ToolConfigProjectMode:
+		out, err := s.userMCPConfigProjectMode(p, args)
+		return out, err, true
+	case usermcp.ToolConfigProjectShip:
+		out, err := s.userMCPConfigProjectShip(p, args)
+		return out, err, true
+	case usermcp.ToolConfigProjectSafeTeam:
+		out, err := s.userMCPConfigProjectSafeTeam(p, args)
+		return out, err, true
+	case usermcp.ToolConfigChannelAdd:
+		out, err := s.userMCPConfigChannelAdd(p, args)
+		return out, err, true
+	case usermcp.ToolConfigChannelRemove:
+		out, err := s.userMCPConfigChannelRemove(p, args)
+		return out, err, true
+	case usermcp.ToolConfigRun:
+		out, err := s.userMCPConfigRun(p, args)
+		return out, err, true
+	case usermcp.ToolConfigUserMCP:
+		out, err := s.userMCPConfigUserMCP(p, args)
+		return out, err, true
+	case usermcp.ToolWorktreesPrune:
+		out, err := s.userMCPWorktreesPrune(p, args)
+		return out, err, true
+	case usermcp.ToolWorktreesPruneIdle:
+		out, err := s.userMCPWorktreesPruneIdle(p)
+		return out, err, true
+	case usermcp.ToolAPITokensList:
+		out, err := s.userMCPAPITokensList(p)
+		return out, err, true
+	case usermcp.ToolAPITokensMint:
+		out, err := s.userMCPAPITokensMint(p, args)
+		return out, err, true
+	case usermcp.ToolAPITokensRevoke:
+		out, err := s.userMCPAPITokensRevoke(p, args)
+		return out, err, true
+	default:
+		return nil, nil, false
+	}
+}
+
+func userMCPCtx() context.Context { return context.Background() }
+
+func (s *Server) userMCPOpsProject(p userMCPPrincipal, project string) (string, error) {
+	project = strings.TrimSpace(project)
+	if project == "" || s.cfg == nil || !s.cfg.CanAccessProject(project, p.ActorID, p.Role) {
+		return "", errUserMCPNotFound
+	}
+	if _, ok := s.cfg.ProjectPath(project); !ok {
+		return "", errUserMCPNotFound
+	}
+	return project, nil
+}
+
+func (s *Server) userMCPRequireAdmin(p userMCPPrincipal) error {
+	if !config.RoleAtLeast(p.Role, config.WebRoleAdmin) {
+		return errUserMCPForbidden
+	}
+	return nil
+}
+
+func (s *Server) userMCPRequireTokenAdmin(p userMCPPrincipal) error {
+	if err := s.userMCPRequireAdmin(p); err != nil {
+		return err
+	}
+	if s.cfg == nil || !s.cfg.WebAuthEnabled() {
+		return errUserMCPNotFound
+	}
+	return nil
+}
+
+func (s *Server) userMCPOpsRepo(p userMCPPrincipal, project, owner, repo string) (active config.GitHubRepoRef, cwd string, err error) {
+	project, err = s.userMCPOpsProject(p, project)
+	if err != nil {
+		return config.GitHubRepoRef{}, "", err
+	}
+	root, err := s.projectPath(project)
+	if err != nil {
+		return config.GitHubRepoRef{}, "", errUserMCPNotFound
+	}
+	catalog, _ := s.cfg.ProjectRepoCatalogWith(userMCPCtx(), project, nil)
+	active, pickErr := config.ResolveRepoPicker(catalog, owner, repo)
+	if pickErr != nil {
+		return config.GitHubRepoRef{}, "", pickErr
+	}
+	cwd, err = gitworktree.ResolveLocalRepo(userMCPCtx(), root, active.Owner, active.Repo)
+	if err != nil {
+		return config.GitHubRepoRef{}, "", err
+	}
+	return active, cwd, nil
+}
+
+func (s *Server) userMCPDeployRepo(p userMCPPrincipal, project, owner, repo string) (path, slug string, err error) {
+	project, err = s.userMCPOpsProject(p, project)
+	if err != nil {
+		return "", "", err
+	}
+	root, err := s.projectPath(project)
+	if err != nil {
+		return "", "", errUserMCPNotFound
+	}
+	catalog, cErr := s.cfg.ProjectRepoCatalogWith(userMCPCtx(), project, nil)
+	if cErr != nil || len(catalog) == 0 {
+		if !gitworktree.IsRepo(root) {
+			return "", "", errors.New("project path is not a git repository")
+		}
+		return root, "", nil
+	}
+	active, pErr := config.ResolveRepoPicker(catalog, owner, repo)
+	if pErr != nil {
+		return "", "", pErr
+	}
+	resolved, rErr := gitworktree.ResolveLocalRepo(userMCPCtx(), root, active.Owner, active.Repo)
+	if rErr != nil {
+		return "", "", rErr
+	}
+	return resolved, active.Owner + "/" + active.Repo, nil
+}
+
+func userMCPDeployRunJSON(run deploy.Run) map[string]any {
+	steps := make([]map[string]any, 0, len(run.Steps))
+	for _, st := range run.Steps {
+		steps = append(steps, map[string]any{
+			"name":      st.Name,
+			"status":    st.Status,
+			"startedAt": st.StartedAt,
+			"endedAt":   st.EndedAt,
+			"exitCode":  st.ExitCode,
+			"timeoutMs": st.TimeoutMs,
+			"error":     st.Error,
+		})
+	}
+	return map[string]any{
+		"id":           run.ID,
+		"project":      run.Project,
+		"repo":         run.Repo,
+		"service":      run.Service,
+		"env":          run.Env,
+		"ref":          run.Ref,
+		"sha":          run.SHA,
+		"shortSha":     run.ShortSHA,
+		"subject":      run.Subject,
+		"status":       run.Status,
+		"steps":        steps,
+		"currentStep":  run.CurrentStep,
+		"actorId":      run.ActorID,
+		"actorName":    run.ActorName,
+		"queuedAt":     run.QueuedAt,
+		"startedAt":    run.StartedAt,
+		"endedAt":      run.EndedAt,
+		"refCheck":     run.RefCheck,
+		"redeployOf":   run.RedeployOf,
+		"supersededBy": run.SupersededBy,
+		"error":        run.Error,
+	}
+}
+
+func (s *Server) userMCPLoadDeployRun(p userMCPPrincipal, project, runID string) (deploy.Run, error) {
+	project, err := s.userMCPOpsProject(p, project)
+	if err != nil {
+		return deploy.Run{}, err
+	}
+	if s.deploys == nil {
+		return deploy.Run{}, errors.New("deploy engine unavailable")
+	}
+	runID = strings.TrimSpace(runID)
+	run, ok, err := s.deploys.Store().Get(runID)
+	if err != nil || !ok || run.Project != project {
+		return deploy.Run{}, errUserMCPNotFound
+	}
+	return run, nil
+}
+
+func (s *Server) userMCPDeployList(p userMCPPrincipal, args map[string]any) (map[string]any, error) {
+	project, err := s.userMCPOpsProject(p, argString(args, "project"))
+	if err != nil {
+		return nil, err
+	}
+	if s.deploys == nil {
+		return nil, errors.New("deploy engine unavailable")
+	}
+	runs, err := s.deploys.Store().List()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]map[string]any, 0)
+	for _, r := range runs {
+		if r.Project != project {
+			continue
+		}
+		out = append(out, userMCPDeployRunJSON(r))
+		if len(out) >= userMCPDeployListCap {
+			break
+		}
+	}
+	envs := s.cfg.ProjectDeployEnvNames(project)
+	if envs == nil {
+		envs = []string{}
+	}
+	return map[string]any{
+		"project":       project,
+		"deployEnabled": s.cfg.ProjectDeployEnabled(project),
+		"featureOn":     s.cfg.FeatureDeploy(),
+		"environments":  envs,
+		"runs":          out,
+	}, nil
+}
+
+func (s *Server) userMCPDeployGet(p userMCPPrincipal, args map[string]any) (map[string]any, error) {
+	run, err := s.userMCPLoadDeployRun(p, argString(args, "project"), argString(args, "runId"))
+	if err != nil {
+		return nil, err
+	}
+	return userMCPDeployRunJSON(run), nil
+}
+
+func (s *Server) userMCPDeployLog(p userMCPPrincipal, args map[string]any) (map[string]any, error) {
+	run, err := s.userMCPLoadDeployRun(p, argString(args, "project"), argString(args, "runId"))
+	if err != nil {
+		return nil, err
+	}
+	idx := run.CurrentStep
+	if n, ok := opsArgInt(args, "step"); ok && n >= 0 && n < len(run.Steps) {
+		idx = n
+	}
+	name := ""
+	if idx >= 0 && idx < len(run.Steps) {
+		name = run.Steps[idx].Name
+	}
+	chunk, clipped, err := s.deploys.Store().ReadStepLogTail(run.ID, idx, name, deploy.LiveLogTailBytes)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{
+		"runId":   run.ID,
+		"project": run.Project,
+		"step":    idx,
+		"name":    name,
+		"log":     string(chunk),
+		"clipped": clipped,
+	}, nil
+}
+
+func (s *Server) userMCPDeployTrigger(p userMCPPrincipal, args map[string]any) (map[string]any, error) {
+	if !s.cfg.FeatureDeploy() || !config.RoleAtLeast(p.Role, config.WebRoleMember) {
+		return nil, errUserMCPNotFound
+	}
+	project, err := s.userMCPOpsProject(p, argString(args, "project"))
+	if err != nil {
+		return nil, err
+	}
+	env := strings.TrimSpace(argString(args, "env"))
+	service := strings.TrimSpace(argString(args, "service"))
+	ref := strings.TrimSpace(argString(args, "ref"))
+	expect := strings.TrimSpace(cmp.Or(argString(args, "expectSha"), argString(args, "expect_sha")))
+	if envCfg, ok := s.cfg.ProjectDeployEnv(project, env); ok && strings.TrimSpace(envCfg.RequireCapability) != "" && expect == "" {
+		denied := errors.New("gated environment requires expectSha")
+		s.auditUserMCP(p.ActorID, string(p.Role), "deploy.trigger", denied, map[string]any{
+			"project": project, "service": service, "env": env, "ref": ref,
+		}, p.TokenID)
+		return nil, denied
+	}
+	repoPath, slug, err := s.userMCPDeployRepo(p, project, argString(args, "owner"), argString(args, "repo"))
+	if err != nil {
+		s.auditUserMCP(p.ActorID, string(p.Role), "deploy.trigger", err, map[string]any{
+			"project": project, "service": service, "env": env, "ref": ref,
+		}, p.TokenID)
+		return nil, err
+	}
+	if s.deploys == nil {
+		return nil, errors.New("deploy engine unavailable")
+	}
+	run, trigErr := s.deploys.Trigger(userMCPCtx(), deploy.TriggerRequest{
+		Project: project, Repo: slug, RepoPath: repoPath,
+		Service: service, Env: env, Ref: ref,
+		ExpectSHA: expect,
+		Actor:     deploy.Actor{ID: p.ActorID, Name: p.DisplayName},
+		Caps:      s.cfg.ResolveCapabilities(project, p.ActorID),
+	})
+	s.auditUserMCP(p.ActorID, string(p.Role), "deploy.trigger", trigErr, map[string]any{
+		"project": project, "service": service, "env": env, "ref": ref, "sha": run.SHA, "runId": run.ID,
+	}, p.TokenID)
+	if trigErr != nil {
+		return nil, trigErr
+	}
+	return userMCPDeployRunJSON(run), nil
+}
+
+func (s *Server) userMCPDeployCancel(p userMCPPrincipal, args map[string]any) (map[string]any, error) {
+	if !s.cfg.FeatureDeploy() || !config.RoleAtLeast(p.Role, config.WebRoleMember) {
+		return nil, errUserMCPNotFound
+	}
+	run, err := s.userMCPLoadDeployRun(p, argString(args, "project"), argString(args, "runId"))
+	if err != nil {
+		return nil, err
+	}
+	cancelErr := s.deploys.Cancel(run.ID)
+	s.auditUserMCP(p.ActorID, string(p.Role), "deploy.cancel", cancelErr, map[string]any{
+		"project": run.Project, "runId": run.ID,
+	}, p.TokenID)
+	if cancelErr != nil {
+		return nil, cancelErr
+	}
+	return map[string]any{"ok": true, "runId": run.ID, "project": run.Project}, nil
+}
+
+func (s *Server) userMCPDeployRedeploy(p userMCPPrincipal, args map[string]any) (map[string]any, error) {
+	if !s.cfg.FeatureDeploy() || !config.RoleAtLeast(p.Role, config.WebRoleMember) {
+		return nil, errUserMCPNotFound
+	}
+	src, err := s.userMCPLoadDeployRun(p, argString(args, "project"), argString(args, "runId"))
+	if err != nil {
+		return nil, err
+	}
+	owner, repo := "", ""
+	if o, r, found := strings.Cut(src.Repo, "/"); found {
+		owner, repo = o, r
+	}
+	repoPath, slug, err := s.userMCPDeployRepo(p, src.Project, owner, repo)
+	if err != nil {
+		s.auditUserMCP(p.ActorID, string(p.Role), "deploy.redeploy", err, map[string]any{
+			"project": src.Project, "sourceRunId": src.ID,
+		}, p.TokenID)
+		return nil, err
+	}
+	run, trigErr := s.deploys.Trigger(userMCPCtx(), deploy.TriggerRequest{
+		Project: src.Project, Repo: slug, RepoPath: repoPath,
+		Service: src.Service, Env: src.Env,
+		Actor:      deploy.Actor{ID: p.ActorID, Name: p.DisplayName},
+		Caps:       s.cfg.ResolveCapabilities(src.Project, p.ActorID),
+		RedeployOf: src.ID,
+	})
+	s.auditUserMCP(p.ActorID, string(p.Role), "deploy.redeploy", trigErr, map[string]any{
+		"project": src.Project, "service": src.Service, "env": src.Env,
+		"sha": src.SHA, "sourceRunId": src.ID, "runId": run.ID, "refCheck": run.RefCheck,
+	}, p.TokenID)
+	if trigErr != nil {
+		return nil, trigErr
+	}
+	return userMCPDeployRunJSON(run), nil
+}
+
+func (s *Server) userMCPDeployGenerate(p userMCPPrincipal, args map[string]any) (map[string]any, error) {
+	if !s.cfg.FeatureStartSessions() || !config.RoleAtLeast(p.Role, config.WebRoleMember) {
+		return nil, errUserMCPNotFound
+	}
+	project, err := s.userMCPOpsProject(p, argString(args, "project"))
+	if err != nil {
+		return nil, err
+	}
+	if !s.cfg.ResolveCapabilities(project, p.ActorID).CanShip() {
+		denied := errors.New("you do not have permission to start sessions for this project")
+		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionSessionStart, denied, map[string]any{
+			"project": project, "kind": "deploy.manifest",
+		}, p.TokenID)
+		return nil, denied
+	}
+	if err := s.checkStartRateActor(p.ActorID); err != nil {
+		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionSessionStart, err, map[string]any{
+			"project": project, "kind": "deploy.manifest",
+		}, p.TokenID)
+		return nil, err
+	}
+	repoPath, _, err := s.userMCPDeployRepo(p, project, argString(args, "owner"), argString(args, "repo"))
+	if err != nil {
+		return nil, err
+	}
+	existing := ""
+	manifestPath := s.cfg.ProjectDeployManifestPath(project)
+	pref := s.cfg.ProjectPrimaryBranch(project)
+	ref := gitworktree.PrimaryStartRef(userMCPCtx(), repoPath, pref)
+	if raw, readErr := deploy.ReadRawManifestAt(userMCPCtx(), deploy.Runner(s.ghRun()), repoPath, ref, manifestPath); readErr == nil {
+		existing = raw
+	}
+	envs := s.cfg.ProjectDeployEnvNames(project)
+	envKeys := map[string][]string{}
+	for _, env := range envs {
+		if cfg, ok := s.cfg.ProjectDeployEnv(project, env); ok {
+			envKeys[env] = slices.Collect(maps.Keys(cfg.Env))
+		}
+	}
+	res, startErr := s.bot.StartDeployManifestDraft(bot.DeployManifestOpts{
+		Project:      project,
+		Actor:        bot.Actor{ID: p.ActorID, DisplayName: p.DisplayName},
+		ManifestPath: manifestPath,
+		Environments: envs,
+		EnvKeys:      envKeys,
+		Existing:     existing,
+		Requirements: argString(args, "requirements"),
+		Model:        strings.TrimSpace(argString(args, "model")),
+	})
+	s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionSessionStart, startErr, map[string]any{
+		"project": project, "kind": "deploy.manifest", "threadId": res.ThreadID,
+		"existing": existing != "", "envs": len(envs),
+	}, p.TokenID)
+	if startErr != nil {
+		return nil, startErr
+	}
+	return map[string]any{
+		"sessionId": res.ThreadID,
+		"status":    string(res.Status),
+		"url":       s.sessionPublicURL(res.ThreadID),
+	}, nil
+}
+
+func (s *Server) userMCPActionsList(p userMCPPrincipal, args map[string]any) (map[string]any, error) {
+	project := argString(args, "project")
+	active, cwd, err := s.userMCPOpsRepo(p, project, argString(args, "owner"), argString(args, "repo"))
+	if err != nil {
+		return nil, err
+	}
+	project, _ = s.userMCPOpsProject(p, project)
+	workflows, wfErr := s.cachedListWorkflows(userMCPCtx(), project, active.Owner, active.Repo, cwd)
+	if wfErr != nil {
+		return nil, wfErr
+	}
+	runs, runErr := s.cachedListRuns(userMCPCtx(), project, active.Owner, active.Repo, cwd, ghpr.RunListOpts{})
+	if runErr != nil {
+		return nil, runErr
+	}
+	wfRows := make([]map[string]any, 0, len(workflows))
+	pref := s.cfg.ProjectPrimaryBranch(project)
+	primaryRef, refErr := ghpr.ResolveOriginPrimaryRef(userMCPCtx(), s.ghRun(), cwd, pref)
+	for _, wf := range workflows {
+		row := map[string]any{
+			"id": wf.ID, "name": wf.Name, "path": wf.Path, "state": wf.State, "dispatchable": false,
+		}
+		if refErr == nil {
+			if raw, readErr := ghpr.WorkflowFileAtRefWith(userMCPCtx(), s.ghRun(), cwd, primaryRef, wf.Path); readErr == nil {
+				if spec, parseErr := ghpr.ParseWorkflowDispatch(raw); parseErr == nil && spec.Dispatchable {
+					row["dispatchable"] = true
+				}
+			}
+		}
+		wfRows = append(wfRows, row)
+	}
+	runRows := make([]map[string]any, 0, len(runs))
+	for _, r := range runs {
+		runRows = append(runRows, map[string]any{
+			"id": r.ID, "number": r.Number, "title": r.Title, "workflowName": r.WorkflowName,
+			"branch": r.Branch, "headSha": r.HeadSHA, "event": r.Event, "status": r.Status,
+			"conclusion": r.Conclusion, "url": r.URL, "createdAt": r.CreatedAt, "updatedAt": r.UpdatedAt,
+		})
+	}
+	return map[string]any{
+		"project": project, "owner": active.Owner, "repo": active.Repo,
+		"workflows": wfRows, "runs": runRows,
+	}, nil
+}
+
+func (s *Server) userMCPActionsRun(p userMCPPrincipal, args map[string]any) (map[string]any, error) {
+	project := argString(args, "project")
+	active, cwd, err := s.userMCPOpsRepo(p, project, argString(args, "owner"), argString(args, "repo"))
+	if err != nil {
+		return nil, err
+	}
+	runID, err := strconv.ParseInt(strings.TrimSpace(argString(args, "runId")), 10, 64)
+	if err != nil || runID <= 0 {
+		return nil, errors.New("invalid run id")
+	}
+	detail, err := ghpr.RunDetailWith(userMCPCtx(), s.ghRun(), cwd, runID)
+	if err != nil {
+		return nil, err
+	}
+	jobs := make([]map[string]any, 0, len(detail.Jobs))
+	for _, j := range detail.Jobs {
+		jobs = append(jobs, map[string]any{
+			"id": j.ID, "name": j.Name, "status": j.Status, "conclusion": j.Conclusion, "url": j.URL,
+		})
+	}
+	out := map[string]any{
+		"project": project, "owner": active.Owner, "repo": active.Repo,
+		"id": detail.ID, "attempt": detail.Attempt, "title": detail.Title,
+		"workflowName": detail.WorkflowName, "branch": detail.Branch, "headSha": detail.HeadSHA,
+		"event": detail.Event, "status": detail.Status, "conclusion": detail.Conclusion,
+		"url": detail.URL, "createdAt": detail.CreatedAt, "updatedAt": detail.UpdatedAt,
+		"jobs": jobs,
+	}
+	if jobID, ok := opsArgInt64(args, "jobId"); ok && jobID > 0 {
+		logText, logErr := ghpr.JobLogWith(userMCPCtx(), s.ghRun(), cwd, runID, jobID, actionsJobLogMaxRunes)
+		if logErr != nil {
+			return nil, logErr
+		}
+		out["jobId"] = jobID
+		out["jobLog"] = logText
+		out["jobLogClipped"] = len([]rune(logText)) >= actionsJobLogMaxRunes
+	}
+	return out, nil
+}
+
+func (s *Server) userMCPActionsDispatch(p userMCPPrincipal, args map[string]any) (map[string]any, error) {
+	if !s.cfg.FeatureGitHubWrites() || !config.RoleAtLeast(p.Role, config.WebRoleMember) {
+		return nil, errUserMCPNotFound
+	}
+	project := strings.TrimSpace(argString(args, "project"))
+	owner := strings.TrimSpace(argString(args, "owner"))
+	repo := strings.TrimSpace(argString(args, "repo"))
+	workflow := strings.TrimSpace(argString(args, "workflow"))
+	ref := strings.TrimSpace(argString(args, "ref"))
+	detail := map[string]any{"project": project, "owner": owner, "repo": repo, "workflow": workflow, "ref": ref}
+
+	if _, err := s.userMCPOpsProject(p, project); err != nil {
+		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionActionsDispatch, err, detail, p.TokenID)
+		return nil, err
+	}
+	active, cwd, err := s.userMCPOpsRepo(p, project, owner, repo)
+	if err != nil {
+		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionActionsDispatch, err, detail, p.TokenID)
+		return nil, err
+	}
+	owner, repo = active.Owner, active.Repo
+	detail["owner"], detail["repo"] = owner, repo
+
+	if !s.cfg.ResolveCapabilities(project, p.ActorID).GithubWrites {
+		denied := errors.New("not allowed to dispatch workflows for this project")
+		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionActionsDispatch, denied, detail, p.TokenID)
+		return nil, errUserMCPForbidden
+	}
+	if workflow == "" {
+		bad := errors.New("workflow is required")
+		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionActionsDispatch, bad, detail, p.TokenID)
+		return nil, bad
+	}
+	if ref == "" {
+		bad := errors.New("branch (ref) is required")
+		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionActionsDispatch, bad, detail, p.TokenID)
+		return nil, bad
+	}
+
+	workflows, listErr := s.cachedListWorkflows(userMCPCtx(), project, owner, repo, cwd)
+	if listErr != nil {
+		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionActionsDispatch, listErr, detail, p.TokenID)
+		return nil, listErr
+	}
+	var found *ghpr.WorkflowInfo
+	wfBase := filepath.Base(workflow)
+	for i := range workflows {
+		w := &workflows[i]
+		if w.Path == workflow || filepath.Base(w.Path) == wfBase ||
+			strings.EqualFold(filepath.Base(w.Path), wfBase) ||
+			strconv.FormatInt(w.ID, 10) == workflow {
+			found = w
+			break
+		}
+	}
+	if found == nil {
+		bad := fmt.Errorf("workflow %q not found", workflow)
+		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionActionsDispatch, bad, detail, p.TokenID)
+		return nil, bad
+	}
+	detail["workflow"] = found.Path
+
+	pref := s.cfg.ProjectPrimaryBranch(project)
+	primaryRef, refErr := ghpr.ResolveOriginPrimaryRef(userMCPCtx(), s.ghRun(), cwd, pref)
+	if refErr != nil {
+		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionActionsDispatch, refErr, detail, p.TokenID)
+		return nil, refErr
+	}
+	raw, readErr := ghpr.WorkflowFileAtRefWith(userMCPCtx(), s.ghRun(), cwd, primaryRef, found.Path)
+	if readErr != nil {
+		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionActionsDispatch, readErr, detail, p.TokenID)
+		return nil, readErr
+	}
+	spec, parseErr := ghpr.ParseWorkflowDispatch(raw)
+	if parseErr != nil || !spec.Dispatchable {
+		bad := fmt.Errorf("workflow %q is not dispatchable", filepath.Base(found.Path))
+		if parseErr != nil {
+			bad = fmt.Errorf("workflow %q is not dispatchable: %w", filepath.Base(found.Path), parseErr)
+		}
+		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionActionsDispatch, bad, detail, p.TokenID)
+		return nil, bad
+	}
+	if branches, locked := s.cfg.ActionsDispatchBranches(project, owner, repo, found.Path); locked {
+		if !slices.Contains(branches, ref) {
+			denied := fmt.Errorf("ref %q is not allowed for this workflow (allowed: %s)",
+				ref, strings.Join(branches, ", "))
+			s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionActionsDispatch, denied, detail, p.TokenID)
+			return nil, denied
+		}
+	}
+	inputs, inputErr := userMCPDispatchInputs(args, spec)
+	if inputErr != nil {
+		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionActionsDispatch, inputErr, detail, p.TokenID)
+		return nil, inputErr
+	}
+	if len(inputs) > 0 {
+		detail["inputs"] = len(inputs)
+	}
+	dispErr := ghpr.DispatchWorkflowWith(userMCPCtx(), s.ghRun(), cwd, owner, repo, found.Path, ref, inputs)
+	s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionActionsDispatch, dispErr, detail, p.TokenID)
+	s.invalidateActionsRunsCache(project, owner, repo)
+	if dispErr != nil {
+		return nil, dispErr
+	}
+	return map[string]any{
+		"ok": true, "project": project, "owner": owner, "repo": repo,
+		"workflow": found.Path, "ref": ref,
+	}, nil
+}
+
+func userMCPDispatchInputs(args map[string]any, spec ghpr.DispatchSpec) (map[string]string, error) {
+	if len(spec.Inputs) == 0 {
+		return nil, nil
+	}
+	raw := map[string]any{}
+	if args != nil {
+		if v, ok := args["inputs"]; ok && v != nil {
+			if m, ok := v.(map[string]any); ok {
+				raw = m
+			}
+		}
+	}
+	out := make(map[string]string, len(spec.Inputs))
+	for _, inp := range spec.Inputs {
+		val, present := raw[inp.Name]
+		typ := strings.ToLower(strings.TrimSpace(inp.Type))
+		if typ == "boolean" {
+			if present {
+				switch t := val.(type) {
+				case bool:
+					if t {
+						out[inp.Name] = "true"
+					} else {
+						out[inp.Name] = "false"
+					}
+				default:
+					s := strings.TrimSpace(fmt.Sprint(val))
+					if s == "1" || strings.EqualFold(s, "true") || strings.EqualFold(s, "on") {
+						out[inp.Name] = "true"
+					} else {
+						out[inp.Name] = "false"
+					}
+				}
+			} else if inp.Default != "" {
+				out[inp.Name] = inp.Default
+			} else {
+				out[inp.Name] = "false"
+			}
+			continue
+		}
+		s := ""
+		if present && val != nil {
+			s = strings.TrimSpace(fmt.Sprint(val))
+		}
+		if !present || s == "" {
+			if inp.Default != "" {
+				out[inp.Name] = inp.Default
+				continue
+			}
+			if inp.Required {
+				return nil, fmt.Errorf("input %q is required", inp.Name)
+			}
+			continue
+		}
+		out[inp.Name] = s
+	}
+	return out, nil
+}
+
+func (s *Server) userMCPFilesTarget(p userMCPPrincipal, project string) (string, *config.StorageConfig, filestore.Backend, error) {
+	project, err := s.userMCPOpsProject(p, project)
+	if err != nil {
+		return "", nil, nil, err
+	}
+	st := s.cfg.EffectiveStorage(project)
+	if st == nil {
+		return project, nil, nil, errors.New("file storage is not configured for this project")
+	}
+	be, err := s.filesBackend(storageTarget(st))
+	if err != nil {
+		return project, st, nil, err
+	}
+	return project, st, be, nil
+}
+
+func (s *Server) userMCPFilesList(p userMCPPrincipal, args map[string]any) (map[string]any, error) {
+	project, err := s.userMCPOpsProject(p, argString(args, "project"))
+	if err != nil {
+		return nil, err
+	}
+	prefix := strings.Trim(strings.TrimSpace(cmp.Or(argString(args, "prefix"), argString(args, "path"))), "/")
+	if prefix != "" {
+		if err := filestore.ValidateObjectPath(prefix); err != nil {
+			return nil, fmt.Errorf("invalid path: %w", err)
+		}
+	}
+	st := s.cfg.EffectiveStorage(project)
+	if st == nil {
+		return map[string]any{"project": project, "configured": false, "files": []map[string]any{}}, nil
+	}
+	be, err := s.filesBackend(storageTarget(st))
+	if err != nil {
+		return nil, err
+	}
+	listing, err := be.List(userMCPCtx(), storageTarget(st), prefix)
+	if err != nil {
+		return nil, err
+	}
+	entries := listing.Entries
+	clipped := false
+	total := len(entries)
+	if len(entries) > filesListCap {
+		entries = entries[:filesListCap]
+		clipped = true
+	}
+	rows := make([]map[string]any, 0, len(entries))
+	for _, e := range entries {
+		row := map[string]any{
+			"name": e.Name, "isDir": e.IsDir, "size": e.Size, "contentType": e.ContentType,
+		}
+		if e.IsDir {
+			row["path"] = filestore.AppendName(prefix, e.Name)
+		} else {
+			row["key"] = filestore.AppendName(prefix, e.Name)
+		}
+		if !e.Updated.IsZero() {
+			row["updated"] = e.Updated.UTC().Format(time.RFC3339)
+		}
+		rows = append(rows, row)
+	}
+	return map[string]any{
+		"project": project, "configured": true, "prefix": prefix,
+		"files": rows, "total": total, "clipped": clipped,
+	}, nil
+}
+
+func (s *Server) userMCPFilesDownload(p userMCPPrincipal, args map[string]any) (map[string]any, error) {
+	project, st, be, err := s.userMCPFilesTarget(p, argString(args, "project"))
+	if err != nil {
+		return nil, err
+	}
+	object := strings.Trim(strings.TrimSpace(cmp.Or(argString(args, "key"), argString(args, "object"))), "/")
+	if object == "" || filestore.ValidateObjectPath(object) != nil {
+		return nil, errors.New("invalid object name")
+	}
+	tgt := storageTarget(st)
+	meta, exists, err := be.Describe(userMCPCtx(), tgt, object)
+	if err != nil {
+		return nil, err
+	}
+	if !exists {
+		return nil, errUserMCPNotFound
+	}
+	exportPDF := driveExportsPDF(tgt.Backend, meta.ContentType)
+	if isGoogleNativeMIME(meta.ContentType) && !exportPDF {
+		return nil, errors.New("Google file cannot be downloaded here")
+	}
+	if meta.Size > maxFileDownloadBytes {
+		return nil, fmt.Errorf("object is %s; max download is %s", formatFileBytes(meta.Size), formatFileBytes(maxFileDownloadBytes))
+	}
+	tmpDir, err := os.MkdirTemp("", "grokwork-mcp-download-*")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(tmpDir)
+	leaf := filestore.SanitizeFilename(path.Base(object))
+	dest := filepath.Join(tmpDir, leaf)
+	if err := be.Download(userMCPCtx(), tgt, object, dest); err != nil {
+		return nil, err
+	}
+	fi, err := os.Stat(dest)
+	if err != nil {
+		return nil, err
+	}
+	if fi.Size() > maxFileDownloadBytes {
+		return nil, fmt.Errorf("object is %s; max download is %s", formatFileBytes(fi.Size()), formatFileBytes(maxFileDownloadBytes))
+	}
+	raw, err := os.ReadFile(dest)
+	if err != nil {
+		return nil, err
+	}
+	ctype := strings.TrimSpace(meta.ContentType)
+	if exportPDF {
+		ctype = "application/pdf"
+	}
+	name := path.Base(object)
+	if meta.Name != "" {
+		name = meta.Name
+	}
+	return map[string]any{
+		"project": project, "key": object, "name": name,
+		"contentType": ctype, "encoding": "base64",
+		"content": base64.StdEncoding.EncodeToString(raw),
+		"size":    len(raw),
+	}, nil
+}
+
+func (s *Server) userMCPFilesUpload(p userMCPPrincipal, args map[string]any) (map[string]any, error) {
+	if !s.cfg.FeatureStorage() || !config.RoleAtLeast(p.Role, config.WebRoleMember) {
+		return nil, errUserMCPNotFound
+	}
+	project, err := s.userMCPOpsProject(p, argString(args, "project"))
+	if err != nil {
+		return nil, err
+	}
+	if !s.cfg.ResolveCapabilities(project, p.ActorID).CanStorageWrite() {
+		denied := errors.New("not allowed to upload files for this project")
+		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionStorageUpload, denied, map[string]any{"project": project}, p.TokenID)
+		return nil, errUserMCPForbidden
+	}
+	object := strings.Trim(strings.TrimSpace(cmp.Or(argString(args, "key"), argString(args, "object"))), "/")
+	if object == "" || filestore.ValidateObjectPath(object) != nil {
+		return nil, errors.New("invalid object name")
+	}
+	raw, err := userMCPDecodeContent(argString(args, "content"), argString(args, "encoding"))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(raw)) > maxFileUploadBytes {
+		return nil, fmt.Errorf("file exceeds %s limit", formatFileBytes(maxFileUploadBytes))
+	}
+	st := s.cfg.EffectiveStorage(project)
+	if st == nil {
+		return nil, errors.New("file storage is not configured for this project")
+	}
+	be, err := s.filesBackend(storageTarget(st))
+	if err != nil {
+		return nil, err
+	}
+	tmp, err := os.CreateTemp("", "grokwork-mcp-upload-*")
+	if err != nil {
+		return nil, err
+	}
+	tmpPath := tmp.Name()
+	defer os.Remove(tmpPath)
+	if _, err := tmp.Write(raw); err != nil {
+		tmp.Close()
+		return nil, err
+	}
+	if err := tmp.Close(); err != nil {
+		return nil, err
+	}
+	overwrite, _ := opsArgBool(args, "overwrite")
+	upErr := be.Upload(userMCPCtx(), tmpPath, storageTarget(st), object, overwrite)
+	s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionStorageUpload, upErr, storageAuditDetail(st, project, object, int64(len(raw)), true), p.TokenID)
+	if upErr != nil {
+		return nil, upErr
+	}
+	return map[string]any{"ok": true, "project": project, "key": object, "size": len(raw)}, nil
+}
+
+func (s *Server) userMCPFilesDelete(p userMCPPrincipal, args map[string]any) (map[string]any, error) {
+	if !s.cfg.FeatureStorage() || !config.RoleAtLeast(p.Role, config.WebRoleMember) {
+		return nil, errUserMCPNotFound
+	}
+	project, err := s.userMCPOpsProject(p, argString(args, "project"))
+	if err != nil {
+		return nil, err
+	}
+	if !s.cfg.ResolveCapabilities(project, p.ActorID).CanStorageWrite() {
+		denied := errors.New("not allowed to delete files for this project")
+		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionStorageDelete, denied, map[string]any{"project": project}, p.TokenID)
+		return nil, errUserMCPForbidden
+	}
+	object := strings.Trim(strings.TrimSpace(cmp.Or(argString(args, "key"), argString(args, "object"))), "/")
+	st := s.cfg.EffectiveStorage(project)
+	if st == nil {
+		return nil, errors.New("file storage is not configured for this project")
+	}
+	if object == "" || filestore.ValidateObjectPath(object) != nil {
+		err := errors.New("invalid object name")
+		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionStorageDelete, err, storageAuditDetail(st, project, object, 0, false), p.TokenID)
+		return nil, err
+	}
+	be, err := s.filesBackend(storageTarget(st))
+	if err != nil {
+		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionStorageDelete, err, storageAuditDetail(st, project, object, 0, false), p.TokenID)
+		return nil, err
+	}
+	delErr := be.Delete(userMCPCtx(), storageTarget(st), object)
+	s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionStorageDelete, delErr, storageAuditDetail(st, project, object, 0, false), p.TokenID)
+	if delErr != nil {
+		return nil, delErr
+	}
+	return map[string]any{"ok": true, "project": project, "key": object}, nil
+}
+
+func userMCPDecodeContent(content, encoding string) ([]byte, error) {
+	encoding = strings.ToLower(strings.TrimSpace(encoding))
+	switch encoding {
+	case "", "text", "utf8", "utf-8":
+		return []byte(content), nil
+	case "base64":
+		raw, err := base64.StdEncoding.DecodeString(content)
+		if err != nil {
+			return nil, fmt.Errorf("invalid base64 content: %w", err)
+		}
+		return raw, nil
+	default:
+		return nil, fmt.Errorf("encoding must be text or base64")
+	}
+}
+
+func (s *Server) userMCPRepoFetch(p userMCPPrincipal, args map[string]any, kind string) (map[string]any, error) {
+	if !config.RoleAtLeast(p.Role, config.WebRoleMember) {
+		return nil, errUserMCPForbidden
+	}
+	project := argString(args, "project")
+	active, cwd, err := s.userMCPOpsRepo(p, project, argString(args, "owner"), argString(args, "repo"))
+	if err != nil {
+		return nil, err
+	}
+	project, _ = s.userMCPOpsProject(p, project)
+	opts := gitworktree.FetchOpts{}
+	g := s.cfg.ProjectGrokOriginSettings(project)
+	opts.PreferGrokOrigin = g.Prefer
+	opts.GrokOriginRepo = g.Repo
+	fetchErr := ghpr.FetchWithOpts(userMCPCtx(), s.ghRun(), cwd, opts)
+	s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionGitFetch, fetchErr, map[string]any{
+		"project": project, "owner": active.Owner, "repo": active.Repo, "kind": kind,
+	}, p.TokenID)
+	if fetchErr != nil {
+		return nil, fetchErr
+	}
+	gitworktree.NoteFetched(cwd)
+	return map[string]any{"ok": true, "project": project, "owner": active.Owner, "repo": active.Repo}, nil
+}
+
+func (s *Server) userMCPCommitsCherryPick(p userMCPPrincipal, args map[string]any) (map[string]any, error) {
+	if !config.RoleAtLeast(p.Role, config.WebRoleMember) {
+		return nil, errUserMCPForbidden
+	}
+	project, err := s.userMCPOpsProject(p, argString(args, "project"))
+	if err != nil {
+		return nil, err
+	}
+	target := strings.TrimSpace(argString(args, "target"))
+	shas := opsArgStringSlice(args, "shas")
+	detail := map[string]any{"project": project, "target": target}
+	if !s.cfg.ResolveCapabilities(project, p.ActorID).CanShip() {
+		denied := errors.New("not allowed to cherry-pick for this project")
+		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionGitCherryPick, denied, detail, p.TokenID)
+		return nil, errUserMCPForbidden
+	}
+	active, cwd, err := s.userMCPOpsRepo(p, project, argString(args, "owner"), argString(args, "repo"))
+	if err != nil {
+		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionGitCherryPick, err, detail, p.TokenID)
+		return nil, err
+	}
+	detail["owner"], detail["repo"] = active.Owner, active.Repo
+	allowed := s.userMCPCherryPickTargets(project, cwd)
+	if target == "" || !slices.Contains(allowed, target) {
+		denied := errors.New("cherry-pick target is not allowlisted")
+		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionGitCherryPick, denied, detail, p.TokenID)
+		return nil, denied
+	}
+	if s.cfg.ProjectForcePushTargets(project) {
+		denied := errors.New("this project force-pushes onto target branches; use Force-push")
+		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionGitCherryPick, denied, detail, p.TokenID)
+		return nil, denied
+	}
+	if open, ok := gitworktree.OpenJobForTarget(s.cfg.DataDir, project, cwd, target); ok {
+		return map[string]any{
+			"ok": false, "conflict": true, "jobId": open.ID, "project": project, "target": target,
+			"files": open.Files, "url": "/projects/" + project + "/cherrypick/" + open.ID,
+		}, nil
+	}
+	id := cherryPickNonce()
+	checkout := gitworktree.CherryPickCheckoutPath(s.cfg.DataDir, project, id)
+	res, pickErr := gitworktree.CherryPick(userMCPCtx(), gitworktree.CherryPickOpts{
+		Repo:             cwd,
+		Checkout:         checkout,
+		Target:           target,
+		SHAs:             shas,
+		PreferredPrimary: s.cfg.ProjectPrimaryBranch(project),
+	})
+	if res.Picked != nil {
+		detail["picked"] = res.Picked
+	}
+	if res.Skipped != nil {
+		detail["skipped"] = res.Skipped
+	}
+	if res.FromSHA != "" {
+		detail["from"] = shortSHA(res.FromSHA)
+	}
+	if res.ToSHA != "" {
+		detail["to"] = shortSHA(res.ToSHA)
+	}
+	detail["noop"] = res.Noop
+	if cerr, ok := errors.AsType[*gitworktree.ConflictError](pickErr); ok {
+		now := time.Now().UTC()
+		job := gitworktree.Job{
+			ID:        id,
+			Project:   project,
+			Owner:     active.Owner,
+			Repo:      active.Repo,
+			RepoPath:  cwd,
+			Checkout:  checkout,
+			Target:    target,
+			FromSHA:   res.FromSHA,
+			Picked:    res.Picked,
+			Skipped:   res.Skipped,
+			Current:   cerr.SHA,
+			Remaining: cerr.Remaining,
+			Files:     cerr.Files,
+			Status:    gitworktree.JobStatusConflict,
+			ActorID:   p.ActorID,
+			CreatedAt: now,
+			UpdatedAt: now,
+		}
+		detail["job"] = id
+		detail["files"] = len(cerr.Files)
+		if saveErr := gitworktree.SaveJob(s.cfg.DataDir, job); saveErr != nil {
+			_ = gitworktree.AbortCherryPick(userMCPCtx(), cwd, checkout)
+			s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionGitCherryPick, saveErr, detail, p.TokenID)
+			return nil, saveErr
+		}
+		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionGitCherryPick, nil, detail, p.TokenID)
+		return map[string]any{
+			"ok": false, "conflict": true, "jobId": id, "project": project, "target": target,
+			"files": cerr.Files, "url": "/projects/" + project + "/cherrypick/" + id,
+		}, nil
+	}
+	s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionGitCherryPick, pickErr, detail, p.TokenID)
+	if pickErr != nil {
+		return nil, pickErr
+	}
+	return map[string]any{
+		"ok": true, "project": project, "target": target, "noop": res.Noop,
+		"picked": res.Picked, "skipped": res.Skipped,
+		"from": res.FromSHA, "to": res.ToSHA,
+	}, nil
+}
+
+func (s *Server) userMCPCherryPickTargets(project, repoPath string) []string {
+	targets := slices.Clone(s.cfg.ProjectCherryPickTargets(project))
+	if repoPath != "" && gitworktree.IsRepo(repoPath) {
+		pref := s.cfg.ProjectPrimaryBranch(project)
+		if name, _, err := gitworktree.ResolvePrimaryBranch(userMCPCtx(), repoPath, pref); err == nil {
+			targets = slices.DeleteFunc(targets, func(t string) bool { return t == name })
+		}
+	}
+	return targets
+}
+
+func (s *Server) userMCPConfigGet(p userMCPPrincipal, args map[string]any) (map[string]any, error) {
+	if err := s.userMCPRequireAdmin(p); err != nil {
+		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionAccessDeny, err, map[string]any{
+			"tool": usermcp.ToolConfigGet, "reason": "forbidden",
+		}, p.TokenID)
+		return nil, err
+	}
+	snap := s.cfg.Snapshot()
+	want := strings.TrimSpace(argString(args, "project"))
+	projects := make([]map[string]any, 0, len(snap.Projects))
+	for _, item := range snap.Projects {
+		if want != "" && item.Name != want {
+			continue
+		}
+		projects = append(projects, userMCPProjectConfigJSON(item))
+	}
+	if want != "" && len(projects) == 0 {
+		return nil, errUserMCPNotFound
+	}
+	channels := make([]map[string]any, 0, len(snap.Channels))
+	for _, ch := range snap.Channels {
+		channels = append(channels, map[string]any{"channelId": ch.ChannelID, "project": ch.Project})
+	}
+	return map[string]any{
+		"httpListen":             snap.HTTPListen,
+		"model":                  snap.Model,
+		"agent":                  snap.Agent,
+		"summarizeModel":         snap.SummarizeModel,
+		"reviewModel":            snap.ReviewModel,
+		"askModel":               snap.AskModel,
+		"maxTurns":               snap.MaxTurns,
+		"timeoutMs":              snap.TimeoutMs,
+		"maxConcurrentRuns":      snap.MaxConcurrentRuns,
+		"maxConcurrentRunsUser":  snap.MaxConcurrentRunsUser,
+		"yolo":                   snap.Yolo,
+		"worktreeIsolation":      snap.WorktreeIsolation,
+		"worktreeIdleTTLDays":    snap.WorktreeIdleTTLDays,
+		"terminalSessionTTLDays": snap.TerminalSessionTTLDays,
+		"autoFixCI":              snap.AutoFixCI,
+		"autoFixCIMax":           snap.AutoFixCIMax,
+		"boardStaleDays":         snap.BoardStaleDays,
+		"notifyOnDone":           snap.NotifyOnDone,
+		"webAuthEnabled":         snap.WebAuthEnabled,
+		"webPublicBaseURL":       snap.WebPublicBaseURL,
+		"discordGuildID":         snap.DiscordGuildID,
+		"webMergeMethod":         snap.WebMergeMethod,
+		"discordPRLink":          snap.DiscordPRLink,
+		"apiEnabled":             s.cfg.APIEnabled(),
+		"userMCPEnabled":         s.cfg.UserMCPEnabled(),
+		"features": map[string]bool{
+			"githubWrites":  s.cfg.FeatureGitHubWrites(),
+			"merge":         s.cfg.FeatureMerge(),
+			"startSessions": s.cfg.FeatureStartSessions(),
+			"prReviews":     s.cfg.FeaturePRReviews(),
+			"deploy":        s.cfg.FeatureDeploy(),
+			"storage":       s.cfg.FeatureStorage(),
+		},
+		"storage": map[string]any{
+			"configured": snap.StorageConfigured,
+			"backend":    snap.StorageBackend,
+			"bucket":     snap.StorageBucket,
+			"prefix":     snap.StoragePrefix,
+			"folderId":   snap.StorageDriveFolderID,
+		},
+		"projects": projects,
+		"channels": channels,
+	}, nil
+}
+
+func userMCPProjectConfigJSON(item config.ProjectItem) map[string]any {
+	envs := make([]map[string]any, 0, len(item.DeployEnvs))
+	for _, env := range item.DeployEnvs {
+		keys := make([]map[string]any, 0, len(env.Keys))
+		for _, k := range env.Keys {
+			keys = append(keys, map[string]any{"key": k.Key, "secret": k.Secret})
+		}
+		envs = append(envs, map[string]any{
+			"name": env.Name, "requireCapability": env.RequireCapability,
+			"allowedRefs": env.AllowedRefsText, "stepTimeoutMaxMs": env.StepTimeoutMaxMs,
+			"keys": keys, "secretCount": env.SecretCount,
+		})
+	}
+	return map[string]any{
+		"name":                     item.Name,
+		"disabled":                 item.Disabled,
+		"directToPrimary":          item.DirectToPrimary,
+		"linearEnabled":            item.LinearEnabled,
+		"linearTeamKey":            item.LinearTeamKey,
+		"linearAPIKeySet":          item.LinearAPIKeySet,
+		"clickUpEnabled":           item.ClickUpEnabled,
+		"clickUpAPIKeySet":         item.ClickUpAPIKeySet,
+		"figmaEnabled":             item.FigmaEnabled,
+		"figmaAPIKeySet":           item.FigmaAPIKeySet,
+		"gcpErrorsEnabled":         item.GCPErrorsEnabled,
+		"sentryEnabled":            item.SentryEnabled,
+		"sentryAuthTokenSet":       item.SentryAuthTokenSet,
+		"deploysErrorsEnabled":     item.DeploysErrorsEnabled,
+		"deploysAPITokenSet":       item.DeploysAPITokenSet,
+		"discordChannelID":         item.DiscordChannelID,
+		"discordGuildID":           item.DiscordGuildID,
+		"allowedUserIds":           item.AllowedUserIDs,
+		"memberIds":                item.MemberIDs,
+		"repoFetchIntervalMinutes": item.RepoFetchIntervalMinutes,
+		"preferGrokOrigin":         item.PreferGrokOrigin,
+		"grokOriginRepo":           item.GrokOriginRepo,
+		"safeTeamMode":             item.SafeTeamMode,
+		"defaultMode":              item.DefaultMode,
+		"caseKey":                  item.CaseKey,
+		"primaryBranch":            item.PrimaryBranch,
+		"cherryPickTargets":        item.CherryPickTargets,
+		"forcePushTargets":         item.ForcePushTargets,
+		"deployEnabled":            item.DeployEnabled,
+		"deployManifestPath":       item.DeployManifestPath,
+		"deployEnvs":               envs,
+		"storageSource":            item.StorageSource,
+		"storageDisabled":          item.StorageDisabled,
+		"storageInherited":         item.StorageInherited,
+		"storageBackend":           item.StorageBackend,
+		"storageBucket":            item.StorageBucket,
+		"storagePrefix":            item.StoragePrefix,
+		"storageDriveFolderId":     item.StorageDriveFolderID,
+	}
+}
+
+func userMCPConfigProjectName(args map[string]any) string {
+	return strings.TrimSpace(cmp.Or(argString(args, "project"), argString(args, "name")))
+}
+
+func userMCPConfigActorID(args map[string]any) string {
+	return strings.TrimSpace(cmp.Or(argString(args, "id"), argString(args, "userId")))
+}
+
+func (s *Server) userMCPRequireAdminConfig(p userMCPPrincipal, tool string) error {
+	if err := s.userMCPRequireAdmin(p); err != nil {
+		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionAccessDeny, err, map[string]any{
+			"tool": tool, "reason": "forbidden",
+		}, p.TokenID)
+		return err
+	}
+	return nil
+}
+
+func (s *Server) userMCPProjectConfigItem(name string) (config.ProjectItem, bool) {
+	if s.cfg == nil {
+		return config.ProjectItem{}, false
+	}
+	for _, item := range s.cfg.Snapshot().Projects {
+		if item.Name == name {
+			return item, true
+		}
+	}
+	return config.ProjectItem{}, false
+}
+
+func userMCPStringList(in []string) []string {
+	if in == nil {
+		return []string{}
+	}
+	return slices.Clone(in)
+}
+
+func (s *Server) userMCPConfigProjectDisabled(p userMCPPrincipal, args map[string]any) (map[string]any, error) {
+	if err := s.userMCPRequireAdminConfig(p, usermcp.ToolConfigProjectDisabled); err != nil {
+		return nil, err
+	}
+	name := userMCPConfigProjectName(args)
+	disabled, ok := opsArgBool(args, "disabled")
+	if !ok {
+		err := errors.New("disabled is required")
+		s.auditUserMCP(p.ActorID, string(p.Role), "config.set_project_disabled", err, map[string]any{
+			"name": name,
+		}, p.TokenID)
+		return nil, err
+	}
+	err := s.cfg.SetProjectDisabled(name, disabled)
+	s.auditUserMCP(p.ActorID, string(p.Role), "config.set_project_disabled", err, map[string]any{
+		"name": name, "disabled": disabled,
+	}, p.TokenID)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"ok": true, "project": name, "disabled": s.cfg.ProjectDisabled(name)}, nil
+}
+
+func (s *Server) userMCPConfigProjectMembersAdd(p userMCPPrincipal, args map[string]any) (map[string]any, error) {
+	if err := s.userMCPRequireAdminConfig(p, usermcp.ToolConfigProjectMembersAdd); err != nil {
+		return nil, err
+	}
+	name := userMCPConfigProjectName(args)
+	id := userMCPConfigActorID(args)
+	tpl := strings.TrimSpace(argString(args, "template"))
+	err := s.cfg.AddProjectAllowedUser(name, id)
+	if err == nil && tpl != "" {
+		err = s.cfg.SetProjectCapabilityByUser(name, id, tpl)
+	}
+	s.auditUserMCP(p.ActorID, string(p.Role), "config.add_project_member", err, map[string]any{
+		"project": name, "id": id, "template": tpl,
+	}, p.TokenID)
+	if err != nil {
+		return nil, err
+	}
+	item, _ := s.userMCPProjectConfigItem(name)
+	return map[string]any{
+		"ok": true, "project": name, "id": id, "template": tpl,
+		"allowedUserIds": userMCPStringList(item.AllowedUserIDs),
+	}, nil
+}
+
+func (s *Server) userMCPConfigProjectMembersRemove(p userMCPPrincipal, args map[string]any) (map[string]any, error) {
+	if err := s.userMCPRequireAdminConfig(p, usermcp.ToolConfigProjectMembersRemove); err != nil {
+		return nil, err
+	}
+	name := userMCPConfigProjectName(args)
+	id := userMCPConfigActorID(args)
+	err := s.cfg.RemoveProjectAllowedUser(name, id)
+	if err == nil {
+		err = s.cfg.RemoveProjectCapabilityByUser(name, id)
+	}
+	s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionConfigRemoveUser, err, map[string]any{
+		"project": name, "id": id,
+	}, p.TokenID)
+	if err != nil {
+		return nil, err
+	}
+	item, _ := s.userMCPProjectConfigItem(name)
+	return map[string]any{
+		"ok": true, "project": name, "id": id,
+		"allowedUserIds": userMCPStringList(item.AllowedUserIDs),
+	}, nil
+}
+
+func (s *Server) userMCPConfigProjectTeamSet(p userMCPPrincipal, args map[string]any) (map[string]any, error) {
+	if err := s.userMCPRequireAdminConfig(p, usermcp.ToolConfigProjectTeamSet); err != nil {
+		return nil, err
+	}
+	name := userMCPConfigProjectName(args)
+	key := strings.TrimSpace(argString(args, "key"))
+	label := strings.TrimSpace(argString(args, "label"))
+	caps := strings.TrimSpace(argString(args, "capabilities"))
+	err := s.cfg.SetProjectTeam(name, key, label, caps)
+	s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionConfigSetTeam, err, map[string]any{
+		"project": name, "key": key, "label": label, "capabilities": caps,
+	}, p.TokenID)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"ok": true, "project": name, "key": key, "label": label, "capabilities": caps}, nil
+}
+
+func (s *Server) userMCPConfigProjectTeamRemove(p userMCPPrincipal, args map[string]any) (map[string]any, error) {
+	if err := s.userMCPRequireAdminConfig(p, usermcp.ToolConfigProjectTeamRemove); err != nil {
+		return nil, err
+	}
+	name := userMCPConfigProjectName(args)
+	key := strings.TrimSpace(argString(args, "key"))
+	err := s.cfg.RemoveProjectTeam(name, key)
+	s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionConfigRemoveTeam, err, map[string]any{
+		"project": name, "key": key,
+	}, p.TokenID)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"ok": true, "project": name, "key": key}, nil
+}
+
+func (s *Server) userMCPConfigProjectTeamMemberAdd(p userMCPPrincipal, args map[string]any) (map[string]any, error) {
+	if err := s.userMCPRequireAdminConfig(p, usermcp.ToolConfigProjectTeamMemberAdd); err != nil {
+		return nil, err
+	}
+	name := userMCPConfigProjectName(args)
+	key := strings.TrimSpace(argString(args, "key"))
+	id := userMCPConfigActorID(args)
+	err := s.cfg.AddProjectTeamMember(name, key, id)
+	s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionConfigAddTeamMember, err, map[string]any{
+		"project": name, "key": key, "id": id,
+	}, p.TokenID)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"ok": true, "project": name, "key": key, "id": id}, nil
+}
+
+func (s *Server) userMCPConfigProjectTeamMemberRemove(p userMCPPrincipal, args map[string]any) (map[string]any, error) {
+	if err := s.userMCPRequireAdminConfig(p, usermcp.ToolConfigProjectTeamMemberRemove); err != nil {
+		return nil, err
+	}
+	name := userMCPConfigProjectName(args)
+	key := strings.TrimSpace(argString(args, "key"))
+	id := userMCPConfigActorID(args)
+	err := s.cfg.RemoveProjectTeamMember(name, key, id)
+	s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionConfigRemoveTeamMember, err, map[string]any{
+		"project": name, "key": key, "id": id,
+	}, p.TokenID)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"ok": true, "project": name, "key": key, "id": id}, nil
+}
+
+func (s *Server) userMCPConfigProjectMode(p userMCPPrincipal, args map[string]any) (map[string]any, error) {
+	if err := s.userMCPRequireAdminConfig(p, usermcp.ToolConfigProjectMode); err != nil {
+		return nil, err
+	}
+	name := userMCPConfigProjectName(args)
+	mode := strings.TrimSpace(cmp.Or(argString(args, "defaultMode"), argString(args, "mode")))
+	err := s.cfg.SetProjectDefaultMode(name, mode)
+	s.auditUserMCP(p.ActorID, string(p.Role), "config.set_project_mode", err, map[string]any{
+		"name": name, "defaultMode": mode,
+	}, p.TokenID)
+	if err != nil {
+		return nil, err
+	}
+	item, _ := s.userMCPProjectConfigItem(name)
+	return map[string]any{"ok": true, "project": name, "defaultMode": item.DefaultMode}, nil
+}
+
+func (s *Server) userMCPConfigProjectShip(p userMCPPrincipal, args map[string]any) (map[string]any, error) {
+	if err := s.userMCPRequireAdminConfig(p, usermcp.ToolConfigProjectShip); err != nil {
+		return nil, err
+	}
+	name := userMCPConfigProjectName(args)
+	enabled, ok := opsArgBool(args, "directToPrimary")
+	if !ok {
+		err := errors.New("directToPrimary is required")
+		s.auditUserMCP(p.ActorID, string(p.Role), "config.set_project_ship", err, map[string]any{
+			"name": name,
+		}, p.TokenID)
+		return nil, err
+	}
+	err := s.cfg.SetProjectDirectToPrimary(name, enabled)
+	s.auditUserMCP(p.ActorID, string(p.Role), "config.set_project_ship", err, map[string]any{
+		"name": name, "directToPrimary": enabled,
+	}, p.TokenID)
+	if err != nil {
+		return nil, err
+	}
+	item, _ := s.userMCPProjectConfigItem(name)
+	return map[string]any{"ok": true, "project": name, "directToPrimary": item.DirectToPrimary}, nil
+}
+
+func (s *Server) userMCPConfigProjectSafeTeam(p userMCPPrincipal, args map[string]any) (map[string]any, error) {
+	if err := s.userMCPRequireAdminConfig(p, usermcp.ToolConfigProjectSafeTeam); err != nil {
+		return nil, err
+	}
+	name := userMCPConfigProjectName(args)
+	enabled, ok := opsArgBool(args, "safeTeamMode")
+	if !ok {
+		err := errors.New("safeTeamMode is required")
+		s.auditUserMCP(p.ActorID, string(p.Role), "config.set_project_safe_team", err, map[string]any{
+			"name": name,
+		}, p.TokenID)
+		return nil, err
+	}
+	defaultTpl := strings.TrimSpace(argString(args, "safeTeamDefaultTemplate"))
+	err := s.cfg.SetProjectSafeTeamPolicy(name, enabled, defaultTpl)
+	s.auditUserMCP(p.ActorID, string(p.Role), "config.set_project_safe_team", err, map[string]any{
+		"name": name, "safeTeamMode": enabled, "safeTeamDefaultTemplate": defaultTpl,
+	}, p.TokenID)
+	if err != nil {
+		return nil, err
+	}
+	item, _ := s.userMCPProjectConfigItem(name)
+	return map[string]any{
+		"ok": true, "project": name, "safeTeamMode": item.SafeTeamMode,
+		"safeTeamDefaultTemplate": item.SafeTeamDefaultTemplate,
+	}, nil
+}
+
+func (s *Server) userMCPConfigChannelAdd(p userMCPPrincipal, args map[string]any) (map[string]any, error) {
+	if err := s.userMCPRequireAdminConfig(p, usermcp.ToolConfigChannelAdd); err != nil {
+		return nil, err
+	}
+	channelID := strings.TrimSpace(argString(args, "channelId"))
+	project := userMCPConfigProjectName(args)
+	err := s.cfg.AddChannel(channelID, project)
+	s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionConfigAddChannel, err, map[string]any{
+		"channelId": channelID, "project": project,
+	}, p.TokenID)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"ok": true, "channelId": channelID, "project": project}, nil
+}
+
+func (s *Server) userMCPConfigChannelRemove(p userMCPPrincipal, args map[string]any) (map[string]any, error) {
+	if err := s.userMCPRequireAdminConfig(p, usermcp.ToolConfigChannelRemove); err != nil {
+		return nil, err
+	}
+	channelID := strings.TrimSpace(argString(args, "channelId"))
+	err := s.cfg.RemoveChannel(channelID)
+	s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionConfigRemoveChannel, err, map[string]any{
+		"channelId": channelID,
+	}, p.TokenID)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"ok": true, "channelId": channelID}, nil
+}
+
+func (s *Server) userMCPConfigRun(p userMCPPrincipal, args map[string]any) (map[string]any, error) {
+	if err := s.userMCPRequireAdminConfig(p, usermcp.ToolConfigRun); err != nil {
+		return nil, err
+	}
+	maxTurns := s.cfg.MaxTurnsValue()
+	timeoutMs := s.cfg.TimeoutMsValue()
+	changed := false
+	if args == nil {
+		args = map[string]any{}
+	}
+	if _, present := args["maxTurns"]; present {
+		n, ok := opsArgInt(args, "maxTurns")
+		if !ok {
+			err := errors.New("maxTurns must be an integer")
+			s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionConfigSettings, err, map[string]any{"section": "run"}, p.TokenID)
+			return nil, err
+		}
+		maxTurns = n
+		changed = true
+	}
+	if raw, present := args["timeoutMs"]; present && raw != nil {
+		n, err := parseTimeoutMs(strings.TrimSpace(fmt.Sprint(raw)))
+		if err != nil {
+			s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionConfigSettings, err, map[string]any{"section": "run"}, p.TokenID)
+			return nil, err
+		}
+		timeoutMs = n
+		changed = true
+	}
+	hostCap, hostSet, err := userMCPOptionalCap(args, "maxConcurrentRuns")
+	if err != nil {
+		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionConfigSettings, err, map[string]any{"section": "run"}, p.TokenID)
+		return nil, err
+	}
+	userCap, userSet, err := userMCPOptionalCap(args, "maxConcurrentRunsUser")
+	if err != nil {
+		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionConfigSettings, err, map[string]any{"section": "run"}, p.TokenID)
+		return nil, err
+	}
+	if hostSet || userSet {
+		changed = true
+	}
+	if !changed {
+		err := errors.New("at least one run limit is required")
+		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionConfigSettings, err, map[string]any{"section": "run"}, p.TokenID)
+		return nil, err
+	}
+	if !hostSet {
+		if n := s.cfg.MaxConcurrentRunsValue(); n > 0 {
+			hostCap = new(n)
+		}
+	}
+	if !userSet {
+		if n := s.cfg.MaxConcurrentRunsUserValue(); n > 0 {
+			userCap = new(n)
+		}
+	}
+	err = s.cfg.SetGrokRunLimits(maxTurns, timeoutMs)
+	if err == nil {
+		err = s.cfg.SetConcurrencyLimits(hostCap, userCap)
+	}
+	s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionConfigSettings, err, map[string]any{"section": "run"}, p.TokenID)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{
+		"ok":                    true,
+		"maxTurns":              s.cfg.MaxTurnsValue(),
+		"timeoutMs":             s.cfg.TimeoutMsValue(),
+		"maxConcurrentRuns":     s.cfg.MaxConcurrentRunsValue(),
+		"maxConcurrentRunsUser": s.cfg.MaxConcurrentRunsUserValue(),
+	}, nil
+}
+
+func userMCPOptionalCap(args map[string]any, key string) (*int, bool, error) {
+	if args == nil {
+		return nil, false, nil
+	}
+	v, ok := args[key]
+	if !ok {
+		return nil, false, nil
+	}
+	if v == nil {
+		return nil, true, nil
+	}
+	if s, isStr := v.(string); isStr && strings.TrimSpace(s) == "" {
+		return nil, true, nil
+	}
+	n, parsed := opsArgInt(args, key)
+	if !parsed {
+		return nil, true, fmt.Errorf("%s must be a whole number", key)
+	}
+	if n < 0 {
+		return nil, true, fmt.Errorf("%s must be >= 0", key)
+	}
+	if n == 0 {
+		return nil, true, nil
+	}
+	return new(n), true, nil
+}
+
+func (s *Server) userMCPConfigUserMCP(p userMCPPrincipal, args map[string]any) (map[string]any, error) {
+	if err := s.userMCPRequireAdminConfig(p, usermcp.ToolConfigUserMCP); err != nil {
+		return nil, err
+	}
+	enabled, ok := opsArgBool(args, "enabled")
+	if !ok {
+		err := errors.New("enabled is required")
+		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionConfigSettings, err, map[string]any{
+			"section": "userMCP",
+		}, p.TokenID)
+		return nil, err
+	}
+	err := s.cfg.SetUserMCPEnabled(enabled)
+	s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionConfigSettings, err, map[string]any{
+		"section": "userMCP", "enabled": enabled,
+	}, p.TokenID)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"ok": true, "userMCPEnabled": s.cfg.UserMCPEnabled()}, nil
+}
+
+func (s *Server) userMCPWorktreesPrune(p userMCPPrincipal, args map[string]any) (map[string]any, error) {
+	if err := s.userMCPRequireAdmin(p); err != nil {
+		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionWorktreePrune, err, map[string]any{
+			"threadId": argString(args, "threadId"), "reason": "forbidden",
+		}, p.TokenID)
+		return nil, err
+	}
+	threadID := strings.TrimSpace(argString(args, "threadId"))
+	project := strings.TrimSpace(argString(args, "project"))
+	if threadID == "" {
+		return nil, errors.New("thread id is required")
+	}
+	if project != "" {
+		found := false
+		if s.bot != nil {
+			for _, wt := range s.bot.ListWorktrees() {
+				if wt.ThreadID == threadID && wt.Project == project {
+					found = true
+					break
+				}
+			}
+		}
+		if !found {
+			err := errUserMCPNotFound
+			s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionWorktreePrune, err, map[string]any{
+				"threadId": threadID, "project": project,
+			}, p.TokenID)
+			return nil, err
+		}
+	}
+	if s.bot == nil {
+		return nil, errors.New("bot unavailable")
+	}
+	err := s.bot.PruneWorktree(threadID)
+	s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionWorktreePrune, err, map[string]any{
+		"threadId": threadID, "project": project,
+	}, p.TokenID)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"ok": true, "threadId": threadID, "project": project}, nil
+}
+
+func (s *Server) userMCPWorktreesPruneIdle(p userMCPPrincipal) (map[string]any, error) {
+	if err := s.userMCPRequireAdmin(p); err != nil {
+		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionWorktreePruneIdle, err, map[string]any{
+			"reason": "forbidden",
+		}, p.TokenID)
+		return nil, err
+	}
+	if s.bot == nil {
+		return nil, errors.New("bot unavailable")
+	}
+	n, err := s.bot.PruneIdleNow()
+	s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionWorktreePruneIdle, err, map[string]any{"count": n}, p.TokenID)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"ok": true, "count": n}, nil
+}
+
+func userMCPAPITokenJSON(rec apitoken.Record) map[string]any {
+	projects := rec.Projects
+	if projects == nil {
+		projects = []string{}
+	}
+	out := map[string]any{
+		"id":       rec.ID,
+		"label":    rec.Label,
+		"actorId":  rec.ActorID,
+		"projects": projects,
+		"capabilities": map[string]bool{
+			"investigate":   rec.Caps.Investigate,
+			"startSessions": rec.Caps.StartSessions,
+			"githubWrites":  rec.Caps.GithubWrites,
+		},
+		"createdBy": rec.CreatedBy,
+	}
+	if !rec.CreatedAt.IsZero() {
+		out["createdAt"] = rec.CreatedAt.UTC().Format(time.RFC3339)
+	}
+	if !rec.ExpiresAt.IsZero() {
+		out["expiresAt"] = rec.ExpiresAt.UTC().Format(time.RFC3339)
+	}
+	if !rec.LastUsedAt.IsZero() {
+		out["lastUsedAt"] = rec.LastUsedAt.UTC().Format(time.RFC3339)
+	}
+	if !rec.RevokedAt.IsZero() {
+		out["revokedAt"] = rec.RevokedAt.UTC().Format(time.RFC3339)
+	}
+	return out
+}
+
+func (s *Server) userMCPAPITokensList(p userMCPPrincipal) (map[string]any, error) {
+	if err := s.userMCPRequireTokenAdmin(p); err != nil {
+		return nil, err
+	}
+	rows := []map[string]any{}
+	if s.apiTokens != nil {
+		for _, rec := range s.apiTokens.List() {
+			rows = append(rows, userMCPAPITokenJSON(rec))
+		}
+	}
+	return map[string]any{"tokens": rows, "apiEnabled": s.cfg.APIEnabled()}, nil
+}
+
+func (s *Server) userMCPAPITokensMint(p userMCPPrincipal, args map[string]any) (map[string]any, error) {
+	if err := s.userMCPRequireTokenAdmin(p); err != nil {
+		return nil, err
+	}
+	if s.apiTokens == nil {
+		return nil, errors.New("token store unavailable")
+	}
+	label := strings.TrimSpace(argString(args, "label"))
+	if label == "" {
+		label = "token"
+	}
+	projects := opsArgStringSlice(args, "projects")
+	caps := apitoken.CapsMask{StartSessions: true}
+	if gh, ok := opsArgBool(args, "githubWrites"); ok && gh {
+		caps.GithubWrites = true
+	}
+	wire, rec, err := s.apiTokens.Mint(apitoken.MintOpts{
+		Label:     label,
+		Projects:  projects,
+		Caps:      caps,
+		CreatedBy: p.ActorID,
+	})
+	s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionAPITokenMint, err, map[string]any{
+		"tokenId": rec.ID, "label": label, "projects": rec.Projects,
+	}, p.TokenID)
+	if err != nil {
+		return nil, err
+	}
+	out := userMCPAPITokenJSON(rec)
+	out["secret"] = wire
+	return out, nil
+}
+
+func (s *Server) userMCPAPITokensRevoke(p userMCPPrincipal, args map[string]any) (map[string]any, error) {
+	if err := s.userMCPRequireTokenAdmin(p); err != nil {
+		return nil, err
+	}
+	id := strings.TrimSpace(argString(args, "id"))
+	var err error
+	if s.apiTokens == nil {
+		err = errors.New("token store unavailable")
+	} else {
+		err = s.apiTokens.Revoke(id)
+	}
+	s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionAPITokenRevoke, err, map[string]any{"tokenId": id}, p.TokenID)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"ok": true, "id": id}, nil
+}
+
+func opsArgBool(args map[string]any, key string) (bool, bool) {
+	if args == nil {
+		return false, false
+	}
+	v, ok := args[key]
+	if !ok || v == nil {
+		return false, false
+	}
+	switch t := v.(type) {
+	case bool:
+		return t, true
+	case string:
+		switch strings.ToLower(strings.TrimSpace(t)) {
+		case "1", "true", "on", "yes":
+			return true, true
+		case "0", "false", "off", "no", "":
+			return false, true
+		}
+	}
+	return false, false
+}
+
+func opsArgInt(args map[string]any, key string) (int, bool) {
+	n, ok := opsArgInt64(args, key)
+	return int(n), ok
+}
+
+func opsArgInt64(args map[string]any, key string) (int64, bool) {
+	if args == nil {
+		return 0, false
+	}
+	v, ok := args[key]
+	if !ok || v == nil {
+		return 0, false
+	}
+	switch t := v.(type) {
+	case int:
+		return int64(t), true
+	case int64:
+		return t, true
+	case float64:
+		return int64(t), true
+	case json.Number:
+		n, err := t.Int64()
+		return n, err == nil
+	case string:
+		n, err := strconv.ParseInt(strings.TrimSpace(t), 10, 64)
+		return n, err == nil
+	default:
+		n, err := strconv.ParseInt(strings.TrimSpace(fmt.Sprint(t)), 10, 64)
+		return n, err == nil
+	}
+}
+
+func opsArgStringSlice(args map[string]any, key string) []string {
+	if args == nil {
+		return nil
+	}
+	v, ok := args[key]
+	if !ok || v == nil {
+		return nil
+	}
+	switch t := v.(type) {
+	case []string:
+		return slices.Clone(t)
+	case []any:
+		out := make([]string, 0, len(t))
+		for _, item := range t {
+			s := strings.TrimSpace(fmt.Sprint(item))
+			if s != "" {
+				out = append(out, s)
+			}
+		}
+		return out
+	case string:
+		s := strings.TrimSpace(t)
+		if s == "" {
+			return nil
+		}
+		return []string{s}
+	default:
+		return nil
+	}
+}

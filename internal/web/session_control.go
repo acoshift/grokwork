@@ -27,6 +27,12 @@ var errControlForbidden = errors.New("forbidden: not authorized to control this 
 // handler runs).
 func (s *Server) canControlSession(ctx *hime.Context, ent sessionstore.Entry) bool {
 	userID, role := s.sessionIdentity(ctx)
+	return canControlSessionActor(userID, role, ent)
+}
+
+// canControlSessionActor is canControlSession for a resolved actor and role
+// (cookie session or user-MCP principal).
+func canControlSessionActor(userID string, role config.WebRole, ent sessionstore.Entry) bool {
 	if config.RoleAtLeast(role, config.WebRoleAdmin) {
 		return true
 	}
