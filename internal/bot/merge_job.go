@@ -199,46 +199,46 @@ func (b *Bot) resumeMergeJobs() {
 		return
 	}
 	path := b.mergeJobsPath()
-	if path == "" {
-		return
-	}
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		if !os.IsNotExist(err) {
+	var resume []string
+	if path != "" {
+		raw, err := os.ReadFile(path)
+		if err != nil && !os.IsNotExist(err) {
 			log.Printf("merge-job: load: %v", err)
 		}
-		return
-	}
-	var file mergeJobFile
-	if err := jsonv2.Unmarshal(raw, &file); err != nil {
-		log.Printf("merge-job: parse: %v", err)
-		return
-	}
-	b.mergeJobsMu.Lock()
-	if b.mergeJobs == nil {
-		b.mergeJobs = map[string]*mergeJobRuntime{}
-	}
-	if b.mergeNotified == nil {
-		b.mergeNotified = map[string]struct{}{}
-	}
-	for _, key := range file.Notified {
-		key = strings.TrimSpace(key)
-		if key != "" {
-			b.mergeNotified[key] = struct{}{}
+		if err == nil {
+			var file mergeJobFile
+			if err := jsonv2.Unmarshal(raw, &file); err != nil {
+				log.Printf("merge-job: parse: %v", err)
+			} else {
+				b.mergeJobsMu.Lock()
+				if b.mergeJobs == nil {
+					b.mergeJobs = map[string]*mergeJobRuntime{}
+				}
+				if b.mergeNotified == nil {
+					b.mergeNotified = map[string]struct{}{}
+				}
+				for _, key := range file.Notified {
+					key = strings.TrimSpace(key)
+					if key != "" {
+						b.mergeNotified[key] = struct{}{}
+					}
+				}
+				for _, job := range file.Jobs {
+					if job.Number <= 0 || job.Owner == "" || job.Repo == "" {
+						continue
+					}
+					key := mergeRequestKey(job.Owner, job.Repo, job.Number)
+					b.mergeJobs[key] = &mergeJobRuntime{job: job}
+					if job.Active() {
+						resume = append(resume, key)
+					}
+				}
+				b.mergeJobsMu.Unlock()
+			}
 		}
 	}
-	var resume []string
-	for _, job := range file.Jobs {
-		if job.Number <= 0 || job.Owner == "" || job.Repo == "" {
-			continue
-		}
-		key := mergeRequestKey(job.Owner, job.Repo, job.Number)
-		b.mergeJobs[key] = &mergeJobRuntime{job: job}
-		if job.Active() {
-			resume = append(resume, key)
-		}
-	}
-	b.mergeJobsMu.Unlock()
+	b.seedMergedPRNotifications()
+	b.persistMergeJobs()
 	for _, key := range resume {
 		log.Printf("merge-job: resume %s", key)
 		b.spawnMergeJob(key)

@@ -300,10 +300,10 @@ func New(cfg *config.Config, sessions *sessionstore.Store, hist *history.Store) 
 	// web-native units still get idle TTL + PR terminal cleanup + idle fetch.
 	b.startIdleWorktreeCleanup()
 	b.startIdleRepoFetch()
+	b.resumeMergeJobs()
 	b.startPRStatusPoller()
 	b.startLogTrim()
 	b.startSLAInboxSweep()
-	b.resumeMergeJobs()
 	return b
 }
 

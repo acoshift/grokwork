@@ -48,12 +48,50 @@ func (b *Bot) notePRMerged(project, owner, repo string, number int, title, url s
 	}
 	if project == "" {
 		log.Printf("pr-merged: no project for %s", key)
+		b.unmarkPRMerged(key)
 		return
 	}
 	msg := formatPRMergedMessage(owner, repo, number, title, url)
 	if err := b.SendProjectMessage(project, msg); err != nil {
 		log.Printf("pr-merged: discord project=%s %s: %v", project, key, err)
+		// Leave the key unmarked so the next poll can retry. Marking first
+		// would drop the notice forever after one Discord outage.
+		b.unmarkPRMerged(key)
 	}
+}
+
+func (b *Bot) unmarkPRMerged(key string) {
+	b.mergeJobsMu.Lock()
+	delete(b.mergeNotified, key)
+	b.mergeJobsMu.Unlock()
+	b.persistMergeJobs()
+}
+
+// seedMergedPRNotifications marks pull requests that are already MERGED in the
+// session store so a restart does not re-announce historical merges.
+func (b *Bot) seedMergedPRNotifications() {
+	if b == nil || b.sessions == nil {
+		return
+	}
+	b.mergeJobsMu.Lock()
+	if b.mergeNotified == nil {
+		b.mergeNotified = map[string]struct{}{}
+	}
+	for _, listed := range b.sessions.List() {
+		e := listed.Entry
+		e.NormalizePRs()
+		for _, pr := range e.PRs {
+			if !strings.EqualFold(strings.TrimSpace(pr.State), "MERGED") {
+				continue
+			}
+			pr.FillOwnerRepoFromURL()
+			if pr.Owner == "" || pr.Repo == "" || pr.Number <= 0 {
+				continue
+			}
+			b.mergeNotified[mergeRequestKey(pr.Owner, pr.Repo, pr.Number)] = struct{}{}
+		}
+	}
+	b.mergeJobsMu.Unlock()
 }
 
 func formatPRMergedMessage(owner, repo string, number int, title, url string) string {

@@ -1239,18 +1239,19 @@ func (b *Bot) applyPRInfo(s *discordgo.Session, threadID string, info ghpr.Info)
 	b.announcePRTimeline(s, threadID, prevSnap, info)
 	// A merge observed on the poll (merged on GitHub, not only the web
 	// button) moves the base for every other open PR on that repo.
-	if strings.EqualFold(info.State, "MERGED") && !strings.EqualFold(prevSnap.State, "MERGED") {
+	if strings.EqualFold(info.State, "MERGED") {
 		pr.FillOwnerRepoFromURL()
-		b.scheduleSiblingMergeStatus(pr.Owner, pr.Repo, pr.Number)
-		// First seed of an already-merged PR has an empty previous state.
-		// Announcing those would spam the project channel on every restart.
-		if strings.TrimSpace(prevSnap.State) != "" {
-			project := ""
-			if e, ok := b.sessions.Get(threadID); ok {
-				project = e.Project
-			}
-			b.notePRMerged(project, pr.Owner, pr.Repo, pr.Number, info.Title, info.URL)
+		if !strings.EqualFold(prevSnap.State, "MERGED") {
+			b.scheduleSiblingMergeStatus(pr.Owner, pr.Repo, pr.Number)
 		}
+		// Notify on every merged observation. notePRMerged is idempotent
+		// after a successful send, and a failed send unmarks the key so
+		// the next poll retries. Historical merges are seeded at boot.
+		project := ""
+		if e, ok := b.sessions.Get(threadID); ok {
+			project = e.Project
+		}
+		b.notePRMerged(project, pr.Owner, pr.Repo, pr.Number, info.Title, info.URL)
 	}
 	return nil
 }
