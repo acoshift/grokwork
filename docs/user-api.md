@@ -1,6 +1,6 @@
 # User JSON API (`/api/user/v1`)
 
-This is the contract the iOS client on this branch calls. The handlers live on `cursor/ios-backend-abe9` at `0f5d5a36510c9b40a995cef934a83e82a5b752ab` (`internal/web/user_api.go`, PR #3). They are not on `main` yet.
+This is the contract the iOS client on this branch calls. The handlers live on `cursor/ios-backend-abe9` at `a8eb1ce0c3e099afc8e56976178988547065c899` (`internal/web/user_api.go`, PR #3). They are not on `main` yet.
 
 Signed-in human REST API. Distinct from `/mcp/user` and `/api/v1` (`gw_` machine tokens).
 
@@ -22,7 +22,9 @@ Identity and personal: `GET /whoami`, `GET /account`, `GET /projects`, `GET /pro
 
 Sessions: `GET /sessions`, `GET /projects/{project}/sessions`, `GET /sessions/{sessionId}` (includes `openQuestions`), `GET /sessions/{sessionId}/status` (includes `startedAt` when the run has started), `POST /projects/{project}/sessions`, `POST /sessions/{sessionId}/continue|cancel|reset|dequeue|claim|label|goal|watch|unwatch`, `POST /sessions/{sessionId}/questions/{qid}/answer`, `GET /sessions/{sessionId}/diff`, turn/run/artifact file downloads.
 
-`GET /sessions` rows include `watcherIds` and `watching`. `GET /sessions/{sessionId}` includes `coOwnerIds`, `watcherIds`, `watching`, `runFiles`, and `artifacts`. Each turn includes `n` and `files` (`name`, `contentType`, `size`). Diff index files include `generated`.
+`GET /sessions` rows include `watcherIds` and `watching`. `GET /sessions/{sessionId}` includes `coOwnerIds`, `watcherIds`, `watching`, `runFiles`, and `artifacts`. Each turn includes `n` and `files` (`name`, `contentType`, `size`). Session GET and status send `phases` as a string. Diff index files include `generated`.
+
+`GET /projects/{project}` is member-visible and includes `forcePushTargets`.
 
 `POST /sessions/{sessionId}/questions/{qid}/answer` records a `DECISION:` answer and queues the follow-up continue. Body is `{ "answer": "Yes" }` or `{ "optionIndex": 0 }`. Gates match continue: member + `startSessions`, and the session must be visible.
 
@@ -46,7 +48,11 @@ Actions job log: `GET /projects/{project}/actions/runs/{runId}/job?job={jobId}` 
 
 Admin: `GET /config`, `GET /config/skills`, `POST /config/{action}`, API token list/mint/revoke.
 
-`GET /config` returns `modelRates`, `disabledModels`, `resumeActiveRuns`, `riskyPathGlobs`, `riskyPathUseDefault`, `maxConcurrentRuns`, `summarizeModel`, `reviewModel`, and `askModel`. Each project includes `sla`, `verifyCommands`, `teams`, `capabilityByUser`, `memberIds`, `allowedUserIds`, `forcePushTargets`, `githubRepos` (`owner`, `repo`), `clickUpWorkspaceId`, `clickUpListId`, and `figmaAccountLabel`. Error integrations return the non-secret identifiers `gcpProjectId`, `gcpProjectNumber`, `gcpService`, `sentryOrg`, `sentryProject`, `sentryBaseURL`, `deploysErrorsProject`, `deploysErrorsLocation`, and `deploysErrorsDeployment`. The existing `*Set` booleans stay. Secrets stay absent. `GET /config` is web-admin only.
+`GET /config` returns `modelRates`, `disabledModels`, `resumeActiveRuns`, `riskyPathGlobs`, `riskyPathUseDefault`, `maxConcurrentRuns`, `maxConcurrentRunsUser`, `summarizeModel`, `reviewModel`, and `askModel`. Non-secret `apns` includes `enabled`, `teamId`, `keyId`, `bundleId`, `sandbox`, and `keyFileSet`. It never returns the key path or key bytes. Each project includes `sla`, `verifyCommands`, `teams`, `capabilityByUser`, `memberIds`, `allowedUserIds`, `forcePushTargets`, `githubRepos` (`owner`, `repo`), `clickUpWorkspaceId`, `clickUpListId`, and `figmaAccountLabel`. Error integrations return the non-secret identifiers `gcpProjectId`, `gcpProjectNumber`, `gcpService`, `sentryOrg`, `sentryProject`, `sentryBaseURL`, `deploysErrorsProject`, `deploysErrorsLocation`, and `deploysErrorsDeployment`. The existing `*Set` booleans stay. Secrets stay absent. `GET /config` is web-admin only.
+
+`POST /config/run` accepts `maxConcurrentRuns` and `maxConcurrentRunsUser`. `0` means unlimited.
+
+`POST /config/apns` accepts `enabled`, `teamId`, `keyId`, `bundleId`, `sandbox`, and `keyFile`. A blank `keyFile` keeps the stored path.
 
 `POST /config/model-rates` is web-admin only. Body: `{ "rates": { "<model>": { "inputPerMTok", "outputPerMTok", "cacheReadPerMTok", "cacheWritePerMTok" } } }`. An empty `rates` object clears the table. Unset pointer fields stay unset.
 

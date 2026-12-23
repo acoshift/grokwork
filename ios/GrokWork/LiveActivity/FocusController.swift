@@ -75,7 +75,7 @@ final class FocusController: @unchecked Sendable {
             project: status.project ?? "",
             goal: status.goal ?? "",
             caseKey: status.caseKey ?? "",
-            phase: status.casePhase ?? (status.phases?.first ?? ""),
+            phase: status.casePhase ?? (status.phases?.text ?? ""),
             activity: status.activity ?? "",
             elapsed: SessionElapsed.display(startedAt: status.startedAt ?? "", fallback: status.elapsed ?? ""),
             startedAt: status.startedAt ?? "",

@@ -113,6 +113,9 @@ struct SessionDetailView: View {
                             if let activity = detail.activity, !activity.isEmpty {
                                 Text(activity).font(.caption).foregroundStyle(.secondary)
                             }
+                            if let phases = detail.phases?.text, !phases.isEmpty {
+                                Text(phases).font(.caption).foregroundStyle(.secondary)
+                            }
                             if let owner = detail.ownerName { Text("Owner \(owner)").font(.caption) }
                         }
                     }

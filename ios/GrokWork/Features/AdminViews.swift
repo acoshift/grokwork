@@ -9,6 +9,14 @@ struct ConfigView: View {
     @State private var maxTurns = ""
     @State private var timeoutMs = ""
     @State private var maxConcurrentRuns = ""
+    @State private var maxConcurrentRunsUser = ""
+    @State private var apnsEnabled = false
+    @State private var apnsTeamId = ""
+    @State private var apnsKeyId = ""
+    @State private var apnsBundleId = ""
+    @State private var apnsSandbox = false
+    @State private var apnsKeyFile = ""
+    @State private var apnsKeyFileSet = false
     @State private var summarizeModel = ""
     @State private var reviewModel = ""
     @State private var askModel = ""
@@ -55,9 +63,11 @@ struct ConfigView: View {
                             LabeledContent("Notify", value: snap.notifyOnDone ?? "—")
                             LabeledContent("Public URL", value: snap.webPublicBaseURL ?? "—")
                             LabeledContent("Max concurrent runs", value: snap.maxConcurrentRuns.map(String.init) ?? "—")
+                            LabeledContent("Max concurrent runs per user", value: snap.maxConcurrentRunsUser.map(String.init) ?? "—")
                             TextField("Max turns", text: $maxTurns)
                             TextField("Timeout ms", text: $timeoutMs)
-                            TextField("Max concurrent runs", text: $maxConcurrentRuns)
+                            TextField("Max concurrent runs (0 = unlimited)", text: $maxConcurrentRuns)
+                            TextField("Max concurrent runs per user (0 = unlimited)", text: $maxConcurrentRunsUser)
                             Button("Save run limits") { Task { await saveRun() } }
                                 .accessibilityLabel("Save run limits")
                             Toggle("User MCP", isOn: $userMCP)
@@ -100,6 +110,25 @@ struct ConfigView: View {
                             Button("Save resume") { Task { await postHost("resume", ["enabled": resume]) } }
                             TextField("Global storage backend", text: $storageBackend)
                             Button("Save global storage") { Task { await postHost("storage", ["backend": storageBackend]) } }
+                        }
+                        Section("APNs") {
+                            Toggle("APNs enabled", isOn: $apnsEnabled)
+                            TextField("Team id", text: $apnsTeamId)
+                                .textInputAutocapitalization(.never)
+                            TextField("Key id", text: $apnsKeyId)
+                                .textInputAutocapitalization(.never)
+                            TextField("Bundle id", text: $apnsBundleId)
+                                .textInputAutocapitalization(.never)
+                            Toggle("Sandbox", isOn: $apnsSandbox)
+                            if apnsKeyFileSet {
+                                Text("An APNs key file is stored.")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            SecureField("Key file path (blank keeps the current path)", text: $apnsKeyFile)
+                                .textInputAutocapitalization(.never)
+                            Button("Save APNs") { Task { await saveAPNs() } }
+                                .accessibilityLabel("Save APNs")
                         }
                         if model.gates?.canEditModelRates() == true {
                             Section("Model rates") {
@@ -197,6 +226,14 @@ struct ConfigView: View {
             if let n = snap.maxTurns { maxTurns = String(n) }
             if let n = snap.timeoutMs { timeoutMs = String(n) }
             if let n = snap.maxConcurrentRuns { maxConcurrentRuns = String(n) }
+            if let n = snap.maxConcurrentRunsUser { maxConcurrentRunsUser = String(n) }
+            apnsEnabled = snap.apns?.enabled ?? false
+            apnsTeamId = snap.apns?.teamId ?? ""
+            apnsKeyId = snap.apns?.keyId ?? ""
+            apnsBundleId = snap.apns?.bundleId ?? ""
+            apnsSandbox = snap.apns?.sandbox ?? false
+            apnsKeyFileSet = snap.apns?.keyFileSet ?? false
+            apnsKeyFile = ""
             summarizeModel = snap.summarizeModel ?? ""
             reviewModel = snap.reviewModel ?? ""
             askModel = snap.askModel ?? ""
@@ -222,9 +259,30 @@ struct ConfigView: View {
         var body: [String: Any] = [:]
         if let n = Int(maxTurns) { body["maxTurns"] = n }
         if let n = Int(timeoutMs) { body["timeoutMs"] = n }
-        if let n = Int(maxConcurrentRuns) { body["maxConcurrentRuns"] = n }
+        body["maxConcurrentRuns"] = concurrentLimit(maxConcurrentRuns)
+        body["maxConcurrentRunsUser"] = concurrentLimit(maxConcurrentRunsUser)
         _ = try? await model.post(UserAPI.path("config", "run"), body: body) as OKResponse
         await load()
+    }
+
+    private func concurrentLimit(_ raw: String) -> Int {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty { return 0 }
+        return Int(trimmed) ?? 0
+    }
+
+    private func saveAPNs() async {
+        var body: [String: Any] = [
+            "enabled": apnsEnabled,
+            "teamId": apnsTeamId,
+            "keyId": apnsKeyId,
+            "bundleId": apnsBundleId,
+            "sandbox": apnsSandbox,
+        ]
+        let keyFile = apnsKeyFile.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !keyFile.isEmpty { body["keyFile"] = keyFile }
+        await postHost("apns", body)
+        apnsKeyFile = ""
     }
 
     private func saveUserMCP() async {
@@ -361,6 +419,7 @@ struct ConfigProjectView: View {
     @State private var githubRepos: [String] = []
     @State private var clickUpWorkspaceId = ""
     @State private var clickUpListId = ""
+    @State private var clickUpCustomIdPrefix = ""
     @State private var figmaAccountLabel = ""
     @State private var linearEnabled = false
     @State private var linearTeam = ""
@@ -503,29 +562,59 @@ struct ConfigProjectView: View {
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                             ForEach(githubRepos, id: \.self) { repo in
-                                Text(repo).font(.footnote.monospaced())
-                            }
-                            TextField("GitHub owner/repo", text: $githubRepo)
-                            Button("Save GitHub") {
-                                Task {
-                                    let parts = githubRepo.split(separator: "/").map(String.init)
-                                    guard parts.count == 2 else { return }
-                                    await post("project-github", ["repos": [["owner": parts[0], "repo": parts[1]]]])
+                                HStack {
+                                    Text(repo).font(.footnote.monospaced())
+                                    Spacer()
+                                    Button("Remove") {
+                                        githubRepos.removeAll { $0 == repo }
+                                    }
+                                    .accessibilityLabel("Remove GitHub repo \(repo)")
                                 }
                             }
+                            TextField("GitHub owner/repo", text: $githubRepo)
+                                .textInputAutocapitalization(.never)
+                            Button("Add GitHub repo") { addGitHubRepo() }
+                                .accessibilityLabel("Add GitHub repo")
+                            Button("Save GitHub") { Task { await saveGitHub() } }
+                                .accessibilityLabel("Save GitHub repos")
                             Toggle("Linear enabled", isOn: $linearEnabled)
                             TextField("Linear team key", text: $linearTeam)
                             SecureField("Linear API key", text: $linearKey)
                             Button("Save Linear") { Task { await post("project-linear", ["enabled": linearEnabled, "teamKey": linearTeam, "apiKey": linearKey]) } }
                             Toggle("ClickUp enabled", isOn: $clickUpEnabled)
-                            LabeledContent("ClickUp workspace", value: clickUpWorkspaceId.isEmpty ? "—" : clickUpWorkspaceId)
-                            LabeledContent("ClickUp list", value: clickUpListId.isEmpty ? "—" : clickUpListId)
+                            TextField("ClickUp workspace id", text: $clickUpWorkspaceId)
+                                .textInputAutocapitalization(.never)
+                            TextField("ClickUp list id", text: $clickUpListId)
+                                .textInputAutocapitalization(.never)
+                            TextField("ClickUp custom id prefix", text: $clickUpCustomIdPrefix)
+                                .textInputAutocapitalization(.characters)
+                            Text("Config GET currently omits the stored ClickUp custom id prefix. Saving writes this field.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
                             SecureField("ClickUp API key", text: $clickUpKey)
-                            Button("Save ClickUp") { Task { await post("project-clickup", ["enabled": clickUpEnabled, "apiKey": clickUpKey]) } }
+                            Button("Save ClickUp") {
+                                Task {
+                                    await post("project-clickup", [
+                                        "enabled": clickUpEnabled,
+                                        "workspaceId": clickUpWorkspaceId,
+                                        "listId": clickUpListId,
+                                        "customIdPrefix": clickUpCustomIdPrefix,
+                                        "apiKey": clickUpKey,
+                                    ])
+                                }
+                            }
                             Toggle("Figma enabled", isOn: $figmaEnabled)
-                            LabeledContent("Figma account", value: figmaAccountLabel.isEmpty ? "—" : figmaAccountLabel)
+                            TextField("Figma account label", text: $figmaAccountLabel)
                             SecureField("Figma API key", text: $figmaKey)
-                            Button("Save Figma") { Task { await post("project-figma", ["enabled": figmaEnabled, "apiKey": figmaKey]) } }
+                            Button("Save Figma") {
+                                Task {
+                                    await post("project-figma", [
+                                        "enabled": figmaEnabled,
+                                        "accountLabel": figmaAccountLabel,
+                                        "apiKey": figmaKey,
+                                    ])
+                                }
+                            }
                             TextField("Fetch interval minutes", text: $fetchMinutes)
                             Button("Save fetch") { Task { await post("project-fetch", ["repoFetchIntervalMinutes": Int(fetchMinutes) ?? 0]) } }
                             Toggle("Agent MCP always", isOn: $agentMCP)
@@ -679,6 +768,7 @@ struct ConfigProjectView: View {
                 clickUpEnabled = item["clickUpEnabled"]?.bool ?? false
                 clickUpWorkspaceId = item["clickUpWorkspaceId"]?.string ?? ""
                 clickUpListId = item["clickUpListId"]?.string ?? ""
+                clickUpCustomIdPrefix = item["clickUpCustomIdPrefix"]?.string ?? item["customIdPrefix"]?.string ?? ""
                 figmaEnabled = item["figmaEnabled"]?.bool ?? false
                 figmaAccountLabel = item["figmaAccountLabel"]?.string ?? ""
                 githubRepos = (item["githubRepos"]?.array ?? []).compactMap { repo in
@@ -687,7 +777,7 @@ struct ConfigProjectView: View {
                     if owner.isEmpty || name.isEmpty { return nil }
                     return "\(owner)/\(name)"
                 }
-                if githubRepo.isEmpty { githubRepo = githubRepos.first ?? "" }
+                githubRepo = ""
                 if let n = item["repoFetchIntervalMinutes"]?.int { fetchMinutes = String(n) }
                 deployEnabled = item["deployEnabled"]?.bool ?? false
                 gcpEnabled = item["gcpErrorsEnabled"]?.bool ?? false
@@ -778,6 +868,25 @@ struct ConfigProjectView: View {
         } catch {
             generateMessage = error.localizedDescription
         }
+    }
+
+    private func addGitHubRepo() {
+        let value = githubRepo.trimmingCharacters(in: .whitespacesAndNewlines)
+        let parts = value.split(separator: "/").map(String.init)
+        guard parts.count == 2, !parts[0].isEmpty, !parts[1].isEmpty else { return }
+        let repo = "\(parts[0])/\(parts[1])"
+        if !githubRepos.contains(repo) { githubRepos.append(repo) }
+        githubRepo = ""
+    }
+
+    private func saveGitHub() async {
+        addGitHubRepo()
+        let repos = githubRepos.compactMap { value -> [String: String]? in
+            let parts = value.split(separator: "/").map(String.init)
+            guard parts.count == 2 else { return nil }
+            return ["owner": parts[0], "repo": parts[1]]
+        }
+        await post("project-github", ["repos": repos])
     }
 
     private func post(_ suffix: String, _ body: [String: Any]) async {

@@ -111,7 +111,7 @@ final class ClientLogicTests: XCTestCase {
 
     func testSessionDetailDecodesWatchersFilesAndTurns() throws {
         let json = """
-        {"sessionId":"w_1","coOwnerIds":["co"],"watcherIds":["me"],"watching":true,"runFiles":[{"name":"out.txt","contentType":"text/plain","size":12}],"artifacts":[{"name":"report.xlsx","contentType":"application/vnd.ms-excel","size":40}],"turns":[{"n":2,"files":[{"name":"shot.png","contentType":"image/png","size":9}]}]}
+        {"sessionId":"w_1","phases":"plan, edit","coOwnerIds":["co"],"watcherIds":["me"],"watching":true,"runFiles":[{"name":"out.txt","contentType":"text/plain","size":12}],"artifacts":[{"name":"report.xlsx","contentType":"application/vnd.ms-excel","size":40}],"turns":[{"n":2,"files":[{"name":"shot.png","contentType":"image/png","size":9}]}]}
         """.data(using: .utf8)!
         let detail = try JSONDecoder().decode(SessionDetail.self, from: json)
         XCTAssertEqual(detail.coOwnerIds, ["co"])
@@ -120,6 +120,15 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertEqual(detail.artifacts?.first?.size, 40)
         XCTAssertEqual(detail.turns?.first?.n, 2)
         XCTAssertEqual(detail.turns?.first?.files?.first?.contentType, "image/png")
+        XCTAssertEqual(detail.phases?.text, "plan, edit")
+    }
+
+    func testSessionStatusDecodesPhasesString() throws {
+        let json = """
+        {"sessionId":"w_1","running":true,"queueLen":0,"phases":"plan, edit"}
+        """.data(using: .utf8)!
+        let status = try JSONDecoder().decode(SessionStatus.self, from: json)
+        XCTAssertEqual(status.phases?.text, "plan, edit")
     }
 
     func testDiffFileGeneratedFlagGatesAndCollapses() throws {
@@ -266,6 +275,17 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertEqual(snap.summarizeModel, "grok-4.6")
         XCTAssertEqual(snap.reviewModel, "grok-4.6")
         XCTAssertEqual(snap.askModel, "grok-4.6")
+    }
+
+    func testConfigSnapshotDecodesAPNsWithoutKeyPath() throws {
+        let json = """
+        {"maxConcurrentRunsUser":2,"apns":{"enabled":true,"teamId":"TEAM","keyId":"KEY","bundleId":"com.acoshift.grokwork","sandbox":true,"keyFileSet":true}}
+        """.data(using: .utf8)!
+        let snap = try JSONDecoder().decode(ConfigSnapshot.self, from: json)
+        XCTAssertEqual(snap.maxConcurrentRunsUser, 2)
+        XCTAssertEqual(snap.apns?.enabled, true)
+        XCTAssertEqual(snap.apns?.teamId, "TEAM")
+        XCTAssertEqual(snap.apns?.keyFileSet, true)
     }
 
     func testConfigProjectMembersAndForcePushDecode() throws {

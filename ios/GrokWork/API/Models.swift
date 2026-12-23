@@ -110,7 +110,7 @@ struct SessionDetail: Decodable, Hashable {
     var openQuestions: [OpenQuestion]?
     var openQuestionCount: Int?
     var elapsed: String?
-    var phases: [String]?
+    var phases: PhaseText?
     var startedAt: String?
     var files: [SessionFile]?
     var runFiles: [SessionFile]?
@@ -161,6 +161,24 @@ struct OpenQuestion: Decodable, Hashable, Identifiable {
     var options: [String]?
 }
 
+/// Backend session GET and status send `phases` as a string. Older fixtures may still send an array.
+struct PhaseText: Decodable, Hashable {
+    var text: String
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.singleValueContainer()
+        if let value = try? c.decode(String.self) {
+            text = value
+            return
+        }
+        if let values = try? c.decode([String].self) {
+            text = values.joined(separator: ", ")
+            return
+        }
+        text = ""
+    }
+}
+
 struct SessionStatus: Decodable, Hashable {
     var sessionId: String
     var running: Bool
@@ -168,7 +186,7 @@ struct SessionStatus: Decodable, Hashable {
     var activity: String?
     var idle: Bool?
     var elapsed: String?
-    var phases: [String]?
+    var phases: PhaseText?
     var startedAt: String?
     var label: String?
     var goal: String?
@@ -749,6 +767,16 @@ struct ConfigSnapshot: Decodable {
     var resumeActiveRuns: Bool?
     var riskyPathGlobs: String?
     var riskyPathUseDefault: Bool?
+    var apns: ConfigAPNs?
+}
+
+struct ConfigAPNs: Decodable, Hashable {
+    var enabled: Bool?
+    var teamId: String?
+    var keyId: String?
+    var bundleId: String?
+    var sandbox: Bool?
+    var keyFileSet: Bool?
 }
 
 struct ModelRate: Decodable, Hashable {
