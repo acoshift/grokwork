@@ -77,7 +77,9 @@ struct PRDetailView: View {
                     if let checks = pr.checks { Text("Checks \(checks)").font(.caption) }
                     if let review = pr.reviewDecision { Text("Review \(review)").font(.caption) }
                     if let merge = pr.mergeStateStatus { Text("Merge state \(merge)").font(.caption) }
-                    if let body = pr.body { Text(body) }
+                    if let body = pr.body {
+                        GitHubBodyView(project: pr.project ?? "", text: body)
+                    }
                     if let job = pr.mergeJob {
                         Text("Merge \(job.status ?? "") \(job.phase ?? "") \(job.error ?? "")")
                             .font(.caption)
@@ -103,7 +105,7 @@ struct PRDetailView: View {
                         ForEach(comments) { c in
                             VStack(alignment: .leading) {
                                 Text(c.author ?? "").font(.caption)
-                                Text(c.body ?? "")
+                                GitHubBodyView(project: pr.project ?? "", text: c.body ?? "")
                             }
                         }
                     }

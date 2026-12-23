@@ -265,18 +265,12 @@ func (s *Server) userMCPPRDiff(p userMCPPrincipal, args map[string]any) (map[str
 	path := strings.TrimSpace(argString(args, "path"))
 	if path == "" {
 		index := ghpr.StatPatch(raw, ghpr.DefaultMaxIndexFiles)
-		files := make([]map[string]any, 0, len(index.Files))
-		for _, f := range index.Files {
-			files = append(files, map[string]any{
-				"path": f.Path, "oldPath": f.OldPath, "status": f.Status,
-				"adds": f.Adds, "dels": f.Dels, "binary": f.Binary,
-			})
-		}
-		return map[string]any{
-			"project": ref.Project, "owner": ref.Owner, "repo": ref.Repo, "number": ref.Number,
-			"files": files, "totalAdds": index.TotalAdds, "totalDels": index.TotalDels,
-			"truncated": index.Truncated,
-		}, nil
+		out := userMCPDiffIndexJSON(index)
+		out["project"] = ref.Project
+		out["owner"] = ref.Owner
+		out["repo"] = ref.Repo
+		out["number"] = ref.Number
+		return out, nil
 	}
 	reqPath, ok := cleanDiffPath(path)
 	if !ok {

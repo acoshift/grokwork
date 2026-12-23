@@ -24,6 +24,7 @@ struct WhoAmI: Decodable, Hashable {
         var prReviews: Bool
         var deploy: Bool
         var storage: Bool
+        var projectAgent: Bool? = nil
     }
 
     struct Caps: Decodable, Hashable {

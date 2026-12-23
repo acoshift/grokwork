@@ -69,6 +69,9 @@ struct ProjectHomeView: View {
                     if model.gates?.canStart(project) == true {
                         NavigationLink("Start session", value: Route.start(project))
                     }
+                    if model.gates?.canProjectAgent() == true {
+                        NavigationLink("Agent", value: Route.projectAgent(project))
+                    }
                     NavigationLink("Today", value: Route.projectSection(project, "today"))
                     NavigationLink("Sessions", value: Route.projectSection(project, "sessions"))
                     NavigationLink("Ship", value: Route.ship(project))

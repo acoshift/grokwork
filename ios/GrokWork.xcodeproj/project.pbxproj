@@ -15,6 +15,8 @@
 		295521E82C819899932FE1CD /* LoadState.swift in Sources */ = {isa = PBXBuildFile; fileRef = E0335D9C54594E2989DF2C1B /* LoadState.swift */; };
 		295DE99074D225691B9922F0 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = F62964B0B2624DF584BF823F /* Theme.swift */; };
 		32E79F872734562D94B57E13 /* DiffReviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F58757806B8908C0D2B254A /* DiffReviewView.swift */; };
+		A1B2C3D4E5F60718293A4B5C /* AgentViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2C3D4E5F60718293A4B5C6D /* AgentViews.swift */; };
+		C3D4E5F60718293A4B5C6D7E /* GitHubBodyView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4E5F60718293A4B5C6D7E8F /* GitHubBodyView.swift */; };
 		34786D29FA9E7268212AD8B7 /* APIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B51E58E4BE08DED4E1402AB /* APIClient.swift */; };
 		34FE57ED791BC587EA8E2957 /* FocusController.swift in Sources */ = {isa = PBXBuildFile; fileRef = CF2F49641DEA074D0D8DE34D /* FocusController.swift */; };
 		350370CCCE0196E9E7FBA6A9 /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74D24BECA6FAAB235A63D840 /* RootView.swift */; };
@@ -93,6 +95,8 @@
 		85FE4EDD396CB9CE695378B4 /* JSONValue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JSONValue.swift; sourceTree = "<group>"; };
 		9F53E5EEAE7E2323D943380F /* CaseViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaseViews.swift; sourceTree = "<group>"; };
 		9F58757806B8908C0D2B254A /* DiffReviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiffReviewView.swift; sourceTree = "<group>"; };
+		B2C3D4E5F60718293A4B5C6D /* AgentViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentViews.swift; sourceTree = "<group>"; };
+		D4E5F60718293A4B5C6D7E8F /* GitHubBodyView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GitHubBodyView.swift; sourceTree = "<group>"; };
 		A07CA39EF13E4FC68DB6C43D /* GrokWorkApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GrokWorkApp.swift; sourceTree = "<group>"; };
 		A40B628D3CB0EC988FBE51C9 /* SessionActivityAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionActivityAttributes.swift; sourceTree = "<group>"; };
 		A7D432AE60AD1DAF4A78FD1B /* GrokWorkTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = GrokWorkTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -197,10 +201,12 @@
 			isa = PBXGroup;
 			children = (
 				65843D1BE03645913B61B962 /* AdminViews.swift */,
+				B2C3D4E5F60718293A4B5C6D /* AgentViews.swift */,
 				9F53E5EEAE7E2323D943380F /* CaseViews.swift */,
 				9F58757806B8908C0D2B254A /* DiffReviewView.swift */,
 				AE5B102FC410E61521C3C270 /* HomeViews.swift */,
 				6A54C3DC63090E6CBE2F9AB2 /* IssueViews.swift */,
+				D4E5F60718293A4B5C6D7E8F /* GitHubBodyView.swift */,
 				E0335D9C54594E2989DF2C1B /* LoadState.swift */,
 				1B0DC80E38B98E204EE07507 /* OpsViews.swift */,
 				BC91262E85CDCFA11EB172D1 /* PersonalViews.swift */,
@@ -380,6 +386,7 @@
 			files = (
 				34786D29FA9E7268212AD8B7 /* APIClient.swift in Sources */,
 				D25D4562A8A46A822E3E36FB /* AdminViews.swift in Sources */,
+				A1B2C3D4E5F60718293A4B5C /* AgentViews.swift in Sources */,
 				CB6AD53471841FDDB9E4F902 /* AppModel.swift in Sources */,
 				637B617D9A6972688D79BE57 /* AutoFocus.swift in Sources */,
 				39D2660E4B3613370B30F440 /* CaseViews.swift in Sources */,
@@ -387,6 +394,7 @@
 				32E79F872734562D94B57E13 /* DiffReviewView.swift in Sources */,
 				34FE57ED791BC587EA8E2957 /* FocusController.swift in Sources */,
 				67687BFFDADF8C22EC1430CD /* Gates.swift in Sources */,
+				C3D4E5F60718293A4B5C6D7E /* GitHubBodyView.swift in Sources */,
 				3CD296F7C18328A41BF576A6 /* GrokWorkApp.swift in Sources */,
 				508F773D4512CE3895925026 /* HomeViews.swift in Sources */,
 				11BBFC30F1213434A60B9B60 /* HostURL.swift in Sources */,

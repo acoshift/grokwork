@@ -72,6 +72,10 @@ struct Gates: Equatable, Sendable {
 
     func canWatch() -> Bool { isMember }
 
+    func canProjectAgent() -> Bool {
+        isMember && (features.projectAgent ?? false)
+    }
+
     func canFetch() -> Bool { isMember }
 
     func canCherryPick(_ project: String) -> Bool {

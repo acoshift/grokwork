@@ -146,6 +146,13 @@ func (s *Server) registerUserAPI(mux *http.ServeMux) {
 	mux.Handle("POST /api/user/v1/sessions/{sessionId}/case/link", h(s.userAPICaseLink))
 	mux.Handle("POST /api/user/v1/sessions/{sessionId}/case/unlink", h(s.userAPICaseUnlink))
 
+	mux.Handle("GET /api/user/v1/projects/{project}/agent", h(s.userAPIProjectAgentGet))
+	mux.Handle("POST /api/user/v1/projects/{project}/agent", h(s.userAPIProjectAgentPost))
+	mux.Handle("POST /api/user/v1/projects/{project}/agent/cancel", h(s.userAPIProjectAgentCancel))
+	mux.Handle("POST /api/user/v1/projects/{project}/agent/new", h(s.userAPIProjectAgentNew))
+	mux.Handle("POST /api/user/v1/projects/{project}/agent/queue/remove", h(s.userAPIProjectAgentQueueRemove))
+	mux.Handle("GET /api/user/v1/projects/{project}/github-images", h(s.userAPIGitHubImage))
+
 	mux.Handle("GET /api/user/v1/projects/{project}/issues", h(s.userAPIIssues))
 	mux.Handle("GET /api/user/v1/projects/{project}/issues/{n}", h(s.userAPIIssueGet))
 	mux.Handle("POST /api/user/v1/projects/{project}/issues", h(s.userAPIIssueCreate))
@@ -469,7 +476,7 @@ func (s *Server) ensureIOSDevices() *iosdevice.Store {
 	}
 	st, err := iosdevice.New(s.cfg.DataDir)
 	if err != nil {
-		return nil
+		panic("web: ios devices: " + err.Error())
 	}
 	s.iosDevices = st
 	return st
