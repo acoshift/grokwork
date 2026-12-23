@@ -305,7 +305,13 @@ func (s *Server) requireUserAPIBearer(next http.Handler) http.Handler {
 	})
 }
 
+// userAPIClientIP is the limiter key. The public web process does not rewrite
+// RemoteAddr from forwarded headers, and web auth does not trust those headers
+// either, so the user API uses the same RemoteAddr host.
 func userAPIClientIP(r *http.Request) string {
+	if r == nil {
+		return ""
+	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		return r.RemoteAddr

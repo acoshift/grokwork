@@ -21,6 +21,7 @@ import (
 
 	"github.com/acoshift/grokwork/internal/bot"
 	"github.com/acoshift/grokwork/internal/config"
+	"github.com/acoshift/grokwork/internal/grokrun"
 	"github.com/acoshift/grokwork/internal/inbox"
 	"github.com/acoshift/grokwork/internal/iosdevice"
 	"github.com/acoshift/grokwork/internal/sessionstore"
@@ -379,6 +380,138 @@ func TestUserAPIDeviceDeleteAndStartFallback(t *testing.T) {
 	id, _ := out["sessionId"].(string)
 	if !strings.HasPrefix(id, "w_") {
 		t.Fatalf("gateway down should allocate w_*, got %q", id)
+	}
+}
+
+func TestUserAPIRateLimitKeysOnRemoteAddr(t *testing.T) {
+	f := newAuthFixture(t, nil)
+	enableUserAPI(t, f.cfg)
+	f.srv.userAPILimit = newUserAPIAuthLimiter()
+	f.srv.userAPILimit.max = 2
+
+	if got := userAPIClientIP(&http.Request{RemoteAddr: "203.0.113.9:4444", Header: http.Header{"X-Forwarded-For": []string{"198.51.100.7"}}}); got != "203.0.113.9" {
+		t.Fatalf("client IP=%q, want RemoteAddr host", got)
+	}
+
+	failFrom := func(remote, forwarded string) *httptest.ResponseRecorder {
+		t.Helper()
+		r := httptest.NewRequest(http.MethodGet, "/api/user/v1/whoami", nil)
+		r.RemoteAddr = remote
+		r.Header.Set("Authorization", "Bearer gl_aaaaaaaaaaaaaaaa_bad")
+		if forwarded != "" {
+			r.Header.Set("X-Forwarded-For", forwarded)
+			r.Header.Set("X-Real-IP", forwarded)
+		}
+		w := httptest.NewRecorder()
+		f.srv.Handler().ServeHTTP(w, r)
+		return w
+	}
+	if w := failFrom("203.0.113.9:1111", "198.51.100.7"); w.Code != http.StatusUnauthorized {
+		t.Fatalf("first fail status=%d", w.Code)
+	}
+	if w := failFrom("203.0.113.9:1112", "198.51.100.8"); w.Code != http.StatusUnauthorized {
+		t.Fatalf("second fail status=%d", w.Code)
+	}
+	if w := failFrom("203.0.113.9:1113", "198.51.100.9"); w.Code != http.StatusTooManyRequests {
+		t.Fatalf("same RemoteAddr should be limited, status=%d body=%s", w.Code, w.Body.String())
+	}
+	f.srv.userAPILimit.mu.Lock()
+	_, keyedRemote := f.srv.userAPILimit.hits["203.0.113.9"]
+	_, keyedForwarded := f.srv.userAPILimit.hits["198.51.100.7"]
+	f.srv.userAPILimit.mu.Unlock()
+	if !keyedRemote {
+		t.Fatal("limiter did not key the RemoteAddr host")
+	}
+	if keyedForwarded {
+		t.Fatal("limiter keyed a forwarded header the web auth path does not trust")
+	}
+	if w := failFrom("198.51.100.7:2222", ""); w.Code != http.StatusUnauthorized {
+		t.Fatalf("other RemoteAddr status=%d body=%s", w.Code, w.Body.String())
+	}
+}
+
+func TestUserAPIStartPrefersDiscordWhenGatewayAvailable(t *testing.T) {
+	f := newAuthFixture(t, func(cfg *config.Config) {
+		cfg.WebAuth.Features.StartSessions = true
+		cfg.DiscordGuildID = "guild-1"
+	})
+	enableUserAPI(t, f.cfg)
+	if err := f.cfg.SetProjectDiscordChannel("proj", "ch"); err != nil {
+		t.Fatal(err)
+	}
+	fake := &bot.FakeThreadAPI{NextMsg: "m1", NextTh: "th-ios-prefer"}
+	bot.SetThreadAPIForTest(f.srv.bot, fake)
+	t.Cleanup(func() { bot.WaitIdleForTest(f.srv.bot, 5*time.Second) })
+
+	secret := mintMemberLoginToken(t, f.srv)
+	start := userAPIReq(t, f.srv, http.MethodPost, "/api/user/v1/projects/proj/sessions", secret, "", `{"prompt":"hello from phone"}`)
+	if start.Code != http.StatusOK {
+		t.Fatalf("start %d %s", start.Code, start.Body.String())
+	}
+	var out map[string]any
+	if err := json.Unmarshal(start.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	id, _ := out["sessionId"].(string)
+	if id != "th-ios-prefer" {
+		t.Fatalf("sessionId=%q want Discord thread th-ios-prefer", id)
+	}
+	if strings.HasPrefix(id, "w_") {
+		t.Fatal("Discord-prefer start allocated a web-native unit")
+	}
+	if fake.StartCount() != 1 {
+		t.Fatalf("Discord thread creates=%d", fake.StartCount())
+	}
+}
+
+func TestUserAPIAdminVerifyGenerateAndDeploysToken(t *testing.T) {
+	f := newAuthFixture(t, nil)
+	enableUserAPI(t, f.cfg)
+	f.srv.suggestVerify = func(ctx context.Context, cli grokrun.CLI, cwd string, timeout time.Duration, hooks *grokrun.SuggestStreamHooks) (string, error) {
+		return "unit | go test ./...\n", nil
+	}
+	const minted = "minted-deploys-secret-do-not-leak"
+	f.srv.deploysCLI = func(_ context.Context, name string, args ...string) ([]byte, error) {
+		return []byte(`{"token":"` + minted + `","expiresAt":"2026-08-25T12:00:00Z","project":"acme"}`), nil
+	}
+
+	member := mintMemberLoginToken(t, f.srv)
+	denied := userAPIReq(t, f.srv, http.MethodPost, "/api/user/v1/config/project-verify-generate", member, "", `{"name":"proj"}`)
+	if denied.Code != http.StatusForbidden {
+		t.Fatalf("member verify generate status=%d body=%s", denied.Code, denied.Body.String())
+	}
+	deniedTok := userAPIReq(t, f.srv, http.MethodPost, "/api/user/v1/config/project-errors-deploys-generate-token", member, "", `{"name":"proj","deploysProject":"acme","enabled":true}`)
+	if deniedTok.Code != http.StatusForbidden {
+		t.Fatalf("member generate-token status=%d body=%s", deniedTok.Code, deniedTok.Body.String())
+	}
+
+	admin := mintUserAPIAdminToken(t, f.srv)
+	gen := userAPIReq(t, f.srv, http.MethodPost, "/api/user/v1/config/project-verify-generate", admin, "", `{"name":"proj"}`)
+	if gen.Code != http.StatusOK {
+		t.Fatalf("verify generate status=%d body=%s", gen.Code, gen.Body.String())
+	}
+	if !strings.Contains(gen.Body.String(), "go test") {
+		t.Fatalf("verify generate body=%s", gen.Body.String())
+	}
+	for _, proj := range f.cfg.Snapshot().Projects {
+		if proj.Name == "proj" && strings.Contains(proj.VerifyCommandsText, "go test") {
+			t.Fatal("generate must not persist verify commands")
+		}
+	}
+
+	tok := userAPIReq(t, f.srv, http.MethodPost, "/api/user/v1/config/project-errors-deploys-generate-token", admin, "", `{"name":"proj","deploysProject":"acme","enabled":true,"location":"gke","deployment":"api"}`)
+	if tok.Code != http.StatusOK {
+		t.Fatalf("generate-token status=%d body=%s", tok.Code, tok.Body.String())
+	}
+	if strings.Contains(tok.Body.String(), minted) {
+		t.Fatalf("generate-token leaked secret: %s", tok.Body.String())
+	}
+	cfgGet := userAPIReq(t, f.srv, http.MethodGet, "/api/user/v1/config?project=proj", admin, "", "")
+	if strings.Contains(cfgGet.Body.String(), minted) {
+		t.Fatalf("config GET leaked minted token: %s", cfgGet.Body.String())
+	}
+	if !strings.Contains(cfgGet.Body.String(), `"deploysAPITokenSet":true`) {
+		t.Fatalf("token was not stored: %s", cfgGet.Body.String())
 	}
 }
 

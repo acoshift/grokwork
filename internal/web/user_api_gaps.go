@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"mime"
@@ -16,6 +17,7 @@ import (
 	"github.com/acoshift/grokwork/internal/audit"
 	"github.com/acoshift/grokwork/internal/bot"
 	"github.com/acoshift/grokwork/internal/config"
+	"github.com/acoshift/grokwork/internal/errsrc/deploys"
 	"github.com/acoshift/grokwork/internal/gitworktree"
 	"github.com/acoshift/grokwork/internal/grokrun"
 	"github.com/acoshift/grokwork/internal/history"
@@ -852,6 +854,10 @@ func (s *Server) userAPIApplyConfig(p userMCPPrincipal, action string, args map[
 	case "project-verify":
 		err := s.cfg.SetProjectVerifyCommands(project, verifyCommandsFromArgs(args))
 		return map[string]any{"ok": err == nil}, err
+	case "project-verify-generate":
+		return s.userAPIGenerateProjectVerify(p, project)
+	case "project-errors-deploys-generate-token":
+		return s.userAPIGenerateDeploysErrorsToken(p, project, args)
 	case "project-errors-gcp":
 		enabled, _ := opsArgBool(args, "enabled")
 		err := s.cfg.SetProjectErrorsGCP(project, enabled, argString(args, "projectId"), argString(args, "projectNumber"), argString(args, "credentialsFile"), argString(args, "service"))
@@ -1038,4 +1044,73 @@ func githubReposFromArgs(args map[string]any) []config.GitHubRepoRef {
 		out = append(out, config.GitHubRepoRef{Owner: argString(m, "owner"), Repo: argString(m, "repo")})
 	}
 	return out
+}
+
+func (s *Server) userAPIGenerateProjectVerify(p userMCPPrincipal, project string) (map[string]any, error) {
+	if project == "" {
+		return nil, errors.New("project name is required")
+	}
+	path, ok := s.cfg.ProjectPath(project)
+	if !ok {
+		return nil, errUserMCPNotFound
+	}
+	suggest := s.suggestVerify
+	if suggest == nil {
+		suggest = grokrun.SuggestVerifyCommands
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	raw, err := suggest(ctx, s.cfg.ResolveAgentCLI("").CLI(), path, 3*time.Minute, nil)
+	s.auditUserP(p, "config.generate_project_verify", err, map[string]any{"name": project})
+	if err != nil {
+		return nil, err
+	}
+	if cleaned := grokrun.ExtractVerifyCommandsText(raw); cleaned != "" {
+		raw = cleaned
+	}
+	cmds, err := config.ParseVerifyCommandsText(raw)
+	if err != nil {
+		return nil, fmt.Errorf("could not parse Grok output: %v", err)
+	}
+	if len(cmds) == 0 {
+		return nil, errors.New("Grok returned no verify commands")
+	}
+	text := config.FormatVerifyCommandsText(cmds)
+	return map[string]any{
+		"ok": true, "project": project, "text": text, "count": len(cmds),
+	}, nil
+}
+
+func (s *Server) userAPIGenerateDeploysErrorsToken(p userMCPPrincipal, project string, args map[string]any) (map[string]any, error) {
+	if project == "" {
+		return nil, errors.New("project name is required")
+	}
+	if _, ok := s.cfg.ProjectPath(project); !ok {
+		return nil, errUserMCPNotFound
+	}
+	enabled, _ := opsArgBool(args, "enabled")
+	deploysProject := strings.TrimSpace(argString(args, "deploysProject"))
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	tok, err := deploys.GenerateToken(ctx, s.deploysCLI, deploysProject)
+	if err != nil {
+		s.auditUserP(p, audit.ActionConfigGenerateErrorsDeploysToken, err, map[string]any{
+			"name": project, "deploysProject": deploysProject,
+		})
+		return nil, err
+	}
+	err = s.cfg.SetProjectErrorsDeploys(project, enabled, deploysProject, argString(args, "location"), argString(args, "deployment"), tok.Value, false)
+	detail := map[string]any{"name": project, "enabled": enabled, "deploysProject": deploysProject}
+	if !tok.ExpiresAt.IsZero() {
+		detail["expiresAt"] = tok.ExpiresAt.UTC().Format(time.RFC3339)
+	}
+	s.auditUserP(p, audit.ActionConfigGenerateErrorsDeploysToken, err, detail)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]any{"ok": true, "project": project, "deploysAPITokenSet": true}
+	if !tok.ExpiresAt.IsZero() {
+		out["expiresAt"] = tok.ExpiresAt.UTC().Format(time.RFC3339)
+	}
+	return out, nil
 }

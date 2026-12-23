@@ -12,7 +12,7 @@ Authorization: Bearer gl_<publicId>_<secret>
 
 Mint the secret at `/account/tokens`. Cookies are ignored. CSRF does not apply. Success does not set a cookie.
 
-`gw_` API tokens are rejected here. `gl_` login tokens are still rejected on `/api/v1`. Failed Bearer attempts are rate-limited per client IP. Role, project visibility, feature flags, and capability templates are re-checked on every request.
+`gw_` API tokens are rejected here. `gl_` login tokens are still rejected on `/api/v1`. Failed Bearer attempts are rate-limited per client IP. The limiter key is the request `RemoteAddr` host, the same address the rest of this web process sees. Forwarded headers are ignored, matching web auth. Role, project visibility, feature flags, and capability templates are re-checked on every request.
 
 When `webAuth` is off the API refuses (404), even if `userAPI.enabled` is true.
 
@@ -34,11 +34,13 @@ Every path is prefixed with `/api/user/v1`. Hidden and missing resources both re
 
 Sessions: `GET /sessions`, `GET /sessions/{sessionId}` (includes `openQuestions`), `GET /sessions/{sessionId}/status`, `POST /projects/{project}/sessions`, `POST /sessions/{sessionId}/continue|cancel|reset|dequeue|claim|label|goal|watch|unwatch`, `POST /sessions/{sessionId}/questions/{qid}/answer`, `GET /sessions/{sessionId}/diff`, turn/run/artifact file downloads.
 
+`POST /projects/{project}/sessions` prefers a Discord thread when the gateway is up and a channel is mapped, same as the web composer. Otherwise it allocates a web-native `w_*` unit.
+
 `POST /sessions/{sessionId}/questions/{qid}/answer` records a `DECISION:` answer and queues the follow-up continue. Body is `{ "answer": "Yes" }` or `{ "optionIndex": 0 }`. Gates match continue: member + `startSessions`, and the session must be visible. The audit row stores the question id, never the option label.
 
 Actions: `GET /projects/{project}/actions`, `GET /projects/{project}/actions/runs/{runId}`, `GET /projects/{project}/actions/runs/{runId}/job?job={jobId}` (also accepts `jobId`), `POST /projects/{project}/actions/dispatch`. Job log is visible-project, same as the web Actions job fragment. Missing or invalid `job` returns 400.
 
-Admin writes use `POST /config/{action}` and the web-admin gate. `POST /config/model-rates` replaces the spend price table, same as `/config/model-rates` on the web. Body: `{ "rates": { "grok-4.6": { "inputPerMTok": 3, "outputPerMTok": 15, "cacheReadPerMTok": 0.75, "cacheWritePerMTok": 3.75 } } }`. An empty `rates` object clears the table. `GET /config` returns the numeric `modelRates` map plus `disabledModels`, `resumeActiveRuns`, `riskyPathGlobs`, and `riskyPathUseDefault`. Each project includes `sla`, `verifyCommands`, `teams`, and `capabilityByUser`. Unset pointer fields stay unset; they are not treated as free. Config GET never returns Discord tokens, OAuth secrets, or the APNs key path.
+Admin writes use `POST /config/{action}` and the web-admin gate. `POST /config/project-verify-generate` returns suggested verify commands and does not save them; save with `project-verify`. `POST /config/project-errors-deploys-generate-token` mints a deploys.app token, stores it, and never returns the secret. `POST /config/model-rates` replaces the spend price table, same as `/config/model-rates` on the web. Body: `{ "rates": { "grok-4.6": { "inputPerMTok": 3, "outputPerMTok": 15, "cacheReadPerMTok": 0.75, "cacheWritePerMTok": 3.75 } } }`. An empty `rates` object clears the table. `GET /config` returns the numeric `modelRates` map plus `disabledModels`, `resumeActiveRuns`, `riskyPathGlobs`, and `riskyPathUseDefault`. Each project includes `sla`, `verifyCommands`, `teams`, and `capabilityByUser`. Unset pointer fields stay unset; they are not treated as free. Config GET never returns Discord tokens, OAuth secrets, or the APNs key path.
 
 `GET /projects/{project}/deploys` keeps `environments` as names and adds `gated` plus `environmentGates`. A gated environment requires `expectSha` on trigger, same as the web.
 
