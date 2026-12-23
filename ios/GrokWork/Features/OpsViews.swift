@@ -8,6 +8,7 @@ struct DeploysView: View {
     @State private var ref = ""
     @State private var expectSha = ""
     @State private var environments: [String] = []
+    @State private var gated: [String: Bool] = [:]
     @State private var message: String?
 
     var body: some View {
@@ -23,12 +24,13 @@ struct DeploysView: View {
                             }
                         }
                         TextField("Ref", text: $ref)
-                        TextField("expectSha (required on gated environments)", text: $expectSha)
+                        TextField(selectedGated ? "expectSha (required)" : "expectSha", text: $expectSha)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                         ConfirmButton(title: "Trigger deploy", message: deployConfirm, role: nil) {
                             Task { await trigger(project) }
                         }
+                        .disabled(selectedGated && expectSha.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
                     if model.gates?.canStart(project) == true {
                         Button("Generate pipeline") { Task { await generate(project) } }
@@ -68,6 +70,17 @@ struct DeploysView: View {
             if let project {
                 let value: JSONValue = try await client.getJSON(UserAPI.path("projects", project, "deploys"))
                 environments = value["environments"]?.array?.compactMap(\.string) ?? []
+                gated = [:]
+                if let map = value["gated"]?.object {
+                    for (name, flag) in map { gated[name] = flag.bool ?? false }
+                }
+                if let rows = value["environmentGates"]?.array {
+                    for row in rows {
+                        if let name = row["name"]?.string {
+                            gated[name] = row["gated"]?.bool ?? gated[name] ?? false
+                        }
+                    }
+                }
                 if env.isEmpty { env = environments.first ?? "" }
                 state = .loaded(value)
             } else {
@@ -78,18 +91,27 @@ struct DeploysView: View {
         }
     }
 
+    private var selectedGated: Bool { gated[env] == true }
+
     private var deployConfirm: String {
         let sha = expectSha.trimmingCharacters(in: .whitespacesAndNewlines)
-        if sha.isEmpty {
-            return "Trigger a deploy of \(ref.isEmpty ? "the selected ref" : ref) to \(env.isEmpty ? "this environment" : env)? A gated environment refuses the deploy unless expectSha is the commit shown."
+        if selectedGated {
+            return "Deploy \(ref.isEmpty ? "the selected ref" : ref) to \(env) at \(sha.isEmpty ? "the shown commit" : sha)? This environment is gated and requires expectSha. If the branch has moved, the deploy is refused."
         }
-        return "Deploy \(ref.isEmpty ? "the selected ref" : ref) to \(env.isEmpty ? "this environment" : env) at \(sha)? If the branch has moved, a gated environment refuses the deploy."
+        if sha.isEmpty {
+            return "Trigger a deploy of \(ref.isEmpty ? "the selected ref" : ref) to \(env.isEmpty ? "this environment" : env)?"
+        }
+        return "Deploy \(ref.isEmpty ? "the selected ref" : ref) to \(env.isEmpty ? "this environment" : env) at \(sha)?"
     }
 
     private func trigger(_ project: String) async {
         do {
             var body: [String: Any] = ["env": env, "ref": ref]
             let sha = expectSha.trimmingCharacters(in: .whitespacesAndNewlines)
+            if selectedGated && sha.isEmpty {
+                message = "A gated environment requires expectSha."
+                return
+            }
             if !sha.isEmpty { body["expectSha"] = sha }
             _ = try await model.post(UserAPI.path("projects", project, "deploys"), body: body) as JSONValue
             await load()

@@ -196,6 +196,7 @@ struct CodeView: View {
     @State private var repo = ""
     @State private var state: LoadState<CodeList> = .idle
     @State private var file: CodeRead?
+    @State private var rawBlob: CodeRaw?
 
     var body: some View {
         VStack {
@@ -216,9 +217,24 @@ struct CodeView: View {
             if let file {
                 ScrollView {
                     OpaqueCard {
-                        Text("Raw")
+                        Text("File")
                             .font(.caption.weight(.semibold))
                         Text(rawCode(file))
+                            .font(.footnote.monospaced())
+                            .textSelection(.enabled)
+                        Button("Show raw blob") {
+                            Task { await loadRaw(file.path ?? path) }
+                        }
+                    }
+                    .padding()
+                }
+            }
+            if let rawBlob {
+                ScrollView {
+                    OpaqueCard {
+                        Text("Raw blob")
+                            .font(.caption.weight(.semibold))
+                        Text(rawBlobText(rawBlob))
                             .font(.footnote.monospaced())
                             .textSelection(.enabled)
                     }
@@ -245,7 +261,19 @@ struct CodeView: View {
             await load()
             return
         }
+        rawBlob = nil
         file = try? await model.get(UserAPI.path("projects", project, "code", "file"), query: ["path": entry.path ?? "", "repo": repo])
+    }
+
+    private func loadRaw(_ filePath: String) async {
+        rawBlob = try? await model.get(UserAPI.path("projects", project, "code", "raw"), query: ["path": filePath, "repo": repo])
+    }
+
+    private func rawBlobText(_ blob: CodeRaw) -> String {
+        if blob.binary == true {
+            return "Binary blob, \(blob.size ?? 0) bytes, base64."
+        }
+        return blob.content ?? ""
     }
 
     private func fetch() async {
@@ -295,7 +323,7 @@ struct FilesView: View {
             if model.gates?.canStorageWrite(project) == true {
                 Button("Upload") { importing = true }
                     .padding()
-                Text("Upload uses POST /api/user/v1/projects/{project}/files/upload. The user API rejects a JSON body over 1 MiB, so the base64 payload must fit in that body. A decoded file over 50 MiB is also refused.")
+                Text("Upload uses POST /api/user/v1/projects/{project}/files/upload. The upload body may hold a 50 MiB file, including base64. Ordinary JSON writes stay at 1 MiB.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .padding(.horizontal)
@@ -333,6 +361,29 @@ struct FilesView: View {
         }
         guard let key = file.key, let client = model.client else { return }
         do {
+            previewImage = nil
+            previewPDF = nil
+            previewNote = nil
+            let previewPath = UserAPI.path("projects", project, "files", "preview")
+            do {
+                let payload: FileDownload = try await client.get(previewPath, query: ["key": key])
+                guard let encoded = payload.content, let data = Data(base64Encoded: encoded) else {
+                    throw APIClientError.decoding
+                }
+                let name = payload.name ?? file.name ?? "download"
+                switch payload.previewKind {
+                case "image":
+                    previewImage = UIImage(data: data)
+                case "pdf":
+                    previewPDF = data
+                default:
+                    previewNote = "No preview for this file."
+                }
+                message = "Previewed \(name)"
+                return
+            } catch APIClientError.http(415, _) {
+                previewNote = "This file type cannot be previewed."
+            }
             let payload: FileDownload = try await client.get(UserAPI.path("projects", project, "files", "download"), query: ["key": key])
             guard let encoded = payload.content, let data = Data(base64Encoded: encoded) else {
                 throw APIClientError.decoding
@@ -340,33 +391,10 @@ struct FilesView: View {
             let name = payload.name ?? file.name ?? "download"
             let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)
             try data.write(to: url)
-            previewImage = nil
-            previewPDF = nil
-            previewNote = nil
-            switch previewKind(name: name, contentType: payload.contentType ?? file.contentType) {
-            case "image":
-                previewImage = UIImage(data: data)
-            case "pdf":
-                previewPDF = data
-            default:
-                previewNote = "No preview for this file. Saved \(name)."
-            }
             message = "Saved \(name)"
         } catch {
             message = error.localizedDescription
         }
-    }
-
-    private func previewKind(name: String, contentType: String?) -> String {
-        let ct = (contentType ?? "").split(separator: ";").first.map { $0.trimmingCharacters(in: .whitespaces).lowercased() } ?? ""
-        if ["image/jpeg", "image/png", "image/gif", "image/webp"].contains(ct) { return "image" }
-        if ct == "application/pdf" { return "pdf" }
-        if ct.isEmpty || ct == "application/octet-stream" {
-            let ext = (name as NSString).pathExtension.lowercased()
-            if ["jpg", "jpeg", "png", "gif", "webp"].contains(ext) { return "image" }
-            if ext == "pdf" { return "pdf" }
-        }
-        return ""
     }
 
     private func delete(_ key: String) async {
@@ -392,8 +420,8 @@ struct FilesView: View {
                 "encoding": "base64",
             ]
             let bodyBytes = (try? JSONSerialization.data(withJSONObject: body).count) ?? Int.max
-            if bodyBytes > UserAPILimit.requestBytes {
-                message = "Upload body is \(bodyBytes) bytes. The user API rejects a JSON body over 1 MiB."
+            if bodyBytes > UserAPILimit.uploadRequestBytes {
+                message = "Upload body is \(bodyBytes) bytes. The user API rejects an upload body larger than a 50 MiB file."
                 return
             }
             _ = try await model.post(UserAPI.path("projects", project, "files", "upload"), body: body) as OKResponse

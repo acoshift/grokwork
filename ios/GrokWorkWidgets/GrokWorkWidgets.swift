@@ -21,7 +21,7 @@ struct SessionLiveActivityWidget: Widget {
                         .font(.caption.weight(.semibold))
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    Text(context.state.elapsed.isEmpty ? context.state.state : context.state.elapsed)
+                    elapsedLabel(context.state)
                         .font(.caption.monospacedDigit())
                 }
                 DynamicIslandExpandedRegion(.bottom) {
@@ -42,7 +42,7 @@ struct SessionLiveActivityWidget: Widget {
                 Text(context.state.project.prefix(8))
                     .font(.caption2)
             } compactTrailing: {
-                Text(context.state.elapsed.isEmpty ? "…" : context.state.elapsed)
+                elapsedLabel(context.state)
                     .font(.caption2.monospacedDigit())
             } minimal: {
                 Image(systemName: context.state.stale ? "clock.badge.exclamationmark" : "circle.fill")
@@ -55,6 +55,17 @@ struct SessionLiveActivityWidget: Widget {
         if !state.caseKey.isEmpty { return "\(state.caseKey) \(state.goal)" }
         return state.goal.isEmpty ? "Session" : state.goal
     }
+
+    @ViewBuilder
+    private func elapsedLabel(_ state: SessionActivityAttributes.ContentState) -> some View {
+        if (state.startedAt ?? "").isEmpty {
+            Text(state.elapsed.isEmpty ? state.state : state.elapsed)
+        } else {
+            TimelineView(.periodic(from: .now, by: 1)) { timeline in
+                Text(SessionElapsed.display(startedAt: state.startedAt ?? "", fallback: state.elapsed, now: timeline.date))
+            }
+        }
+    }
 }
 
 struct LockScreenLiveActivity: View {
@@ -66,7 +77,7 @@ struct LockScreenLiveActivity: View {
                 Text(context.state.project)
                     .font(.caption.weight(.semibold))
                 Spacer()
-                Text(context.state.elapsed)
+                elapsedLabel(context.state)
                     .font(.caption.monospacedDigit())
             }
             Text(lockTitle)
@@ -99,5 +110,16 @@ struct LockScreenLiveActivity: View {
             return context.state.caseKey
         }
         return context.state.goal.isEmpty ? "Grok Work" : context.state.goal
+    }
+
+    @ViewBuilder
+    private func elapsedLabel(_ state: SessionActivityAttributes.ContentState) -> some View {
+        if (state.startedAt ?? "").isEmpty {
+            Text(state.elapsed)
+        } else {
+            TimelineView(.periodic(from: .now, by: 1)) { timeline in
+                Text(SessionElapsed.display(startedAt: state.startedAt ?? "", fallback: state.elapsed, now: timeline.date))
+            }
+        }
     }
 }

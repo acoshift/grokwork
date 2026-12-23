@@ -5,12 +5,16 @@ final class ClientLogicTests: XCTestCase {
     func testUploadLimitsMatchUserAPI() {
         XCTAssertEqual(UserAPILimit.requestBytes, 1 << 20)
         XCTAssertEqual(UserAPILimit.decodedUploadBytes, 50 << 20)
+        XCTAssertEqual(UserAPILimit.uploadRequestBytes, (50 << 20) + (50 << 20) / 3 + (1 << 20))
+        XCTAssertGreaterThan(UserAPILimit.uploadRequestBytes, UserAPILimit.requestBytes)
     }
 
     func testUserAPIPrefixMatchesBackend() {
         XCTAssertEqual(UserAPI.prefix, "/api/user/v1")
         XCTAssertEqual(UserAPI.path("devices", "phone-1"), "/api/user/v1/devices/phone-1")
         XCTAssertEqual(UserAPI.path("projects", "app", "code", "file"), "/api/user/v1/projects/app/code/file")
+        XCTAssertEqual(UserAPI.path("projects", "app", "code", "raw"), "/api/user/v1/projects/app/code/raw")
+        XCTAssertEqual(UserAPI.path("projects", "app", "files", "preview"), "/api/user/v1/projects/app/files/preview")
         XCTAssertEqual(UserAPI.path("sessions", "w_1", "questions", "q1", "answer"), "/api/user/v1/sessions/w_1/questions/q1/answer")
         XCTAssertEqual(UserAPI.path("projects", "app", "actions", "runs", "9", "job"), "/api/user/v1/projects/app/actions/runs/9/job")
         XCTAssertEqual(UserAPI.path("config", "model-rates"), "/api/user/v1/config/model-rates")
@@ -176,5 +180,25 @@ final class ClientLogicTests: XCTestCase {
         let snap = try JSONDecoder().decode(ConfigSnapshot.self, from: json)
         XCTAssertEqual(snap.modelRates?["grok-4.6"]?.inputPerMTok, 3)
         XCTAssertNil(snap.modelRates?["grok-4.6"]?.cacheReadPerMTok)
+    }
+
+    func testConfigSnapshotDecodesHostReadback() throws {
+        let json = """
+        {"disabledModels":["old"],"resumeActiveRuns":true,"riskyPathGlobs":"*.pem","riskyPathUseDefault":false}
+        """.data(using: .utf8)!
+        let snap = try JSONDecoder().decode(ConfigSnapshot.self, from: json)
+        XCTAssertEqual(snap.disabledModels, ["old"])
+        XCTAssertEqual(snap.resumeActiveRuns, true)
+        XCTAssertEqual(snap.riskyPathGlobs, "*.pem")
+        XCTAssertEqual(snap.riskyPathUseDefault, false)
+    }
+
+    func testElapsedUsesStartedAtWhenPresent() {
+        let start = Date(timeIntervalSince1970: 1_700_000_000)
+        let iso = ISO8601DateFormatter()
+        iso.formatOptions = [.withInternetDateTime]
+        let text = SessionElapsed.display(startedAt: iso.string(from: start), fallback: "server", now: start.addingTimeInterval(75))
+        XCTAssertEqual(text, "1:15")
+        XCTAssertEqual(SessionElapsed.display(startedAt: "", fallback: "server"), "server")
     }
 }

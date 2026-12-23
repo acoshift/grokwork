@@ -105,7 +105,14 @@ final class APIClient {
         request.setValue("ios", forHTTPHeaderField: "X-Grokwork-Client")
         if let body {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            request.httpBody = try JSONSerialization.data(withJSONObject: body, options: [])
+            let data = try JSONSerialization.data(withJSONObject: body, options: [])
+            let limit = path.hasSuffix("/files/upload") ? UserAPILimit.uploadRequestBytes : UserAPILimit.requestBytes
+            if data.count > limit {
+                throw APIClientError.http(413, path.hasSuffix("/files/upload")
+                    ? "Upload body exceeds the limit for a 50 MiB file."
+                    : "JSON body exceeds 1 MiB.")
+            }
+            request.httpBody = data
         }
         return request
     }

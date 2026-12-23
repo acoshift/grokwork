@@ -584,13 +584,26 @@ struct FileDownload: Decodable {
     var encoding: String?
     var content: String?
     var size: Int?
+    var previewKind: String?
+}
+
+struct CodeRaw: Decodable {
+    var path: String?
+    var content: String?
+    var encoding: String?
+    var contentType: String?
+    var binary: Bool?
+    var symlink: Bool?
+    var size: Int?
 }
 
 enum UserAPILimit {
-    /// `userAPIJSONLimit` on the user API. The JSON body, including base64, must fit.
+    /// `userAPIJSONLimit` on ordinary JSON writes.
     static let requestBytes = 1 << 20
     /// `maxFileUploadBytes` after the upload body is decoded.
     static let decodedUploadBytes = 50 << 20
+    /// `userAPIUploadLimit`: 50 MiB plus base64 expansion and JSON framing.
+    static let uploadRequestBytes = decodedUploadBytes + decodedUploadBytes / 3 + (1 << 20)
 }
 
 struct DeployList: Decodable {
@@ -711,6 +724,10 @@ struct ConfigSnapshot: Decodable {
     var projects: [JSONValue]?
     var channels: [JSONValue]?
     var modelRates: [String: ModelRate]?
+    var disabledModels: [String]?
+    var resumeActiveRuns: Bool?
+    var riskyPathGlobs: String?
+    var riskyPathUseDefault: Bool?
 }
 
 struct ModelRate: Decodable, Hashable {

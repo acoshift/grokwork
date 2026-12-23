@@ -1,6 +1,6 @@
 # User JSON API (`/api/user/v1`)
 
-This is the contract the iOS client on this branch calls. The handlers live on `cursor/ios-backend-abe9` at `3819031007b62cdb558ca6868db9dddaf06da244` (`internal/web/user_api.go`, PR #3). They are not on `main` yet.
+This is the contract the iOS client on this branch calls. The handlers live on `cursor/ios-backend-abe9` at `e6baeddea8abb4ef009147b0b560ce86a67c1e0c` (`internal/web/user_api.go`, PR #3). They are not on `main` yet.
 
 Signed-in human REST API. Distinct from `/mcp/user` and `/api/v1` (`gw_` machine tokens).
 
@@ -14,11 +14,13 @@ Authorization: Bearer gl_<publicId>_<secret>
 
 Cookies are ignored. `gw_` tokens are rejected. Failed Bearer attempts are rate-limited. Hidden and missing resources both return 404.
 
+JSON writes stay capped at 1 MiB. `POST /projects/{project}/files/upload` accepts a body large enough for a 50 MiB file, including base64.
+
 ## Routes registered by the backend
 
 Identity and personal: `GET /whoami`, `GET /account`, `GET /projects`, `GET /projects/{project}`, `GET /today`, `GET /projects/{project}/today`, `GET /inbox`, `POST /inbox/read`, `GET /search`, `GET /reviews`, `GET /history`, `GET /history/{sessionId}`, `GET /spend`, `GET /projects/{project}/spend`.
 
-Sessions: `GET /sessions`, `GET /projects/{project}/sessions`, `GET /sessions/{sessionId}` (includes `openQuestions`), `GET /sessions/{sessionId}/status`, `POST /projects/{project}/sessions`, `POST /sessions/{sessionId}/continue|cancel|reset|dequeue|claim|label|goal|watch|unwatch`, `POST /sessions/{sessionId}/questions/{qid}/answer`, `GET /sessions/{sessionId}/diff`, turn/run/artifact file downloads.
+Sessions: `GET /sessions`, `GET /projects/{project}/sessions`, `GET /sessions/{sessionId}` (includes `openQuestions`), `GET /sessions/{sessionId}/status` (includes `startedAt` when the run has started), `POST /projects/{project}/sessions`, `POST /sessions/{sessionId}/continue|cancel|reset|dequeue|claim|label|goal|watch|unwatch`, `POST /sessions/{sessionId}/questions/{qid}/answer`, `GET /sessions/{sessionId}/diff`, turn/run/artifact file downloads.
 
 `POST /sessions/{sessionId}/questions/{qid}/answer` records a `DECISION:` answer and queues the follow-up continue. Body is `{ "answer": "Yes" }` or `{ "optionIndex": 0 }`. Gates match continue: member + `startSessions`, and the session must be visible.
 
@@ -28,24 +30,32 @@ Issues, Linear, ClickUp, errors: list/get plus the write and start actions under
 
 PRs: `GET /ship`, `GET /projects/{project}/ship`, `GET /projects/{project}/reviews`, `GET /prs/{owner}/{repo}/{n}`, diff, and the comment/close/review/merge actions.
 
-Commits and code: commits list/get/diff/fetch/review, cherry-pick and conflict actions, force-push, `GET /projects/{project}/code`, `GET /projects/{project}/code/file`, `POST /projects/{project}/code/fetch`.
+Commits and code: commits list/get/diff/fetch/review, cherry-pick and conflict actions, force-push, `GET /projects/{project}/code`, `GET /projects/{project}/code/file`, `GET /projects/{project}/code/raw`, `POST /projects/{project}/code/fetch`.
+
+`GET /projects/{project}/code/file` stays the line-oriented read. `GET /projects/{project}/code/raw` returns the blob: UTF-8 text, or base64 when the file is binary.
 
 Deploys, Actions, files, worktrees: the list/get/log/trigger/cancel/redeploy/generate/dispatch/upload/download/prune routes under `/api/user/v1`.
 
+`GET /projects/{project}/deploys` keeps `environments` as names and adds `gated` plus `environmentGates`. A gated environment requires `expectSha` on trigger.
+
+`GET /projects/{project}/files/preview` returns the same base64 download JSON plus `previewKind` (`image` or `pdf`) and refuses types the web preview refuses.
+
 Actions job log: `GET /projects/{project}/actions/runs/{runId}/job?job={jobId}` (also accepts `jobId`). Visible project. Missing or invalid `job` returns 400. The response includes `jobLog` and `jobLogClipped`.
 
-Admin: `GET /config` (includes numeric `modelRates`), `GET /config/skills`, `POST /config/{action}`, API token list/mint/revoke.
+Admin: `GET /config`, `GET /config/skills`, `POST /config/{action}`, API token list/mint/revoke.
+
+`GET /config` returns `modelRates`, `disabledModels`, `resumeActiveRuns`, `riskyPathGlobs`, and `riskyPathUseDefault`. Each project includes `sla`, `verifyCommands`, `teams`, and `capabilityByUser`.
 
 `POST /config/model-rates` is web-admin only. Body: `{ "rates": { "<model>": { "inputPerMTok", "outputPerMTok", "cacheReadPerMTok", "cacheWritePerMTok" } } }`. An empty `rates` object clears the table. Unset pointer fields stay unset.
 
-Devices: `PUT|DELETE /devices/{deviceId}` with body `{ "apnsToken" }`. Live Activity: `PUT|DELETE /devices/{deviceId}/live-activity` with `{ "sessionId", "liveActivityToken" }`.
+Devices: `PUT|DELETE /devices/{deviceId}` with body `{ "apnsToken" }`. Live Activity: `PUT|DELETE /devices/{deviceId}/live-activity` with `{ "sessionId", "liveActivityToken" }`. Live Activity content-state includes `startedAt` when the run has started. Payloads omit LiveText, prompts, diffs, and filesystem paths.
 
 Every path above is prefixed with `/api/user/v1`.
 
 ## Routes the iOS app does not call
 
 - `GET /sessions/{sessionId}/case` (use `GET /cases/{sessionId}`)
-- `GET /projects/{project}/code/raw` (alias of `GET /projects/{project}/code/file`)
-- `GET /projects/{project}/files/preview` (alias of download)
 - `POST /devices` and unscoped `/devices/live-activity`
 - Nested `/config/projects/{project}/...` writes (use `POST /config/{action}`)
+
+The backend may still add verify/generate and errors-deploys generate-token. Those are not on `e6baedd`.

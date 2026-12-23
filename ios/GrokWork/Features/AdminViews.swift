@@ -23,6 +23,7 @@ struct ConfigView: View {
     @State private var autoFixCI = false
     @State private var prLink = ""
     @State private var riskyGlobs = ""
+    @State private var riskyUseDefault = false
     @State private var resume = false
     @State private var storageBackend = ""
     @State private var skills: JSONValue?
@@ -76,7 +77,8 @@ struct ConfigView: View {
                             TextField("Discord PR link", text: $prLink)
                             Button("Save PR links") { Task { await postHost("pr-links", ["discordPRLink": prLink]) } }
                             TextField("Risky path globs", text: $riskyGlobs)
-                            Button("Save risky paths") { Task { await postHost("risky", ["globs": riskyGlobs]) } }
+                            Toggle("Use default risky paths", isOn: $riskyUseDefault)
+                            Button("Save risky paths") { Task { await postHost("risky", ["globs": riskyGlobs, "useDefault": riskyUseDefault]) } }
                             Toggle("Resume active runs", isOn: $resume)
                             Button("Save resume") { Task { await postHost("resume", ["enabled": resume]) } }
                             TextField("Global storage backend", text: $storageBackend)
@@ -181,6 +183,10 @@ struct ConfigView: View {
             prLink = snap.discordPRLink ?? ""
             storageBackend = snap.storage?.backend ?? ""
             draftRates = snap.modelRates ?? [:]
+            disabledModels = (snap.disabledModels ?? []).joined(separator: ", ")
+            resume = snap.resumeActiveRuns ?? false
+            riskyGlobs = snap.riskyPathGlobs ?? ""
+            riskyUseDefault = snap.riskyPathUseDefault ?? false
             state = .loaded(snap)
             tokens = try? await model.get(UserAPI.path("config", "api-tokens"))
             skills = try? await model.client?.getJSON(UserAPI.path("config", "skills"))
@@ -343,6 +349,10 @@ struct ConfigProjectView: View {
     @State private var actionsWorkflow = ""
     @State private var verifyName = ""
     @State private var verifyCommand = ""
+    @State private var verifyText = ""
+    @State private var slaRows: [JSONValue] = []
+    @State private var teamRows: [JSONValue] = []
+    @State private var capabilityRows: [JSONValue] = []
 
     var body: some View {
         Group {
@@ -354,6 +364,13 @@ struct ConfigProjectView: View {
                         Section("Current") {
                             Text(snap.display).font(.footnote.monospaced())
                         }
+                        if !capabilityRows.isEmpty {
+                            Section("Capability by user") {
+                                ForEach(Array(capabilityRows.enumerated()), id: \.offset) { _, row in
+                                    Text("\(row["id"]?.string ?? "") · \(row["template"]?.string ?? "")")
+                                }
+                            }
+                        }
                         Section("Members") {
                             TextField("Actor id", text: $memberId)
                             Button("Add member") { Task { await post("project-members-add", ["id": memberId]) } }
@@ -364,6 +381,17 @@ struct ConfigProjectView: View {
                             Button("Remove capability") { Task { await post("project-capability-user-remove", ["id": capUser]) } }
                         }
                         Section("Teams") {
+                            ForEach(Array(teamRows.enumerated()), id: \.offset) { _, row in
+                                VStack(alignment: .leading) {
+                                    Text(row["label"]?.string ?? row["key"]?.string ?? "Team")
+                                    Text("\(row["key"]?.string ?? "") · \(row["capabilities"]?.string ?? "")")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                    Text((row["members"]?.array ?? []).compactMap(\.string).joined(separator: ", "))
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
                             TextField("Team key", text: $teamKey)
                             TextField("Label", text: $teamLabel)
                             TextField("Capabilities", text: $teamCaps)
@@ -428,6 +456,10 @@ struct ConfigProjectView: View {
                             Button("Save agent MCP") { Task { await post("project-agent-mcp", ["enabled": agentMCP]) } }
                             Toggle("Deploy enabled", isOn: $deployEnabled)
                             Button("Save deploy") { Task { await post("project-deploy-enabled", ["enabled": deployEnabled]) } }
+                            ForEach(Array(slaRows.enumerated()), id: \.offset) { _, row in
+                                Text("\(row["severity"]?.string ?? "") · first \(row["firstResponse"]?.string ?? "—") · resolve \(row["resolution"]?.string ?? "—")")
+                                    .font(.caption)
+                            }
                             TextField("SLA severity", text: $slaSeverity)
                             TextField("First response minutes", text: $slaFirst)
                             TextField("Resolution minutes", text: $slaResolve)
@@ -443,6 +475,9 @@ struct ConfigProjectView: View {
                                 Task {
                                     await post("project-verify", ["commands": [["name": verifyName, "command": verifyCommand]]])
                                 }
+                            }
+                            if !verifyText.isEmpty {
+                                Text(verifyText).font(.caption.monospaced())
                             }
                             TextField("Verify name", text: $verifyName)
                             TextField("Verify command", text: $verifyCommand)
@@ -507,6 +542,15 @@ struct ConfigProjectView: View {
                 deploysErrors = item["deploysErrorsEnabled"]?.bool ?? false
                 storageBackend = item["storageBackend"]?.string ?? ""
                 channelId = item["discordChannelID"]?.string ?? ""
+                slaRows = item["sla"]?.array ?? []
+                if let first = slaRows.first(where: { ($0["firstResponse"]?.string ?? "").isEmpty == false || ($0["resolution"]?.string ?? "").isEmpty == false }) ?? slaRows.first {
+                    slaSeverity = first["severity"]?.string ?? slaSeverity
+                    slaFirst = first["firstResponse"]?.string ?? ""
+                    slaResolve = first["resolution"]?.string ?? ""
+                }
+                verifyText = item["verifyCommands"]?.string ?? ""
+                teamRows = item["teams"]?.array ?? []
+                capabilityRows = item["capabilityByUser"]?.array ?? []
             }
             state = .loaded(snap)
         } catch {
