@@ -802,12 +802,22 @@ func (s *Server) userAPIApplyConfig(p userMCPPrincipal, action string, args map[
 	case "project-clickup":
 		enabled, _ := opsArgBool(args, "enabled")
 		clear, _ := opsArgBool(args, "clearApiKey")
-		err := s.cfg.SetProjectClickUp(project, enabled, argString(args, "workspaceId"), argString(args, "listId"), argString(args, "customIdPrefix"), argString(args, "apiKey"), clear)
+		err := s.cfg.SetProjectClickUp(
+			project, enabled,
+			argStringOrStored(args, "workspaceId", s.cfg.ProjectClickUpWorkspaceID(project)),
+			argStringOrStored(args, "listId", s.cfg.ProjectClickUpListID(project)),
+			argStringOrStored(args, "customIdPrefix", s.cfg.ProjectClickUpCustomIdPrefix(project)),
+			argString(args, "apiKey"), clear,
+		)
 		return map[string]any{"ok": err == nil}, err
 	case "project-figma":
 		enabled, _ := opsArgBool(args, "enabled")
 		clear, _ := opsArgBool(args, "clearApiKey")
-		err := s.cfg.SetProjectFigma(project, enabled, argString(args, "accountLabel"), argString(args, "apiKey"), clear)
+		err := s.cfg.SetProjectFigma(
+			project, enabled,
+			argStringOrStored(args, "accountLabel", s.cfg.ProjectFigmaAccountLabel(project)),
+			argString(args, "apiKey"), clear,
+		)
 		return map[string]any{"ok": err == nil}, err
 	case "project-github":
 		repos := githubReposFromArgs(args)
@@ -1043,6 +1053,18 @@ func floatPtrArg(args map[string]any, key string) *float64 {
 	default:
 		return nil
 	}
+}
+
+// argStringOrStored keeps the stored value when the JSON key is omitted.
+// An explicit empty string still clears the field.
+func argStringOrStored(args map[string]any, key, stored string) string {
+	if args == nil {
+		return stored
+	}
+	if _, ok := args[key]; !ok {
+		return stored
+	}
+	return argString(args, key)
 }
 
 func storageInputFromArgs(args map[string]any) config.StorageInput {

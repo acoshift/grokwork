@@ -918,3 +918,53 @@ func TestPushAlertFallbackKeysWhenURLAbsent(t *testing.T) {
 		t.Fatalf("deploy fallback=%s", raw)
 	}
 }
+
+func TestUserAPIClickUpFigmaOmittedFieldsKeepStored(t *testing.T) {
+	f := newAuthFixture(t, nil)
+	enableUserAPI(t, f.cfg)
+	if err := f.cfg.SetProjectClickUp("proj", true, "ws-1", "list-9", "DEV", "clickup-secret", false); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.cfg.SetProjectFigma("proj", true, "Acme org", "figma-secret", false); err != nil {
+		t.Fatal(err)
+	}
+	admin := mintUserAPIAdminToken(t, f.srv)
+
+	keepClick := userAPIReq(t, f.srv, http.MethodPost, "/api/user/v1/config/project-clickup", admin, "", `{"name":"proj","enabled":true}`)
+	if keepClick.Code != http.StatusOK {
+		t.Fatalf("clickup omit status=%d body=%s", keepClick.Code, keepClick.Body.String())
+	}
+	if f.cfg.ProjectClickUpWorkspaceID("proj") != "ws-1" || f.cfg.ProjectClickUpListID("proj") != "list-9" || f.cfg.ProjectClickUpCustomIdPrefix("proj") != "DEV" {
+		t.Fatalf("omitted clickup fields wiped: ws=%q list=%q prefix=%q", f.cfg.ProjectClickUpWorkspaceID("proj"), f.cfg.ProjectClickUpListID("proj"), f.cfg.ProjectClickUpCustomIdPrefix("proj"))
+	}
+	if f.cfg.ProjectClickUpAPIKey("proj") != "clickup-secret" {
+		t.Fatal("empty apiKey must keep the stored ClickUp key")
+	}
+
+	keepFigma := userAPIReq(t, f.srv, http.MethodPost, "/api/user/v1/config/project-figma", admin, "", `{"name":"proj","enabled":true}`)
+	if keepFigma.Code != http.StatusOK {
+		t.Fatalf("figma omit status=%d body=%s", keepFigma.Code, keepFigma.Body.String())
+	}
+	if f.cfg.ProjectFigmaAccountLabel("proj") != "Acme org" {
+		t.Fatalf("omitted accountLabel wiped: %q", f.cfg.ProjectFigmaAccountLabel("proj"))
+	}
+	if f.cfg.ProjectFigmaAPIKey("proj") != "figma-secret" {
+		t.Fatal("empty apiKey must keep the stored Figma key")
+	}
+
+	clearClick := userAPIReq(t, f.srv, http.MethodPost, "/api/user/v1/config/project-clickup", admin, "", `{"name":"proj","enabled":true,"workspaceId":"","listId":"","customIdPrefix":""}`)
+	if clearClick.Code != http.StatusOK {
+		t.Fatalf("clickup clear status=%d body=%s", clearClick.Code, clearClick.Body.String())
+	}
+	if f.cfg.ProjectClickUpWorkspaceID("proj") != "" || f.cfg.ProjectClickUpListID("proj") != "" || f.cfg.ProjectClickUpCustomIdPrefix("proj") != "" {
+		t.Fatalf("explicit empty clickup fields kept: ws=%q list=%q prefix=%q", f.cfg.ProjectClickUpWorkspaceID("proj"), f.cfg.ProjectClickUpListID("proj"), f.cfg.ProjectClickUpCustomIdPrefix("proj"))
+	}
+
+	clearFigma := userAPIReq(t, f.srv, http.MethodPost, "/api/user/v1/config/project-figma", admin, "", `{"name":"proj","enabled":true,"accountLabel":""}`)
+	if clearFigma.Code != http.StatusOK {
+		t.Fatalf("figma clear status=%d body=%s", clearFigma.Code, clearFigma.Body.String())
+	}
+	if f.cfg.ProjectFigmaAccountLabel("proj") != "" {
+		t.Fatalf("explicit empty accountLabel kept: %q", f.cfg.ProjectFigmaAccountLabel("proj"))
+	}
+}
