@@ -206,6 +206,8 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(TabBarInset.listBottom, 72)
         XCTAssertGreaterThanOrEqual(TabBarInset.sessionBottom, TabBarInset.listBottom)
         XCTAssertGreaterThanOrEqual(TabBarInset.focusBanner, 64)
+        XCTAssertEqual(TabBarInset.bottom(focused: false), TabBarInset.listBottom)
+        XCTAssertEqual(TabBarInset.bottom(focused: true), TabBarInset.listBottom + TabBarInset.focusBanner)
     }
 
     func testSessionTitleHidesRawTaskPrompt() {

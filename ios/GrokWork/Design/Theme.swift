@@ -69,6 +69,10 @@ enum TabBarInset {
     /// Focused-session banner sits above the tab bar and covers the last
     /// session controls unless the list reserves this extra height.
     static let focusBanner: CGFloat = 80
+
+    static func bottom(focused: Bool) -> CGFloat {
+        focused ? listBottom + focusBanner : listBottom
+    }
 }
 
 extension View {

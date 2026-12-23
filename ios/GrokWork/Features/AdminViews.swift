@@ -1,5 +1,26 @@
 import SwiftUI
 
+struct ConfigLabeledField: View {
+    var title: String
+    @Binding var text: String
+    var secure = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            if secure {
+                SecureField(title, text: $text)
+                    .accessibilityLabel(title)
+            } else {
+                TextField(title, text: $text)
+                    .accessibilityLabel(title)
+            }
+        }
+    }
+}
+
 struct ConfigView: View {
     @Environment(AppModel.self) private var model
     @State private var state: LoadState<ConfigSnapshot> = .idle
@@ -72,6 +93,7 @@ struct ConfigView: View {
                 ContentUnavailableView("Admin only", systemImage: "lock")
             } else {
                 LoadBox(state: state, retry: { Task { await load() } }) { snap in
+                    VStack(spacing: 0) {
                     Form {
                         Section("Host") {
                             LabeledContent("Agent", value: snap.agent ?? "—")
@@ -83,33 +105,28 @@ struct ConfigView: View {
                             LabeledContent("Public URL", value: snap.webPublicBaseURL ?? "—")
                             LabeledContent("Max concurrent runs", value: snap.maxConcurrentRuns.map(String.init) ?? "—")
                             LabeledContent("Max concurrent runs per user", value: snap.maxConcurrentRunsUser.map(String.init) ?? "—")
-                            TextField("Max turns", text: $maxTurns)
-                            TextField("Timeout ms", text: $timeoutMs)
-                            TextField("Max concurrent runs (0 = unlimited)", text: $maxConcurrentRuns)
-                            TextField("Max concurrent runs per user (0 = unlimited)", text: $maxConcurrentRunsUser)
+                            ConfigLabeledField(title: "Max turns", text: $maxTurns)
+                            ConfigLabeledField(title: "Timeout ms", text: $timeoutMs)
+                            ConfigLabeledField(title: "Max concurrent runs (0 = unlimited)", text: $maxConcurrentRuns)
+                            ConfigLabeledField(title: "Max concurrent runs per user (0 = unlimited)", text: $maxConcurrentRunsUser)
                             Button("Save run limits") { Task { await saveRun() } }
                                 .accessibilityLabel("Save run limits")
                             Toggle("User MCP", isOn: $userMCP)
                             Button("Save user MCP") { Task { await saveUserMCP() } }
-                            TextField("Agent", text: $agent)
-                            TextField("Model", text: $modelName)
-                            TextField("Summarize model", text: $summarizeModel)
-                                .textInputAutocapitalization(.never)
-                            TextField("Review model", text: $reviewModel)
-                                .textInputAutocapitalization(.never)
-                            TextField("Ask model", text: $askModel)
-                                .textInputAutocapitalization(.never)
-                            TextField("Grok binary", text: $grokBin)
-                                .textInputAutocapitalization(.never)
-                            TextField("Claude binary", text: $claudeBin)
-                                .textInputAutocapitalization(.never)
+                            ConfigLabeledField(title: "Agent", text: $agent)
+                            ConfigLabeledField(title: "Model", text: $modelName)
+                            ConfigLabeledField(title: "Summarize model", text: $summarizeModel)
+                            ConfigLabeledField(title: "Review model", text: $reviewModel)
+                            ConfigLabeledField(title: "Ask model", text: $askModel)
+                            ConfigLabeledField(title: "Grok binary", text: $grokBin)
+                            ConfigLabeledField(title: "Claude binary", text: $claudeBin)
                             Toggle("Claude include Anthropic env", isOn: $claudeIncludeAnthropicEnv)
                             Button("Save agent") { Task { await saveAgent() } }
                                 .accessibilityLabel("Save agent and models")
-                            TextField("Notify on done", text: $notify)
-                            TextField("Notify long threshold ms", text: $notifyLongMs)
+                            ConfigLabeledField(title: "Notify on done", text: $notify)
+                            ConfigLabeledField(title: "Notify long threshold ms", text: $notifyLongMs)
                             Button("Save notify") { Task { await saveNotify() } }
-                            TextField("Discord guild id", text: $guild)
+                            ConfigLabeledField(title: "Discord guild id", text: $guild)
                             Button("Save guild") { Task { await saveGuild() } }
                             if let invite = DiscordInvite.authorizeURL(snap.inviteURL) {
                                 Text(invite.absoluteString)
@@ -127,17 +144,16 @@ struct ConfigView: View {
                             }
                             Toggle("User API", isOn: $userAPI)
                             Button("Save user API") { Task { await postHost("user-api", ["enabled": userAPI]) } }
-                            TextField("Disabled models", text: $disabledModels)
+                            ConfigLabeledField(title: "Disabled models", text: $disabledModels)
                             Button("Save disabled models") {
                                 Task {
                                     let models = disabledModels.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
                                     await postHost("models", ["disabled": models])
                                 }
                             }
-                            TextField("Worktree idle TTL days", text: $worktreeDays)
-                            TextField("Terminal session TTL days", text: $terminalDays)
-                            TextField("Worktree folder", text: $worktreeDir)
-                                .textInputAutocapitalization(.never)
+                            ConfigLabeledField(title: "Worktree idle TTL days", text: $worktreeDays)
+                            ConfigLabeledField(title: "Terminal session TTL days", text: $terminalDays)
+                            ConfigLabeledField(title: "Worktree folder", text: $worktreeDir)
                             Button("Save worktrees") {
                                 Task {
                                     await postHost("worktrees", ConfigFieldSave.worktrees(
@@ -148,9 +164,8 @@ struct ConfigView: View {
                                     ))
                                 }
                             }
-                            TextField("Board stale days", text: $boardDays)
-                            TextField("Board digest channel", text: $boardDigestChannel)
-                                .textInputAutocapitalization(.never)
+                            ConfigLabeledField(title: "Board stale days", text: $boardDays)
+                            ConfigLabeledField(title: "Board digest channel", text: $boardDigestChannel)
                             Button("Save board") {
                                 Task {
                                     await postHost("board", ConfigFieldSave.board(
@@ -161,40 +176,36 @@ struct ConfigView: View {
                                 }
                             }
                             Toggle("Auto-fix CI", isOn: $autoFixCI)
-                            TextField("Auto-fix CI max", text: $autoFixCIMax)
+                            ConfigLabeledField(title: "Auto-fix CI max", text: $autoFixCIMax)
                             Button("Save CI triage") {
                                 Task { await postHost("ci", ["autoFixCI": autoFixCI, "autoFixCIMax": Int(autoFixCIMax) ?? 1]) }
                             }
-                            TextField("Discord PR link", text: $prLink)
+                            ConfigLabeledField(title: "Discord PR link", text: $prLink)
                             Button("Save PR links") { Task { await postHost("pr-links", ["discordPRLink": prLink]) } }
-                            TextField("Risky path globs", text: $riskyGlobs)
+                            ConfigLabeledField(title: "Risky path globs", text: $riskyGlobs)
                             Toggle("Use default risky paths", isOn: $riskyUseDefault)
                             Button("Save risky paths") { Task { await postHost("risky", ["globs": riskyGlobs, "useDefault": riskyUseDefault]) } }
                             Toggle("Resume active runs", isOn: $resume)
                             Button("Save resume") { Task { await postHost("resume", ["enabled": resume]) } }
-                            TextField("Global storage backend", text: $storageBackend)
-                            TextField("Global storage bucket", text: $storageBucket)
-                            TextField("Global storage prefix", text: $storagePrefix)
-                            TextField("Global storage folder id", text: $storageFolder)
-                            SecureField("Global storage credentials file", text: $storageCredentials)
+                            ConfigLabeledField(title: "Global storage backend", text: $storageBackend)
+                            ConfigLabeledField(title: "Global storage bucket", text: $storageBucket)
+                            ConfigLabeledField(title: "Global storage prefix", text: $storagePrefix)
+                            ConfigLabeledField(title: "Global storage folder id", text: $storageFolder)
+                            ConfigLabeledField(title: "Global storage credentials file", text: $storageCredentials, secure: true)
                             Button("Save global storage") { Task { await saveGlobalStorage() } }
                         }
                         Section("APNs") {
                             Toggle("APNs enabled", isOn: $apnsEnabled)
-                            TextField("Team id", text: $apnsTeamId)
-                                .textInputAutocapitalization(.never)
-                            TextField("Key id", text: $apnsKeyId)
-                                .textInputAutocapitalization(.never)
-                            TextField("Bundle id", text: $apnsBundleId)
-                                .textInputAutocapitalization(.never)
+                            ConfigLabeledField(title: "Team id", text: $apnsTeamId)
+                            ConfigLabeledField(title: "Key id", text: $apnsKeyId)
+                            ConfigLabeledField(title: "Bundle id", text: $apnsBundleId)
                             Toggle("Sandbox", isOn: $apnsSandbox)
                             if apnsKeyFileSet {
                                 Text("An APNs key file is stored.")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
-                            SecureField("Key file path (blank keeps the current path)", text: $apnsKeyFile)
-                                .textInputAutocapitalization(.never)
+                            ConfigLabeledField(title: "Key file path (blank keeps the current path)", text: $apnsKeyFile, secure: true)
                             Button("Save APNs") { Task { await saveAPNs() } }
                                 .accessibilityLabel("Save APNs")
                         }
@@ -212,16 +223,11 @@ struct ConfigView: View {
                                         }
                                     }
                                 }
-                                TextField("Model", text: $rateModel)
-                                    .textInputAutocapitalization(.never)
-                                TextField("Input per MTok", text: $rateInput)
-                                    .keyboardType(.decimalPad)
-                                TextField("Output per MTok", text: $rateOutput)
-                                    .keyboardType(.decimalPad)
-                                TextField("Cache read per MTok", text: $rateCacheRead)
-                                    .keyboardType(.decimalPad)
-                                TextField("Cache write per MTok", text: $rateCacheWrite)
-                                    .keyboardType(.decimalPad)
+                                ConfigLabeledField(title: "Model", text: $rateModel)
+                                ConfigLabeledField(title: "Input per MTok", text: $rateInput)
+                                ConfigLabeledField(title: "Output per MTok", text: $rateOutput)
+                                ConfigLabeledField(title: "Cache read per MTok", text: $rateCacheRead)
+                                ConfigLabeledField(title: "Cache write per MTok", text: $rateCacheWrite)
                                 Button("Add or replace rate") { addRate() }
                                 Button("Save model rates") { Task { await saveRates() } }
                                 Button("Fill official model rates") { Task { await fillOfficialRates() } }
@@ -244,10 +250,10 @@ struct ConfigView: View {
                                     NavigationLink(name, value: Route.configProject(name))
                                 }
                             }
-                            TextField("New project name", text: $newProject)
-                            TextField("Checkout path", text: $newProjectPath)
+                            ConfigLabeledField(title: "New project name", text: $newProject)
+                            ConfigLabeledField(title: "Checkout path", text: $newProjectPath)
                             Button("Add project") { Task { await addProject() } }
-                            TextField("Remove project", text: $removeProject)
+                            ConfigLabeledField(title: "Remove project", text: $removeProject)
                             ConfirmButton(title: "Remove project", message: "Remove this project from grokwork?") {
                                 Task { await deleteProject() }
                             }
@@ -262,7 +268,7 @@ struct ConfigView: View {
                                     }
                                 }
                             }
-                            TextField("Label", text: $label)
+                            ConfigLabeledField(title: "Label", text: $label)
                             Button("Mint token") { Task { await mint() } }
                             if let minted {
                                 Text(minted).font(.footnote.monospaced()).textSelection(.enabled)
@@ -273,10 +279,13 @@ struct ConfigView: View {
                         }
                         if let message { Text(message).foregroundStyle(.secondary) }
                     }
+                    Color.clear
+                        .frame(height: TabBarInset.bottom(focused: model.focusedSessionId != nil))
+                        .accessibilityHidden(true)
+                    }
                 }
             }
         }
-        .clearsFloatingTabBar()
         .navigationTitle("Config")
         .task { await load() }
     }
@@ -635,6 +644,7 @@ struct ConfigProjectView: View {
                 ContentUnavailableView("Admin only", systemImage: "lock")
             } else {
                 LoadBox(state: state, retry: { Task { await load() } }) { snap in
+                    VStack(spacing: 0) {
                     Form {
                         Section("Current") {
                             Text(snap.display).font(.footnote.monospaced())
@@ -670,13 +680,16 @@ struct ConfigProjectView: View {
                                 }
                             }
                             TextField("Actor id", text: $memberId)
+                                .accessibilityLabel("Actor id")
                             Button("Add member") { Task { await post("project-members-add", ["id": memberId]) } }
                                 .accessibilityLabel("Add member")
                             Button("Remove member") { Task { await post("project-members-remove", ["id": memberId]) } }
                                 .accessibilityLabel("Remove member")
                             TextField("Capability user id", text: $capUser)
+                                .accessibilityLabel("Capability user id")
                                 .onChange(of: capUser) { _, _ in fillCapabilityTemplate() }
                             TextField("Capability template", text: $capTemplate)
+                                .accessibilityLabel("Capability template")
                             Button("Set capability") {
                                 Task {
                                     if !capTemplateLoaded { fillCapabilityTemplate() }
@@ -705,9 +718,12 @@ struct ConfigProjectView: View {
                                 .accessibilityLabel("Load team \(row["key"]?.string ?? "")")
                             }
                             TextField("Team key", text: $teamKey)
+                                .accessibilityLabel("Team key")
                                 .onChange(of: teamKey) { _, _ in fillTeamIfMatched() }
                             TextField("Label", text: $teamLabel)
+                                .accessibilityLabel("Label")
                             TextField("Capabilities", text: $teamCaps)
+                                .accessibilityLabel("Capabilities")
                             Button("Save team") { Task { await saveTeam() } }
                             Button("Add team member") { Task { await post("project-team-member-add", ["key": teamKey, "id": memberId]) } }
                             Button("Remove team member") { Task { await post("project-team-member-remove", ["key": teamKey, "id": memberId]) } }
@@ -722,6 +738,7 @@ struct ConfigProjectView: View {
                             Button("Save ship mode") { Task { await post("project-ship", ["directToPrimary": direct]) } }
                             Toggle("Safe team", isOn: $safeTeam)
                             TextField("Safe team default template", text: $safeTeamDefaultTemplate)
+                                .accessibilityLabel("Safe team default template")
                             Button("Save safe team") {
                                 Task {
                                     var body: [String: Any] = ["safeTeamMode": safeTeam]
@@ -730,12 +747,16 @@ struct ConfigProjectView: View {
                                 }
                             }
                             TextField("Default mode", text: $defaultMode)
+                                .accessibilityLabel("Default mode")
                             Button("Save mode") { Task { await post("project-mode", ["defaultMode": defaultMode]) } }
                             TextField("Case key prefix", text: $caseKey)
+                                .accessibilityLabel("Case key prefix")
                             Button("Save case key") { Task { await post("project-case-key", ["caseKey": caseKey]) } }
                             TextField("Primary branch", text: $primaryBranch)
+                                .accessibilityLabel("Primary branch")
                             Button("Save primary branch") { Task { await post("project-primary-branch", ["primaryBranch": primaryBranch]) } }
                             TextField("Cherry-pick targets", text: $cherryTargets)
+                                .accessibilityLabel("Cherry-pick targets")
                             Button("Save cherry-pick targets") {
                                 Task {
                                     let targets = cherryTargets.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
@@ -746,6 +767,7 @@ struct ConfigProjectView: View {
                         }
                         Section("Channel") {
                             TextField("Discord channel id", text: $channelId)
+                                .accessibilityLabel("Discord channel id")
                             Button("Map channel") { Task { await postGlobal("channel-add", ["channelId": channelId, "project": project]) } }
                             Button("Remove channel") { Task { await postGlobal("channel-remove", ["channelId": channelId]) } }
                         }
@@ -764,6 +786,7 @@ struct ConfigProjectView: View {
                                 }
                             }
                             TextField("GitHub owner/repo", text: $githubRepo)
+                                .accessibilityLabel("GitHub owner/repo")
                                 .textInputAutocapitalization(.never)
                             Button("Add GitHub repo") { addGitHubRepo() }
                                 .accessibilityLabel("Add GitHub repo")
@@ -771,14 +794,19 @@ struct ConfigProjectView: View {
                                 .accessibilityLabel("Save GitHub repos")
                             Toggle("Linear enabled", isOn: $linearEnabled)
                             TextField("Linear team key", text: $linearTeam)
+                                .accessibilityLabel("Linear team key")
                             SecureField("Linear API key", text: $linearKey)
+                                .accessibilityLabel("Linear API key")
                             Button("Save Linear") { Task { await post("project-linear", ["enabled": linearEnabled, "teamKey": linearTeam, "apiKey": linearKey]) } }
                             Toggle("ClickUp enabled", isOn: $clickUpEnabled)
                             TextField("ClickUp workspace id", text: $clickUpWorkspaceId)
+                                .accessibilityLabel("ClickUp workspace id")
                                 .textInputAutocapitalization(.never)
                             TextField("ClickUp list id", text: $clickUpListId)
+                                .accessibilityLabel("ClickUp list id")
                                 .textInputAutocapitalization(.never)
                             TextField("ClickUp custom id prefix", text: $clickUpCustomIdPrefix)
+                                .accessibilityLabel("ClickUp custom id prefix")
                                 .textInputAutocapitalization(.characters)
                             if !clickUpPrefixLoaded {
                                 Text("Config GET has not returned the stored ClickUp custom id prefix. A blank field is omitted on save.")
@@ -786,6 +814,7 @@ struct ConfigProjectView: View {
                                     .foregroundStyle(.secondary)
                             }
                             SecureField("ClickUp API key", text: $clickUpKey)
+                                .accessibilityLabel("ClickUp API key")
                             Button("Save ClickUp") {
                                 Task {
                                     await post("project-clickup", ClickUpConfigSave.body(
@@ -800,7 +829,9 @@ struct ConfigProjectView: View {
                             }
                             Toggle("Figma enabled", isOn: $figmaEnabled)
                             TextField("Figma account label", text: $figmaAccountLabel)
+                                .accessibilityLabel("Figma account label")
                             SecureField("Figma API key", text: $figmaKey)
+                                .accessibilityLabel("Figma API key")
                             Button("Save Figma") {
                                 Task {
                                     await post("project-figma", [
@@ -811,8 +842,10 @@ struct ConfigProjectView: View {
                                 }
                             }
                             TextField("Fetch interval minutes", text: $fetchMinutes)
+                                .accessibilityLabel("Fetch interval minutes")
                             Toggle("Prefer Grok origin", isOn: $preferGrokOrigin)
                             TextField("Grok origin repo", text: $grokOriginRepo)
+                                .accessibilityLabel("Grok origin repo")
                                 .textInputAutocapitalization(.never)
                             Button("Save fetch") {
                                 Task {
@@ -832,9 +865,12 @@ struct ConfigProjectView: View {
                                     .font(.caption)
                             }
                             TextField("SLA severity", text: $slaSeverity)
+                                .accessibilityLabel("SLA severity")
                                 .onChange(of: slaSeverity) { _, _ in fillSLAIfMatched() }
                             TextField("First response minutes", text: $slaFirst)
+                                .accessibilityLabel("First response minutes")
                             TextField("Resolution minutes", text: $slaResolve)
+                                .accessibilityLabel("Resolution minutes")
                             Button("Save SLA") {
                                 Task { await saveSLA() }
                             }
@@ -845,7 +881,9 @@ struct ConfigProjectView: View {
                                 Text(verifyText).font(.caption.monospaced())
                             }
                             TextField("Verify name", text: $verifyName)
+                                .accessibilityLabel("Verify name")
                             TextField("Verify command", text: $verifyCommand)
+                                .accessibilityLabel("Verify command")
                             if model.gates?.canAdminConfig() == true {
                                 Button("Generate verify commands") {
                                     Task { await generateVerify() }
@@ -866,9 +904,13 @@ struct ConfigProjectView: View {
                         Section("Errors and storage") {
                             Toggle("GCP errors", isOn: $gcpEnabled)
                             TextField("GCP project id", text: $gcpProject)
+                                .accessibilityLabel("GCP project id")
                             TextField("GCP project number", text: $gcpProjectNumber)
+                                .accessibilityLabel("GCP project number")
                             TextField("GCP service", text: $gcpService)
+                                .accessibilityLabel("GCP service")
                             SecureField("GCP credentials file", text: $gcpCredentials)
+                                .accessibilityLabel("GCP credentials file")
                             Button("Save GCP errors") {
                                 Task {
                                     await post("project-errors-gcp", ConfigFieldSave.gcp(
@@ -883,8 +925,11 @@ struct ConfigProjectView: View {
                             }
                             Toggle("Sentry", isOn: $sentryEnabled)
                             TextField("Sentry org", text: $sentryOrg)
+                                .accessibilityLabel("Sentry org")
                             TextField("Sentry project", text: $sentryProject)
+                                .accessibilityLabel("Sentry project")
                             TextField("Sentry base URL", text: $sentryBaseURL)
+                                .accessibilityLabel("Sentry base URL")
                                 .textInputAutocapitalization(.never)
                             Button("Save Sentry") {
                                 Task {
@@ -898,10 +943,13 @@ struct ConfigProjectView: View {
                             }
                             Toggle("Deploy errors", isOn: $deploysErrors)
                             TextField("Deploys project", text: $deploysProject)
+                                .accessibilityLabel("Deploys project")
                                 .textInputAutocapitalization(.never)
                             TextField("Location", text: $deploysLocation)
+                                .accessibilityLabel("Location")
                                 .textInputAutocapitalization(.never)
                             TextField("Deployment", text: $deploysDeployment)
+                                .accessibilityLabel("Deployment")
                                 .textInputAutocapitalization(.never)
                             if deploysTokenSet {
                                 Text("A deploys.app token is stored.")
@@ -927,10 +975,15 @@ struct ConfigProjectView: View {
                                 Text(generateMessage).font(.caption)
                             }
                             TextField("Storage backend", text: $storageBackend)
+                                .accessibilityLabel("Storage backend")
                             TextField("Storage bucket", text: $projectStorageBucket)
+                                .accessibilityLabel("Storage bucket")
                             TextField("Storage prefix", text: $projectStoragePrefix)
+                                .accessibilityLabel("Storage prefix")
                             TextField("Storage folder id", text: $projectStorageFolder)
+                                .accessibilityLabel("Storage folder id")
                             SecureField("Storage credentials file", text: $projectStorageCredentials)
+                                .accessibilityLabel("Storage credentials file")
                             Button("Save project storage") { Task { await saveProjectStorage() } }
                         }
                         Section("Deploy policy and Actions") {
@@ -944,6 +997,7 @@ struct ConfigProjectView: View {
                                 .accessibilityLabel("Load deploy environment \(row["name"]?.string ?? "")")
                             }
                             TextField("Environment", text: $deployEnv)
+                                .accessibilityLabel("Environment")
                                 .onChange(of: deployEnv) { _, _ in
                                     if let row = ConfigFieldSave.deployEnvRow(deployEnvRows, env: deployEnv) {
                                         fillDeployEnv(row)
@@ -951,8 +1005,11 @@ struct ConfigProjectView: View {
                                     fillDeployVarSecret()
                                 }
                             TextField("Require capability", text: $deployRequireCapability)
+                                .accessibilityLabel("Require capability")
                             TextField("Allowed refs", text: $deployAllowedRefs)
+                                .accessibilityLabel("Allowed refs")
                             TextField("Step timeout max ms", text: $deployStepTimeout)
+                                .accessibilityLabel("Step timeout max ms")
                             Button("Save environment") { Task { await saveDeployEnv() } }
                             Button("Remove environment") { Task { await post("project-deploy-env-remove", ["env": deployEnv]) } }
                             if let keys = ConfigFieldSave.deployEnvRow(deployEnvRows, env: deployEnv)?["keys"]?.array, !keys.isEmpty {
@@ -968,8 +1025,10 @@ struct ConfigProjectView: View {
                                 }
                             }
                             TextField("Var key", text: $deployVarKey)
+                                .accessibilityLabel("Var key")
                                 .onChange(of: deployVarKey) { _, _ in fillDeployVarSecret() }
                             SecureField("Var value", text: $deployVarValue)
+                                .accessibilityLabel("Var value")
                             Toggle("Redact var", isOn: $deployVarSecret)
                             Button("Save var") {
                                 Task {
@@ -989,9 +1048,12 @@ struct ConfigProjectView: View {
                                 .accessibilityLabel("Load Actions rule \(rule["workflow"]?.string ?? "")")
                             }
                             TextField("Actions repo", text: $actionsRepo)
+                                .accessibilityLabel("Actions repo")
                             TextField("Actions workflow", text: $actionsWorkflow)
+                                .accessibilityLabel("Actions workflow")
                                 .onChange(of: actionsWorkflow) { _, _ in fillActionsRuleIfMatched() }
                             TextField("Actions branches", text: $actionsBranches)
+                                .accessibilityLabel("Actions branches")
                             Button("Save Actions rule") {
                                 Task {
                                     await post("project-actions-rule", ConfigFieldSave.actionsRule(
@@ -1006,10 +1068,13 @@ struct ConfigProjectView: View {
                         }
                         if let message { Text(message) }
                     }
+                    Color.clear
+                        .frame(height: TabBarInset.bottom(focused: model.focusedSessionId != nil))
+                        .accessibilityHidden(true)
+                    }
                 }
             }
         }
-        .clearsFloatingTabBar()
         .navigationTitle(project)
         .task { await load() }
     }
