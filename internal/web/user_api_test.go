@@ -411,6 +411,173 @@ func TestUserAPIInboxRead(t *testing.T) {
 	}
 }
 
+func TestUserAPISessionGetIncludesOpenQuestions(t *testing.T) {
+	f := newAuthFixture(t, nil)
+	enableUserAPI(t, f.cfg)
+	if err := f.srv.sessions.Set("w_q", sessionstore.Entry{
+		Project: "proj", OwnerID: "member-1", Goal: "decide",
+		OpenQuestions: []sessionstore.OpenQuestion{{
+			ID: "q1", Text: "Ship?", Status: "open", Options: []string{"Yes", "No"},
+		}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	secret := mintMemberLoginToken(t, f.srv)
+	w := userAPIReq(t, f.srv, http.MethodGet, "/api/user/v1/sessions/w_q", secret, "", "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("session status=%d body=%s", w.Code, w.Body.String())
+	}
+	var out map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	qs, _ := out["openQuestions"].([]any)
+	if len(qs) != 1 {
+		t.Fatalf("openQuestions=%v", out["openQuestions"])
+	}
+}
+
+func TestUserAPIQuestionAnswerGatesAndRecords(t *testing.T) {
+	f := newAuthFixture(t, func(cfg *config.Config) {
+		cfg.WebAuth.Features.StartSessions = true
+		cfg.Projects["secret"] = config.ProjectConfig{Path: cfg.Projects["proj"].Path, AllowedUserIDs: []string{"admin-1"}}
+	})
+	enableUserAPI(t, f.cfg)
+	if err := f.srv.sessions.Set("w_q", sessionstore.Entry{
+		Project: "proj", OwnerID: "member-1", Goal: "decide",
+		OpenQuestions: []sessionstore.OpenQuestion{{
+			ID: "q1", Text: "Ship?", Status: "open", Options: []string{"Yes", "No"},
+		}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.srv.sessions.Set("w_secret", sessionstore.Entry{
+		Project: "secret", OwnerID: "admin-1", Goal: "hidden",
+		OpenQuestions: []sessionstore.OpenQuestion{{ID: "q1", Text: "Ship?", Status: "open", Options: []string{"Yes", "No"}}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	off := newAuthFixture(t, nil)
+	enableUserAPI(t, off.cfg)
+	if err := off.srv.sessions.Set("w_q", sessionstore.Entry{
+		Project: "proj", OwnerID: "member-1",
+		OpenQuestions: []sessionstore.OpenQuestion{{ID: "q1", Text: "Ship?", Status: "open", Options: []string{"Yes"}}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	offTok := mintMemberLoginToken(t, off.srv)
+	feat := userAPIReq(t, off.srv, http.MethodPost, "/api/user/v1/sessions/w_q/questions/q1/answer", offTok, "", `{"answer":"Yes"}`)
+	if feat.Code != http.StatusNotFound {
+		t.Fatalf("feature off status=%d body=%s", feat.Code, feat.Body.String())
+	}
+
+	viewer := mintViewerLoginToken(t, f.srv)
+	vw := userAPIReq(t, f.srv, http.MethodPost, "/api/user/v1/sessions/w_q/questions/q1/answer", viewer, "", `{"answer":"Yes"}`)
+	if vw.Code != http.StatusForbidden {
+		t.Fatalf("viewer status=%d body=%s", vw.Code, vw.Body.String())
+	}
+
+	member := mintMemberLoginToken(t, f.srv)
+	hidden := userAPIReq(t, f.srv, http.MethodPost, "/api/user/v1/sessions/w_secret/questions/q1/answer", member, "", `{"answer":"Yes"}`)
+	if hidden.Code != http.StatusNotFound {
+		t.Fatalf("hidden status=%d body=%s", hidden.Code, hidden.Body.String())
+	}
+	missing := userAPIReq(t, f.srv, http.MethodPost, "/api/user/v1/sessions/w_q/questions/nope/answer", member, "", `{"answer":"Yes"}`)
+	if missing.Code != http.StatusNotFound {
+		t.Fatalf("missing question status=%d body=%s", missing.Code, missing.Body.String())
+	}
+	bad := userAPIReq(t, f.srv, http.MethodPost, "/api/user/v1/sessions/w_q/questions/q1/answer", member, "", `{"answer":"Maybe"}`)
+	if bad.Code != http.StatusBadRequest {
+		t.Fatalf("bad option status=%d body=%s", bad.Code, bad.Body.String())
+	}
+
+	w := userAPIReq(t, f.srv, http.MethodPost, "/api/user/v1/sessions/w_q/questions/q1/answer", member, "", `{"optionIndex":0}`)
+	if w.Code != http.StatusOK {
+		t.Fatalf("answer status=%d body=%s", w.Code, w.Body.String())
+	}
+	ent, ok := f.srv.sessions.Get("w_q")
+	if !ok || len(ent.OpenQuestions) != 1 || ent.OpenQuestions[0].Status != "answered" || ent.OpenQuestions[0].Answer != "Yes" {
+		t.Fatalf("question not recorded: %+v", ent.OpenQuestions)
+	}
+	again := userAPIReq(t, f.srv, http.MethodPost, "/api/user/v1/sessions/w_q/questions/q1/answer", member, "", `{"answer":"No"}`)
+	if again.Code != http.StatusBadRequest {
+		t.Fatalf("second answer status=%d body=%s", again.Code, again.Body.String())
+	}
+}
+
+func TestUserAPIActionsJobLog(t *testing.T) {
+	srv, cfg, _ := actionsServer(t)
+	enableUserAPI(t, cfg)
+	secret := mintMemberLoginToken(t, srv)
+
+	missing := userAPIReq(t, srv, http.MethodGet, "/api/user/v1/projects/proj/actions/runs/99/job", secret, "", "")
+	if missing.Code != http.StatusBadRequest {
+		t.Fatalf("missing job status=%d body=%s", missing.Code, missing.Body.String())
+	}
+	hidden := userAPIReq(t, srv, http.MethodGet, "/api/user/v1/projects/secret/actions/runs/99/job?job=1", secret, "", "")
+	if hidden.Code != http.StatusNotFound {
+		t.Fatalf("hidden project status=%d body=%s", hidden.Code, hidden.Body.String())
+	}
+	w := userAPIReq(t, srv, http.MethodGet, "/api/user/v1/projects/proj/actions/runs/99/job?job=1", secret, "", "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("job log status=%d body=%s", w.Code, w.Body.String())
+	}
+	var out map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out["jobId"] != float64(1) {
+		t.Fatalf("jobId=%v", out["jobId"])
+	}
+	logText, _ := out["jobLog"].(string)
+	if !strings.Contains(logText, "ok") {
+		t.Fatalf("jobLog=%q", logText)
+	}
+	alias := userAPIReq(t, srv, http.MethodGet, "/api/user/v1/projects/proj/actions/runs/99/job?jobId=1", secret, "", "")
+	if alias.Code != http.StatusOK {
+		t.Fatalf("jobId alias status=%d body=%s", alias.Code, alias.Body.String())
+	}
+}
+
+func TestUserAPIAdminCanSetModelRates(t *testing.T) {
+	f := newAuthFixture(t, nil)
+	enableUserAPI(t, f.cfg)
+	member := mintMemberLoginToken(t, f.srv)
+	denied := userAPIReq(t, f.srv, http.MethodPost, "/api/user/v1/config/model-rates", member, "", `{"rates":{"grok-4.6":{"inputPerMTok":3}}}`)
+	if denied.Code != http.StatusForbidden {
+		t.Fatalf("member model-rates status=%d body=%s", denied.Code, denied.Body.String())
+	}
+
+	admin := mintUserAPIAdminToken(t, f.srv)
+	missing := userAPIReq(t, f.srv, http.MethodPost, "/api/user/v1/config/model-rates", admin, "", `{}`)
+	if missing.Code != http.StatusBadRequest {
+		t.Fatalf("missing rates status=%d body=%s", missing.Code, missing.Body.String())
+	}
+	body := `{"rates":{"grok-4.6":{"inputPerMTok":3,"outputPerMTok":15,"cacheReadPerMTok":0.75,"cacheWritePerMTok":3.75}}}`
+	w := userAPIReq(t, f.srv, http.MethodPost, "/api/user/v1/config/model-rates", admin, "", body)
+	if w.Code != http.StatusOK {
+		t.Fatalf("set model-rates status=%d body=%s", w.Code, w.Body.String())
+	}
+	got, ok := f.cfg.ModelRateFor("grok-4.6")
+	if !ok || got.InputPerMTok == nil || *got.InputPerMTok != 3 || got.OutputPerMTok == nil || *got.OutputPerMTok != 15 {
+		t.Fatalf("stored rate=%+v ok=%v", got, ok)
+	}
+	cfgGet := userAPIReq(t, f.srv, http.MethodGet, "/api/user/v1/config", admin, "", "")
+	if cfgGet.Code != http.StatusOK {
+		t.Fatalf("config get status=%d body=%s", cfgGet.Code, cfgGet.Body.String())
+	}
+	var snap map[string]any
+	if err := json.Unmarshal(cfgGet.Body.Bytes(), &snap); err != nil {
+		t.Fatal(err)
+	}
+	rates, _ := snap["modelRates"].(map[string]any)
+	row, _ := rates["grok-4.6"].(map[string]any)
+	if row["inputPerMTok"] != float64(3) {
+		t.Fatalf("config modelRates=%v", snap["modelRates"])
+	}
+}
+
 func TestUserAPIIndependentOfUserMCP(t *testing.T) {
 	f := newAuthFixture(t, nil)
 	enableUserAPI(t, f.cfg)

@@ -191,7 +191,7 @@ func New(cfg *config.Config, sessions *sessionstore.Store, hist *history.Store, 
 	s := &Server{cfg: cfg, sessions: sessions, history: hist, bot: b, webSessions: webSess, webUsers: webUsers, audit: auditLog, deploys: deployEngine, identity: b.Identity(), apiTokens: tokens, loginTokens: loginTokens}
 	s.wireDeployNotifier()
 	s.startIOSPush()
-	app := hime.New()
+	app := cloneWebApp()
 	app.Address(cfg.ListenAddr())
 	// POST forms under hx-boost still use 3xx; non-boosted htmx posts get HX-Redirect.
 	app.HTMXAwareRedirect = true
@@ -213,225 +213,7 @@ func New(cfg *config.Config, sessions *sessionstore.Store, hist *history.Store, 
 	// "account.link" — a POST carrying the provider and a CSRF token, because
 	// starting a link mutates the account (see postAccountLink). There is
 	// deliberately no per-provider GET that begins it.
-	app.Routes(hime.Routes{
-		"home":                               "/",
-		"login":                              "/login",
-		"login.token":                        "/login/token",
-		"auth.discord":                       "/auth/discord",
-		"auth.discord.callback":              "/auth/discord/callback",
-		"auth.google":                        "/auth/google",
-		"auth.google.callback":               "/auth/google/callback",
-		"auth.github":                        "/auth/github",
-		"auth.github.callback":               "/auth/github/callback",
-		"logout":                             "/logout",
-		"account":                            "/account",
-		"account.link":                       "/account/link",
-		"account.unlink":                     "/account/unlink",
-		"account.tokens":                     "/account/tokens",
-		"account.tokens.revoke":              "/account/tokens/revoke",
-		"history":                            "/history",
-		"history.thread":                     "/history/",
-		"sessions":                           "/sessions",
-		"sessions.thread":                    "/sessions/",
-		"ship":                               "/ship",
-		"cases":                              "/cases",
-		"search":                             "/search",
-		"inbox":                              "/inbox",
-		"today":                              "/today",
-		"spend":                              "/spend",
-		"deploys":                            "/deploys",
-		"worktrees":                          "/worktrees",
-		"worktrees.prune":                    "/worktrees/prune",
-		"worktrees.pruneIdle":                "/worktrees/prune-idle",
-		"config":                             "/config",
-		"config.addProject":                  "/config/projects",
-		"config.removeProject":               "/config/projects/remove",
-		"config.setProjectLinear":            "/config/projects/linear",
-		"config.setProjectClickUp":           "/config/projects/clickup",
-		"config.setProjectFigma":             "/config/projects/figma",
-		"config.setProjectErrorsGCP":         "/config/projects/errors-gcp",
-		"config.setProjectErrorsSentry":      "/config/projects/errors-sentry",
-		"config.setProjectErrorsDeploys":     "/config/projects/errors-deploys",
-		"config.generateDeploysErrorsToken":  "/config/projects/errors-deploys/generate-token",
-		"config.setProjectGitHub":            "/config/projects/github",
-		"config.setProjectStorage":           "/config/projects/storage",
-		"config.storage":                     "/config/storage",
-		"config.setProjectChannel":           "/config/projects/channel",
-		"config.setProjectFetch":             "/config/projects/fetch",
-		"config.setProjectDisabled":          "/config/projects/disabled",
-		"config.setProjectShip":              "/config/projects/ship",
-		"config.setProjectAgentMCP":          "/config/projects/agent-mcp",
-		"config.setProjectSafeTeam":          "/config/projects/safe-team",
-		"config.setProjectVerify":            "/config/projects/verify",
-		"config.setProjectDeployEnabled":     "/config/projects/deploy/enabled",
-		"config.setProjectDeployEnv":         "/config/projects/deploy/environment",
-		"config.removeProjectDeployEnv":      "/config/projects/deploy/environment/remove",
-		"config.setProjectDeployEnvVar":      "/config/projects/deploy/var",
-		"config.removeProjectDeployEnvVar":   "/config/projects/deploy/var/remove",
-		"config.setProjectActionsRule":       "/config/projects/actions-rule",
-		"config.removeProjectActionsRule":    "/config/projects/actions-rule/remove",
-		"config.generateProjectVerify":       "/config/projects/verify/generate",
-		"config.setProjectMode":              "/config/projects/mode",
-		"config.setProjectCaseKey":           "/config/projects/case-key",
-		"config.setProjectPrimaryBranch":     "/config/projects/primary-branch",
-		"config.setProjectCherryPickTargets": "/config/projects/cherry-pick-targets",
-		"config.setProjectSLA":               "/config/projects/sla",
-		"config.addProjectMember":            "/config/projects/members",
-		"config.setProjectCapabilityUser":    "/config/projects/capabilities/users",
-		"config.removeProjectCapabilityUser": "/config/projects/capabilities/users/remove",
-		"config.setProjectTeam":              "/config/projects/teams",
-		"config.removeProjectTeam":           "/config/projects/teams/remove",
-		"config.addProjectTeamMember":        "/config/projects/teams/members",
-		"config.removeProjectTeamMember":     "/config/projects/teams/members/remove",
-		"config.setGuild":                    "/config/guild",
-		"config.addProjectUser":              "/config/projects/users",
-		"config.removeProjectUser":           "/config/projects/users/remove",
-		"config.addChannel":                  "/config/channels",
-		"config.removeChannel":               "/config/channels/remove",
-		"config.bot":                         "/config/bot",
-		"config.channels":                    "/config/channels",
-		"config.projectNew":                  "/config/projects/new",
-		"config.run":                         "/config/run",
-		"config.agent":                       "/config/agent",
-		"config.models":                      "/config/models",
-		"config.worktrees":                   "/config/worktrees",
-		"config.board":                       "/config/board",
-		"config.notify":                      "/config/notify",
-		"config.apiTokens":                   "/config/api-tokens",
-		"config.apiTokens.revoke":            "/config/api-tokens/revoke",
-		"config.ci":                          "/config/ci",
-		"config.prlinks":                     "/config/pr-links",
-		"config.risky":                       "/config/risky",
-		"config.skills":                      "/config/skills",
-		"config.rates":                       "/config/model-rates",
-		"config.rates.official":              "/config/model-rates/official",
-		"config.resume":                      "/config/resume",
-		"issues":                             "/issues",
-		"issues.project":                     "/projects/",
-		"commits":                            "/commits",
-		"pr.detail":                          "/prs/",
-		"sse":                                "/events",
-		// Live partials (htmx SSE domain swaps) — separate URLs so each region
-		// can refresh independently. Fragments render via View("page#define").
-		"partial.home.projects":        "/partials/home/projects",
-		"partial.home.counts":          "/partials/home/counts",
-		"partial.home.runs":            "/partials/home/runs",
-		"partial.project.pulse":        "/partials/projects/pulse",
-		"partial.project.pulse.counts": "/partials/projects/pulse/counts",
-		"partial.project.pulse.runs":   "/partials/projects/pulse/runs",
-		"partial.ship.stats":           "/partials/ship/stats",
-		"partial.ship.table":           "/partials/ship/table",
-		"partial.cases.counts":         "/partials/cases/counts",
-		"partial.cases.pipeline":       "/partials/cases/pipeline",
-		"partial.cases.list":           "/partials/cases/list",
-		"partial.history.table":        "/partials/history/table",
-		"partial.history.turns":        "/partials/history/turns/",
-		"partial.session":              "/partials/sessions/",
-		"partial.worktrees.table":      "/partials/worktrees/table",
-		"partial.deploys.board":        "/partials/deploys/board",
-		"partial.issues.table":         "/partials/issues/table",
-		"partial.nav.counts":           "/partials/nav/counts",
-		"partial.inbox.list":           "/partials/inbox/list",
-		"partial.today.list":           "/partials/today/list",
-		"inbox.read":                   "/inbox/read",
-		"partial.pr.gates":             "/partials/prs/",
-		"partial.config.lists":         "/partials/config/lists",
-		"partial.config.channels":      "/partials/config/channels",
-	})
-
-	app.TemplateFunc("add", func(a, b int) int { return a + b })
-	app.TemplateFunc("sub", func(a, b int) int { return a - b })
-	// Millisecond durations as compact unit-suffixed text (config form + hub).
-	app.TemplateFunc("msDur", formatMsDur)
-	app.TemplateFunc("markdown", markdown.Render)
-	app.TemplateFunc("githubMarkdown", s.githubMarkdown)
-	// shortTime formats a time.Time or RFC3339 string as "2006-01-02 15:04"
-	// (same layout as the commits list Date column).
-	app.TemplateFunc("shortTime", shortTime)
-	// relativeAge formats a time.Time or RFC3339 string as a coarse age ("2h ago").
-	app.TemplateFunc("relativeAge", relativeAge)
-	// runBucketBadge maps ghpr.RunBucket → layout badge CSS class.
-	app.TemplateFunc("runBucketBadge", runBucketBadge)
-	// Bound-issue list on the session page (GitHub / Linear / ClickUp).
-	app.TemplateFunc("trackedIssueHref", trackedIssueHref)
-	app.TemplateFunc("sessionFile", sessionFileURL)
-	app.TemplateFunc("sessionRunFile", sessionRunFileURL)
-	app.TemplateFunc("sessionArtifact", sessionArtifactURL)
-	// Spend report formatting. cost/models take a whole row rather than a number
-	// because an unpriced row must render "—" and not "$0.00" — the decision needs
-	// the row's Priced/Unpriced counts, so it cannot live in the template.
-	app.TemplateFunc("tokens", formatTokens)
-	app.TemplateFunc("cost", spendCost)
-	app.TemplateFunc("models", spendModels)
-
-	// One template set per page: layout root for full documents; named {{define}}s
-	// for SSE fragments (ctx.View("dashboard#dashboard_stats", …)).
-	tp := app.Template()
-	tp.FS(templateFS)
-	tp.Dir("templates")
-	tp.Root("layout")
-	tp.ParseFiles("home", "layout.tmpl", "home.tmpl")
-	tp.ParseFiles("project_overview", "layout.tmpl", "project_overview.tmpl", "session_badges.tmpl")
-	tp.ParseFiles("history", "layout.tmpl", "history.tmpl")
-	tp.ParseFiles("history_detail", "layout.tmpl", "history_detail.tmpl")
-	tp.ParseFiles("sessions", "layout.tmpl", "sessions.tmpl", "session_badges.tmpl")
-	tp.ParseFiles("ship", "layout.tmpl", "ship.tmpl")
-	tp.ParseFiles("cases", "layout.tmpl", "cases.tmpl")
-	tp.ParseFiles("inbox", "layout.tmpl", "inbox.tmpl")
-	tp.ParseFiles("today", "layout.tmpl", "today.tmpl", "session_badges.tmpl")
-	tp.ParseFiles("search", "layout.tmpl", "search.tmpl")
-	tp.ParseFiles("case_new", "layout.tmpl", "case_new.tmpl")
-	tp.ParseFiles("worktrees", "layout.tmpl", "worktrees.tmpl")
-	tp.ParseFiles("spend", "layout.tmpl", "spend.tmpl")
-	tp.ParseFiles("config", "layout.tmpl", "config.tmpl")
-	tp.ParseFiles("config_bot", "layout.tmpl", "config_bot.tmpl", "config_shared.tmpl")
-	tp.ParseFiles("config_channels", "layout.tmpl", "config_channels.tmpl", "config_shared.tmpl")
-	tp.ParseFiles("config_project_new", "layout.tmpl", "config_project_new.tmpl", "config_shared.tmpl")
-	tp.ParseFiles("config_run", "layout.tmpl", "config_run.tmpl", "config_shared.tmpl")
-	tp.ParseFiles("config_agent", "layout.tmpl", "config_agent.tmpl", "config_shared.tmpl")
-	tp.ParseFiles("config_models", "layout.tmpl", "config_models.tmpl", "config_shared.tmpl")
-	tp.ParseFiles("config_worktrees", "layout.tmpl", "config_worktrees.tmpl", "config_shared.tmpl")
-	tp.ParseFiles("config_board", "layout.tmpl", "config_board.tmpl", "config_shared.tmpl")
-	tp.ParseFiles("config_notify", "layout.tmpl", "config_notify.tmpl", "config_shared.tmpl")
-	tp.ParseFiles("config_api_tokens", "layout.tmpl", "config_api_tokens.tmpl", "config_shared.tmpl")
-	tp.ParseFiles("config_ci", "layout.tmpl", "config_ci.tmpl", "config_shared.tmpl")
-	tp.ParseFiles("config_prlinks", "layout.tmpl", "config_prlinks.tmpl", "config_shared.tmpl")
-	tp.ParseFiles("config_risky", "layout.tmpl", "config_risky.tmpl", "config_shared.tmpl")
-	tp.ParseFiles("config_skills", "layout.tmpl", "config_skills.tmpl", "config_shared.tmpl")
-	tp.ParseFiles("config_rates", "layout.tmpl", "config_rates.tmpl", "config_shared.tmpl")
-	tp.ParseFiles("config_storage", "layout.tmpl", "config_storage.tmpl", "config_shared.tmpl")
-	tp.ParseFiles("project_config", "layout.tmpl", "project_config.tmpl", "project_config_shared.tmpl")
-	tp.ParseFiles("project_config_workflow", "layout.tmpl", "project_config_workflow.tmpl", "project_config_shared.tmpl")
-	tp.ParseFiles("project_config_integrations", "layout.tmpl", "project_config_integrations.tmpl", "project_config_shared.tmpl")
-	tp.ParseFiles("project_config_deploy", "layout.tmpl", "project_config_deploy.tmpl", "project_config_shared.tmpl")
-	tp.ParseFiles("project_config_danger", "layout.tmpl", "project_config_danger.tmpl", "project_config_shared.tmpl")
-	tp.ParseFiles("login", "layout.tmpl", "login.tmpl")
-	tp.ParseFiles("account", "layout.tmpl", "account.tmpl")
-	tp.ParseFiles("login_tokens", "layout.tmpl", "login_tokens.tmpl")
-	tp.ParseFiles("issues", "layout.tmpl", "issues.tmpl")
-	tp.ParseFiles("issue_new", "layout.tmpl", "issue_new.tmpl")
-	tp.ParseFiles("issue_detail", "layout.tmpl", "issue_detail.tmpl")
-	tp.ParseFiles("linear_issues", "layout.tmpl", "linear_issues.tmpl")
-	tp.ParseFiles("linear_detail", "layout.tmpl", "linear_detail.tmpl")
-	tp.ParseFiles("clickup_issues", "layout.tmpl", "clickup_issues.tmpl")
-	tp.ParseFiles("clickup_detail", "layout.tmpl", "clickup_detail.tmpl")
-	tp.ParseFiles("errors", "layout.tmpl", "errors.tmpl")
-	tp.ParseFiles("error_detail", "layout.tmpl", "error_detail.tmpl")
-	tp.ParseFiles("pr_detail", "layout.tmpl", "pr_detail.tmpl")
-	tp.ParseFiles("reviews", "layout.tmpl", "reviews.tmpl")
-	tp.ParseFiles("diff", "layout.tmpl", "diff.tmpl", "diff_review.tmpl")
-	tp.ParseFiles("session", "layout.tmpl", "session.tmpl")
-	tp.ParseFiles("start", "layout.tmpl", "start.tmpl")
-	tp.ParseFiles("commits", "layout.tmpl", "commits.tmpl")
-	tp.ParseFiles("code", "layout.tmpl", "code.tmpl")
-	tp.ParseFiles("deploys", "layout.tmpl", "deploys.tmpl")
-	tp.ParseFiles("deploys_board", "layout.tmpl", "deploys_board.tmpl")
-	tp.ParseFiles("deploy_run", "layout.tmpl", "deploy_run.tmpl")
-	tp.ParseFiles("files", "layout.tmpl", "files.tmpl")
-	tp.ParseFiles("actions", "layout.tmpl", "actions.tmpl")
-	tp.ParseFiles("actions_run", "layout.tmpl", "actions_run.tmpl")
-	tp.ParseFiles("commit_detail", "layout.tmpl", "commit_detail.tmpl", "diff_review.tmpl")
-	tp.ParseFiles("cherrypick_conflict", "layout.tmpl", "cherrypick_conflict.tmpl")
+	app.Routes(webNamedRoutes)
 
 	static, err := fs.Sub(staticFS, "static")
 	if err != nil {
@@ -2869,4 +2651,241 @@ func summaryPRs(prs []sessionstore.TrackedPR) []history.SummaryPR {
 		})
 	}
 	return out
+}
+
+var webNamedRoutes = hime.Routes{
+	"home":                               "/",
+	"login":                              "/login",
+	"login.token":                        "/login/token",
+	"auth.discord":                       "/auth/discord",
+	"auth.discord.callback":              "/auth/discord/callback",
+	"auth.google":                        "/auth/google",
+	"auth.google.callback":               "/auth/google/callback",
+	"auth.github":                        "/auth/github",
+	"auth.github.callback":               "/auth/github/callback",
+	"logout":                             "/logout",
+	"account":                            "/account",
+	"account.link":                       "/account/link",
+	"account.unlink":                     "/account/unlink",
+	"account.tokens":                     "/account/tokens",
+	"account.tokens.revoke":              "/account/tokens/revoke",
+	"history":                            "/history",
+	"history.thread":                     "/history/",
+	"sessions":                           "/sessions",
+	"sessions.thread":                    "/sessions/",
+	"ship":                               "/ship",
+	"cases":                              "/cases",
+	"search":                             "/search",
+	"inbox":                              "/inbox",
+	"today":                              "/today",
+	"spend":                              "/spend",
+	"deploys":                            "/deploys",
+	"worktrees":                          "/worktrees",
+	"worktrees.prune":                    "/worktrees/prune",
+	"worktrees.pruneIdle":                "/worktrees/prune-idle",
+	"config":                             "/config",
+	"config.addProject":                  "/config/projects",
+	"config.removeProject":               "/config/projects/remove",
+	"config.setProjectLinear":            "/config/projects/linear",
+	"config.setProjectClickUp":           "/config/projects/clickup",
+	"config.setProjectFigma":             "/config/projects/figma",
+	"config.setProjectErrorsGCP":         "/config/projects/errors-gcp",
+	"config.setProjectErrorsSentry":      "/config/projects/errors-sentry",
+	"config.setProjectErrorsDeploys":     "/config/projects/errors-deploys",
+	"config.generateDeploysErrorsToken":  "/config/projects/errors-deploys/generate-token",
+	"config.setProjectGitHub":            "/config/projects/github",
+	"config.setProjectStorage":           "/config/projects/storage",
+	"config.storage":                     "/config/storage",
+	"config.setProjectChannel":           "/config/projects/channel",
+	"config.setProjectFetch":             "/config/projects/fetch",
+	"config.setProjectDisabled":          "/config/projects/disabled",
+	"config.setProjectShip":              "/config/projects/ship",
+	"config.setProjectAgentMCP":          "/config/projects/agent-mcp",
+	"config.setProjectSafeTeam":          "/config/projects/safe-team",
+	"config.setProjectVerify":            "/config/projects/verify",
+	"config.setProjectDeployEnabled":     "/config/projects/deploy/enabled",
+	"config.setProjectDeployEnv":         "/config/projects/deploy/environment",
+	"config.removeProjectDeployEnv":      "/config/projects/deploy/environment/remove",
+	"config.setProjectDeployEnvVar":      "/config/projects/deploy/var",
+	"config.removeProjectDeployEnvVar":   "/config/projects/deploy/var/remove",
+	"config.setProjectActionsRule":       "/config/projects/actions-rule",
+	"config.removeProjectActionsRule":    "/config/projects/actions-rule/remove",
+	"config.generateProjectVerify":       "/config/projects/verify/generate",
+	"config.setProjectMode":              "/config/projects/mode",
+	"config.setProjectCaseKey":           "/config/projects/case-key",
+	"config.setProjectPrimaryBranch":     "/config/projects/primary-branch",
+	"config.setProjectCherryPickTargets": "/config/projects/cherry-pick-targets",
+	"config.setProjectSLA":               "/config/projects/sla",
+	"config.addProjectMember":            "/config/projects/members",
+	"config.setProjectCapabilityUser":    "/config/projects/capabilities/users",
+	"config.removeProjectCapabilityUser": "/config/projects/capabilities/users/remove",
+	"config.setProjectTeam":              "/config/projects/teams",
+	"config.removeProjectTeam":           "/config/projects/teams/remove",
+	"config.addProjectTeamMember":        "/config/projects/teams/members",
+	"config.removeProjectTeamMember":     "/config/projects/teams/members/remove",
+	"config.setGuild":                    "/config/guild",
+	"config.addProjectUser":              "/config/projects/users",
+	"config.removeProjectUser":           "/config/projects/users/remove",
+	"config.addChannel":                  "/config/channels",
+	"config.removeChannel":               "/config/channels/remove",
+	"config.bot":                         "/config/bot",
+	"config.channels":                    "/config/channels",
+	"config.projectNew":                  "/config/projects/new",
+	"config.run":                         "/config/run",
+	"config.agent":                       "/config/agent",
+	"config.models":                      "/config/models",
+	"config.worktrees":                   "/config/worktrees",
+	"config.board":                       "/config/board",
+	"config.notify":                      "/config/notify",
+	"config.apiTokens":                   "/config/api-tokens",
+	"config.apiTokens.revoke":            "/config/api-tokens/revoke",
+	"config.ci":                          "/config/ci",
+	"config.prlinks":                     "/config/pr-links",
+	"config.risky":                       "/config/risky",
+	"config.skills":                      "/config/skills",
+	"config.rates":                       "/config/model-rates",
+	"config.rates.official":              "/config/model-rates/official",
+	"config.resume":                      "/config/resume",
+	"issues":                             "/issues",
+	"issues.project":                     "/projects/",
+	"commits":                            "/commits",
+	"pr.detail":                          "/prs/",
+	"sse":                                "/events",
+	// Live partials (htmx SSE domain swaps) — separate URLs so each region
+	// can refresh independently. Fragments render via View("page#define").
+	"partial.home.projects":        "/partials/home/projects",
+	"partial.home.counts":          "/partials/home/counts",
+	"partial.home.runs":            "/partials/home/runs",
+	"partial.project.pulse":        "/partials/projects/pulse",
+	"partial.project.pulse.counts": "/partials/projects/pulse/counts",
+	"partial.project.pulse.runs":   "/partials/projects/pulse/runs",
+	"partial.ship.stats":           "/partials/ship/stats",
+	"partial.ship.table":           "/partials/ship/table",
+	"partial.cases.counts":         "/partials/cases/counts",
+	"partial.cases.pipeline":       "/partials/cases/pipeline",
+	"partial.cases.list":           "/partials/cases/list",
+	"partial.history.table":        "/partials/history/table",
+	"partial.history.turns":        "/partials/history/turns/",
+	"partial.session":              "/partials/sessions/",
+	"partial.worktrees.table":      "/partials/worktrees/table",
+	"partial.deploys.board":        "/partials/deploys/board",
+	"partial.issues.table":         "/partials/issues/table",
+	"partial.nav.counts":           "/partials/nav/counts",
+	"partial.inbox.list":           "/partials/inbox/list",
+	"partial.today.list":           "/partials/today/list",
+	"inbox.read":                   "/inbox/read",
+	"partial.pr.gates":             "/partials/prs/",
+	"partial.config.lists":         "/partials/config/lists",
+	"partial.config.channels":      "/partials/config/channels",
+}
+
+var (
+	webAppOnce  sync.Once
+	webAppProto *hime.App
+)
+
+// cloneWebApp returns a hime app with templates already parsed. layout.tmpl is
+// large, and web.New runs once per test server, so parsing it on every New
+// pushed the package past its time budget.
+func cloneWebApp() *hime.App {
+	webAppOnce.Do(func() {
+		proto := hime.New()
+		proto.Routes(webNamedRoutes)
+		proto.TemplateFunc("add", func(a, b int) int { return a + b })
+		proto.TemplateFunc("sub", func(a, b int) int { return a - b })
+		// Millisecond durations as compact unit-suffixed text (config form + hub).
+		proto.TemplateFunc("msDur", formatMsDur)
+		proto.TemplateFunc("markdown", markdown.Render)
+		proto.TemplateFunc("githubMarkdown", githubMarkdown)
+		// shortTime formats a time.Time or RFC3339 string as "2006-01-02 15:04"
+		// (same layout as the commits list Date column).
+		proto.TemplateFunc("shortTime", shortTime)
+		// relativeAge formats a time.Time or RFC3339 string as a coarse age ("2h ago").
+		proto.TemplateFunc("relativeAge", relativeAge)
+		// runBucketBadge maps ghpr.RunBucket → layout badge CSS class.
+		proto.TemplateFunc("runBucketBadge", runBucketBadge)
+		// Bound-issue list on the session page (GitHub / Linear / ClickUp).
+		proto.TemplateFunc("trackedIssueHref", trackedIssueHref)
+		proto.TemplateFunc("sessionFile", sessionFileURL)
+		proto.TemplateFunc("sessionRunFile", sessionRunFileURL)
+		proto.TemplateFunc("sessionArtifact", sessionArtifactURL)
+		// Spend report formatting. cost/models take a whole row rather than a number
+		// because an unpriced row must render "—" and not "$0.00" — the decision needs
+		// the row's Priced/Unpriced counts, so it cannot live in the template.
+		proto.TemplateFunc("tokens", formatTokens)
+		proto.TemplateFunc("cost", spendCost)
+		proto.TemplateFunc("models", spendModels)
+
+		// One template set per page: layout root for full documents; named {{define}}s
+		// for SSE fragments (ctx.View("dashboard#dashboard_stats", …)).
+		tp := proto.Template()
+		tp.FS(templateFS)
+		tp.Dir("templates")
+		tp.Root("layout")
+		tp.ParseFiles("home", "layout.tmpl", "home.tmpl")
+		tp.ParseFiles("project_overview", "layout.tmpl", "project_overview.tmpl", "session_badges.tmpl")
+		tp.ParseFiles("history", "layout.tmpl", "history.tmpl")
+		tp.ParseFiles("history_detail", "layout.tmpl", "history_detail.tmpl")
+		tp.ParseFiles("sessions", "layout.tmpl", "sessions.tmpl", "session_badges.tmpl")
+		tp.ParseFiles("ship", "layout.tmpl", "ship.tmpl")
+		tp.ParseFiles("cases", "layout.tmpl", "cases.tmpl")
+		tp.ParseFiles("inbox", "layout.tmpl", "inbox.tmpl")
+		tp.ParseFiles("today", "layout.tmpl", "today.tmpl", "session_badges.tmpl")
+		tp.ParseFiles("search", "layout.tmpl", "search.tmpl")
+		tp.ParseFiles("case_new", "layout.tmpl", "case_new.tmpl")
+		tp.ParseFiles("worktrees", "layout.tmpl", "worktrees.tmpl")
+		tp.ParseFiles("spend", "layout.tmpl", "spend.tmpl")
+		tp.ParseFiles("config", "layout.tmpl", "config.tmpl")
+		tp.ParseFiles("config_bot", "layout.tmpl", "config_bot.tmpl", "config_shared.tmpl")
+		tp.ParseFiles("config_channels", "layout.tmpl", "config_channels.tmpl", "config_shared.tmpl")
+		tp.ParseFiles("config_project_new", "layout.tmpl", "config_project_new.tmpl", "config_shared.tmpl")
+		tp.ParseFiles("config_run", "layout.tmpl", "config_run.tmpl", "config_shared.tmpl")
+		tp.ParseFiles("config_agent", "layout.tmpl", "config_agent.tmpl", "config_shared.tmpl")
+		tp.ParseFiles("config_models", "layout.tmpl", "config_models.tmpl", "config_shared.tmpl")
+		tp.ParseFiles("config_worktrees", "layout.tmpl", "config_worktrees.tmpl", "config_shared.tmpl")
+		tp.ParseFiles("config_board", "layout.tmpl", "config_board.tmpl", "config_shared.tmpl")
+		tp.ParseFiles("config_notify", "layout.tmpl", "config_notify.tmpl", "config_shared.tmpl")
+		tp.ParseFiles("config_api_tokens", "layout.tmpl", "config_api_tokens.tmpl", "config_shared.tmpl")
+		tp.ParseFiles("config_ci", "layout.tmpl", "config_ci.tmpl", "config_shared.tmpl")
+		tp.ParseFiles("config_prlinks", "layout.tmpl", "config_prlinks.tmpl", "config_shared.tmpl")
+		tp.ParseFiles("config_risky", "layout.tmpl", "config_risky.tmpl", "config_shared.tmpl")
+		tp.ParseFiles("config_skills", "layout.tmpl", "config_skills.tmpl", "config_shared.tmpl")
+		tp.ParseFiles("config_rates", "layout.tmpl", "config_rates.tmpl", "config_shared.tmpl")
+		tp.ParseFiles("config_storage", "layout.tmpl", "config_storage.tmpl", "config_shared.tmpl")
+		tp.ParseFiles("project_config", "layout.tmpl", "project_config.tmpl", "project_config_shared.tmpl")
+		tp.ParseFiles("project_config_workflow", "layout.tmpl", "project_config_workflow.tmpl", "project_config_shared.tmpl")
+		tp.ParseFiles("project_config_integrations", "layout.tmpl", "project_config_integrations.tmpl", "project_config_shared.tmpl")
+		tp.ParseFiles("project_config_deploy", "layout.tmpl", "project_config_deploy.tmpl", "project_config_shared.tmpl")
+		tp.ParseFiles("project_config_danger", "layout.tmpl", "project_config_danger.tmpl", "project_config_shared.tmpl")
+		tp.ParseFiles("login", "layout.tmpl", "login.tmpl")
+		tp.ParseFiles("account", "layout.tmpl", "account.tmpl")
+		tp.ParseFiles("login_tokens", "layout.tmpl", "login_tokens.tmpl")
+		tp.ParseFiles("issues", "layout.tmpl", "issues.tmpl")
+		tp.ParseFiles("issue_new", "layout.tmpl", "issue_new.tmpl")
+		tp.ParseFiles("issue_detail", "layout.tmpl", "issue_detail.tmpl")
+		tp.ParseFiles("linear_issues", "layout.tmpl", "linear_issues.tmpl")
+		tp.ParseFiles("linear_detail", "layout.tmpl", "linear_detail.tmpl")
+		tp.ParseFiles("clickup_issues", "layout.tmpl", "clickup_issues.tmpl")
+		tp.ParseFiles("clickup_detail", "layout.tmpl", "clickup_detail.tmpl")
+		tp.ParseFiles("errors", "layout.tmpl", "errors.tmpl")
+		tp.ParseFiles("error_detail", "layout.tmpl", "error_detail.tmpl")
+		tp.ParseFiles("pr_detail", "layout.tmpl", "pr_detail.tmpl")
+		tp.ParseFiles("reviews", "layout.tmpl", "reviews.tmpl")
+		tp.ParseFiles("diff", "layout.tmpl", "diff.tmpl", "diff_review.tmpl")
+		tp.ParseFiles("session", "layout.tmpl", "session.tmpl")
+		tp.ParseFiles("start", "layout.tmpl", "start.tmpl")
+		tp.ParseFiles("commits", "layout.tmpl", "commits.tmpl")
+		tp.ParseFiles("code", "layout.tmpl", "code.tmpl")
+		tp.ParseFiles("deploys", "layout.tmpl", "deploys.tmpl")
+		tp.ParseFiles("deploys_board", "layout.tmpl", "deploys_board.tmpl")
+		tp.ParseFiles("deploy_run", "layout.tmpl", "deploy_run.tmpl")
+		tp.ParseFiles("files", "layout.tmpl", "files.tmpl")
+		tp.ParseFiles("actions", "layout.tmpl", "actions.tmpl")
+		tp.ParseFiles("actions_run", "layout.tmpl", "actions_run.tmpl")
+		tp.ParseFiles("commit_detail", "layout.tmpl", "commit_detail.tmpl", "diff_review.tmpl")
+		tp.ParseFiles("cherrypick_conflict", "layout.tmpl", "cherrypick_conflict.tmpl")
+
+		webAppProto = proto
+	})
+	return webAppProto.Clone()
 }

@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -15,6 +17,7 @@ import (
 // impossible rather than remembered. git and sh stay real — the runner and the
 // manifest loader genuinely need them.
 func TestMain(m *testing.M) {
+	disableGitCommitSigning()
 	dir, err := os.MkdirTemp("", "gw-deploy-poison-bin-")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "poison bin:", err)
@@ -34,4 +37,14 @@ func TestMain(m *testing.M) {
 	code := m.Run()
 	_ = os.RemoveAll(dir)
 	os.Exit(code)
+}
+
+func disableGitCommitSigning() {
+	n := 0
+	if v := strings.TrimSpace(os.Getenv("GIT_CONFIG_COUNT")); v != "" {
+		n, _ = strconv.Atoi(v)
+	}
+	_ = os.Setenv(fmt.Sprintf("GIT_CONFIG_KEY_%d", n), "commit.gpgsign")
+	_ = os.Setenv(fmt.Sprintf("GIT_CONFIG_VALUE_%d", n), "false")
+	_ = os.Setenv("GIT_CONFIG_COUNT", strconv.Itoa(n+1))
 }

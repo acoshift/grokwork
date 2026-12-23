@@ -7,19 +7,134 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/acoshift/grokwork/internal/audit"
+	"github.com/acoshift/grokwork/internal/bot"
 	"github.com/acoshift/grokwork/internal/config"
 	"github.com/acoshift/grokwork/internal/gitworktree"
 	"github.com/acoshift/grokwork/internal/grokrun"
 	"github.com/acoshift/grokwork/internal/history"
 	"github.com/acoshift/grokwork/internal/iosdevice"
+	"github.com/acoshift/grokwork/internal/sessionstore"
 	"github.com/acoshift/grokwork/internal/spend"
 )
+
+// userAPIAnswerQuestion records a DECISION answer and queues the follow-up
+// continue, matching Discord handleDecisionClick. Gates match continue:
+// member + startSessions, and the session must be visible.
+func (s *Server) userAPIAnswerQuestion(p userMCPPrincipal, sessionID, qid string, args map[string]any) (map[string]any, error) {
+	if !s.cfg.FeatureStartSessions() {
+		s.auditUserP(p, audit.ActionAccessDeny, errUserMCPNotFound, map[string]any{
+			"reason": "feature_off", "threadId": sessionID, "questionId": qid,
+		})
+		return nil, errUserMCPNotFound
+	}
+	if !config.RoleAtLeast(p.Role, config.WebRoleMember) {
+		s.auditUserP(p, audit.ActionAccessDeny, errUserMCPForbidden, map[string]any{
+			"reason": "forbidden", "threadId": sessionID, "questionId": qid,
+		})
+		return nil, errUserMCPForbidden
+	}
+	sessionID = strings.TrimSpace(sessionID)
+	qid = strings.TrimSpace(qid)
+	ent, project, err := s.userMCPLoadVisibleSession(p, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	if ent.IsCaseClosed() {
+		return nil, errors.New("case is closed — reopen first")
+	}
+	var found sessionstore.OpenQuestion
+	ok := false
+	for _, q := range ent.OpenQuestions {
+		if q.ID == qid {
+			found = q
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return nil, errUserMCPNotFound
+	}
+	if found.Status == "answered" {
+		return nil, errors.New("already answered")
+	}
+	answer, err := userAPIQuestionAnswer(found, args)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.checkStartRateActor(p.ActorID); err != nil {
+		s.auditUserP(p, audit.ActionSessionStart, err, map[string]any{
+			"kind": "task", "threadId": sessionID, "project": project, "questionId": qid, "origin": "user-api-decision",
+		})
+		return nil, err
+	}
+	already := false
+	if _, _, err := s.sessions.Patch(sessionID, func(e *sessionstore.Entry) {
+		for i := range e.OpenQuestions {
+			if e.OpenQuestions[i].ID != qid {
+				continue
+			}
+			if e.OpenQuestions[i].Status == "answered" {
+				already = true
+				return
+			}
+			e.OpenQuestions[i].Status = "answered"
+			e.OpenQuestions[i].Answer = answer
+			return
+		}
+	}); err != nil {
+		return nil, err
+	}
+	if already {
+		return nil, errors.New("already answered")
+	}
+	follow := fmt.Sprintf(
+		"Human answered decision `%s`.\nQuestion: %s\nAnswer: %s\nContinue with this choice.",
+		qid, found.Text, answer,
+	)
+	res, startErr := s.bot.StartContinue(bot.ContinueOpts{
+		ThreadID: sessionID, Project: project, Prompt: follow,
+		Actor: bot.Actor{ID: p.ActorID, DisplayName: p.DisplayName},
+	})
+	s.auditUserP(p, audit.ActionSessionStart, startErr, map[string]any{
+		"kind": "task", "threadId": sessionID, "project": project, "questionId": qid, "origin": "user-api-decision",
+	})
+	if startErr != nil {
+		return nil, startErr
+	}
+	return map[string]any{
+		"ok":         true,
+		"sessionId":  sessionID,
+		"questionId": qid,
+		"answer":     answer,
+		"status":     string(res.Status),
+		"queuePos":   res.QueuePos,
+		"url":        s.sessionPublicURL(sessionID),
+	}, nil
+}
+
+func userAPIQuestionAnswer(q sessionstore.OpenQuestion, args map[string]any) (string, error) {
+	if idx, ok := opsArgInt64(args, "optionIndex"); ok {
+		if idx < 0 || int(idx) >= len(q.Options) {
+			return "", errors.New("unknown option")
+		}
+		return q.Options[idx], nil
+	}
+	answer := strings.TrimSpace(argString(args, "answer"))
+	if answer == "" {
+		return "", errors.New("answer is required")
+	}
+	if len(q.Options) > 0 && !slices.Contains(q.Options, answer) {
+		return "", errors.New("unknown option")
+	}
+	return answer, nil
+}
 
 func (s *Server) userAPIAccount(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
 	out := s.userMCPWhoami(p)
@@ -91,7 +206,10 @@ func (s *Server) userAPIHistoryDetail(w http.ResponseWriter, r *http.Request, p 
 }
 
 func (s *Server) userAPISpend(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
-	project := strings.TrimSpace(r.URL.Query().Get("project"))
+	project := strings.TrimSpace(r.PathValue("project"))
+	if project == "" {
+		project = strings.TrimSpace(r.URL.Query().Get("project"))
+	}
 	actor := strings.TrimSpace(r.URL.Query().Get("actor"))
 	if project != "" {
 		if err := s.userMCPBrowseEnsureProject(p, project); err != nil {
@@ -792,6 +910,18 @@ func (s *Server) userAPIApplyConfig(p userMCPPrincipal, action string, args map[
 		useDefault, _ := opsArgBool(args, "useDefault")
 		err := s.cfg.SetRiskyPathGlobsFromText(argString(args, "globs"), useDefault)
 		return map[string]any{"ok": err == nil}, err
+	case "model-rates":
+		if _, ok := args["rates"]; !ok {
+			err := errors.New("rates is required")
+			s.auditUserP(p, audit.ActionConfigSettings, err, map[string]any{"section": "modelRates"})
+			return nil, err
+		}
+		err := s.cfg.SetModelRates(modelRatesFromArgs(args))
+		s.auditUserP(p, audit.ActionConfigSettings, err, map[string]any{"section": "modelRates"})
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"ok": true, "modelRates": s.cfg.ModelRatesCopy()}, nil
 	default:
 		return nil, fmt.Errorf("unknown config action %q", action)
 	}
@@ -850,6 +980,43 @@ func verifyCommandsFromArgs(args map[string]any) []config.VerifyCommand {
 		out = append(out, config.VerifyCommand{Name: argString(m, "name"), Command: argString(m, "command"), TimeoutMs: timeout})
 	}
 	return out
+}
+
+func modelRatesFromArgs(args map[string]any) map[string]config.ModelRate {
+	raw, _ := args["rates"].(map[string]any)
+	out := map[string]config.ModelRate{}
+	for name, v := range raw {
+		m, _ := v.(map[string]any)
+		if m == nil {
+			continue
+		}
+		var r config.ModelRate
+		r.InputPerMTok = floatPtrArg(m, "inputPerMTok")
+		r.OutputPerMTok = floatPtrArg(m, "outputPerMTok")
+		r.CacheReadPerMTok = floatPtrArg(m, "cacheReadPerMTok")
+		r.CacheWritePerMTok = floatPtrArg(m, "cacheWritePerMTok")
+		out[name] = r
+	}
+	return out
+}
+
+func floatPtrArg(args map[string]any, key string) *float64 {
+	if args == nil {
+		return nil
+	}
+	v, ok := args[key]
+	if !ok || v == nil {
+		return nil
+	}
+	switch t := v.(type) {
+	case float64:
+		return new(t)
+	case int:
+		f := float64(t)
+		return new(f)
+	default:
+		return nil
+	}
 }
 
 func storageInputFromArgs(args map[string]any) config.StorageInput {

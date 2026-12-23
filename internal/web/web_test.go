@@ -30,6 +30,16 @@ func testServer(t *testing.T) (*Server, *config.Config, string) {
 	if err := os.MkdirAll(proj, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	// /config/skills renders the table only when discovery finds a package.
+	// Seed one under the fixture project so the page markers do not depend
+	// on whatever skills happen to be installed on the host.
+	skillDir := filepath.Join(proj, ".grok", "skills", "demo")
+	if err := os.MkdirAll(skillDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(skillDir, "SKILL.md"), []byte("---\nname: demo\ndescription: fixture skill\n---\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	cfgPath := filepath.Join(dir, "config.json")
 	cfg := &config.Config{
 		DiscordToken:    "tok",
@@ -84,7 +94,17 @@ func testServer(t *testing.T) (*Server, *config.Config, string) {
 		t.Fatal(err)
 	}
 	b := bot.New(cfg, store, hist)
+	stopBotOnCleanup(t, b)
 	return New(cfg, store, hist, b), cfg, dir
+}
+
+func stopBotOnCleanup(t *testing.T, b *bot.Bot) {
+	t.Helper()
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		b.Stop(ctx)
+	})
 }
 
 func TestSessionVerifyPanelAndShipFromCase(t *testing.T) {

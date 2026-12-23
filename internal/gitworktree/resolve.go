@@ -3,6 +3,7 @@ package gitworktree
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -153,7 +154,18 @@ func parseGitHubRemote(remote string) (string, bool) {
 	case strings.HasPrefix(low, "http://www.github.com/"):
 		rest = remote[len("http://www.github.com/"):]
 	default:
-		return "", false
+		// git get-url applies insteadOf rewrites, which can inject userinfo
+		// (https://x-access-token:...@github.com/owner/repo). Parse the host
+		// rather than requiring a bare github.com prefix.
+		u, err := url.Parse(remote)
+		if err != nil || u.Host == "" {
+			return "", false
+		}
+		host := strings.ToLower(u.Hostname())
+		if host != "github.com" && host != "www.github.com" {
+			return "", false
+		}
+		rest = strings.TrimPrefix(u.Path, "/")
 	}
 	rest = strings.TrimSuffix(rest, ".git")
 	parts := strings.Split(rest, "/")

@@ -150,6 +150,16 @@ func (c *Config) PriceTokens(model string, t TokenCounts) (float64, bool) {
 	return r.Price(t)
 }
 
+// ModelRatesCopy returns a detached copy of the persisted rate table.
+func (c *Config) ModelRatesCopy() map[string]ModelRate {
+	if c == nil {
+		return nil
+	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return cloneModelRates(c.ModelRates)
+}
+
 // SetModelRates replaces the whole rate table and persists it. The table is
 // replaced rather than merged because the config form submits every row it
 // rendered: a merge would make clearing a rate impossible.

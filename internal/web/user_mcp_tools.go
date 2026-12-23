@@ -336,6 +336,20 @@ func (s *Server) userMCPSessionJSON(id, project string, ent sessionstore.Entry) 
 	live["prs"] = prs
 	live["url"] = s.sessionPublicURL(id)
 	live["discordUrl"] = discordURL
+	qs := make([]map[string]any, 0, len(ent.OpenQuestions))
+	for _, q := range ent.OpenQuestions {
+		row := map[string]any{
+			"id":     q.ID,
+			"text":   q.Text,
+			"status": q.Status,
+			"answer": q.Answer,
+		}
+		if len(q.Options) > 0 {
+			row["options"] = q.Options
+		}
+		qs = append(qs, row)
+	}
+	live["openQuestions"] = qs
 	return live
 }
 

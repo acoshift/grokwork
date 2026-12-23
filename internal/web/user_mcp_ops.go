@@ -1193,6 +1193,8 @@ func (s *Server) userMCPConfigGet(p userMCPPrincipal, args map[string]any) (map[
 		"userMCPEnabled":         s.cfg.UserMCPEnabled(),
 		"userAPIEnabled":         s.cfg.UserAPIEnabled(),
 		"apns":                   userAPIAPNsJSON(s.cfg),
+		"modelRates":             s.cfg.ModelRatesCopy(),
+		"modelRateItems":         snap.ModelRates,
 		"features": map[string]bool{
 			"githubWrites":  s.cfg.FeatureGitHubWrites(),
 			"merge":         s.cfg.FeatureMerge(),

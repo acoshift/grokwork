@@ -20,6 +20,11 @@ func (s *Server) userAPIProjectGet(w http.ResponseWriter, r *http.Request, p use
 func (s *Server) userAPIToday(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
 	s.userAPICall(w, r, p, usermcp.ToolTodayList, userAPIQueryArgs(r))
 }
+func (s *Server) userAPITodayScoped(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
+	args := userAPIQueryArgs(r)
+	args["project"] = r.PathValue("project")
+	s.userAPICall(w, r, p, usermcp.ToolTodayList, args)
+}
 func (s *Server) userAPIInbox(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
 	s.userAPICall(w, r, p, usermcp.ToolInboxList, nil)
 }
@@ -31,6 +36,11 @@ func (s *Server) userAPIReviews(w http.ResponseWriter, r *http.Request, p userMC
 }
 func (s *Server) userAPISessions(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
 	s.userAPICall(w, r, p, usermcp.ToolSessionsList, userAPIQueryArgs(r))
+}
+func (s *Server) userAPISessionsScoped(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
+	args := userAPIQueryArgs(r)
+	args["project"] = r.PathValue("project")
+	s.userAPICall(w, r, p, usermcp.ToolSessionsList, args)
 }
 func (s *Server) userAPISessionGet(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
 	s.userAPICall(w, r, p, usermcp.ToolSessionGet, map[string]any{"sessionId": r.PathValue("sessionId")})
@@ -93,6 +103,14 @@ func (s *Server) userAPISessionWatch(w http.ResponseWriter, r *http.Request, p u
 func (s *Server) userAPISessionUnwatch(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
 	s.userAPICall(w, r, p, usermcp.ToolSessionUnwatch, map[string]any{"sessionId": r.PathValue("sessionId")})
 }
+func (s *Server) userAPISessionQuestionAnswer(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
+	args, ok := s.userAPIBody(w, r)
+	if !ok {
+		return
+	}
+	out, err := s.userAPIAnswerQuestion(p, r.PathValue("sessionId"), r.PathValue("qid"), args)
+	s.writeUserAPIResult(w, err, out)
+}
 func (s *Server) userAPISessionDiff(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
 	args := userAPIQueryArgs(r)
 	args["sessionId"] = r.PathValue("sessionId")
@@ -101,6 +119,11 @@ func (s *Server) userAPISessionDiff(w http.ResponseWriter, r *http.Request, p us
 
 func (s *Server) userAPICases(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
 	s.userAPICall(w, r, p, usermcp.ToolCasesList, userAPIQueryArgs(r))
+}
+func (s *Server) userAPICasesScoped(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
+	args := userAPIQueryArgs(r)
+	args["project"] = r.PathValue("project")
+	s.userAPICall(w, r, p, usermcp.ToolCasesList, args)
 }
 func (s *Server) userAPICaseGet(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
 	key := r.PathValue("key")
@@ -277,6 +300,16 @@ func (s *Server) userAPIErrorStart(w http.ResponseWriter, r *http.Request, p use
 func (s *Server) userAPIShip(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
 	s.userAPICall(w, r, p, usermcp.ToolShipList, userAPIQueryArgs(r))
 }
+func (s *Server) userAPIShipScoped(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
+	args := userAPIQueryArgs(r)
+	args["project"] = r.PathValue("project")
+	s.userAPICall(w, r, p, usermcp.ToolShipList, args)
+}
+func (s *Server) userAPIReviewsScoped(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
+	args := userAPIQueryArgs(r)
+	args["project"] = r.PathValue("project")
+	s.userAPICall(w, r, p, usermcp.ToolReviewsList, args)
+}
 func (s *Server) userAPIPRArgs(r *http.Request, body bool, w http.ResponseWriter) (map[string]any, bool) {
 	args := userAPIQueryArgs(r)
 	if body {
@@ -430,6 +463,25 @@ func (s *Server) userAPIActionsRun(w http.ResponseWriter, r *http.Request, p use
 	args["runId"] = r.PathValue("runId")
 	s.userAPICall(w, r, p, usermcp.ToolActionsRun, args)
 }
+func (s *Server) userAPIActionsJobLog(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
+	args := userAPIQueryArgs(r)
+	args["project"] = r.PathValue("project")
+	args["runId"] = r.PathValue("runId")
+	if args["jobId"] == nil && args["job"] != nil {
+		args["jobId"] = args["job"]
+	}
+	if _, err := s.userMCPOpsProject(p, r.PathValue("project")); err != nil {
+		s.writeUserAPIResult(w, err, nil)
+		return
+	}
+	jobID, ok := opsArgInt64(args, "jobId")
+	if !ok || jobID <= 0 {
+		writeUserAPIError(w, http.StatusBadRequest, "invalid_request", "invalid job id")
+		return
+	}
+	args["jobId"] = jobID
+	s.userAPICall(w, r, p, usermcp.ToolActionsRun, args)
+}
 func (s *Server) userAPIActionsDispatch(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
 	s.userAPIProjectBody(w, r, p, usermcp.ToolActionsDispatch)
 }
@@ -451,6 +503,11 @@ func (s *Server) userAPIFilesDelete(w http.ResponseWriter, r *http.Request, p us
 }
 func (s *Server) userAPIWorktrees(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
 	s.userAPICall(w, r, p, usermcp.ToolWorktreesList, userAPIQueryArgs(r))
+}
+func (s *Server) userAPIWorktreesScoped(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
+	args := userAPIQueryArgs(r)
+	args["project"] = r.PathValue("project")
+	s.userAPICall(w, r, p, usermcp.ToolWorktreesList, args)
 }
 func (s *Server) userAPIWorktreesPrune(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
 	args, ok := s.userAPIBody(w, r)

@@ -154,6 +154,7 @@ func TestParseGitHubRemote(t *testing.T) {
 	}{
 		{"git@github.com:acme/app.git", "acme/app", true},
 		{"https://github.com/acme/app", "acme/app", true},
+		{"https://x-access-token:secret@github.com/acme/app.git", "acme/app", true},
 		{"ssh://git@github.com/acme/app.git", "acme/app", true},
 		{"https://gitlab.com/acme/app", "", false},
 		{"", "", false},

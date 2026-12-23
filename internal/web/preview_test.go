@@ -387,7 +387,9 @@ func TestPreviewServer(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	srv := New(cfg, store, hist, bot.New(cfg, store, hist))
+	b := bot.New(cfg, store, hist)
+	stopBotOnCleanup(t, b)
+	srv := New(cfg, store, hist, b)
 	// A live case run so the board shows the running chip on the investigate lane.
 	if err := bot.SeedActiveRunForTest(srv.bot, "1390000000000000022", "webapp",
 		"Trace the duplicate webhook retries",
