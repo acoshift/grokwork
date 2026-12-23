@@ -483,12 +483,16 @@ func (b *Bot) drainTaskQueue(ctx context.Context, cancel context.CancelFunc, ite
 		if b.stopping.Load() {
 			// Still finish the cancelled execute so journal checkpoint runs via finishRun.
 		}
-		b.executeTask(ctx, item, job)
+		outcome := b.executeTask(ctx, item, job)
+		if outcome == outcomeError && ctx.Err() != nil {
+			outcome = outcomeCancelled // stopped before the CLI was up
+		}
 		cancel()
 
 		next, ok := b.finishRun(item.threadID)
 		if !ok {
 			b.tryCleanupTerminalPR(item.threadID)
+			b.notifyAgentChats(item.threadID, outcome)
 			return
 		}
 		if b.stopping.Load() {

@@ -233,12 +233,15 @@ func (s *Server) ProjectAgentCall(ctx context.Context, cred agentauth.Cred, name
 	if err := s.projectAgentScope(p, cred.Project, name, args); err != nil {
 		return deny("scope", err)
 	}
-	out, err := s.callUserMCPTool(ctx, p, name, args)
-	if err == nil && projectAgentStarts[name] {
-		if res, ok := out.(map[string]any); ok {
-			s.bot.LinkProjectAgentTask(cred.ThreadID, argString(res, "sessionId"))
-		}
+	if !projectAgentStarts[name] {
+		return s.callUserMCPTool(ctx, p, name, args)
 	}
+	var out any
+	s.bot.LinkProjectAgentTask(cred.ThreadID, func() string {
+		out, err = s.callUserMCPTool(ctx, p, name, args)
+		res, _ := out.(map[string]any)
+		return argString(res, "sessionId")
+	})
 	return out, err
 }
 

@@ -14,11 +14,11 @@ Order is suggested priority, not a commitment. **Code on `main` wins** if this f
 
 1. **One thread = one worktree = one branch = one Grok session** — collaboration metadata wraps that, does not split it.
 2. **Bot owns deterministic git/gh; Grok owns judgment** (fix, address review, investigate).
-3. **Human authority is explicit** — owner, optional gates; model does not vote or merge.
+3. **Human authority is explicit** — owner, optional gates; model does not vote, and merges only as a project-agent chat carrying out what its person asked, with their `merge` capability.
 4. **Queue is a social object** — authors and intents visible, not an opaque buffer.
 5. **Pins/cards over chat archaeology** — one updated status/brief beats perfect history search.
 6. **Prefer `gh` + session fields + one Discord status message** over new infrastructure.
-7. **Never merge from the bot** unless a future role-gated `/merge` is designed with hard checks.
+7. **Never merge on the bot's own initiative** — a person merges, from the PR page or through their project agent, and the background job waits for checks.
 8. **Mention path stays primary** — new commands ship as `@Grok /…` first; slash only if channel-scoped visibility is solved.
 
 ---

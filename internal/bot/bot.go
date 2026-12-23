@@ -156,6 +156,9 @@ type Bot struct {
 
 	// projectAgentMu makes find-or-create of a project-agent chat atomic.
 	projectAgentMu sync.Mutex
+	// agentLinkMu orders a chat's start calls against the end of the runs they
+	// start. See LinkProjectAgentTask. Never take it while holding a threadState.mu.
+	agentLinkMu sync.RWMutex
 
 	// Per main-checkout path locks for direct-to-primary ship (abs+symlink key).
 	shipMu    sync.Mutex
@@ -2185,7 +2188,9 @@ func (b *Bot) postOrEditThreadStatus(s *discordgo.Session, threadID, msgID, cont
 	return msg.ID
 }
 
-func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) {
+// executeTask runs one task and reports how it ended. A task that could not start
+// counts as an error.
+func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOutcome {
 	s, m, parsed, proj, threadID := item.s, item.m, item.parsed, item.proj, item.threadID
 	actor := item.actor
 	if actor.ID == "" && m != nil && m.Author != nil {
@@ -2236,7 +2241,7 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) {
 			sendChunks(s, threadID, msg)
 		}
 		log.Printf("task: skip closed case thread=%s", threadID)
-		return
+		return outcomeError
 	}
 	// A project-agent chat dispatches work and ships nothing itself, so the
 	// steps below that bind issues, read markers, and collect output skip it.
@@ -2323,7 +2328,7 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) {
 		if present && s != nil {
 			b.notifyRunFailed(s, threadID, b.taskAuthorID(item, m), time.Since(job.start))
 		}
-		return
+		return outcomeError
 	}
 	if wtBranch != "" {
 		log.Printf("task: worktree branch=%s cwd=%s", wtBranch, runCwd)
@@ -2397,7 +2402,7 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) {
 				if present && s != nil {
 					b.notifyRunFailed(s, threadID, b.taskAuthorID(item, m), time.Since(job.start))
 				}
-				return
+				return outcomeError
 			}
 		}
 		prompt = promptWithAttachments(prompt, runFiles)
@@ -2429,7 +2434,7 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) {
 				if present && s != nil {
 					b.notifyRunFailed(s, threadID, b.taskAuthorID(item, m), time.Since(job.start))
 				}
-				return
+				return outcomeError
 			}
 			runFiles = make([]savedAttachment, len(files))
 			for i, f := range files {
@@ -2497,7 +2502,7 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) {
 	case "operate":
 		prefix = operatePromptPrefix(wtBranch)
 	case "chat":
-		prefix = projectAgentPromptPrefix(proj.Name, actor)
+		prefix = projectAgentPromptPrefix(proj.Name, actor) + b.agentTaskState(threadID) + "The message:\n\n"
 	case "none":
 		// Should not reach here (bail above); refuse remote prefix.
 		prefix = investigatePromptPrefix(wtBranch, pol.InvestigateShell)
@@ -2952,6 +2957,7 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) {
 	if !skipNotify && s != nil && (present || !b.hasDiscordSurface(threadID)) {
 		b.notifyRunDone(s, threadID, b.taskAuthorID(item, m), result, elapsed)
 	}
+	return classifyRunOutcome(result)
 }
 
 func (b *Bot) recordTurnActor(threadID string, actor Actor, m *discordgo.MessageCreate, project, userPrompt string, result grokrun.Result, elapsed time.Duration) {

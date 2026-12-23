@@ -177,38 +177,6 @@ func (b *Bot) appendChatNotice(unitID, text string) {
 	}
 }
 
-// LinkProjectAgentTask records that the chat started or continued a session.
-func (b *Bot) LinkProjectAgentTask(chatID, taskID string) {
-	taskID = strings.TrimSpace(taskID)
-	if taskID == "" || !b.isProjectAgentUnit(chatID) || b.isProjectAgentUnit(taskID) {
-		return
-	}
-	if _, _, err := b.sessions.Patch(taskID, func(e *sessionstore.Entry) {
-		if !slices.Contains(e.AgentUnits, chatID) {
-			e.AgentUnits = append(e.AgentUnits, chatID)
-		}
-	}); err != nil {
-		log.Printf("error: link chat task thread=%s: %v", taskID, err)
-	}
-}
-
-// ProjectAgentTasks lists the sessions a chat started or continued, the most
-// recently active first.
-func (b *Bot) ProjectAgentTasks(chatID string) []sessionstore.Listed {
-	if b == nil || b.sessions == nil || chatID == "" {
-		return nil
-	}
-	chat, ok := b.sessions.Get(chatID)
-	if !ok {
-		return nil
-	}
-	out := slices.DeleteFunc(b.sessions.List(), func(l sessionstore.Listed) bool {
-		return !slices.Contains(l.AgentUnits, chatID) || l.OwnerOnly() || !strings.EqualFold(l.Project, chat.Project)
-	})
-	slices.SortStableFunc(out, func(x, y sessionstore.Listed) int { return strings.Compare(y.UpdatedAt, x.UpdatedAt) })
-	return out
-}
-
 // isProjectAgentUnit reports whether threadID is a project-agent chat. It reads
 // the session store, so no caller may hold a threadState.mu.
 func (b *Bot) isProjectAgentUnit(threadID string) bool {
@@ -255,7 +223,7 @@ You coordinate the work. You do not do it yourself: you have no shell, no files,
 - Before you start a session, look for one that already covers the work (sessions_list, search) and continue that instead.
 - Merging, closing, and deploying take effect at once. Do one only when %[2]s asked for exactly that. If it is not clear which pull request, commit, or environment they mean, ask first.
 - When you deploy, name the service, the environment, and the commit in your reply.
-- Sessions, merges, and deploys run in the background. Say what you started and end your turn; do not wait or poll.
+- Sessions, merges, and deploys run in the background. Say what you started and end your turn; do not wait or poll. When a session finishes, a notice appears in this chat. Merges and deploys give no notice.
 - If a tool refuses, say why. Do not look for a way around it.
 - Look things up instead of guessing. Link the sessions, issues, and pull requests you mention.
 - Answer briefly, in the language %[2]s writes in.

@@ -188,6 +188,7 @@ func (b *Bot) recoverOne(ctx context.Context, j runjournal.Journal) {
 		})
 		if len(j.Queue) == 0 {
 			_ = b.runs.Delete(threadID)
+			b.notifyAgentChats(threadID, outcomeError)
 			return
 		}
 		j.Active = nil
