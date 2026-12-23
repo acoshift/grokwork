@@ -31,6 +31,8 @@ targets:
         MARKETING_VERSION: 0.1.0
     entitlements:
       path: GrokWork/GrokWork.entitlements
+      properties:
+        aps-environment: development
     dependencies:
       - target: GrokWorkWidgets
         embed: true

@@ -198,9 +198,11 @@ struct FocusBanner: View {
                 }
                 Spacer()
                 NavigationLink("Open", value: Route.session(sessionId))
+                    .accessibilityLabel("Open focused session")
                 Button("Unfocus") {
                     Task { await model.unfocus() }
                 }
+                .buttonStyle(.glass)
                 .accessibilityLabel("Unfocus session")
             }
         }

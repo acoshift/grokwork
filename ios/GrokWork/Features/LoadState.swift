@@ -40,6 +40,7 @@ struct ConfirmButton: View {
 
     var body: some View {
         Button(title, role: role) { open = true }
+            .accessibilityLabel(title)
             .confirmationDialog(title, isPresented: $open, titleVisibility: .visible) {
                 Button(title, role: role, action: action)
                 Button("Cancel", role: .cancel) {}

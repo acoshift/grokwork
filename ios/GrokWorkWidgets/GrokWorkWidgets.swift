@@ -14,11 +14,13 @@ struct SessionLiveActivityWidget: Widget {
         ActivityConfiguration(for: SessionActivityAttributes.self) { context in
             LockScreenLiveActivity(context: context)
                 .widgetURL(URL(string: "grokwork://session/\(context.attributes.sessionId)"))
+                .activityBackgroundTint(.clear)
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
                     Text(context.state.project)
                         .font(.caption.weight(.semibold))
+                        .accessibilityLabel("Project \(context.state.project)")
                 }
                 DynamicIslandExpandedRegion(.trailing) {
                     elapsedLabel(context.state)
@@ -41,11 +43,14 @@ struct SessionLiveActivityWidget: Widget {
             } compactLeading: {
                 Text(context.state.project.prefix(8))
                     .font(.caption2)
+                    .accessibilityLabel("Project \(context.state.project)")
             } compactTrailing: {
                 elapsedLabel(context.state)
                     .font(.caption2.monospacedDigit())
+                    .accessibilityLabel("Elapsed \(context.state.elapsed)")
             } minimal: {
                 Image(systemName: context.state.stale ? "clock.badge.exclamationmark" : "circle.fill")
+                    .accessibilityLabel(context.state.stale ? "Session update is stale" : "Session is running")
             }
             .widgetURL(URL(string: "grokwork://session/\(context.attributes.sessionId)"))
         }
@@ -103,6 +108,15 @@ struct LockScreenLiveActivity: View {
             }
         }
         .padding(12)
+        .glassEffect(.regular, in: .rect(cornerRadius: 16))
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(liveActivityLabel)
+    }
+
+    private var liveActivityLabel: String {
+        let title = context.state.caseKey.isEmpty ? (context.state.goal.isEmpty ? "Grok Work" : context.state.goal) : context.state.caseKey
+        let activity = context.state.activity.isEmpty ? context.state.label : context.state.activity
+        return "\(context.state.project) \(title) \(activity)"
     }
 
     private var lockTitle: String {

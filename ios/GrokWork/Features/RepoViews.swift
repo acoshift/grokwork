@@ -12,6 +12,7 @@ struct CommitsView: View {
     @State private var selected: Set<String> = []
     @State private var message: String?
     @State private var cherryJob: String?
+    @State private var forcePushTargets: Bool?
 
     var body: some View {
         VStack {
@@ -42,9 +43,21 @@ struct CommitsView: View {
                     Button("Fetch") { Task { await fetch() } }
                     TextField("Cherry-pick target", text: $target)
                     if model.gates?.canCherryPick(project) == true {
-                        Button("Cherry-pick") { Task { await cherryPick() } }
-                        ConfirmButton(title: "Force-push", message: "Force-push the selected commits onto the allowlisted target?") {
-                            Task { await forcePush() }
+                        if forcePushTargets == true {
+                            ConfirmButton(title: "Force-push", message: "Force-push the selected commits onto the allowlisted target?") {
+                                Task { await forcePush() }
+                            }
+                            .accessibilityLabel("Force-push selected commits")
+                        } else if forcePushTargets == false {
+                            Button("Cherry-pick") { Task { await cherryPick() } }
+                                .accessibilityLabel("Cherry-pick selected commits")
+                        } else {
+                            Button("Cherry-pick") { Task { await cherryPick() } }
+                                .accessibilityLabel("Cherry-pick selected commits")
+                            ConfirmButton(title: "Force-push", message: "Force-push the selected commits onto the allowlisted target?") {
+                                Task { await forcePush() }
+                            }
+                            .accessibilityLabel("Force-push selected commits")
                         }
                     }
                 }
@@ -64,8 +77,22 @@ struct CommitsView: View {
         state = .loading
         do {
             state = .loaded(try await model.get(UserAPI.path("projects", project, "commits"), query: ["repo": repo]))
+            await loadForcePushSetting()
         } catch {
             state = .failed(error.localizedDescription)
+        }
+    }
+
+    private func loadForcePushSetting() async {
+        guard model.gates?.isAdmin == true, let client = model.client else {
+            forcePushTargets = nil
+            return
+        }
+        do {
+            let snap = try await client.getJSON(UserAPI.path("config"), query: ["project": project])
+            forcePushTargets = snap["projects"]?.array?.first?["forcePushTargets"]?.bool ?? false
+        } catch {
+            forcePushTargets = nil
         }
     }
 

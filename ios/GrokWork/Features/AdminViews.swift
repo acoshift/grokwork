@@ -8,6 +8,10 @@ struct ConfigView: View {
     @State private var label = ""
     @State private var maxTurns = ""
     @State private var timeoutMs = ""
+    @State private var maxConcurrentRuns = ""
+    @State private var summarizeModel = ""
+    @State private var reviewModel = ""
+    @State private var askModel = ""
     @State private var userMCP = false
     @State private var agent = ""
     @State private var modelName = ""
@@ -45,16 +49,29 @@ struct ConfigView: View {
                         Section("Host") {
                             LabeledContent("Agent", value: snap.agent ?? "—")
                             LabeledContent("Model", value: snap.model ?? "—")
+                            LabeledContent("Summarize model", value: snap.summarizeModel ?? "—")
+                            LabeledContent("Review model", value: snap.reviewModel ?? "—")
+                            LabeledContent("Ask model", value: snap.askModel ?? "—")
                             LabeledContent("Notify", value: snap.notifyOnDone ?? "—")
                             LabeledContent("Public URL", value: snap.webPublicBaseURL ?? "—")
+                            LabeledContent("Max concurrent runs", value: snap.maxConcurrentRuns.map(String.init) ?? "—")
                             TextField("Max turns", text: $maxTurns)
                             TextField("Timeout ms", text: $timeoutMs)
+                            TextField("Max concurrent runs", text: $maxConcurrentRuns)
                             Button("Save run limits") { Task { await saveRun() } }
+                                .accessibilityLabel("Save run limits")
                             Toggle("User MCP", isOn: $userMCP)
                             Button("Save user MCP") { Task { await saveUserMCP() } }
                             TextField("Agent", text: $agent)
                             TextField("Model", text: $modelName)
+                            TextField("Summarize model", text: $summarizeModel)
+                                .textInputAutocapitalization(.never)
+                            TextField("Review model", text: $reviewModel)
+                                .textInputAutocapitalization(.never)
+                            TextField("Ask model", text: $askModel)
+                                .textInputAutocapitalization(.never)
                             Button("Save agent") { Task { await saveAgent() } }
+                                .accessibilityLabel("Save agent and models")
                             TextField("Notify on done", text: $notify)
                             Button("Save notify") { Task { await saveNotify() } }
                             TextField("Discord guild id", text: $guild)
@@ -177,6 +194,10 @@ struct ConfigView: View {
             guild = snap.discordGuildID ?? ""
             if let n = snap.maxTurns { maxTurns = String(n) }
             if let n = snap.timeoutMs { timeoutMs = String(n) }
+            if let n = snap.maxConcurrentRuns { maxConcurrentRuns = String(n) }
+            summarizeModel = snap.summarizeModel ?? ""
+            reviewModel = snap.reviewModel ?? ""
+            askModel = snap.askModel ?? ""
             if let n = snap.worktreeIdleTTLDays { worktreeDays = String(n) }
             if let n = snap.boardStaleDays { boardDays = String(n) }
             autoFixCI = snap.autoFixCI ?? false
@@ -199,6 +220,7 @@ struct ConfigView: View {
         var body: [String: Any] = [:]
         if let n = Int(maxTurns) { body["maxTurns"] = n }
         if let n = Int(timeoutMs) { body["timeoutMs"] = n }
+        if let n = Int(maxConcurrentRuns) { body["maxConcurrentRuns"] = n }
         _ = try? await model.post(UserAPI.path("config", "run"), body: body) as OKResponse
         await load()
     }
@@ -209,7 +231,13 @@ struct ConfigView: View {
     }
 
     private func saveAgent() async {
-        _ = try? await model.post(UserAPI.path("config", "agent"), body: ["agent": agent, "model": modelName]) as OKResponse
+        _ = try? await model.post(UserAPI.path("config", "agent"), body: [
+            "agent": agent,
+            "model": modelName,
+            "summarizeModel": summarizeModel,
+            "reviewModel": reviewModel,
+            "askModel": askModel,
+        ]) as OKResponse
         await load()
     }
 
@@ -315,6 +343,9 @@ struct ConfigProjectView: View {
     @State private var caseKey = ""
     @State private var primaryBranch = ""
     @State private var cherryTargets = ""
+    @State private var memberIds: [String] = []
+    @State private var allowedUserIds: [String] = []
+    @State private var forcePushTargets = false
     @State private var disabled = false
     @State private var direct = false
     @State private var safeTeam = false
@@ -381,9 +412,27 @@ struct ConfigProjectView: View {
                             }
                         }
                         Section("Members") {
+                            if memberIds.isEmpty && allowedUserIds.isEmpty {
+                                Text("No members").foregroundStyle(.secondary)
+                            }
+                            ForEach(memberIds, id: \.self) { id in
+                                Text(id).font(.footnote.monospaced())
+                                    .accessibilityLabel("Member \(id)")
+                            }
+                            if !allowedUserIds.isEmpty {
+                                Text("Allowed user ids")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                ForEach(allowedUserIds, id: \.self) { id in
+                                    Text(id).font(.footnote.monospaced())
+                                        .accessibilityLabel("Allowed user \(id)")
+                                }
+                            }
                             TextField("Actor id", text: $memberId)
                             Button("Add member") { Task { await post("project-members-add", ["id": memberId]) } }
+                                .accessibilityLabel("Add member")
                             Button("Remove member") { Task { await post("project-members-remove", ["id": memberId]) } }
+                                .accessibilityLabel("Remove member")
                             TextField("Capability user id", text: $capUser)
                             TextField("Capability template", text: $capTemplate)
                             Button("Set capability") { Task { await post("project-capability-user", ["id": capUser, "template": capTemplate]) } }
@@ -431,6 +480,7 @@ struct ConfigProjectView: View {
                                     await post("project-cherry-pick-targets", ["targets": targets])
                                 }
                             }
+                            LabeledContent("Force-push targets", value: forcePushTargets ? "on" : "off")
                         }
                         Section("Channel") {
                             TextField("Discord channel id", text: $channelId)
@@ -604,6 +654,9 @@ struct ConfigProjectView: View {
                 caseKey = item["caseKey"]?.string ?? ""
                 primaryBranch = item["primaryBranch"]?.string ?? ""
                 cherryTargets = item["cherryPickTargets"]?.display ?? ""
+                memberIds = (item["memberIds"]?.array ?? []).compactMap(\.string)
+                allowedUserIds = (item["allowedUserIds"]?.array ?? []).compactMap(\.string)
+                forcePushTargets = item["forcePushTargets"]?.bool ?? false
                 linearEnabled = item["linearEnabled"]?.bool ?? false
                 linearTeam = item["linearTeamKey"]?.string ?? ""
                 clickUpEnabled = item["clickUpEnabled"]?.bool ?? false

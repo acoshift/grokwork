@@ -32,13 +32,16 @@ struct LoginView: View {
                     if let error {
                         Text(error).foregroundStyle(.red)
                     }
-                    PrimaryButton(title: model.signingIn ? "Signing in…" : "Sign in") {
-                        Task { await signIn() }
+                    GlassChrome {
+                        PrimaryButton(title: model.signingIn ? "Signing in…" : "Sign in") {
+                            Task { await signIn() }
+                        }
+                        .disabled(model.signingIn)
+                        .accessibilityLabel("Sign in")
+                        Button("Scan QR") { scanning = true }
+                            .buttonStyle(.glass)
+                            .accessibilityLabel("Scan login token QR code")
                     }
-                    .disabled(model.signingIn)
-                    Button("Scan QR") { scanning = true }
-                        .buttonStyle(.glass)
-                        .accessibilityLabel("Scan login token QR code")
                 }
                 .padding()
             }

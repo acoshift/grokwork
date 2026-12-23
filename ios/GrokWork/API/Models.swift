@@ -716,6 +716,11 @@ struct ConfigSnapshot: Decodable {
     var discordPRLink: String?
     var maxTurns: Int?
     var timeoutMs: Int?
+    var maxConcurrentRuns: Int?
+    var maxConcurrentRunsUser: Int?
+    var summarizeModel: String?
+    var reviewModel: String?
+    var askModel: String?
     var worktreeIdleTTLDays: Int?
     var boardStaleDays: Int?
     var autoFixCI: Bool?

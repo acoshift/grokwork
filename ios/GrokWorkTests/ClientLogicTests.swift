@@ -196,6 +196,30 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertEqual(snap.resumeActiveRuns, true)
         XCTAssertEqual(snap.riskyPathGlobs, "*.pem")
         XCTAssertEqual(snap.riskyPathUseDefault, false)
+        XCTAssertNil(snap.maxConcurrentRuns)
+        XCTAssertNil(snap.summarizeModel)
+    }
+
+    func testConfigSnapshotDecodesRunAndModelReadback() throws {
+        let json = """
+        {"maxConcurrentRuns":4,"summarizeModel":"grok-4.6","reviewModel":"grok-4.6","askModel":"grok-4.6"}
+        """.data(using: .utf8)!
+        let snap = try JSONDecoder().decode(ConfigSnapshot.self, from: json)
+        XCTAssertEqual(snap.maxConcurrentRuns, 4)
+        XCTAssertEqual(snap.summarizeModel, "grok-4.6")
+        XCTAssertEqual(snap.reviewModel, "grok-4.6")
+        XCTAssertEqual(snap.askModel, "grok-4.6")
+    }
+
+    func testConfigProjectMembersAndForcePushDecode() throws {
+        let json = """
+        {"projects":[{"memberIds":["111"],"allowedUserIds":["222"],"forcePushTargets":true}]}
+        """.data(using: .utf8)!
+        let snap = try JSONDecoder().decode(JSONValue.self, from: json)
+        let item = snap["projects"]?.array?.first
+        XCTAssertEqual(item?["memberIds"]?.array?.first?.string, "111")
+        XCTAssertEqual(item?["allowedUserIds"]?.array?.first?.string, "222")
+        XCTAssertEqual(item?["forcePushTargets"]?.bool, true)
     }
 
     func testConfigProjectErrorIdentifiersDecode() throws {

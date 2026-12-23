@@ -59,10 +59,13 @@ struct StartSessionView: View {
                 }
             }
             if let error { Text(error).foregroundStyle(.red) }
-            PrimaryButton(title: busy ? "Starting…" : "Start") {
-                Task { await start() }
+            GlassChrome {
+                PrimaryButton(title: busy ? "Starting…" : "Start") {
+                    Task { await start() }
+                }
+                .disabled(busy || prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .accessibilityLabel("Start session")
             }
-            .disabled(busy || prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
         .navigationTitle("Start")
     }
@@ -123,11 +126,14 @@ struct SessionDetailView: View {
                             }
                             .buttonStyle(.glass)
                             .disabled(model.focusedSessionId == sessionId)
+                            .accessibilityLabel(model.focusedSessionId == sessionId ? "Session focused" : "Focus session")
                             if model.gates?.canWatch() == true {
                                 Button("Watch") { Task { await act("watch") } }
                                     .buttonStyle(.glass)
+                                    .accessibilityLabel("Watch session")
                                 Button("Unwatch") { Task { await act("unwatch") } }
                                     .buttonStyle(.glass)
+                                    .accessibilityLabel("Unwatch session")
                             }
                         }
                     }
@@ -136,8 +142,11 @@ struct SessionDetailView: View {
                 if let project = detail.project, model.gates?.canContinue(project) == true {
                     Section("Continue") {
                         TextField("Follow-up", text: $followUp, axis: .vertical)
-                        Button("Send") { Task { await continueRun() } }
-                            .buttonStyle(.glass)
+                        GlassChrome {
+                            Button("Send") { Task { await continueRun() } }
+                                .buttonStyle(.glass)
+                                .accessibilityLabel("Continue session")
+                        }
                     }
                 }
                 Section("Control") {
@@ -149,8 +158,12 @@ struct SessionDetailView: View {
                         Button("Set goal") { Task { await setGoal() } }
                     }
                     if canControl(detail) {
-                        ConfirmButton(title: "Cancel run", message: "Cancel the active run on this session?") {
-                            Task { await act("cancel") }
+                        GlassChrome {
+                            ConfirmButton(title: "Cancel run", message: "Cancel the active run on this session?") {
+                                Task { await act("cancel") }
+                            }
+                            .buttonStyle(.glass)
+                            .accessibilityLabel("Cancel run")
                         }
                         ConfirmButton(title: "Abandon", message: "Reset and abandon this session?") {
                             Task { await act("reset") }

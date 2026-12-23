@@ -56,6 +56,7 @@ struct PrimaryButton: View {
         }
         .buttonStyle(.borderedProminent)
         .tint(role == .destructive ? .red : .primary)
+        .accessibilityLabel(title)
     }
 }
 
