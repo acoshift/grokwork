@@ -971,3 +971,110 @@ func TestUserAPIClickUpFigmaOmittedFieldsKeepStored(t *testing.T) {
 		t.Fatalf("explicit empty accountLabel kept: %q", f.cfg.ProjectFigmaAccountLabel("proj"))
 	}
 }
+
+func TestUserAPIConfigOmitPreserveAndGetFields(t *testing.T) {
+	f := newAuthFixture(t, nil)
+	enableUserAPI(t, f.cfg)
+	if err := f.cfg.SetWorktreeSettings(14, "/data/worktrees-custom", 9); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.cfg.SetBoardSettings(5, "digest-chan"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.cfg.SetProjectRepoFetch("proj", 12, true, "acme/app"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.cfg.SetAutoFixCI(false, 4); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.cfg.SetNotifyOnDone("long_only", 120000); err != nil {
+		t.Fatal(err)
+	}
+	admin := mintUserAPIAdminToken(t, f.srv)
+
+	omitWT := userAPIReq(t, f.srv, http.MethodPost, "/api/user/v1/config/worktrees", admin, "", `{"worktreeIdleTTLDays":14}`)
+	if omitWT.Code != http.StatusOK {
+		t.Fatalf("worktrees omit status=%d body=%s", omitWT.Code, omitWT.Body.String())
+	}
+	if f.cfg.WorktreeDirValue() != "/data/worktrees-custom" || f.cfg.TerminalSessionTTLDaysValue() != 9 {
+		t.Fatalf("omitted worktree fields wiped: dir=%q term=%d", f.cfg.WorktreeDirValue(), f.cfg.TerminalSessionTTLDaysValue())
+	}
+	writeWT := userAPIReq(t, f.srv, http.MethodPost, "/api/user/v1/config/worktrees", admin, "", `{"worktreeIdleTTLDays":7,"worktreeDir":"/data/other","terminalSessionTTLDays":3}`)
+	if writeWT.Code != http.StatusOK {
+		t.Fatalf("worktrees write status=%d body=%s", writeWT.Code, writeWT.Body.String())
+	}
+	if f.cfg.WorktreeDirValue() != "/data/other" || f.cfg.TerminalSessionTTLDaysValue() != 3 || f.cfg.WorktreeIdleTTLDaysValue() != 7 {
+		t.Fatalf("explicit worktree write failed: dir=%q term=%d idle=%d", f.cfg.WorktreeDirValue(), f.cfg.TerminalSessionTTLDaysValue(), f.cfg.WorktreeIdleTTLDaysValue())
+	}
+
+	omitBoard := userAPIReq(t, f.srv, http.MethodPost, "/api/user/v1/config/board", admin, "", `{"boardStaleDays":5}`)
+	if omitBoard.Code != http.StatusOK {
+		t.Fatalf("board omit status=%d body=%s", omitBoard.Code, omitBoard.Body.String())
+	}
+	if f.cfg.BoardDigestChannelValue() != "digest-chan" {
+		t.Fatalf("omitted boardDigestChannel wiped: %q", f.cfg.BoardDigestChannelValue())
+	}
+	writeBoard := userAPIReq(t, f.srv, http.MethodPost, "/api/user/v1/config/board", admin, "", `{"boardStaleDays":8,"boardDigestChannel":"other-chan"}`)
+	if writeBoard.Code != http.StatusOK {
+		t.Fatalf("board write status=%d body=%s", writeBoard.Code, writeBoard.Body.String())
+	}
+	if f.cfg.BoardDigestChannelValue() != "other-chan" || f.cfg.BoardStaleDaysValue() != 8 {
+		t.Fatalf("explicit board write failed: chan=%q days=%d", f.cfg.BoardDigestChannelValue(), f.cfg.BoardStaleDaysValue())
+	}
+
+	omitFetch := userAPIReq(t, f.srv, http.MethodPost, "/api/user/v1/config/project-fetch", admin, "", `{"name":"proj","repoFetchIntervalMinutes":12}`)
+	if omitFetch.Code != http.StatusOK {
+		t.Fatalf("project-fetch omit status=%d body=%s", omitFetch.Code, omitFetch.Body.String())
+	}
+	origin := f.cfg.ProjectGrokOriginSettings("proj")
+	if !origin.Prefer || origin.Repo != "acme/app" {
+		t.Fatalf("omitted origin fields wiped: %+v", origin)
+	}
+	writeFetch := userAPIReq(t, f.srv, http.MethodPost, "/api/user/v1/config/project-fetch", admin, "", `{"name":"proj","repoFetchIntervalMinutes":6,"preferGrokOrigin":false,"grokOriginRepo":"acme/other"}`)
+	if writeFetch.Code != http.StatusOK {
+		t.Fatalf("project-fetch write status=%d body=%s", writeFetch.Code, writeFetch.Body.String())
+	}
+	origin = f.cfg.ProjectGrokOriginSettings("proj")
+	if origin.Prefer || origin.Repo != "acme/other" || f.cfg.ProjectRepoFetchIntervalMinutes("proj") != 6 {
+		t.Fatalf("explicit fetch write failed: %+v mins=%d", origin, f.cfg.ProjectRepoFetchIntervalMinutes("proj"))
+	}
+
+	omitCI := userAPIReq(t, f.srv, http.MethodPost, "/api/user/v1/config/ci", admin, "", `{"autoFixCI":true}`)
+	if omitCI.Code != http.StatusOK {
+		t.Fatalf("ci omit status=%d body=%s", omitCI.Code, omitCI.Body.String())
+	}
+	if !f.cfg.AutoFixCIEnabled() || f.cfg.AutoFixCIMaxAttempts() != 4 {
+		t.Fatalf("ci omit wiped max: on=%v max=%d", f.cfg.AutoFixCIEnabled(), f.cfg.AutoFixCIMaxAttempts())
+	}
+	writeCI := userAPIReq(t, f.srv, http.MethodPost, "/api/user/v1/config/ci", admin, "", `{"autoFixCI":false,"autoFixCIMax":2}`)
+	if writeCI.Code != http.StatusOK {
+		t.Fatalf("ci write status=%d body=%s", writeCI.Code, writeCI.Body.String())
+	}
+	if f.cfg.AutoFixCIEnabled() || f.cfg.AutoFixCIMaxAttempts() != 2 {
+		t.Fatalf("explicit ci write failed: on=%v max=%d", f.cfg.AutoFixCIEnabled(), f.cfg.AutoFixCIMaxAttempts())
+	}
+
+	w := userAPIReq(t, f.srv, http.MethodGet, "/api/user/v1/config", admin, "", "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("config get status=%d body=%s", w.Code, w.Body.String())
+	}
+	var out map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out["worktreeDir"] != "/data/other" {
+		t.Fatalf("worktreeDir=%v", out["worktreeDir"])
+	}
+	if out["boardDigestChannel"] != "other-chan" {
+		t.Fatalf("boardDigestChannel=%v", out["boardDigestChannel"])
+	}
+	if out["notifyOnDoneLongMs"] != float64(120000) {
+		t.Fatalf("notifyOnDoneLongMs=%v", out["notifyOnDoneLongMs"])
+	}
+	body := w.Body.String()
+	for _, leak := range []string{"client-secret", "DiscordToken", `"keyFile":`} {
+		if strings.Contains(body, leak) {
+			t.Fatalf("config GET leaked %q", leak)
+		}
+	}
+}

@@ -824,9 +824,10 @@ func (s *Server) userAPIApplyConfig(p userMCPPrincipal, action string, args map[
 		err := s.cfg.SetProjectGitHubRepos(project, repos)
 		return map[string]any{"ok": err == nil}, err
 	case "project-fetch":
-		mins, _ := opsArgInt(args, "repoFetchIntervalMinutes")
-		prefer, _ := opsArgBool(args, "preferGrokOrigin")
-		err := s.cfg.SetProjectRepoFetch(project, mins, prefer, argString(args, "grokOriginRepo"))
+		origin := s.cfg.ProjectGrokOriginSettings(project)
+		mins := argIntOrStored(args, "repoFetchIntervalMinutes", s.cfg.ProjectRepoFetchIntervalMinutes(project))
+		prefer := argBoolOrStored(args, "preferGrokOrigin", origin.Prefer)
+		err := s.cfg.SetProjectRepoFetch(project, mins, prefer, argStringOrStored(args, "grokOriginRepo", origin.Repo))
 		return map[string]any{"ok": err == nil}, err
 	case "project-agent-mcp":
 		on, _ := opsArgBool(args, "enabled")
@@ -845,21 +846,21 @@ func (s *Server) userAPIApplyConfig(p userMCPPrincipal, action string, args map[
 		err := s.cfg.SetResumeActiveRuns(on)
 		return map[string]any{"ok": err == nil}, err
 	case "ci":
-		on, _ := opsArgBool(args, "autoFixCI")
-		max, _ := opsArgInt(args, "autoFixCIMax")
+		on := argBoolOrStored(args, "autoFixCI", s.cfg.AutoFixCIEnabled())
+		max := argIntOrStored(args, "autoFixCIMax", s.cfg.AutoFixCIMaxAttempts())
 		err := s.cfg.SetAutoFixCI(on, max)
 		return map[string]any{"ok": err == nil}, err
 	case "pr-links":
 		err := s.cfg.SetDiscordPRLink(argString(args, "discordPRLink"))
 		return map[string]any{"ok": err == nil}, err
 	case "worktrees":
-		days, _ := opsArgInt(args, "worktreeIdleTTLDays")
-		term, _ := opsArgInt(args, "terminalSessionTTLDays")
-		err := s.cfg.SetWorktreeSettings(days, argString(args, "worktreeDir"), term)
+		days := argIntOrStored(args, "worktreeIdleTTLDays", s.cfg.WorktreeIdleTTLDaysValue())
+		term := argIntOrStored(args, "terminalSessionTTLDays", s.cfg.TerminalSessionTTLDaysValue())
+		err := s.cfg.SetWorktreeSettings(days, argStringOrStored(args, "worktreeDir", s.cfg.WorktreeDirValue()), term)
 		return map[string]any{"ok": err == nil}, err
 	case "board":
-		days, _ := opsArgInt(args, "boardStaleDays")
-		err := s.cfg.SetBoardSettings(days, argString(args, "boardDigestChannel"))
+		days := argIntOrStored(args, "boardStaleDays", s.cfg.BoardStaleDaysValue())
+		err := s.cfg.SetBoardSettings(days, argStringOrStored(args, "boardDigestChannel", s.cfg.BoardDigestChannelValue()))
 		return map[string]any{"ok": err == nil}, err
 	case "project-sla":
 		err := s.cfg.SetProjectSLA(project, slaTargetsFromArgs(args))
@@ -1065,6 +1066,20 @@ func argStringOrStored(args map[string]any, key, stored string) string {
 		return stored
 	}
 	return argString(args, key)
+}
+
+func argIntOrStored(args map[string]any, key string, stored int) int {
+	if n, ok := opsArgInt(args, key); ok {
+		return n
+	}
+	return stored
+}
+
+func argBoolOrStored(args map[string]any, key string, stored bool) bool {
+	if v, ok := opsArgBool(args, key); ok {
+		return v
+	}
+	return stored
 }
 
 func storageInputFromArgs(args map[string]any) config.StorageInput {
