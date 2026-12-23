@@ -1503,6 +1503,20 @@ func (s *Server) userMCPConfigProjectTeamSet(p userMCPPrincipal, args map[string
 	key := strings.TrimSpace(argString(args, "key"))
 	label := strings.TrimSpace(argString(args, "label"))
 	caps := strings.TrimSpace(argString(args, "capabilities"))
+	if item, ok := s.userMCPProjectConfigItem(name); ok {
+		for _, team := range item.Teams {
+			if team.Key != strings.ToLower(key) {
+				continue
+			}
+			if _, present := args["label"]; !present {
+				label = team.Label
+			}
+			if _, present := args["capabilities"]; !present {
+				caps = team.Capabilities
+			}
+			break
+		}
+	}
 	err := s.cfg.SetProjectTeam(name, key, label, caps)
 	s.auditUserP(p, audit.ActionConfigSetTeam, err, map[string]any{
 		"project": name, "key": key, "label": label, "capabilities": caps,

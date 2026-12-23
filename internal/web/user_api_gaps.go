@@ -774,13 +774,15 @@ func (s *Server) userAPIApplyConfig(p userMCPPrincipal, action string, args map[
 		err := s.cfg.RemoveProject(project)
 		return map[string]any{"ok": err == nil}, err
 	case "guild":
-		err := s.cfg.SetDiscordGuildID(argString(args, "discordGuildId"))
+		err := s.cfg.SetDiscordGuildID(argStringOrStored(args, "discordGuildId", s.cfg.DiscordGuildIDValue()))
 		return map[string]any{"ok": err == nil}, err
 	case "project-case-key":
-		err := s.cfg.SetProjectCaseKey(project, argString(args, "caseKey"))
+		item, _ := s.userMCPProjectConfigItem(project)
+		err := s.cfg.SetProjectCaseKey(project, argStringOrStored(args, "caseKey", item.CaseKey))
 		return map[string]any{"ok": err == nil}, err
 	case "project-primary-branch":
-		err := s.cfg.SetProjectPrimaryBranch(project, argString(args, "primaryBranch"))
+		item, _ := s.userMCPProjectConfigItem(project)
+		err := s.cfg.SetProjectPrimaryBranch(project, argStringOrStored(args, "primaryBranch", item.PrimaryBranch))
 		return map[string]any{"ok": err == nil}, err
 	case "project-cherry-pick-targets":
 		item, _ := s.userMCPProjectConfigItem(project)
@@ -789,7 +791,18 @@ func (s *Server) userAPIApplyConfig(p userMCPPrincipal, action string, args map[
 		err := s.cfg.SetProjectCherryPickConfig(project, targets, force)
 		return map[string]any{"ok": err == nil}, err
 	case "project-capability-user":
-		err := s.cfg.SetProjectCapabilityByUser(project, argString(args, "id"), argString(args, "template"))
+		id := argString(args, "id")
+		template := argString(args, "template")
+		if _, ok := args["template"]; !ok {
+			item, _ := s.userMCPProjectConfigItem(project)
+			for _, row := range item.CapabilityByUser {
+				if row.ID == strings.TrimSpace(id) {
+					template = row.Template
+					break
+				}
+			}
+		}
+		err := s.cfg.SetProjectCapabilityByUser(project, id, template)
 		return map[string]any{"ok": err == nil}, err
 	case "project-capability-user-remove":
 		err := s.cfg.RemoveProjectCapabilityByUser(project, argString(args, "id"))
@@ -855,7 +868,7 @@ func (s *Server) userAPIApplyConfig(p userMCPPrincipal, action string, args map[
 		err := s.cfg.SetAutoFixCI(on, max)
 		return map[string]any{"ok": err == nil}, err
 	case "pr-links":
-		err := s.cfg.SetDiscordPRLink(argString(args, "discordPRLink"))
+		err := s.cfg.SetDiscordPRLink(argStringOrStored(args, "discordPRLink", s.cfg.DiscordPRLinkValue()))
 		return map[string]any{"ok": err == nil}, err
 	case "worktrees":
 		days := argIntOrStored(args, "worktreeIdleTTLDays", s.cfg.WorktreeIdleTTLDaysValue())
@@ -1247,8 +1260,9 @@ func (s *Server) userAPIGenerateDeploysErrorsToken(p userMCPPrincipal, project s
 	if _, ok := s.cfg.ProjectPath(project); !ok {
 		return nil, errUserMCPNotFound
 	}
-	enabled, _ := opsArgBool(args, "enabled")
-	deploysProject := strings.TrimSpace(argString(args, "deploysProject"))
+	item, _ := s.userMCPProjectConfigItem(project)
+	enabled := argBoolOrStored(args, "enabled", item.DeploysErrorsEnabled)
+	deploysProject := strings.TrimSpace(argStringOrStored(args, "deploysProject", item.DeploysErrorsProject))
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	tok, err := deploys.GenerateToken(ctx, s.deploysCLI, deploysProject)
@@ -1258,7 +1272,12 @@ func (s *Server) userAPIGenerateDeploysErrorsToken(p userMCPPrincipal, project s
 		})
 		return nil, err
 	}
-	err = s.cfg.SetProjectErrorsDeploys(project, enabled, deploysProject, argString(args, "location"), argString(args, "deployment"), tok.Value, false)
+	err = s.cfg.SetProjectErrorsDeploys(
+		project, enabled, deploysProject,
+		argStringOrStored(args, "location", item.DeploysErrorsLocation),
+		argStringOrStored(args, "deployment", item.DeploysErrorsName),
+		tok.Value, false,
+	)
 	detail := map[string]any{"name": project, "enabled": enabled, "deploysProject": deploysProject}
 	if !tok.ExpiresAt.IsZero() {
 		detail["expiresAt"] = tok.ExpiresAt.UTC().Format(time.RFC3339)

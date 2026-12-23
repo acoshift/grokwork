@@ -1208,3 +1208,62 @@ func TestUserAPIAdminPartialWritesKeepStored(t *testing.T) {
 		t.Fatalf("actions rule=%v", rule)
 	}
 }
+
+func TestUserAPITeamSaveKeepsOmittedLabelAndCapabilities(t *testing.T) {
+	f := newAuthFixture(t, nil)
+	enableUserAPI(t, f.cfg)
+	if err := f.cfg.SetProjectTeam("proj", "eng", "Engineering", "builder"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.cfg.AddProjectTeamMember("proj", "eng", "member-1"); err != nil {
+		t.Fatal(err)
+	}
+	admin := mintUserAPIAdminToken(t, f.srv)
+
+	omit := userAPIReq(t, f.srv, http.MethodPost, "/api/user/v1/config/project-team-set", admin, "", `{"name":"proj","key":"eng"}`)
+	if omit.Code != http.StatusOK {
+		t.Fatalf("team omit status=%d body=%s", omit.Code, omit.Body.String())
+	}
+
+	w := userAPIReq(t, f.srv, http.MethodGet, "/api/user/v1/config?project=proj", admin, "", "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("config get status=%d body=%s", w.Code, w.Body.String())
+	}
+	var out map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	projects, _ := out["projects"].([]any)
+	if len(projects) != 1 {
+		t.Fatalf("projects=%v", out["projects"])
+	}
+	proj, _ := projects[0].(map[string]any)
+	teams, _ := proj["teams"].([]any)
+	if len(teams) != 1 {
+		t.Fatalf("teams=%v", proj["teams"])
+	}
+	team, _ := teams[0].(map[string]any)
+	if team["label"] != "Engineering" || team["capabilities"] != "builder" {
+		t.Fatalf("omitted team save wiped fields: %v", team)
+	}
+	members, _ := team["members"].([]any)
+	if len(members) != 1 {
+		t.Fatalf("members=%v", team["members"])
+	}
+
+	write := userAPIReq(t, f.srv, http.MethodPost, "/api/user/v1/config/project-team-set", admin, "", `{"name":"proj","key":"eng","label":"Platform","capabilities":"builder"}`)
+	if write.Code != http.StatusOK {
+		t.Fatalf("team write status=%d body=%s", write.Code, write.Body.String())
+	}
+	w = userAPIReq(t, f.srv, http.MethodGet, "/api/user/v1/config?project=proj", admin, "", "")
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	projects, _ = out["projects"].([]any)
+	proj, _ = projects[0].(map[string]any)
+	teams, _ = proj["teams"].([]any)
+	team, _ = teams[0].(map[string]any)
+	if team["label"] != "Platform" || team["capabilities"] != "builder" {
+		t.Fatalf("explicit team write failed: %v", team)
+	}
+}
