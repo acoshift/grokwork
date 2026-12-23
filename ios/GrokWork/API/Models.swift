@@ -43,6 +43,7 @@ struct WhoAmI: Decodable, Hashable {
 
 struct ProjectList: Decodable {
     var projects: [ProjectName]
+    var runs: [ActiveRun]?
     struct ProjectName: Decodable, Hashable, Identifiable {
         var name: String
         var running: Int?
@@ -51,6 +52,15 @@ struct ProjectList: Decodable {
         var checksFailing: Int?
         var id: String { name }
     }
+}
+
+struct ActiveRun: Decodable, Hashable, Identifiable {
+    var sessionId: String
+    var project: String?
+    var elapsed: String?
+    var queueLen: Int?
+    var activity: String?
+    var id: String { sessionId }
 }
 
 struct ProjectOverview: Decodable, Hashable {
@@ -68,6 +78,7 @@ struct ProjectOverview: Decodable, Hashable {
     var answered: Int?
     var fixing: Int?
     var shipping: Int?
+    var runs: [ActiveRun]?
     var recent: [SessionRow]?
     var forcePushTargets: Bool?
     var defaultMode: String?
@@ -116,6 +127,9 @@ struct SessionRow: Decodable, Hashable, Identifiable {
     var lastUser: String?
     var lastPrompt: String?
     var prs: [TrackedPR]?
+    var phase: String?
+    var resolution: String?
+    var sessionKind: String?
     var id: String { sessionId }
 
     var displayTitle: String {
@@ -354,6 +368,9 @@ struct Turn: Decodable, Hashable, Identifiable {
     var response: String?
     var status: String?
     var error: String?
+    var elapsed: String?
+    var exitCode: Int?
+    var sessionId: String?
     var files: [SessionFile]?
     var id: String { n.map(String.init) ?? "\(at ?? "")-\(user ?? "")-\(prompt?.prefix(24) ?? "")" }
 }
@@ -467,6 +484,9 @@ struct TodayBoard: Decodable {
     var project: String?
     var waiting: [TodayItem]?
     var sessions: [SessionRow]?
+    var waitingMatched: Int?
+    var sessionMatched: Int?
+    var sessionShown: Int?
 }
 
 struct TodayItem: Decodable, Hashable, Identifiable {
@@ -494,6 +514,28 @@ struct SearchResponse: Decodable {
     var groups: [SearchGroup]?
     var shown: Int?
     var total: Int?
+    var kindCap: Int?
+    var commitScan: Int?
+    var commitsSearched: Bool?
+    var commitRepo: String?
+    var commitRef: String?
+    var commitNote: String?
+
+    var boundsNote: String {
+        var parts: [String] = []
+        if let kindCap {
+            parts.append("Each kind returns at most \(kindCap) matches, newest first.")
+        }
+        if commitsSearched == true {
+            var commit = "Commits: the newest \(commitScan ?? 0)"
+            if let commitRef, !commitRef.isEmpty { commit += " on \(commitRef)" }
+            if let commitRepo, !commitRepo.isEmpty { commit += " in \(commitRepo)" }
+            parts.append(commit + ".")
+        } else if let commitNote, !commitNote.isEmpty {
+            parts.append("Commits: not searched — \(commitNote)")
+        }
+        return parts.joined(separator: " ")
+    }
 }
 
 struct SearchRedirect: Decodable {
@@ -528,6 +570,15 @@ struct SearchHit: Decodable, Hashable, Identifiable {
 
 struct CaseList: Decodable {
     var cases: [CaseRow]
+    var shown: Int?
+    var openTotal: Int?
+    var total: Int?
+    var intake: Int?
+    var investigate: Int?
+    var answered: Int?
+    var fixing: Int?
+    var shipping: Int?
+    var closed: Int?
     var mine: Int?
     var unassigned: Int?
     var breached: Int?
@@ -551,6 +602,10 @@ struct CaseRow: Decodable, Hashable, Identifiable {
     var slaBreached: Bool?
     var slaBadge: String?
     var running: Bool?
+    var queue: Int?
+    var customerUpdate: String?
+    var dossierSummary: String?
+    var resolution: String?
     var id: String { sessionId }
 }
 
@@ -766,7 +821,13 @@ struct ErrorRow: Decodable, Hashable, Identifiable {
 struct ShipBoard: Decodable {
     var rows: [ShipRow]
     var open: Int?
+    var draft: Int?
     var checksFailing: Int?
+    var changesRequested: Int?
+    var approved: Int?
+    var merged: Int?
+    var closed: Int?
+    var total: Int?
 }
 
 struct ShipRow: Decodable, Hashable, Identifiable {
@@ -788,6 +849,7 @@ struct ShipRow: Decodable, Hashable, Identifiable {
     var fromCase: Bool?
     var imported: Bool?
     var sessionCount: Int?
+    var running: Bool?
     var id: String { "\(ghOwner ?? "")/\(ghRepo ?? "")#\(number ?? 0)-\(sessionId ?? "")" }
 }
 
@@ -829,6 +891,26 @@ struct TeamReview: Decodable, Hashable, Identifiable {
     var verdict: String?
     var body: String?
     var reviewerName: String?
+    var at: String?
+    var headSha: String?
+    var ghCommentUrl: String?
+
+    func freshness(currentHead: String?) -> String {
+        let reviewHead = (headSha ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let now = (currentHead ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !reviewHead.isEmpty, !now.isEmpty, reviewHead.caseInsensitiveCompare(now) == .orderedSame {
+            return "fresh"
+        }
+        if (verdict ?? "") == "changes_requested" {
+            return "blocking"
+        }
+        return "stale"
+    }
+
+    var headShort: String {
+        let sha = headSha ?? ""
+        return sha.count > 7 ? String(sha.prefix(7)) : sha
+    }
 }
 
 struct ReviewRequest: Decodable, Hashable, Identifiable {
@@ -846,6 +928,7 @@ struct MergeJob: Decodable, Hashable {
 struct ReviewList: Decodable {
     var reviews: [ReviewRow]?
     var items: [ReviewRow]?
+    var pending: Int?
     var rows: [ReviewRow] { reviews ?? items ?? [] }
 }
 
@@ -861,6 +944,9 @@ struct ReviewRow: Decodable, Hashable, Identifiable {
     var requesterId: String?
     var requesterName: String?
     var createdAt: String?
+    var headSha: String?
+    var headNow: String?
+    var state: String?
 }
 
 struct DiffIndex: Decodable {
@@ -994,6 +1080,8 @@ struct CodeList: Decodable {
     var branches: [String]?
     var tags: [CodeTag]?
     var commits: [CodeCommitChoice]?
+    var total: Int?
+    var clipped: Bool?
 }
 
 struct CodeTag: Decodable, Hashable, Identifiable {
@@ -1013,6 +1101,7 @@ struct CodeEntry: Decodable, Hashable, Identifiable {
     var name: String?
     var path: String?
     var kind: String?
+    var size: Int?
     var id: String { path ?? name ?? UUID().uuidString }
 }
 
@@ -1024,6 +1113,14 @@ struct CodeRead: Decodable {
     var binary: Bool?
     var linkText: String?
     var mode: String?
+    var size: Int?
+    var commit: String?
+    var blob: String?
+
+    var blobShort: String {
+        let oid = blob ?? ""
+        return oid.count > 7 ? String(oid.prefix(7)) : oid
+    }
 }
 
 struct FileDownload: Decodable {
@@ -1084,6 +1181,10 @@ struct SpendReportRow: Decodable, Hashable, Identifiable {
     var dollars: Double?
     var priced: Int?
     var unpriced: Int?
+    var input: Int?
+    var cacheRead: Int?
+    var cacheCreation: Int?
+    var output: Int?
     var models: [String]?
     var lastAt: String?
     var id: String { key ?? label ?? project ?? lastAt ?? "row" }
@@ -1178,6 +1279,8 @@ struct DeployRun: Decodable, Hashable, Identifiable {
     var steps: [DeployStep]?
     var redeployOf: String?
     var refCheck: String?
+    var queuedAt: String?
+    var supersededBy: String?
 
     var displayTitle: String {
         let trimmed = (subject ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1319,6 +1422,8 @@ struct FileList: Decodable {
     var configured: Bool?
     var prefix: String?
     var folderOpenURL: String?
+    var total: Int?
+    var clipped: Bool?
 }
 
 enum DriveFolderOpen {
@@ -1361,6 +1466,7 @@ struct StorageFile: Decodable, Hashable, Identifiable {
     var isDir: Bool?
     var size: Int?
     var contentType: String?
+    var updated: String?
     var id: String { key ?? path ?? name ?? UUID().uuidString }
 }
 
@@ -1378,6 +1484,8 @@ struct WorktreeRow: Decodable, Hashable, Identifiable {
     var busy: Bool?
     var onDisk: Bool?
     var idlePastTTL: Bool?
+    var lastActiveAt: String?
+    var hasSession: Bool?
     var id: String { threadId }
 }
 

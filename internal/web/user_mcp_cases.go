@@ -217,13 +217,16 @@ func userMCPCaseRowJSON(r bot.CaseRow, url string) map[string]any {
 		"needsEngineer": r.NeedsEngineer,
 		"reporterName":  r.ReporterName,
 		"origin":        r.Origin,
-		"discordUrl":    r.DiscordURL,
-		"running":       r.Running,
-		"queue":         r.Queue,
-		"updatedAt":     r.UpdatedAt,
-		"slaBreached":   r.SLABreached,
-		"slaBadge":      r.SLABadge,
-		"url":           url,
+		"discordUrl":     r.DiscordURL,
+		"running":        r.Running,
+		"queue":          r.Queue,
+		"customerUpdate": r.CustomerUpdate,
+		"dossierSummary": r.DossierSummary,
+		"resolution":     r.Resolution,
+		"updatedAt":      r.UpdatedAt,
+		"slaBreached":    r.SLABreached,
+		"slaBadge":       r.SLABadge,
+		"url":            url,
 	}
 }
 

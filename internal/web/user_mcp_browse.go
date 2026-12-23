@@ -127,6 +127,7 @@ func (s *Server) userMCPProjectGet(p userMCPPrincipal, project string) (map[stri
 	if s.bot != nil {
 		status = statusForProject(s.dropPrivateRuns(s.bot.StatusSnapshot(), p.ActorID), project)
 	}
+	runs := userMCPActiveRunsJSON(status.ActiveRuns)
 	ship := bot.ShipBoard{}
 	cases := bot.CaseBoard{}
 	if s.bot != nil {
@@ -140,7 +141,7 @@ func (s *Server) userMCPProjectGet(p userMCPPrincipal, project string) (map[stri
 	annotateSessionRunning(threads, s.bot)
 	recent := make([]map[string]any, 0, len(threads))
 	for _, t := range threads {
-		recent = append(recent, map[string]any{
+		row := map[string]any{
 			"sessionId":  t.ThreadID,
 			"project":    t.Project,
 			"goal":       t.Goal,
@@ -153,12 +154,15 @@ func (s *Server) userMCPProjectGet(p userMCPPrincipal, project string) (map[stri
 			"lastUser":   t.LastUser,
 			"lastPrompt": t.LastPrompt,
 			"prs":        userMCPSessionListPRs(t.PRs),
-		})
+		}
+		userMCPSessionStateJSON(row, t)
+		recent = append(recent, row)
 	}
 	out := map[string]any{
 		"project":          project,
 		"running":          status.ActiveCount,
 		"queued":           status.QueuedTotal,
+		"runs":             runs,
 		"openPRs":          ship.Open,
 		"checksFailing":    ship.ChecksFailing,
 		"casesOpen":        cases.OpenTotal,
@@ -1024,6 +1028,7 @@ func (s *Server) userMCPCodeRead(p userMCPPrincipal, args map[string]any) (map[s
 		"path":      clean,
 		"size":      node.Entry.Size,
 		"mode":      node.Entry.Mode,
+		"blob":      node.Entry.OID,
 		"symlink":   node.Symlink,
 		"submodule": node.Submodule,
 	}
@@ -1223,11 +1228,12 @@ func (s *Server) userMCPTodayList(p userMCPPrincipal, project string) (map[strin
 	sessions, matched := s.userMCPTodaySessions(p, waiting.Project)
 	sessRows := make([]map[string]any, 0, len(sessions))
 	for _, t := range sessions {
-		sessRows = append(sessRows, map[string]any{
+		row := map[string]any{
 			"sessionId":  t.ThreadID,
 			"project":    t.Project,
 			"goal":       t.Goal,
 			"label":      t.Label,
+			"mode":       t.Mode,
 			"running":    t.Running,
 			"updatedAt":  t.UpdatedAt,
 			"url":        s.sessionPublicURL(t.ThreadID),
@@ -1235,7 +1241,9 @@ func (s *Server) userMCPTodayList(p userMCPPrincipal, project string) (map[strin
 			"lastUser":   t.LastUser,
 			"lastPrompt": t.LastPrompt,
 			"prs":        userMCPSessionListPRs(t.PRs),
-		})
+		}
+		userMCPSessionStateJSON(row, t)
+		sessRows = append(sessRows, row)
 	}
 	return map[string]any{
 		"project":        project,
@@ -1319,12 +1327,14 @@ func (s *Server) userMCPShipList(p userMCPPrincipal, project, state string) (map
 		"project":       board.ProjectFilter,
 		"state":         board.StateFilter,
 		"rows":          rows,
-		"open":          board.Open,
-		"draft":         board.Draft,
-		"checksFailing": board.ChecksFailing,
-		"merged":        board.Merged,
-		"closed":        board.Closed,
-		"total":         board.Total,
+		"open":              board.Open,
+		"draft":             board.Draft,
+		"checksFailing":     board.ChecksFailing,
+		"changesRequested":  board.ChangesRequested,
+		"approved":          board.Approved,
+		"merged":            board.Merged,
+		"closed":            board.Closed,
+		"total":             board.Total,
 	}, nil
 }
 

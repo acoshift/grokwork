@@ -7,18 +7,21 @@ struct CasesView: View {
     @State private var owner = ""
     @State private var severity = ""
     @State private var sla = ""
-    @State private var scope = "all"
+    @State private var scope = "open"
     @State private var state: LoadState<CaseList> = .idle
 
     var body: some View {
         LoadBox(state: state, retry: { Task { await load() } }) { list in
             List {
                 Section {
-                    filter("Show", $scope, ["all", "open"])
+                    filter("Show", $scope, ["open", "all"])
                     filter("Phase", $phase, ["", "intake", "investigate", "answered", "fixing", "shipping", "closed"])
                     filter("Owner", $owner, ["", "mine", "unassigned"])
                     filter("Severity", $severity, ["", "critical", "high", "medium", "low"])
                     filter("SLA", $sla, ["", "breached"])
+                    Text("shown \(list.shown ?? list.cases.count) · open \(list.openTotal ?? 0) · intake \(list.intake ?? 0) · investigate \(list.investigate ?? 0) · answered \(list.answered ?? 0) · fixing \(list.fixing ?? 0) · shipping \(list.shipping ?? 0) · closed \(list.closed ?? 0) · mine \(list.mine ?? 0) · unassigned \(list.unassigned ?? 0) · breached \(list.breached ?? 0)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
                 if list.cases.isEmpty {
                     Text("No cases").foregroundStyle(.secondary)
@@ -33,6 +36,14 @@ struct CasesView: View {
                                 if let severity = row.severity, !severity.isEmpty { StatusChip(text: severity) }
                                 if row.slaBreached == true { StatusChip(text: row.slaBadge ?? "SLA") }
                                 if row.needsEngineer == true { StatusChip(text: "needs engineer") }
+                                if row.running == true { StatusChip(text: "running") }
+                                if let queue = row.queue, queue > 0 { StatusChip(text: "\(queue) queued") }
+                                if let resolution = row.resolution, !resolution.isEmpty { StatusChip(text: resolution) }
+                            }
+                            if let update = row.customerUpdate, !update.isEmpty {
+                                Text(update).font(.caption).lineLimit(2)
+                            } else if let dossier = row.dossierSummary, !dossier.isEmpty {
+                                Text(dossier).font(.caption).foregroundStyle(.secondary).lineLimit(2)
                             }
                             HStack {
                                 if let ref = row.customerRef, !ref.isEmpty { Text(ref).font(.caption.monospaced()) }

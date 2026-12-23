@@ -399,9 +399,28 @@ struct CodeView: View {
                 Button("Fetch") { Task { await fetch() } }
             }
             LoadBox(state: state, retry: { Task { await load() } }) { list in
-                List(list.items) { entry in
-                    Button(entry.path ?? entry.name ?? "") {
-                        Task { await open(entry) }
+                List {
+                    if list.clipped == true {
+                        Text("Showing \(list.items.count) of \(list.total ?? list.items.count)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    } else if let total = list.total {
+                        Text("\(list.items.count) of \(total)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    ForEach(list.items) { entry in
+                        Button {
+                            Task { await open(entry) }
+                        } label: {
+                            HStack {
+                                Text(entry.path ?? entry.name ?? "")
+                                Spacer()
+                                if let size = entry.size, size >= 0 {
+                                    Text("\(size)").font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -412,6 +431,15 @@ struct CodeView: View {
                             .font(.caption.weight(.semibold))
                         if let mode = file.mode, !mode.isEmpty {
                             Text("mode \(mode)").font(.caption.monospaced()).foregroundStyle(.secondary)
+                        }
+                        if let size = file.size {
+                            Text("\(size) bytes").font(.caption).foregroundStyle(.secondary)
+                        }
+                        if !file.blobShort.isEmpty {
+                            Text("blob \(file.blobShort)").font(.caption.monospaced()).foregroundStyle(.secondary)
+                        }
+                        if let commit = file.commit, !commit.isEmpty {
+                            NavigationLink("View commit", value: Route.commit(project, commit, owner, repo))
                         }
                         Text(rawCode(file))
                             .font(.footnote.monospaced())
@@ -545,14 +573,31 @@ struct FilesView: View {
                     .padding(.horizontal)
             }
             LoadBox(state: state, retry: { Task { await load() } }) { list in
-                List(list.files) { file in
-                    Button(file.name ?? file.key ?? "") {
-                        Task { await open(file) }
+                List {
+                    if list.clipped == true {
+                        Text("Showing \(list.files.count) of \(list.total ?? list.files.count)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                     }
-                    .swipeActions {
-                        if model.gates?.canStorageWrite(project) == true, let key = file.key {
-                            Button("Delete", role: .destructive) {
-                                Task { await delete(key) }
+                    ForEach(list.files) { file in
+                        Button {
+                            Task { await open(file) }
+                        } label: {
+                            VStack(alignment: .leading) {
+                                Text(file.name ?? file.key ?? "")
+                                HStack {
+                                    if let size = file.size { Text("\(size)") }
+                                    if let updated = file.updated, !updated.isEmpty { Text(updated) }
+                                }
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            }
+                        }
+                        .swipeActions {
+                            if model.gates?.canStorageWrite(project) == true, let key = file.key {
+                                Button("Delete", role: .destructive) {
+                                    Task { await delete(key) }
+                                }
                             }
                         }
                     }

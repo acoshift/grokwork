@@ -150,7 +150,11 @@ struct SessionsView: View {
                 }
             }
         }
-        .clearsFloatingTabBar()
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            Color.clear
+                .frame(height: TabBarInset.bottom(focused: model.focusedSessionId != nil))
+                .accessibilityHidden(true)
+        }
         .navigationTitle(project.map { "\($0) Sessions" } ?? "Sessions")
         .task { await load() }
         .onChange(of: filterState) { _, _ in Task { await load() } }
@@ -307,6 +311,14 @@ struct SessionDetailView: View {
                                         StatusChip(text: "verify pass")
                                     } else if verify.ok == false {
                                         StatusChip(text: "verify fail")
+                                    }
+                                    if verify.ok == false, let exit = verify.exitCode {
+                                        Text("exit \(exit)").font(.caption.monospaced())
+                                    }
+                                    if let tail = verify.logTail, !tail.isEmpty {
+                                        Text(tail)
+                                            .font(.caption.monospaced())
+                                            .foregroundStyle(.secondary)
                                     }
                                 }
                                 if let discord = detail.discordUrl, let link = URL(string: discord) {
@@ -625,7 +637,23 @@ struct SessionTranscript: View {
         ForEach(detail.turns ?? []) { turn in
             OpaqueCard {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(turn.user ?? "turn").font(.caption).foregroundStyle(.secondary)
+                    HStack {
+                        if let n = turn.n { Text("#\(n)").font(.caption.monospaced()) }
+                        if let status = turn.status, !status.isEmpty { StatusChip(text: status) }
+                        Text(turn.user ?? "turn").font(.caption).foregroundStyle(.secondary)
+                        if let at = turn.at, !at.isEmpty {
+                            Text(at).font(.caption.monospaced()).foregroundStyle(.secondary)
+                        }
+                        if let exit = turn.exitCode, exit != 0 {
+                            Text("exit \(exit)").font(.caption.monospaced())
+                        }
+                        if let elapsed = turn.elapsed, !elapsed.isEmpty {
+                            Text(elapsed).font(.caption).foregroundStyle(.secondary)
+                        }
+                        if let sid = turn.sessionId, !sid.isEmpty {
+                            Text(sid).font(.caption.monospaced()).foregroundStyle(.secondary)
+                        }
+                    }
                     if let prompt = turn.prompt, !prompt.isEmpty {
                         Text(prompt).font(.subheadline)
                     }

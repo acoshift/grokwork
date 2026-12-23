@@ -22,30 +22,44 @@ struct ShipView: View {
             .pickerStyle(.menu)
             .padding(.horizontal)
             LoadBox(state: state, retry: { Task { await load() } }) { board in
-                List(board.rows) { row in
-                    if let owner = row.ghOwner, let repo = row.ghRepo, let number = row.number {
-                        NavigationLink(value: Route.pr(owner, repo, number)) {
-                            VStack(alignment: .leading) {
-                                Text("#\(number) \(row.title ?? "")")
-                                HStack {
-                                    if let project = row.project { Text(project) }
-                                    if let state = row.state, !state.isEmpty { StatusChip(text: state) }
-                                    if row.isDraft == true { StatusChip(text: "draft") }
-                                    if row.checksFailing == true { StatusChip(text: "checks failing") }
-                                    if let review = row.review { StatusChip(text: review) }
+                List {
+                    Section {
+                        Text("open \(board.open ?? 0) · draft \(board.draft ?? 0) · CI failing \(board.checksFailing ?? 0) · changes requested \(board.changesRequested ?? 0) · approved \(board.approved ?? 0) · merged \(board.merged ?? 0) · closed \(board.closed ?? 0)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Text("\(board.rows.count) shown · \(board.total ?? board.rows.count) tracked")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    ForEach(board.rows) { row in
+                        if let owner = row.ghOwner, let repo = row.ghRepo, let number = row.number {
+                            NavigationLink(value: Route.pr(owner, repo, number)) {
+                                VStack(alignment: .leading) {
+                                    Text("#\(number) \(row.title ?? "")")
+                                    HStack {
+                                        if let project = row.project { Text(project) }
+                                        if let state = row.state, !state.isEmpty { StatusChip(text: state) }
+                                        if row.isDraft == true { StatusChip(text: "draft") }
+                                        if row.checksFailing == true { StatusChip(text: "checks failing") }
+                                        if let review = row.review { StatusChip(text: review) }
+                                        if row.running == true { StatusChip(text: "running") }
+                                        if let count = row.sessionCount, count > 1 {
+                                            StatusChip(text: "\(count) sessions")
+                                        }
+                                    }
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    HStack {
+                                        if let owner = row.ownerName, !owner.isEmpty { Text(owner) }
+                                        if let created = row.createdAt, !created.isEmpty { Text(created) }
+                                        if let merge = row.mergeState, !merge.isEmpty { Text(merge) }
+                                        if let team = row.teamRollup, !team.isEmpty { Text(team) }
+                                        if row.fromCase == true { StatusChip(text: "from case") }
+                                        if row.imported == true { StatusChip(text: "imported") }
+                                    }
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
                                 }
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                HStack {
-                                    if let owner = row.ownerName, !owner.isEmpty { Text(owner) }
-                                    if let created = row.createdAt, !created.isEmpty { Text(created) }
-                                    if let merge = row.mergeState, !merge.isEmpty { Text(merge) }
-                                    if let team = row.teamRollup, !team.isEmpty { Text(team) }
-                                    if row.fromCase == true { StatusChip(text: "from case") }
-                                    if row.imported == true { StatusChip(text: "imported") }
-                                }
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
                             }
                         }
                     }
@@ -143,7 +157,22 @@ struct PRDetailView: View {
                         .foregroundStyle(.secondary)
                     if let rollup = pr.teamRollup { Text(rollup) }
                     ForEach(pr.teamReviews ?? []) { review in
-                        Text("\(review.reviewerName ?? "") · \(review.verdict ?? "")")
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("\(review.reviewerName ?? "") · \(review.verdict ?? "")")
+                            HStack {
+                                if let at = review.at, !at.isEmpty { Text(at) }
+                                if !review.headShort.isEmpty { Text(review.headShort).font(.caption.monospaced()) }
+                                StatusChip(text: review.freshness(currentHead: pr.headSha))
+                            }
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            if let note = review.body, !note.isEmpty {
+                                Text(note).font(.caption)
+                            }
+                            if let gh = review.ghCommentUrl, let link = URL(string: gh) {
+                                Link("GH ↗", destination: link).font(.caption)
+                            }
+                        }
                     }
                 }
                 if let comments = pr.comments {

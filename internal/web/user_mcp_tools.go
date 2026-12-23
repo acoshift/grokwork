@@ -197,15 +197,20 @@ func (s *Server) userMCPProjectsList(p userMCPPrincipal) map[string]any {
 		idx[n] = i
 		cards[i].label = n
 	}
+	runs := []map[string]any{}
 	if s.bot != nil {
-		for _, r := range s.dropPrivateRuns(s.bot.StatusSnapshot(), p.ActorID).ActiveRuns {
+		snap := s.dropPrivateRuns(s.bot.StatusSnapshot(), p.ActorID)
+		visible := make([]bot.ActiveRun, 0, len(snap.ActiveRuns))
+		for _, r := range snap.ActiveRuns {
 			i, ok := idx[r.Project]
 			if !ok {
 				continue
 			}
+			visible = append(visible, r)
 			cards[i].running++
 			cards[i].queued += r.QueueLen
 		}
+		runs = userMCPActiveRunsJSON(visible)
 		for _, r := range s.bot.ListShipBoard("", "all").Rows {
 			i, ok := idx[r.Project]
 			if !ok {
@@ -227,7 +232,27 @@ func (s *Server) userMCPProjectsList(p userMCPPrincipal) map[string]any {
 			"openPRs": c.openPRs, "checksFailing": c.checksFailing,
 		})
 	}
-	return map[string]any{"projects": list}
+	return map[string]any{"projects": list, "runs": runs}
+}
+
+func userMCPActiveRunsJSON(runs []bot.ActiveRun) []map[string]any {
+	out := make([]map[string]any, 0, len(runs))
+	for _, r := range runs {
+		out = append(out, map[string]any{
+			"sessionId": r.ThreadID,
+			"project":   r.Project,
+			"elapsed":   r.Elapsed,
+			"queueLen":  r.QueueLen,
+			"activity":  r.Activity,
+		})
+	}
+	return out
+}
+
+func userMCPSessionStateJSON(row map[string]any, t history.Summary) {
+	row["phase"] = t.Phase
+	row["resolution"] = t.Resolution
+	row["sessionKind"] = t.SessionKind
 }
 
 func userMCPSessionListPRs(prs []history.SummaryPR) []map[string]any {
@@ -291,7 +316,7 @@ func (s *Server) userMCPSessionsList(p userMCPPrincipal, args map[string]any) (m
 				watching = ent.IsWatcher(p.ActorID)
 			}
 		}
-		rows = append(rows, map[string]any{
+		row := map[string]any{
 			"sessionId":  t.ThreadID,
 			"project":    t.Project,
 			"goal":       t.Goal,
@@ -307,7 +332,9 @@ func (s *Server) userMCPSessionsList(p userMCPPrincipal, args map[string]any) (m
 			"lastUser":   t.LastUser,
 			"lastPrompt": t.LastPrompt,
 			"prs":        userMCPSessionListPRs(t.PRs),
-		})
+		}
+		userMCPSessionStateJSON(row, t)
+		rows = append(rows, row)
 	}
 	// total is the match count before limit, so a cut list does not read as all
 	// of them.
@@ -573,15 +600,18 @@ func (s *Server) userMCPRecentTurns(sessionID string) []map[string]any {
 	}
 	for i, t := range turns {
 		out = append(out, map[string]any{
-			"n":        start + i + 1,
-			"kind":     t.RunKind,
-			"at":       t.At,
-			"user":     t.User,
-			"prompt":   t.Prompt,
-			"response": t.Response,
-			"status":   t.Status,
-			"error":    t.Error,
-			"files":    userMCPAttachmentJSON(t.Attachments),
+			"n":         start + i + 1,
+			"kind":      t.RunKind,
+			"at":        t.At,
+			"user":      t.User,
+			"prompt":    t.Prompt,
+			"response":  t.Response,
+			"status":    t.Status,
+			"error":     t.Error,
+			"elapsed":   t.Elapsed,
+			"exitCode":  t.ExitCode,
+			"sessionId": t.SessionID,
+			"files":     userMCPAttachmentJSON(t.Attachments),
 		})
 	}
 	return out

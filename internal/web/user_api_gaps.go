@@ -263,6 +263,7 @@ func (s *Server) userAPIHistoryDetail(w http.ResponseWriter, r *http.Request, p 
 		turns = append(turns, map[string]any{
 			"n": i + 1, "at": t.At, "user": t.User, "prompt": t.Prompt,
 			"response": t.Response, "status": t.Status, "error": t.Error, "elapsed": t.Elapsed,
+			"exitCode": t.ExitCode, "sessionId": t.SessionID,
 		})
 	}
 	arts := make([]map[string]any, 0, len(th.Artifacts))
@@ -316,8 +317,10 @@ func spendReportJSON(rep spend.Report) map[string]any {
 	row := func(r spend.Row) map[string]any {
 		return map[string]any{
 			"key": r.Key, "label": r.Label, "project": r.Project, "turns": r.Turns,
-			"tokens": r.Tokens.Total(), "dollars": r.Dollars, "priced": r.Priced,
-			"unpriced": r.Unpriced, "models": r.Models, "lastAt": r.LastAt,
+			"tokens": r.Tokens.Total(), "input": r.Tokens.Input, "cacheRead": r.Tokens.CacheRead,
+			"cacheCreation": r.Tokens.CacheCreation, "output": r.Tokens.Output,
+			"dollars": r.Dollars, "priced": r.Priced, "unpriced": r.Unpriced,
+			"models": r.Models, "lastAt": r.LastAt,
 		}
 	}
 	rows := func(in []spend.Row) []map[string]any {

@@ -84,6 +84,17 @@ struct DeploysView: View {
                             VStack(alignment: .leading) {
                                 Text("\(run.env ?? "") \(run.status ?? "")")
                                 Text(run.displayTitle).font(.caption).foregroundStyle(.secondary)
+                                HStack {
+                                    if let when = run.queuedAt, !when.isEmpty { Text(when) }
+                                    if let service = run.service, !service.isEmpty { Text(service) }
+                                    if let sha = run.shortSha, !sha.isEmpty { Text(sha).font(.caption.monospaced()) }
+                                    if let actor = run.displayActor { Text(actor) }
+                                    if let superseded = run.supersededBy, !superseded.isEmpty {
+                                        StatusChip(text: "superseded")
+                                    }
+                                }
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
                             }
                         }
                     }
@@ -112,8 +123,12 @@ struct DeploysView: View {
                     }
                 }
             }
+            Color.clear
+                .frame(height: TabBarInset.bottom(focused: model.focusedSessionId != nil))
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+                .accessibilityHidden(true)
         }
-        .clearsFloatingTabBar()
         .navigationTitle(project.map { "\($0) Deploys" } ?? "Deploys")
         .task { await load() }
         .onChange(of: repo) { _, _ in Task { await load() } }
@@ -359,6 +374,12 @@ struct ActionsView: View {
                                     if let workflow = run.workflowName, !workflow.isEmpty { Text(workflow) }
                                     if let event = run.event, !event.isEmpty { Text(event) }
                                     if let created = run.createdAt, !created.isEmpty { Text(created) }
+                                    if let sha = run.headSha, !sha.isEmpty {
+                                        Text("@ \(String(sha.prefix(7)))").font(.caption.monospaced())
+                                    }
+                                    if let url = run.url, let link = URL(string: url) {
+                                        Link("GitHub", destination: link)
+                                    }
                                 }
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
@@ -635,7 +656,9 @@ struct WorktreesView: View {
                     }
                     HStack {
                         if let idle = row.idleFor, !idle.isEmpty { Text("idle \(idle)") }
+                        if let active = row.lastActiveAt, !active.isEmpty { Text("last active \(active)") }
                         if row.busy == true { StatusChip(text: "busy") }
+                        if row.hasSession == true { StatusChip(text: "session") }
                         if row.idlePastTTL == true { StatusChip(text: "past TTL") }
                         if row.onDisk == false { StatusChip(text: "missing path") }
                     }

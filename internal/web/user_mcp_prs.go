@@ -171,11 +171,7 @@ func (s *Server) userMCPPRGet(p userMCPPrincipal, args map[string]any) (map[stri
 		out["teamRollup"] = label
 		reviews := make([]map[string]any, 0, len(bucket.Reviews))
 		for _, r := range bucket.Reviews {
-			reviews = append(reviews, map[string]any{
-				"id": r.ID, "verdict": string(r.Verdict), "body": r.Body,
-				"reviewerId": r.ReviewerID, "reviewerName": r.ReviewerName,
-				"headSha": r.HeadSHA, "at": r.At,
-			})
+			reviews = append(reviews, userMCPTeamReviewJSON(r))
 		}
 		out["teamReviews"] = reviews
 		pending := []map[string]any{}
@@ -206,6 +202,14 @@ func (s *Server) userMCPPRGet(p userMCPPrincipal, args map[string]any) (map[stri
 	}
 	out["url"] = fmt.Sprintf("/prs/%s/%s/%d", ref.Owner, ref.Repo, ref.Number)
 	return out, nil
+}
+
+func userMCPTeamReviewJSON(r reviewstore.Review) map[string]any {
+	return map[string]any{
+		"id": r.ID, "verdict": string(r.Verdict), "body": r.Body,
+		"reviewerId": r.ReviewerID, "reviewerName": r.ReviewerName,
+		"headSha": r.HeadSHA, "at": r.At, "ghCommentUrl": r.GHCommentURL,
+	}
 }
 
 func userMCPPRJSON(ref userMCPPRRef, d ghpr.PRDetail) map[string]any {
