@@ -324,6 +324,13 @@ func (s *Server) userMCPSessionsList(p userMCPPrincipal, args map[string]any) (m
 	}
 	threads = s.filterThreadsVisibleFor(p.ActorID, p.Role, threads)
 	threads = dropOwnerOnlyRows(threads)
+	if project != "" {
+		threads = filterThreadsProject(threads, project)
+	}
+	// unfilteredTotal is the visible count before state, owner, and query,
+	// matching the web "shown of Total" line. total stays the match count
+	// before limit.
+	unfilteredTotal := len(threads)
 	annotateSessionRunning(threads, s.bot)
 	threads = filterSessionRows(threads, f, time.Now())
 	total := len(threads)
@@ -365,8 +372,8 @@ func (s *Server) userMCPSessionsList(p userMCPPrincipal, args map[string]any) (m
 		rows = append(rows, row)
 	}
 	// total is the match count before limit, so a cut list does not read as all
-	// of them.
-	return map[string]any{"sessions": rows, "total": total}, nil
+	// of them. unfilteredTotal is the count before that filter.
+	return map[string]any{"sessions": rows, "total": total, "unfilteredTotal": unfilteredTotal}, nil
 }
 
 // userMCPSessionFilters reads the optional sessions_list narrowing. No arguments
@@ -539,9 +546,13 @@ func (s *Server) userMCPSessionJSON(id, project string, ent sessionstore.Entry) 
 	var prs []map[string]any
 	for _, pr := range ent.PRs {
 		prs = append(prs, map[string]any{
-			"number": pr.Number,
-			"url":    pr.URL,
-			"state":  pr.State,
+			"number":  pr.Number,
+			"url":     pr.URL,
+			"state":   pr.State,
+			"isDraft": pr.IsDraft,
+			"title":   pr.Title,
+			"owner":   pr.Owner,
+			"repo":    pr.Repo,
 		})
 	}
 	if prs == nil {
@@ -611,7 +622,34 @@ func (s *Server) userMCPSessionJSON(id, project string, ent sessionstore.Entry) 
 	if completion := s.userMCPCompletionJSON(id); completion != nil {
 		live["completion"] = completion
 	}
+	live["origin"] = ent.Origin
+	live["labelManual"] = ent.LabelManual
+	hasWorktree := s.userMCPSessionHasWorktree(ent, id)
+	live["hasWorktree"] = hasWorktree
+	lab := ent.EffectiveLabel()
+	live["worktreeCleaned"] = !hasWorktree && (ent.IsCaseClosed() || lab == sessionstore.LabelDone || lab == sessionstore.LabelAbandoned || ent.AllPRsTerminal())
+	issues := make([]map[string]any, 0, len(ent.Issues))
+	for _, iss := range ent.Issues {
+		issues = append(issues, map[string]any{
+			"displayRef": iss.DisplayRef(),
+			"keyword":    iss.EffectiveKeyword(),
+			"url":        iss.URL,
+			"owner":      iss.Owner,
+			"repo":       iss.Repo,
+			"number":     iss.Number,
+			"provider":   iss.Provider,
+			"title":      iss.Title,
+		})
+	}
+	live["issues"] = issues
 	return live
+}
+
+// userMCPSessionHasWorktree reports whether the session worktree is still on
+// disk. The path stays on the server; the phone only gets the boolean.
+func (s *Server) userMCPSessionHasWorktree(ent sessionstore.Entry, sessionID string) bool {
+	cwd, _ := s.resolveSessionDiffCwd(context.Background(), ent, sessionID)
+	return cwd != ""
 }
 
 // userMCPCompletionJSON is the session-page Last completion card without cwd,
@@ -681,6 +719,7 @@ func (s *Server) userMCPRecentTurns(sessionID string) []map[string]any {
 			"exitCode":  t.ExitCode,
 			"sessionId": t.SessionID,
 			"files":     userMCPAttachmentJSON(t.Attachments),
+			"artifacts": userMCPAttachmentJSON(t.Artifacts),
 		})
 	}
 	return out

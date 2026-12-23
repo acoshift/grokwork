@@ -47,6 +47,9 @@ struct ShipView: View {
                                         }
                                         if let review = row.review { StatusChip(text: review) }
                                         if let label = row.label, !label.isEmpty { StatusChip(text: label) }
+                                        if row.labelManual == true {
+                                            Text("manual").font(.caption).foregroundStyle(.secondary)
+                                        }
                                         if row.running == true { StatusChip(text: "running") }
                                         if let queue = row.queue, queue > 0 { StatusChip(text: "queue \(queue)") }
                                         if let count = row.sessionCount, count > 1 {

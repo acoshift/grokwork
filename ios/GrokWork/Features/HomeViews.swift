@@ -158,6 +158,9 @@ struct ProjectHomeView: View {
                 }
                 if let recent = overview.recent, !recent.isEmpty {
                     Section("Recent") {
+                        Text("\(overview.recentShown ?? recent.count) shown")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                         ForEach(recent) { row in
                             NavigationLink(value: Route.session(row.sessionId)) {
                                 SessionRowLabel(row: row)

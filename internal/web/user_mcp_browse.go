@@ -175,6 +175,7 @@ func (s *Server) userMCPProjectGet(p userMCPPrincipal, project string) (map[stri
 		"fixing":           cases.Fixing,
 		"shipping":         cases.Shipping,
 		"recent":           recent,
+		"recentShown":      len(recent),
 		"forcePushTargets": s.cfg.ProjectForcePushTargets(project),
 		"defaultMode":      s.cfg.ProjectDefaultMode(project),
 		"githubRepos":      s.userMCPProjectReposJSON(project),
@@ -707,7 +708,28 @@ func (s *Server) userMCPCommitsList(p userMCPPrincipal, args map[string]any) (ma
 	if listErr != nil {
 		out["error"] = listErr.Error()
 	}
+	if job, ok := s.userMCPOpenCherryPickJob(project); ok {
+		out["openCherryPickJob"] = map[string]any{"id": job.ID, "target": job.Target}
+	}
 	return out, nil
+}
+
+// userMCPOpenCherryPickJob is the commits-page conflict flash. Paths stay off
+// the payload; the phone only needs the job id and target to open Resolve.
+func (s *Server) userMCPOpenCherryPickJob(project string) (gitworktree.Job, bool) {
+	if s.cfg == nil {
+		return gitworktree.Job{}, false
+	}
+	list, err := gitworktree.ListJobs(s.cfg.DataDir)
+	if err != nil {
+		return gitworktree.Job{}, false
+	}
+	for _, job := range list {
+		if job.Open() && job.Project == project {
+			return job, true
+		}
+	}
+	return gitworktree.Job{}, false
 }
 
 func (s *Server) userMCPCommitGet(p userMCPPrincipal, args map[string]any) (map[string]any, error) {
@@ -945,6 +967,12 @@ func (s *Server) userMCPCodeList(p userMCPPrincipal, args map[string]any) (map[s
 		if e.Size >= 0 {
 			row["size"] = e.Size
 		}
+		switch e.Kind() {
+		case codetree.KindSubmodule:
+			row["meta"] = "submodule " + shortOID(e.OID)
+		case codetree.KindSymlink:
+			row["meta"] = "symlink"
+		}
 		entries = append(entries, row)
 	}
 	out := map[string]any{
@@ -959,7 +987,36 @@ func (s *Server) userMCPCodeList(p userMCPPrincipal, args map[string]any) (map[s
 		"clipped": clipped,
 	}
 	s.userMCPAttachCodePicker(out, repoPath, ref, treeOID)
+	s.userMCPAttachCodeQuery(out, repoPath, treeOID, argString(args, "q"))
 	return out, nil
+}
+
+// userMCPAttachCodeQuery is the web Open file search. q matches path fragments
+// and returns a capped match list beside the directory listing.
+func (s *Server) userMCPAttachCodeQuery(out map[string]any, repoPath, treeOID, q string) {
+	q = strings.TrimSpace(q)
+	if q == "" {
+		return
+	}
+	out["query"] = q
+	paths, err := codetree.ListPaths(context.Background(), s.codeRun(), repoPath, treeOID)
+	if err != nil {
+		if errors.Is(err, codetree.ErrOutputCapped) {
+			out["queryNote"] = "This tree is too large to search."
+			return
+		}
+		out["queryNote"] = "Could not list this revision."
+		return
+	}
+	shown, total := filterCodePaths(paths, q)
+	matches := make([]map[string]any, 0, len(shown))
+	for _, p := range shown {
+		matches = append(matches, map[string]any{"name": p, "path": p})
+	}
+	out["matches"] = matches
+	out["queryTotal"] = total
+	out["queryShown"] = len(shown)
+	out["queryClipped"] = total > len(shown)
 }
 
 func (s *Server) userMCPAttachCodePicker(out map[string]any, repoPath, ref, treeOID string) {
@@ -1014,6 +1071,13 @@ func (s *Server) userMCPCodeRead(p userMCPPrincipal, args map[string]any) (map[s
 		if errors.Is(readErr, codetree.ErrNotFound) {
 			return nil, errUserMCPNotFound
 		}
+		// git ls-tree -l prints BAD when the blob is not in this clone.
+		if strings.Contains(readErr.Error(), `parsing "BAD"`) {
+			return map[string]any{
+				"project": project, "owner": active.Owner, "repo": active.Repo,
+				"ref": ref, "commit": treeOID, "path": clean, "missingObject": true,
+			}, nil
+		}
 		return nil, readErr
 	}
 	if node.Dir {
@@ -1045,7 +1109,8 @@ func (s *Server) userMCPCodeRead(p userMCPPrincipal, args map[string]any) (map[s
 		return out, nil
 	}
 	if blobErr != nil {
-		return nil, blobErr
+		out["missingObject"] = true
+		return out, nil
 	}
 	if node.Symlink {
 		if !codetree.Binary(body) {
@@ -1325,6 +1390,7 @@ func (s *Server) userMCPShipList(p userMCPPrincipal, project, state string) (map
 			"teamReviewSummary": r.TeamReviewSummary,
 			"caseTitle":         r.CaseTitle,
 			"casePhase":         r.CasePhase,
+			"labelManual":       r.LabelManual,
 		})
 	}
 	return map[string]any{

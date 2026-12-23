@@ -123,10 +123,10 @@ struct DeploysView: View {
                     }
                 }
             }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
             Color.clear
                 .frame(height: TabBarInset.bottom(focused: model.focusedSessionId != nil))
-                .listRowBackground(Color.clear)
-                .listRowSeparator(.hidden)
                 .accessibilityHidden(true)
         }
         .navigationTitle(project.map { "\($0) Deploys" } ?? "Deploys")
@@ -373,7 +373,17 @@ struct ActionsView: View {
                                 HStack {
                                     if let workflow = run.workflowName, !workflow.isEmpty { Text(workflow) }
                                     if let event = run.event, !event.isEmpty { Text(event) }
-                                    if let created = run.createdAt, !created.isEmpty { Text(created) }
+                                }
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                if let created = run.createdAt, !created.isEmpty {
+                                    Text(created)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.8)
+                                }
+                                HStack {
                                     if let sha = run.headSha, !sha.isEmpty {
                                         Text("@ \(String(sha.prefix(7)))").font(.caption.monospaced())
                                     }

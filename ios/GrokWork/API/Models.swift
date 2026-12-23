@@ -83,6 +83,7 @@ struct ProjectOverview: Decodable, Hashable {
     var shipping: Int?
     var runs: [ActiveRun]?
     var recent: [SessionRow]?
+    var recentShown: Int?
     var forcePushTargets: Bool?
     var defaultMode: String?
     var githubRepos: [GitHubRepoRef]?
@@ -211,6 +212,7 @@ enum SessionTitle {
 struct SessionList: Decodable {
     var sessions: [SessionRow]
     var total: Int?
+    var unfilteredTotal: Int?
 }
 
 struct SessionSpend: Decodable, Hashable {
@@ -283,6 +285,11 @@ struct SessionDetail: Decodable, Hashable {
     var lastVerify: LastVerify?
     var completion: SessionCompletion?
     var turnCount: Int?
+    var origin: String?
+    var hasWorktree: Bool?
+    var worktreeCleaned: Bool?
+    var labelManual: Bool?
+    var issues: [BoundIssue]?
 
     /// Files the session GET already lists. Empty means this session has none.
     var isClosedCase: Bool {
@@ -303,6 +310,9 @@ struct SessionDetail: Decodable, Hashable {
             guard let n = turn.n else { continue }
             for file in turn.files ?? [] {
                 out.append(SessionListedFile(file: file, source: .turn(n)))
+            }
+            for file in turn.artifacts ?? [] {
+                out.append(SessionListedFile(file: file, source: .artifact))
             }
         }
         return out
@@ -353,7 +363,21 @@ struct TrackedPR: Decodable, Hashable, Identifiable {
     var owner: String?
     var repo: String?
     var failing: Bool?
+    var isDraft: Bool?
+    var title: String?
     var id: String { "\(owner ?? "")/\(repo ?? "")#\(number ?? 0)" }
+}
+
+struct BoundIssue: Decodable, Hashable, Identifiable {
+    var displayRef: String?
+    var keyword: String?
+    var url: String?
+    var owner: String?
+    var repo: String?
+    var number: Int?
+    var provider: String?
+    var title: String?
+    var id: String { displayRef ?? url ?? "\(owner ?? "")/\(repo ?? "")#\(number ?? 0)" }
 }
 
 struct SessionCompletion: Decodable, Hashable {
@@ -386,6 +410,7 @@ struct Turn: Decodable, Hashable, Identifiable {
     var exitCode: Int?
     var sessionId: String?
     var files: [SessionFile]?
+    var artifacts: [SessionFile]?
     var id: String { n.map(String.init) ?? "\(at ?? "")-\(user ?? "")-\(prompt?.prefix(24) ?? "")" }
 }
 
@@ -875,6 +900,7 @@ struct ShipRow: Decodable, Hashable, Identifiable {
     var teamReviewSummary: String?
     var caseTitle: String?
     var casePhase: String?
+    var labelManual: Bool?
     var id: String { "\(ghOwner ?? "")/\(ghRepo ?? "")#\(number ?? 0)-\(sessionId ?? "")" }
 }
 
@@ -1078,6 +1104,12 @@ struct CommitList: Decodable {
     var ref: String?
     var page: Int?
     var refs: [String]?
+    var openCherryPickJob: CherryPickJobRef?
+}
+
+struct CherryPickJobRef: Decodable, Hashable {
+    var id: String
+    var target: String?
 }
 
 struct CommitRow: Decodable, Hashable, Identifiable {
@@ -1107,6 +1139,18 @@ struct CodeList: Decodable {
     var commits: [CodeCommitChoice]?
     var total: Int?
     var clipped: Bool?
+    var query: String?
+    var matches: [CodeMatch]?
+    var queryShown: Int?
+    var queryTotal: Int?
+    var queryClipped: Bool?
+    var queryNote: String?
+}
+
+struct CodeMatch: Decodable, Hashable, Identifiable {
+    var name: String?
+    var path: String?
+    var id: String { path ?? name ?? UUID().uuidString }
 }
 
 struct CodeTag: Decodable, Hashable, Identifiable {
@@ -1127,6 +1171,7 @@ struct CodeEntry: Decodable, Hashable, Identifiable {
     var path: String?
     var kind: String?
     var size: Int?
+    var meta: String?
     var id: String { path ?? name ?? UUID().uuidString }
 }
 
@@ -1145,6 +1190,7 @@ struct CodeRead: Decodable {
     var submodule: Bool?
     var lfs: Bool?
     var empty: Bool?
+    var missingObject: Bool?
 
     var blobShort: String {
         let oid = blob ?? ""
@@ -2315,13 +2361,15 @@ enum ErrorLocator {
 }
 
 enum CodeQuery {
-    static func build(owner: String, repo: String, ref: String, commit: String, path: String) -> [String: String] {
+    static func build(owner: String, repo: String, ref: String, commit: String, path: String, q: String = "") -> [String: String] {
         var query = RepoQuery.build(owner: owner, repo: repo)
         let trimmedRef = ref.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedCommit = commit.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmedRef.isEmpty { query["ref"] = trimmedRef }
         if !trimmedCommit.isEmpty { query["commit"] = trimmedCommit }
         query["path"] = path
+        let trimmedQ = q.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedQ.isEmpty { query["q"] = trimmedQ }
         return query
     }
 

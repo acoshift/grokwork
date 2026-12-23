@@ -1369,4 +1369,41 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertEqual(code.empty, true)
         XCTAssertEqual(code.linkText, "README")
     }
+
+    func testPhoneFixDeployActorAndFocusedInset() throws {
+        let named = try JSONDecoder().decode(DeployRun.self, from: Data(#"{"id":"d1","actorId":"111","actorName":"Admin"}"#.utf8))
+        XCTAssertEqual(named.displayActor, "Admin")
+        let fallback = try JSONDecoder().decode(DeployRun.self, from: Data(#"{"id":"d2","actorId":"111"}"#.utf8))
+        XCTAssertEqual(fallback.displayActor, "111")
+        XCTAssertEqual(TabBarInset.bottom(focused: true), TabBarInset.listBottom + TabBarInset.focusBanner)
+        XCTAssertGreaterThan(TabBarInset.bottom(focused: true), TabBarInset.listBottom)
+    }
+
+    func testPR11iListGetOpenFieldsDecode() throws {
+        let sessions = try JSONDecoder().decode(SessionList.self, from: Data(#"{"sessions":[{"sessionId":"w_1"}],"total":1,"unfilteredTotal":4}"#.utf8))
+        XCTAssertEqual(sessions.unfilteredTotal, 4)
+        let session = try JSONDecoder().decode(SessionDetail.self, from: Data(#"{"sessionId":"w_1","origin":"web","hasWorktree":false,"worktreeCleaned":true,"labelManual":true,"issues":[{"displayRef":"acme/app#12","keyword":"Fixes"}],"prs":[{"number":4,"state":"MERGED","isDraft":true,"title":"Fix pay"}],"turns":[{"n":1,"artifacts":[{"name":"report.txt","size":5}]}]}"#.utf8))
+        XCTAssertEqual(session.origin, "web")
+        XCTAssertEqual(session.hasWorktree, false)
+        XCTAssertEqual(session.worktreeCleaned, true)
+        XCTAssertEqual(session.labelManual, true)
+        XCTAssertEqual(session.issues?.first?.displayRef, "acme/app#12")
+        XCTAssertEqual(session.prs?.first?.isDraft, true)
+        XCTAssertEqual(session.prs?.first?.title, "Fix pay")
+        XCTAssertEqual(session.turns?.first?.artifacts?.first?.name, "report.txt")
+        let ship = try JSONDecoder().decode(ShipBoard.self, from: Data(#"{"rows":[{"sessionId":"w_1","number":9,"label":"needs_review","labelManual":true}]}"#.utf8))
+        XCTAssertEqual(ship.rows.first?.labelManual, true)
+        let commits = try JSONDecoder().decode(CommitList.self, from: Data(#"{"commits":[],"openCherryPickJob":{"id":"cp_1","target":"staging"}}"#.utf8))
+        XCTAssertEqual(commits.openCherryPickJob?.id, "cp_1")
+        XCTAssertEqual(commits.openCherryPickJob?.target, "staging")
+        let code = try JSONDecoder().decode(CodeList.self, from: Data(#"{"entries":[{"name":"link","path":"link","kind":"symlink","meta":"symlink"}],"query":"READ","matches":[{"name":"README","path":"README"}],"queryShown":1,"queryTotal":1}"#.utf8))
+        XCTAssertEqual(code.entries?.first?.meta, "symlink")
+        XCTAssertEqual(code.matches?.first?.path, "README")
+        XCTAssertEqual(code.queryTotal, 1)
+        let file = try JSONDecoder().decode(CodeRead.self, from: Data(#"{"path":"README","missingObject":true}"#.utf8))
+        XCTAssertEqual(file.missingObject, true)
+        let overview = try JSONDecoder().decode(ProjectOverview.self, from: Data(#"{"project":"proj","recent":[{"sessionId":"w_1"}],"recentShown":1}"#.utf8))
+        XCTAssertEqual(overview.recentShown, 1)
+        XCTAssertEqual(CodeQuery.build(owner: "acme", repo: "app", ref: "", commit: "", path: "", q: "READ")["q"], "READ")
+    }
 }

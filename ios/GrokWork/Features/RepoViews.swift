@@ -18,6 +18,7 @@ struct CommitsView: View {
     @State private var selected: Set<String> = []
     @State private var message: String?
     @State private var cherryJob: String?
+    @State private var openJob: CherryPickJobRef?
     @State private var forcePushTargets: Bool?
 
     var body: some View {
@@ -102,7 +103,13 @@ struct CommitsView: View {
             }
             .padding(.horizontal)
             if let message { Text(message).font(.caption).padding(.horizontal) }
-            if let cherryJob {
+            if let job = openJob {
+                Text("Cherry-pick onto \(job.target ?? "") is waiting on a conflict.")
+                    .font(.caption)
+                    .padding(.horizontal)
+                NavigationLink("Resolve", value: Route.cherryPick(project, job.id))
+                    .padding(.horizontal)
+            } else if let cherryJob {
                 NavigationLink("Resolve cherry-pick conflict", value: Route.cherryPick(project, cherryJob))
                     .padding(.horizontal)
             }
@@ -140,6 +147,7 @@ struct CommitsView: View {
             refs = list.refs ?? refs
             if ref.isEmpty, let shown = list.ref, !shown.isEmpty { ref = shown }
             hasNext = list.hasNext == true
+            openJob = list.openCherryPickJob
             state = .loaded(list)
             await loadForcePushSetting()
         } catch {
@@ -345,6 +353,7 @@ struct CodeView: View {
     @Environment(AppModel.self) private var model
     let project: String
     @State private var path = ""
+    @State private var query = ""
     @State private var owner = ""
     @State private var repo = ""
     @State private var repos: [GitHubRepoRef] = []
@@ -395,11 +404,36 @@ struct CodeView: View {
                 .textInputAutocapitalization(.never)
                 .padding(.horizontal)
                 .onSubmit { Task { await load() } }
+            TextField("Open file", text: $query)
+                .textInputAutocapitalization(.never)
+                .padding(.horizontal)
+                .onSubmit { Task { await load() } }
             if model.gates?.canFetch() == true {
                 Button("Fetch") { Task { await fetch() } }
             }
             LoadBox(state: state, retry: { Task { await load() } }) { list in
                 List {
+                    if let note = list.queryNote, !note.isEmpty {
+                        Text(note).font(.caption).foregroundStyle(.secondary)
+                    } else if let q = list.query, !q.isEmpty {
+                        if list.queryClipped == true {
+                            Text("Showing \(list.queryShown ?? 0) of \(list.queryTotal ?? 0).")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        } else {
+                            Text("\(list.queryTotal ?? list.matches?.count ?? 0) files")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        if (list.matches ?? []).isEmpty {
+                            Text("No files match.").foregroundStyle(.secondary)
+                        }
+                        ForEach(list.matches ?? []) { match in
+                            Button(match.path ?? match.name ?? "") {
+                                Task { await openMatch(match) }
+                            }
+                        }
+                    }
                     if list.clipped == true {
                         Text("Showing \(list.items.count) of \(list.total ?? list.items.count)")
                             .font(.caption)
@@ -416,7 +450,9 @@ struct CodeView: View {
                             HStack {
                                 Text(entry.path ?? entry.name ?? "")
                                 Spacer()
-                                if let size = entry.size, size >= 0 {
+                                if let meta = entry.meta, !meta.isEmpty {
+                                    Text(meta).font(.caption).foregroundStyle(.secondary)
+                                } else if let size = entry.size, size >= 0 {
                                     Text("\(size)").font(.caption).foregroundStyle(.secondary)
                                 }
                             }
@@ -446,6 +482,8 @@ struct CodeView: View {
                         } else if file.symlink == true {
                             Text("Symlink to \((file.linkText?.isEmpty == false) ? (file.linkText ?? "(not text)") : "(not text)")")
                                 .font(.footnote.monospaced())
+                        } else if file.missingObject == true {
+                            Text("Object is not in this clone. Fetch to try again.")
                         } else if file.empty == true {
                             Text("Empty file.").foregroundStyle(.secondary)
                         } else {
@@ -512,7 +550,7 @@ struct CodeView: View {
     }
 
     private func codeQuery(path: String) -> [String: String] {
-        CodeQuery.build(owner: owner, repo: repo, ref: ref, commit: commit, path: path)
+        CodeQuery.build(owner: owner, repo: repo, ref: ref, commit: commit, path: path, q: query)
     }
 
     private func load() async {
@@ -537,6 +575,11 @@ struct CodeView: View {
         }
         rawBlob = nil
         file = try? await model.get(UserAPI.path("projects", project, "code", "file"), query: codeQuery(path: entry.path ?? ""))
+    }
+
+    private func openMatch(_ match: CodeMatch) async {
+        rawBlob = nil
+        file = try? await model.get(UserAPI.path("projects", project, "code", "file"), query: codeQuery(path: match.path ?? match.name ?? ""))
     }
 
     private func loadRaw(_ filePath: String) async {

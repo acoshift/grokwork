@@ -148,7 +148,7 @@ struct SessionsView: View {
                 .onSubmit { Task { await load() } }
             LoadBox(state: state, retry: { Task { await load() } }) { list in
                 List {
-                    if let total = list.total {
+                    if let total = list.unfilteredTotal ?? list.total {
                         Text("\(list.sessions.count) of \(total)")
                             .font(.caption)
                             .foregroundStyle(.secondary)
@@ -281,8 +281,19 @@ struct SessionDetailView: View {
                                     .font(.title3.weight(.semibold))
                                 HStack {
                                     if let label = detail.label { StatusChip(text: label) }
+                                    if detail.labelManual == true {
+                                        Text("manual").font(.caption).foregroundStyle(.secondary)
+                                    } else if detail.label != nil {
+                                        Text("auto").font(.caption).foregroundStyle(.secondary)
+                                    }
                                     if detail.running == true { StatusChip(text: "running") }
                                     if let q = detail.queueLen, q > 0 { StatusChip(text: "queue \(q)") }
+                                }
+                                if let origin = detail.origin, !origin.isEmpty {
+                                    Text("origin \(origin)").font(.caption.monospaced()).foregroundStyle(.secondary)
+                                }
+                                if detail.worktreeCleaned == true {
+                                    Text("worktree cleaned").font(.caption).foregroundStyle(.secondary)
                                 }
                                 if let activity = detail.activity, !activity.isEmpty {
                                     Text(activity).font(.caption).foregroundStyle(.secondary)
@@ -464,18 +475,31 @@ struct SessionDetailView: View {
                             }
                         }
                     }
+                    if let issues = detail.issues, !issues.isEmpty {
+                        Section("Bound issues") {
+                            ForEach(issues) { issue in
+                                Text("\(issue.displayRef ?? issue.title ?? "issue") (\(issue.keyword ?? "Refs"))")
+                            }
+                        }
+                    }
                     if let prs = detail.prs, !prs.isEmpty {
                         Section("Pull requests") {
                             ForEach(prs) { pr in
-                                if let url = pr.url, let parsed = URL(string: url) {
-                                    let link = DeepLink.parse(parsed)
-                                    if case .pr(let o, let r, let n) = link {
-                                        NavigationLink("#\(pr.number ?? n) \(pr.state ?? "")", value: Route.pr(o, r, n))
+                                VStack(alignment: .leading) {
+                                    if let url = pr.url, let parsed = URL(string: url) {
+                                        let link = DeepLink.parse(parsed)
+                                        if case .pr(let o, let r, let n) = link {
+                                            NavigationLink("#\(pr.number ?? n) \(pr.state ?? "")", value: Route.pr(o, r, n))
+                                        } else {
+                                            Text("#\(pr.number ?? 0) \(pr.state ?? "")")
+                                        }
                                     } else {
                                         Text("#\(pr.number ?? 0) \(pr.state ?? "")")
                                     }
-                                } else {
-                                    Text("#\(pr.number ?? 0) \(pr.state ?? "")")
+                                    if pr.isDraft == true { StatusChip(text: "draft") }
+                                    if let title = pr.title, !title.isEmpty {
+                                        Text(title).font(.caption).foregroundStyle(.secondary)
+                                    }
                                 }
                             }
                         }
@@ -702,6 +726,18 @@ struct SessionTranscript: View {
                                 download(UserAPI.path("sessions", sessionId, "turns", String(n), "files", file.name), file.name)
                             }
                             .accessibilityLabel("Download turn file \(file.name)")
+                        } else {
+                            Text(file.summary)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    ForEach(turn.artifacts ?? []) { file in
+                        if let download {
+                            Button(file.summary) {
+                                download(UserAPI.path("sessions", sessionId, "artifacts", file.name), file.name)
+                            }
+                            .accessibilityLabel("Download turn artifact \(file.name)")
                         } else {
                             Text(file.summary)
                                 .font(.caption)

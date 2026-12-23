@@ -297,6 +297,7 @@ func (s *Server) userMCPDeployList(p userMCPPrincipal, args map[string]any) (map
 		if r.Project != project {
 			continue
 		}
+		s.fillDeployActorName(&r)
 		out = append(out, userMCPDeployRunJSON(r))
 		if len(out) >= userMCPDeployListCap {
 			break
@@ -435,10 +436,26 @@ func (s *Server) fillDeployRunDisplay(p userMCPPrincipal, run *deploy.Run) {
 			}
 		}
 	}
-	if strings.TrimSpace(run.ActorName) == "" && strings.TrimSpace(run.ActorID) != "" {
-		if name := s.displayNameFor(run.ActorID); name != "" {
-			run.ActorName = name
-		}
+	s.fillDeployActorName(run)
+}
+
+// fillDeployActorName replaces a missing actor name, or a name that is only
+// the actor id, with the signed-in display name. List rows used to print 111
+// for older runs whose records never stored Admin.
+func (s *Server) fillDeployActorName(run *deploy.Run) {
+	if run == nil {
+		return
+	}
+	id := strings.TrimSpace(run.ActorID)
+	name := strings.TrimSpace(run.ActorName)
+	if id == "" {
+		return
+	}
+	if name != "" && name != id {
+		return
+	}
+	if resolved := s.displayNameFor(id); resolved != "" {
+		run.ActorName = resolved
 	}
 }
 
