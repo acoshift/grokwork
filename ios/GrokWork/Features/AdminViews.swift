@@ -78,7 +78,7 @@ struct ConfigView: View {
     @State private var riskyUseDefault = false
     @State private var resume = false
     @State private var storageBackend = ""
-    @State private var skills: JSONValue?
+    @State private var skills: SkillList?
     @State private var rateModel = ""
     @State private var rateInput = ""
     @State private var rateOutput = ""
@@ -238,8 +238,15 @@ struct ConfigView: View {
                             }
                         }
                         Section("Skills") {
-                            if let skills {
-                                Text(skills.display).font(.footnote.monospaced())
+                            if let rows = skills?.skills, !rows.isEmpty {
+                                ForEach(rows) { skill in
+                                    VStack(alignment: .leading) {
+                                        Text(skill.name)
+                                        Text("\(skill.source ?? "") \(skill.description ?? "")")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
                             } else {
                                 Text("No skills loaded")
                             }
@@ -380,7 +387,7 @@ struct ConfigView: View {
             riskyUseDefault = snap.riskyPathUseDefault ?? false
             state = .loaded(snap)
             tokens = try? await model.get(UserAPI.path("config", "api-tokens"))
-            skills = try? await model.client?.getJSON(UserAPI.path("config", "skills"))
+            skills = try? await model.get(UserAPI.path("config", "skills"))
         } catch {
             state = .failed(error.localizedDescription)
         }

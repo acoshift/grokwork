@@ -201,6 +201,9 @@ func (s *Server) userMCPPRGet(p userMCPPrincipal, args map[string]any) (map[stri
 	}
 	out["sessions"] = sessions
 	out["fixHits"] = fixHits
+	if githubURL, _ := out["url"].(string); githubURL != "" {
+		out["githubUrl"] = githubURL
+	}
 	out["url"] = fmt.Sprintf("/prs/%s/%s/%d", ref.Owner, ref.Repo, ref.Number)
 	return out, nil
 }

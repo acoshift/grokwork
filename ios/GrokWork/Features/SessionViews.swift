@@ -276,6 +276,22 @@ struct SessionDetailView: View {
                                     Text(phases).font(.caption).foregroundStyle(.secondary)
                                 }
                                 if let owner = detail.ownerName { Text("Owner \(owner)").font(.caption) }
+                                if let mode = detail.mode, !mode.isEmpty {
+                                    Text(mode).font(.caption).foregroundStyle(.secondary)
+                                }
+                                if let phase = detail.phase ?? detail.casePhase, !phase.isEmpty {
+                                    StatusChip(text: phase)
+                                }
+                                if let elapsed = detail.elapsed, !elapsed.isEmpty {
+                                    Text(elapsed).font(.caption).foregroundStyle(.secondary)
+                                }
+                                if let started = detail.startedAt, !started.isEmpty {
+                                    Text("Started \(started)").font(.caption).foregroundStyle(.secondary)
+                                }
+                                if let discord = detail.discordUrl, let link = URL(string: discord) {
+                                    Link("Discord", destination: link)
+                                }
+                                NavigationLink("Turn log", value: Route.historyDetail(sessionId))
                                 if let spend = detail.spend, !spend.strip.isEmpty {
                                     Text(spend.strip)
                                         .font(.caption)

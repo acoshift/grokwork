@@ -78,8 +78,23 @@ struct PRDetailView: View {
                     Text("\(pr.state ?? "") · \(pr.headRef ?? "") → \(pr.baseRef ?? "")")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                    HStack {
+                        if pr.isDraft == true { StatusChip(text: "draft") }
+                        if let author = pr.author, !author.isEmpty {
+                            Text(author).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    if let adds = pr.additions, let dels = pr.deletions {
+                        Text("+\(adds) −\(dels) · \(pr.changedFiles ?? 0) files")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    if let github = pr.githubUrl, let link = URL(string: github) {
+                        Link("GitHub", destination: link)
+                    }
                     if let checks = pr.checks { Text("Checks \(checks)").font(.caption) }
                     if let review = pr.reviewDecision { Text("Review \(review)").font(.caption) }
+                    if let mergeable = pr.mergeable, !mergeable.isEmpty { Text("Mergeable \(mergeable)").font(.caption) }
                     if let merge = pr.mergeStateStatus { Text("Merge state \(merge)").font(.caption) }
                     if let body = pr.body {
                         GitHubBodyView(project: pr.project ?? "", text: body)
@@ -106,6 +121,11 @@ struct PRDetailView: View {
                 }
                 if let comments = pr.comments {
                     Section("Comments") {
+                        if let omitted = pr.commentsOmitted, omitted > 0 {
+                            Text("\(omitted) older comments omitted")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
                         ForEach(comments) { c in
                             VStack(alignment: .leading) {
                                 Text(c.author ?? "").font(.caption)
@@ -113,6 +133,10 @@ struct PRDetailView: View {
                             }
                         }
                     }
+                } else if let omitted = pr.commentsOmitted, omitted > 0 {
+                    Text("\(omitted) older comments omitted")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
                 if let sessions = pr.sessions, !sessions.isEmpty {
                     Section("Sessions") {

@@ -542,6 +542,8 @@ struct CaseDetail: Decodable, Hashable {
     var goal: String?
     var related: [RelatedCase]?
     var sla: CaseSLA?
+    var resolutionNote: String?
+    var dossier: CaseDossier?
 
     var isClosed: Bool {
         ClosedCaseGate.isClosed(closed: closed, phase: phase)
@@ -570,6 +572,17 @@ struct CaseSLA: Decodable, Hashable {
     var detail: String?
 }
 
+struct CaseDossier: Decodable, Hashable {
+    var summary: String?
+    var reproSteps: [String]?
+    var environment: String?
+    var evidence: [String]?
+    var hypotheses: [String]?
+    var knownBugHits: [String]?
+    var nextActions: [String]?
+    var updatedAt: String?
+}
+
 struct IssueList: Decodable {
     var issues: [IssueRow]
     var owner: String?
@@ -591,6 +604,7 @@ struct IssueRow: Decodable, Hashable, Identifiable {
     var tasklist: [TasklistItem]?
     var plan: Bool?
     var linkedPRs: [IssueLinkedPR]?
+    var truncated: Bool?
     var id: Int { number }
 }
 
@@ -610,7 +624,15 @@ struct TasklistItem: Decodable, Hashable, Identifiable {
     var checked: Bool?
     var rawLine: String?
     var sessionUrl: String?
+    var threadId: String?
     var id: String { rawLine ?? text ?? "" }
+
+    var sessionId: String? {
+        if let threadId, !threadId.isEmpty { return threadId }
+        guard let sessionUrl, !sessionUrl.isEmpty else { return nil }
+        if case .session(let id) = DeepLink.parse(sessionUrl) { return id }
+        return nil
+    }
 }
 
 struct CommentRow: Decodable, Hashable, Identifiable {
@@ -631,6 +653,7 @@ struct LinearIssue: Decodable, Hashable, Identifiable {
     var state: String?
     var url: String?
     var description: String?
+    var teamKey: String?
     var workState: String?
     var sessions: [BoundSession]?
     var fixHits: [BoundSession]?
@@ -650,10 +673,15 @@ struct ClickUpTask: Decodable, Hashable, Identifiable {
     var status: String?
     var url: String?
     var description: String?
+    var customId: String?
     var workState: String?
     var sessions: [BoundSession]?
     var fixHits: [BoundSession]?
     var displayTitle: String { title ?? name ?? id }
+    var displayId: String {
+        if let customId, !customId.isEmpty { return customId }
+        return id
+    }
 }
 
 struct ErrorList: Decodable {
@@ -739,6 +767,11 @@ struct PRDetail: Decodable, Hashable {
     var checks: String?
     var mergeable: String?
     var mergeStateStatus: String?
+    var githubUrl: String?
+    var additions: Int?
+    var deletions: Int?
+    var changedFiles: Int?
+    var commentsOmitted: Int?
     var comments: [CommentRow]?
     var teamRollup: String?
     var teamReviews: [TeamReview]?
@@ -895,9 +928,12 @@ struct CommitRow: Decodable, Hashable, Identifiable {
     var shortSha: String?
     var subject: String?
     var authorName: String?
+    var authorEmail: String?
     var authorDate: String?
     var body: String?
     var files: [DiffFile]?
+    var totalAdds: Int?
+    var totalDels: Int?
     var id: String { sha }
 }
 
@@ -1089,6 +1125,18 @@ struct DeployRun: Decodable, Hashable, Identifiable {
     var status: String?
     var error: String?
     var currentStep: Int?
+    var service: String?
+    var actorName: String?
+    var actorId: String?
+    var steps: [DeployStep]?
+}
+
+struct DeployStep: Decodable, Hashable, Identifiable {
+    var name: String?
+    var status: String?
+    var error: String?
+    var exitCode: Int?
+    var id: String { "\(name ?? "")|\(status ?? "")|\(exitCode ?? 0)" }
 }
 
 struct DeployLog: Decodable {
@@ -1135,6 +1183,51 @@ struct ActionRun: Decodable, Hashable, Identifiable {
     var status: String?
     var conclusion: String?
     var branch: String?
+    var headSha: String?
+    var event: String?
+    var attempt: Int?
+    var url: String?
+}
+
+struct ActionJob: Decodable, Hashable, Identifiable {
+    var id: Int
+    var name: String?
+    var status: String?
+    var conclusion: String?
+    var url: String?
+}
+
+struct ActionRunDetail: Decodable, Hashable {
+    var id: Int?
+    var title: String?
+    var workflowName: String?
+    var status: String?
+    var conclusion: String?
+    var branch: String?
+    var headSha: String?
+    var event: String?
+    var attempt: Int?
+    var url: String?
+    var jobs: [ActionJob]?
+}
+
+struct AccountPage: Decodable, Hashable {
+    var actorId: String?
+    var displayName: String?
+    var role: String?
+    var githubLogin: String?
+    var aliases: [String]?
+}
+
+struct SkillList: Decodable {
+    var skills: [SkillRow]?
+}
+
+struct SkillRow: Decodable, Hashable, Identifiable {
+    var name: String
+    var source: String?
+    var description: String?
+    var id: String { "\(name)|\(source ?? "")" }
 }
 
 struct FileList: Decodable {
@@ -1879,6 +1972,25 @@ enum ClosedCaseGate {
 
     static func showDecisionAnswer(canAnswer: Bool, closed: Bool) -> Bool {
         canAnswer && !closed
+    }
+}
+
+enum DeployRunGate {
+    static func terminal(_ status: String?) -> Bool {
+        switch (status ?? "").lowercased() {
+        case "succeeded", "failed", "cancelled", "interrupted", "blocked":
+            return true
+        default:
+            return false
+        }
+    }
+
+    static func showCancel(canDeploy: Bool, status: String?) -> Bool {
+        canDeploy && !terminal(status)
+    }
+
+    static func showRedeploy(canDeploy: Bool, status: String?) -> Bool {
+        canDeploy && terminal(status)
     }
 }
 

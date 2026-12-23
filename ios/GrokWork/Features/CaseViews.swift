@@ -135,8 +135,37 @@ struct CaseDetailView: View {
                 Section {
                     Text(detail.customerTitle ?? detail.goal ?? detail.caseKey ?? detail.sessionId)
                     if let phase = detail.phase { StatusChip(text: phase) }
+                    if let severity = detail.severity, !severity.isEmpty {
+                        Text(severity).font(.caption).foregroundStyle(.secondary)
+                    }
+                    if let ref = detail.customerRef, !ref.isEmpty {
+                        Text("ref \(ref)").font(.caption.monospaced())
+                    }
+                    if let reporter = detail.reporterName, !reporter.isEmpty {
+                        Text("reporter \(reporter)").font(.caption)
+                    }
+                    if let engineer = detail.engineerName, !engineer.isEmpty {
+                        Text("engineer \(engineer)").font(.caption)
+                    }
                     if let sla = detail.sla?.badge { Text(sla).font(.caption) }
+                    if let slaDetail = detail.sla?.detail, !slaDetail.isEmpty {
+                        Text(slaDetail).font(.caption).foregroundStyle(.secondary)
+                    }
                     if let update = detail.customerUpdate { Text(update) }
+                    if let resolution = detail.resolution, !resolution.isEmpty {
+                        Text("resolution \(resolution)").font(.caption)
+                    }
+                    if let note = detail.resolutionNote, !note.isEmpty {
+                        Text(note)
+                    }
+                    if let dossier = detail.dossier {
+                        if let summary = dossier.summary, !summary.isEmpty {
+                            Text(summary)
+                        }
+                        if let next = dossier.nextActions, !next.isEmpty {
+                            Text(next.joined(separator: "; ")).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
                 }
                 if let project = detail.project {
                     Section("Actions") {

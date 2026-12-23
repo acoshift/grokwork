@@ -266,11 +266,24 @@ func (s *Server) userMCPCaseJSON(threadID string, ent sessionstore.Entry) map[st
 	out["customerRef"] = ent.CustomerRef
 	out["customerUpdate"] = ent.CustomerUpdate
 	out["resolution"] = ent.Resolution
+	out["resolutionNote"] = ent.ResolutionNote
 	out["reporterId"] = ent.ReporterID
 	out["reporterName"] = ent.ReporterName
 	out["engineerId"] = ent.EngineerID
 	out["engineerName"] = ent.EngineerName
 	out["closed"] = ent.IsCaseClosed()
+	if ent.Dossier != nil {
+		out["dossier"] = map[string]any{
+			"summary":      ent.Dossier.Summary,
+			"reproSteps":   ent.Dossier.ReproSteps,
+			"environment":  ent.Dossier.Environment,
+			"evidence":     ent.Dossier.Evidence,
+			"hypotheses":   ent.Dossier.Hypotheses,
+			"knownBugHits": ent.Dossier.KnownBugHits,
+			"nextActions":  ent.Dossier.NextActions,
+			"updatedAt":    ent.Dossier.UpdatedAt,
+		}
+	}
 	if s.bot != nil {
 		sla := s.bot.CaseSLAFor(ent)
 		out["sla"] = map[string]any{
@@ -656,6 +669,7 @@ func userMCPIssueJSON(iss ghpr.IssueInfo, detail bool) map[string]any {
 	}
 	if detail {
 		out["body"] = iss.Body
+		out["truncated"] = iss.Truncated
 		comments := make([]map[string]any, 0, len(iss.Comments))
 		for _, c := range iss.Comments {
 			comments = append(comments, map[string]any{
@@ -708,7 +722,7 @@ func (s *Server) userMCPIssueGet(p userMCPPrincipal, args map[string]any) (map[s
 	tasklist := make([]map[string]any, 0, len(items))
 	for _, it := range items {
 		tasklist = append(tasklist, map[string]any{
-			"text": it.Text, "checked": it.Checked, "rawLine": it.RawLine, "sessionUrl": it.SessionURL,
+			"text": it.Text, "checked": it.Checked, "rawLine": it.RawLine, "sessionUrl": it.SessionURL, "threadId": it.ThreadID,
 		})
 	}
 	out["tasklist"] = tasklist

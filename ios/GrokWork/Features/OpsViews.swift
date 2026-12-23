@@ -207,12 +207,32 @@ struct DeployDetailView: View {
         List {
             if let run {
                 Text(run.subject ?? run.id).font(.title3)
-                Text("\(run.env ?? "") · \(run.status ?? "")")
+                Text("\(run.service ?? "") → \(run.env ?? "") · \(run.status ?? "")")
+                if let ref = run.ref, !ref.isEmpty {
+                    Text("ref \(ref)").font(.caption.monospaced())
+                }
+                if let actor = run.actorName ?? run.actorId, !actor.isEmpty {
+                    Text("by \(actor)").font(.caption)
+                }
                 Text(run.sha ?? "").font(.caption.monospaced())
-                if model.gates?.canDeploy() == true {
+                if let steps = run.steps, !steps.isEmpty {
+                    Section("Steps") {
+                        ForEach(steps) { step in
+                            VStack(alignment: .leading) {
+                                Text("\(step.name ?? "") · \(step.status ?? "")")
+                                if let err = step.error, !err.isEmpty {
+                                    Text(err).font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                    }
+                }
+                if DeployRunGate.showCancel(canDeploy: model.gates?.canDeploy() == true, status: run.status) {
                     ConfirmButton(title: "Cancel deploy", message: "Cancel this deploy run?") {
                         Task { await cancel() }
                     }
+                }
+                if DeployRunGate.showRedeploy(canDeploy: model.gates?.canDeploy() == true, status: run.status) {
                     ConfirmButton(title: "Redeploy", message: "Redeploy this run's pinned SHA?", role: nil) {
                         Task { await redeploy() }
                     }
@@ -450,36 +470,53 @@ struct ActionRunView: View {
     let runId: Int
     let owner: String
     let repo: String
-    @State private var state: LoadState<JSONValue> = .idle
+    @State private var state: LoadState<ActionRunDetail> = .idle
     @State private var selectedJob: Int?
     @State private var jobLog: String?
     @State private var jobClipped = false
     @State private var jobError: String?
 
     var body: some View {
-        LoadBox(state: state, retry: { Task { await load() } }) { value in
+        LoadBox(state: state, retry: { Task { await load() } }) { run in
             List {
                 Section {
-                    Text(value["title"]?.string ?? value["workflowName"]?.string ?? "Run \(runId)")
+                    Text(run.title ?? run.workflowName ?? "Run \(runId)")
                         .font(.title3)
-                    Text("\(value["status"]?.string ?? "") \(value["conclusion"]?.string ?? "")")
+                    Text("\(run.status ?? "") \(run.conclusion ?? "")")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                    if let workflow = run.workflowName, !workflow.isEmpty {
+                        Text(workflow).font(.caption.monospaced())
+                    }
+                    if let branch = run.branch, !branch.isEmpty {
+                        Text(branch).font(.caption.monospaced())
+                    }
+                    if let sha = run.headSha, !sha.isEmpty {
+                        Text(sha).font(.caption.monospaced())
+                    }
+                    if let event = run.event, !event.isEmpty {
+                        Text(event).font(.caption)
+                    }
+                    if let attempt = run.attempt {
+                        Text("attempt \(attempt)").font(.caption)
+                    }
+                    if let url = run.url, let link = URL(string: url) {
+                        Link("GitHub", destination: link)
+                    }
                 }
                 Section("Jobs") {
-                    ForEach(Array((value["jobs"]?.array ?? []).enumerated()), id: \.offset) { _, job in
-                        let jobId = job["id"]?.int ?? 0
+                    ForEach(run.jobs ?? []) { job in
                         Button {
-                            Task { await loadJob(jobId) }
+                            Task { await loadJob(job.id) }
                         } label: {
                             VStack(alignment: .leading) {
-                                Text(job["name"]?.string ?? "Job \(jobId)")
-                                Text("\(job["status"]?.string ?? "") \(job["conclusion"]?.string ?? "")")
+                                Text(job.name ?? "Job \(job.id)")
+                                Text("\(job.status ?? "") \(job.conclusion ?? "")")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
                         }
-                        .disabled(jobId <= 0)
+                        .disabled(job.id <= 0)
                     }
                 }
                 if let selectedJob {
@@ -508,8 +545,7 @@ struct ActionRunView: View {
     private func load() async {
         state = .loading
         do {
-            guard let client = model.client else { throw APIClientError.signedOut }
-            state = .loaded(try await client.getJSON(UserAPI.path("projects", project, "actions", "runs", String(runId)), query: RepoQuery.build(owner: owner, repo: repo)))
+            state = .loaded(try await model.get(UserAPI.path("projects", project, "actions", "runs", String(runId)), query: RepoQuery.build(owner: owner, repo: repo)))
         } catch {
             state = .failed(error.localizedDescription)
         }

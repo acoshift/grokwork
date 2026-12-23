@@ -185,6 +185,9 @@ struct IssueDetailView: View {
                     if let url = issue.url, let link = URL(string: url) {
                         Link("GitHub", destination: link)
                     }
+                    if issue.truncated == true {
+                        Text("body truncated").font(.caption).foregroundStyle(.secondary)
+                    }
                     GitHubBodyView(project: project, text: issue.body ?? "")
                 }
                 if let linked = issue.linkedPRs, !linked.isEmpty {
@@ -226,10 +229,15 @@ struct IssueDetailView: View {
                 if let items = issue.tasklist, !items.isEmpty {
                     Section("Tasklist") {
                         ForEach(items) { row in
-                            Button {
-                                item = row.rawLine ?? row.text ?? ""
-                            } label: {
-                                Text("\(row.checked == true ? "☑" : "☐") \(row.text ?? row.rawLine ?? "")")
+                            VStack(alignment: .leading) {
+                                Button {
+                                    item = row.rawLine ?? row.text ?? ""
+                                } label: {
+                                    Text("\(row.checked == true ? "☑" : "☐") \(row.text ?? row.rawLine ?? "")")
+                                }
+                                if let sessionId = row.sessionId {
+                                    NavigationLink("Session", value: Route.session(sessionId))
+                                }
                             }
                         }
                     }
@@ -376,7 +384,16 @@ struct LinearDetailView: View {
         LoadBox(state: state, retry: { Task { await load() } }) { issue in
             List {
                 Text(issue.title ?? identifier).font(.title3)
-                if WorkState.isFixing(issue.workState) { StatusChip(text: "FIXING") }
+                HStack {
+                    if WorkState.isFixing(issue.workState) {
+                        StatusChip(text: "FIXING")
+                    } else if let state = issue.state, !state.isEmpty {
+                        StatusChip(text: state)
+                    }
+                    if let team = issue.teamKey, !team.isEmpty {
+                        Text("team \(team)").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
                 if let url = issue.url, let link = URL(string: url) {
                     Link("Linear", destination: link)
                 }
@@ -431,7 +448,14 @@ struct ClickUpView: View {
                 NavigationLink(value: Route.clickupTask(project, task.id)) {
                     VStack(alignment: .leading) {
                         Text(task.displayTitle)
-                        if WorkState.isFixing(task.workState) { StatusChip(text: "FIXING") }
+                        HStack {
+                            Text(task.displayId).font(.caption.monospaced()).foregroundStyle(.secondary)
+                            if WorkState.isFixing(task.workState) {
+                                StatusChip(text: "FIXING")
+                            } else if let status = task.status, !status.isEmpty {
+                                Text(status).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
                     }
                 }
             }
@@ -465,6 +489,10 @@ struct ClickUpDetailView: View {
         LoadBox(state: state, retry: { Task { await load() } }) { task in
             List {
                 Text(task.displayTitle).font(.title3)
+                Text(task.displayId).font(.caption.monospaced())
+                if task.displayId != task.id {
+                    Text(task.id).font(.caption.monospaced()).foregroundStyle(.secondary)
+                }
                 Text(task.status ?? "")
                 if WorkState.isFixing(task.workState) { StatusChip(text: "FIXING") }
                 if let url = task.url, let link = URL(string: url) {
@@ -627,7 +655,11 @@ struct ErrorDetailView: View {
                     Text(culprit).font(.caption.monospaced())
                 }
                 if let loc = error.location, !loc.isEmpty {
-                    Text(loc).font(.caption).foregroundStyle(.secondary)
+                    Text(error.resource?.isEmpty == false ? "\(loc) / \(error.resource ?? "")" : loc)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else if let resource = error.resource, !resource.isEmpty {
+                    Text(resource).font(.caption).foregroundStyle(.secondary)
                 }
                 if let url = error.url, let link = URL(string: url) {
                     Link("Console", destination: link)

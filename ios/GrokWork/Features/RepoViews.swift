@@ -54,6 +54,9 @@ struct CommitsView: View {
                             VStack(alignment: .leading) {
                                 Text(commit.subject ?? commit.sha)
                                 Text(commit.shortSha ?? commit.sha).font(.caption.monospaced()).foregroundStyle(.secondary)
+                                Text("\(commit.authorName ?? "") \(commit.authorDate ?? "")")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
                             }
                         }
                     }
@@ -212,6 +215,17 @@ struct CommitDetailView: View {
         LoadBox(state: state, retry: { Task { await load() } }) { commit in
             List {
                 Text(commit.subject ?? sha).font(.title3)
+                Text(commit.sha).font(.caption.monospaced())
+                Text("\(commit.authorName ?? "") \(commit.authorEmail ?? "")")
+                    .font(.caption)
+                if let date = commit.authorDate, !date.isEmpty {
+                    Text(date).font(.caption).foregroundStyle(.secondary)
+                }
+                if let adds = commit.totalAdds, let dels = commit.totalDels {
+                    Text("+\(adds) −\(dels) · \(commit.files?.count ?? 0) files")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
                 Text(commit.body ?? "")
                 NavigationLink("Diff", value: Route.commitDiff(project, sha, owner, repo))
                 DiffReviewView(kind: .commit(project, sha, owner, repo))

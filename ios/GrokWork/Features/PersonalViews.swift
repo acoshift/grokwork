@@ -239,7 +239,7 @@ struct ReviewsView: View {
 
 struct AccountView: View {
     @Environment(AppModel.self) private var model
-    @State private var account: JSONValue?
+    @State private var account: AccountPage?
 
     var body: some View {
         List {
@@ -248,8 +248,15 @@ struct AccountView: View {
                 LabeledContent("Actor", value: who.actorId)
                 LabeledContent("Role", value: who.role)
             }
-            if let login = account?["githubLogin"]?.string {
+            if let login = account?.githubLogin, !login.isEmpty {
                 LabeledContent("GitHub", value: login)
+            }
+            if let aliases = account?.aliases, !aliases.isEmpty {
+                Section("Linked logins") {
+                    ForEach(aliases, id: \.self) { alias in
+                        Text(alias)
+                    }
+                }
             }
             Text("Link or unlink logins, and mint login tokens, on the web Account page. This phone can sign out and drop the Keychain token.")
                 .font(.footnote)
@@ -262,7 +269,7 @@ struct AccountView: View {
         .navigationTitle("Account")
         .task {
             guard let client = model.client else { return }
-            account = try? await client.getJSON(UserAPI.path("account"))
+            account = try? await client.get(UserAPI.path("account"))
         }
     }
 }
