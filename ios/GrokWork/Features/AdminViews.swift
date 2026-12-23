@@ -398,17 +398,19 @@ struct ConfigView: View {
     }
 
     private func saveAgent() async {
-        var body: [String: Any] = [
-            "agent": agent,
-            "model": modelName,
-            "summarizeModel": summarizeModel,
-            "reviewModel": reviewModel,
-            "askModel": askModel,
-        ]
-        ConfigFieldSave.put(&body, key: "grokBin", value: grokBin, loaded: grokBinLoaded)
-        ConfigFieldSave.put(&body, key: "claudeBin", value: claudeBin, loaded: claudeBinLoaded)
-        if claudeEnvLoaded { body["claudeIncludeAnthropicEnv"] = claudeIncludeAnthropicEnv }
-        _ = try? await model.post(UserAPI.path("config", "agent"), body: body) as OKResponse
+        _ = try? await model.post(UserAPI.path("config", "agent"), body: ConfigFieldSave.agent(
+            agent: agent,
+            model: modelName,
+            summarizeModel: summarizeModel,
+            reviewModel: reviewModel,
+            askModel: askModel,
+            grokBin: grokBin,
+            grokBinLoaded: grokBinLoaded,
+            claudeBin: claudeBin,
+            claudeBinLoaded: claudeBinLoaded,
+            claudeIncludeAnthropicEnv: claudeIncludeAnthropicEnv,
+            claudeEnvLoaded: claudeEnvLoaded
+        )) as OKResponse
         await load()
     }
 
@@ -488,15 +490,14 @@ struct ConfigView: View {
     }
 
     private func saveGlobalStorage() async {
-        var body: [String: Any] = [
-            "backend": storageBackend,
-            "gcsBucket": storageBucket,
-            "prefix": storagePrefix,
-            "driveFolderId": storageFolder,
-        ]
-        ConfigFieldSave.put(&body, key: "credentialsFile", value: storageCredentials, loaded: storageCredentialsLoaded)
-        await postHost("storage", body)
-        storageCredentials = ""
+        await postHost("storage", ConfigFieldSave.storage(
+            backend: storageBackend,
+            bucket: storageBucket,
+            prefix: storagePrefix,
+            folderId: storageFolder,
+            credentialsFile: storageCredentials,
+            credentialsLoaded: storageCredentialsLoaded
+        ))
     }
 
     private func postHost(_ action: String, _ body: [String: Any]) async {
@@ -552,7 +553,10 @@ struct ConfigProjectView: View {
     @State private var deployAllowedRefs = ""
     @State private var deployStepTimeout = ""
     @State private var actionsBranches = ""
+    @State private var actionsBranchesLoaded: [String] = []
+    @State private var actionsRuleRows: [JSONValue] = []
     @State private var deployVarSecret = true
+    @State private var deployVarSecretLoaded = false
     @State private var disabled = false
     @State private var direct = false
     @State private var safeTeam = false
@@ -828,15 +832,14 @@ struct ConfigProjectView: View {
                             SecureField("GCP credentials file", text: $gcpCredentials)
                             Button("Save GCP errors") {
                                 Task {
-                                    var body: [String: Any] = [
-                                        "enabled": gcpEnabled,
-                                        "projectId": gcpProject,
-                                        "projectNumber": gcpProjectNumber,
-                                        "service": gcpService,
-                                    ]
-                                    ConfigFieldSave.put(&body, key: "credentialsFile", value: gcpCredentials, loaded: gcpCredentialsLoaded)
-                                    await post("project-errors-gcp", body)
-                                    gcpCredentials = ""
+                                    await post("project-errors-gcp", ConfigFieldSave.gcp(
+                                        enabled: gcpEnabled,
+                                        projectId: gcpProject,
+                                        projectNumber: gcpProjectNumber,
+                                        service: gcpService,
+                                        credentialsFile: gcpCredentials,
+                                        credentialsLoaded: gcpCredentialsLoaded
+                                    ))
                                 }
                             }
                             Toggle("Sentry", isOn: $sentryEnabled)
@@ -892,26 +895,72 @@ struct ConfigProjectView: View {
                             Button("Save project storage") { Task { await saveProjectStorage() } }
                         }
                         Section("Deploy policy and Actions") {
+                            ForEach(Array(deployEnvRows.enumerated()), id: \.offset) { _, row in
+                                Button {
+                                    fillDeployEnv(row)
+                                } label: {
+                                    Text("\(row["name"]?.string ?? "") · timeout \(row["stepTimeoutMaxMs"]?.string ?? "—")")
+                                        .font(.caption)
+                                }
+                                .accessibilityLabel("Load deploy environment \(row["name"]?.string ?? "")")
+                            }
                             TextField("Environment", text: $deployEnv)
+                                .onChange(of: deployEnv) { _, _ in
+                                    if let row = ConfigFieldSave.deployEnvRow(deployEnvRows, env: deployEnv) {
+                                        fillDeployEnv(row)
+                                    }
+                                    fillDeployVarSecret()
+                                }
                             TextField("Require capability", text: $deployRequireCapability)
                             TextField("Allowed refs", text: $deployAllowedRefs)
                             TextField("Step timeout max ms", text: $deployStepTimeout)
                             Button("Save environment") { Task { await saveDeployEnv() } }
                             Button("Remove environment") { Task { await post("project-deploy-env-remove", ["env": deployEnv]) } }
+                            if let keys = ConfigFieldSave.deployEnvRow(deployEnvRows, env: deployEnv)?["keys"]?.array, !keys.isEmpty {
+                                ForEach(Array(keys.enumerated()), id: \.offset) { _, key in
+                                    Button {
+                                        deployVarKey = key["key"]?.string ?? ""
+                                        fillDeployVarSecret()
+                                    } label: {
+                                        Text("\(key["key"]?.string ?? "") · \(key["secret"]?.bool == true ? "redacted" : "plain")")
+                                            .font(.caption)
+                                    }
+                                    .accessibilityLabel("Load deploy variable \(key["key"]?.string ?? "")")
+                                }
+                            }
                             TextField("Var key", text: $deployVarKey)
+                                .onChange(of: deployVarKey) { _, _ in fillDeployVarSecret() }
                             SecureField("Var value", text: $deployVarValue)
                             Toggle("Redact var", isOn: $deployVarSecret)
-                            Button("Save var") { Task { await post("project-deploy-var", ["env": deployEnv, "key": deployVarKey, "value": deployVarValue, "secret": deployVarSecret]) } }
+                            Button("Save var") {
+                                Task {
+                                    await post("project-deploy-var", ConfigFieldSave.deployVar(
+                                        env: deployEnv, key: deployVarKey, value: deployVarValue, secret: deployVarSecret
+                                    ))
+                                }
+                            }
                             Button("Remove var") { Task { await post("project-deploy-var-remove", ["env": deployEnv, "key": deployVarKey]) } }
+                            ForEach(Array(actionsRuleRows.enumerated()), id: \.offset) { _, rule in
+                                Button {
+                                    fillActionsRule(rule)
+                                } label: {
+                                    Text("\(rule["workflow"]?.string ?? "") · \(ConfigFieldSave.branchText(rule))")
+                                        .font(.caption)
+                                }
+                                .accessibilityLabel("Load Actions rule \(rule["workflow"]?.string ?? "")")
+                            }
                             TextField("Actions repo", text: $actionsRepo)
                             TextField("Actions workflow", text: $actionsWorkflow)
+                                .onChange(of: actionsWorkflow) { _, _ in fillActionsRuleIfMatched() }
                             TextField("Actions branches", text: $actionsBranches)
                             Button("Save Actions rule") {
                                 Task {
-                                    var body: [String: Any] = ["repo": actionsRepo, "workflow": actionsWorkflow]
-                                    let branches = actionsBranches.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-                                    if !branches.isEmpty { body["branches"] = branches }
-                                    await post("project-actions-rule", body)
+                                    await post("project-actions-rule", ConfigFieldSave.actionsRule(
+                                        repo: actionsRepo,
+                                        workflow: actionsWorkflow,
+                                        branchesText: actionsBranches,
+                                        loadedBranches: actionsBranchesLoaded
+                                    ))
                                 }
                             }
                             Button("Remove Actions rule") { Task { await post("project-actions-rule-remove", ["repo": actionsRepo, "workflow": actionsWorkflow]) } }
@@ -955,21 +1004,33 @@ struct ConfigProjectView: View {
                 projectStorageBucket = item["storageBucket"]?.string ?? ""
                 projectStoragePrefix = item["storagePrefix"]?.string ?? ""
                 projectStorageFolder = item["storageDriveFolderId"]?.string ?? ""
-                if let creds = item["storageCredentialsFile"] ?? item["credentialsFile"] {
+                if let creds = ConfigFieldSave.credentialPath(item, keys: ["storageCredentialsFile", "credentialsFile"]) {
                     projectStorageCredentialsLoaded = true
-                    projectStorageCredentials = creds.string ?? ""
+                    projectStorageCredentials = creds
                 } else {
                     projectStorageCredentialsLoaded = false
                     projectStorageCredentials = ""
                 }
-                if let creds = item["gcpCredentialsFile"] {
+                if let creds = ConfigFieldSave.credentialPath(item, keys: ["gcpCredentialsFile"]) {
                     gcpCredentialsLoaded = true
-                    gcpCredentials = creds.string ?? ""
+                    gcpCredentials = creds
                 } else {
                     gcpCredentialsLoaded = false
                     gcpCredentials = ""
                 }
                 deployEnvRows = item["deployEnvs"]?.array ?? []
+                if deployEnv.isEmpty, let first = deployEnvRows.first {
+                    fillDeployEnv(first)
+                } else if let row = ConfigFieldSave.deployEnvRow(deployEnvRows, env: deployEnv) {
+                    fillDeployEnv(row)
+                }
+                fillDeployVarSecret()
+                actionsRuleRows = ConfigFieldSave.actionsRules(from: item)
+                if actionsWorkflow.isEmpty, let first = actionsRuleRows.first {
+                    fillActionsRule(first)
+                } else {
+                    fillActionsRuleIfMatched()
+                }
                 linearEnabled = item["linearEnabled"]?.bool ?? false
                 linearTeam = item["linearTeamKey"]?.string ?? ""
                 clickUpEnabled = item["clickUpEnabled"]?.bool ?? false
@@ -1049,30 +1110,69 @@ struct ConfigProjectView: View {
     }
 
     private func saveProjectStorage() async {
-        var body: [String: Any] = [
-            "backend": storageBackend,
-            "gcsBucket": projectStorageBucket,
-            "prefix": projectStoragePrefix,
-            "driveFolderId": projectStorageFolder,
-        ]
-        ConfigFieldSave.put(&body, key: "credentialsFile", value: projectStorageCredentials, loaded: projectStorageCredentialsLoaded)
-        await post("project-storage", body)
-        projectStorageCredentials = ""
+        await post("project-storage", ConfigFieldSave.storage(
+            backend: storageBackend,
+            bucket: projectStorageBucket,
+            prefix: projectStoragePrefix,
+            folderId: projectStorageFolder,
+            credentialsFile: projectStorageCredentials,
+            credentialsLoaded: projectStorageCredentialsLoaded
+        ))
     }
 
     private func saveDeployEnv() async {
-        if let row = deployEnvRows.first(where: { ($0["name"]?.string ?? "") == deployEnv }) {
+        let row = ConfigFieldSave.deployEnvRow(deployEnvRows, env: deployEnv)
+        if let row {
             if deployRequireCapability.isEmpty { deployRequireCapability = row["requireCapability"]?.string ?? "" }
             if deployAllowedRefs.isEmpty { deployAllowedRefs = row["allowedRefs"]?.string ?? "" }
-            if deployStepTimeout.isEmpty, let n = row["stepTimeoutMaxMs"]?.int { deployStepTimeout = String(n) }
         }
         let refs = deployAllowedRefs.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-        await post("project-deploy-env", [
-            "env": deployEnv,
-            "requireCapability": deployRequireCapability,
-            "allowedRefs": refs,
-            "stepTimeoutMaxMs": Int(deployStepTimeout) ?? 0,
-        ])
+        await post("project-deploy-env", ConfigFieldSave.deployEnv(
+            env: deployEnv,
+            requireCapability: deployRequireCapability,
+            allowedRefs: refs,
+            stepTimeout: deployStepTimeout,
+            loadedTimeoutMs: row?["stepTimeoutMaxMs"]?.int
+        ))
+    }
+
+    private func fillDeployEnv(_ row: JSONValue) {
+        deployEnv = row["name"]?.string ?? deployEnv
+        deployRequireCapability = row["requireCapability"]?.string ?? ""
+        deployAllowedRefs = row["allowedRefs"]?.string ?? ""
+        if let n = row["stepTimeoutMaxMs"]?.int {
+            deployStepTimeout = String(n)
+        } else {
+            deployStepTimeout = ""
+        }
+        fillDeployVarSecret()
+    }
+
+    private func fillDeployVarSecret() {
+        if let secret = ConfigFieldSave.deployVarSecret(rows: deployEnvRows, env: deployEnv, key: deployVarKey) {
+            deployVarSecret = secret
+            deployVarSecretLoaded = true
+        } else {
+            deployVarSecret = true
+            deployVarSecretLoaded = false
+        }
+    }
+
+    private func fillActionsRule(_ rule: JSONValue) {
+        actionsRepo = rule["repo"]?.string ?? ""
+        actionsWorkflow = rule["workflow"]?.string ?? ""
+        actionsBranches = ConfigFieldSave.branchText(rule)
+        actionsBranchesLoaded = ConfigFieldSave.branches(from: actionsBranches)
+    }
+
+    private func fillActionsRuleIfMatched() {
+        let workflow = actionsWorkflow.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !workflow.isEmpty else { return }
+        if let rule = actionsRuleRows.first(where: {
+            ($0["workflow"]?.string ?? "") == workflow && (($0["repo"]?.string ?? "").isEmpty || ($0["repo"]?.string ?? "") == actionsRepo)
+        }) {
+            fillActionsRule(rule)
+        }
     }
 
     private func saveVerify() async {

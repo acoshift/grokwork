@@ -800,6 +800,20 @@ struct ConfigStorage: Decodable {
     var prefix: String?
     var folderId: String?
     var credentialsFile: String?
+
+    enum CodingKeys: String, CodingKey {
+        case backend, bucket, prefix, folderId, credentialsFile, storageCredentialsFile
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        backend = try c.decodeIfPresent(String.self, forKey: .backend)
+        bucket = try c.decodeIfPresent(String.self, forKey: .bucket)
+        prefix = try c.decodeIfPresent(String.self, forKey: .prefix)
+        folderId = try c.decodeIfPresent(String.self, forKey: .folderId)
+        credentialsFile = try c.decodeIfPresent(String.self, forKey: .credentialsFile)
+            ?? c.decodeIfPresent(String.self, forKey: .storageCredentialsFile)
+    }
 }
 
 struct APITokenList: Decodable {
@@ -860,6 +874,149 @@ enum ConfigFieldSave {
             body["notifyOnDoneLongMs"] = Int(typed) ?? 0
         }
         return body
+    }
+
+    static func agent(
+        agent: String,
+        model: String,
+        summarizeModel: String,
+        reviewModel: String,
+        askModel: String,
+        grokBin: String,
+        grokBinLoaded: Bool,
+        claudeBin: String,
+        claudeBinLoaded: Bool,
+        claudeIncludeAnthropicEnv: Bool,
+        claudeEnvLoaded: Bool
+    ) -> [String: Any] {
+        var body: [String: Any] = [
+            "agent": agent,
+            "model": model,
+            "summarizeModel": summarizeModel,
+            "reviewModel": reviewModel,
+            "askModel": askModel,
+        ]
+        put(&body, key: "grokBin", value: grokBin, loaded: grokBinLoaded)
+        put(&body, key: "claudeBin", value: claudeBin, loaded: claudeBinLoaded)
+        if claudeEnvLoaded {
+            body["claudeIncludeAnthropicEnv"] = claudeIncludeAnthropicEnv
+        }
+        return body
+    }
+
+    static func storage(
+        backend: String,
+        bucket: String,
+        prefix: String,
+        folderId: String,
+        credentialsFile: String,
+        credentialsLoaded: Bool
+    ) -> [String: Any] {
+        var body: [String: Any] = [
+            "backend": backend,
+            "gcsBucket": bucket,
+            "prefix": prefix,
+            "driveFolderId": folderId,
+        ]
+        put(&body, key: "credentialsFile", value: credentialsFile, loaded: credentialsLoaded)
+        return body
+    }
+
+    static func gcp(
+        enabled: Bool,
+        projectId: String,
+        projectNumber: String,
+        service: String,
+        credentialsFile: String,
+        credentialsLoaded: Bool
+    ) -> [String: Any] {
+        var body: [String: Any] = [
+            "enabled": enabled,
+            "projectId": projectId,
+            "projectNumber": projectNumber,
+            "service": service,
+        ]
+        put(&body, key: "credentialsFile", value: credentialsFile, loaded: credentialsLoaded)
+        return body
+    }
+
+    /// Post the typed ceiling, or the loaded row's `stepTimeoutMaxMs` when the field is blank.
+    /// A blank field must not post `0`, because that clears a stored ceiling.
+    static func deployEnv(
+        env: String,
+        requireCapability: String,
+        allowedRefs: [String],
+        stepTimeout: String,
+        loadedTimeoutMs: Int?
+    ) -> [String: Any] {
+        var body: [String: Any] = [
+            "env": env,
+            "requireCapability": requireCapability,
+            "allowedRefs": allowedRefs,
+        ]
+        let typed = stepTimeout.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let n = Int(typed), !typed.isEmpty {
+            body["stepTimeoutMaxMs"] = n
+        } else if let loadedTimeoutMs {
+            body["stepTimeoutMaxMs"] = loadedTimeoutMs
+        }
+        return body
+    }
+
+    static func actionsRule(repo: String, workflow: String, branchesText: String, loadedBranches: [String]) -> [String: Any] {
+        let typed = branches(from: branchesText)
+        return [
+            "repo": repo,
+            "workflow": workflow,
+            "branches": typed.isEmpty ? loadedBranches : typed,
+        ]
+    }
+
+    static func deployVar(env: String, key: String, value: String, secret: Bool) -> [String: Any] {
+        ["env": env, "key": key, "value": value, "secret": secret]
+    }
+
+    static func branches(from text: String) -> [String] {
+        text.split(separator: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+    }
+
+    static func credentialPath(_ item: JSONValue, keys: [String]) -> String? {
+        for key in keys {
+            if let value = item[key] {
+                return value.string ?? ""
+            }
+        }
+        return nil
+    }
+
+    static func actionsRules(from item: JSONValue) -> [JSONValue] {
+        if let rules = item["actionsRules"]?.array { return rules }
+        if let rules = item["dispatchRules"]?.array { return rules }
+        if let rules = item["actions"]?["dispatchRules"]?.array { return rules }
+        if let rules = item["actions"]?["rules"]?.array { return rules }
+        return []
+    }
+
+    static func branchText(_ rule: JSONValue) -> String {
+        if let list = rule["branches"]?.array {
+            return list.compactMap(\.string).joined(separator: ", ")
+        }
+        return rule["branches"]?.string ?? ""
+    }
+
+    static func deployEnvRow(_ rows: [JSONValue], env: String) -> JSONValue? {
+        rows.first { ($0["name"]?.string ?? "") == env }
+    }
+
+    /// Stored redact flag for the selected env key. `nil` means the key is new, so the form keeps the web default of true.
+    static func deployVarSecret(rows: [JSONValue], env: String, key: String) -> Bool? {
+        guard let row = deployEnvRow(rows, env: env) else { return nil }
+        let wanted = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !wanted.isEmpty else { return nil }
+        guard let match = (row["keys"]?.array ?? []).first(where: { ($0["key"]?.string ?? "") == wanted }) else {
+            return nil
+        }
+        return match["secret"]?.bool ?? false
     }
 }
 

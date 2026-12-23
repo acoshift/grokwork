@@ -335,6 +335,98 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertEqual(loadedNotify["notifyOnDoneLongMs"] as? Int, 300000)
     }
 
+    func testAdminSaveBodiesOmitUnloadedSecretsAndKeepLoadedSiblings() {
+        let unloadedAgent = ConfigFieldSave.agent(
+            agent: "grok", model: "grok-4", summarizeModel: "", reviewModel: "", askModel: "",
+            grokBin: "", grokBinLoaded: false, claudeBin: "", claudeBinLoaded: false,
+            claudeIncludeAnthropicEnv: false, claudeEnvLoaded: false
+        )
+        XCTAssertNil(unloadedAgent["grokBin"])
+        XCTAssertNil(unloadedAgent["claudeBin"])
+        XCTAssertNil(unloadedAgent["claudeIncludeAnthropicEnv"])
+        let loadedAgent = ConfigFieldSave.agent(
+            agent: "claude", model: "opus", summarizeModel: "haiku", reviewModel: "sonnet", askModel: "haiku",
+            grokBin: "/opt/grok", grokBinLoaded: true, claudeBin: "", claudeBinLoaded: true,
+            claudeIncludeAnthropicEnv: true, claudeEnvLoaded: true
+        )
+        XCTAssertEqual(loadedAgent["grokBin"] as? String, "/opt/grok")
+        XCTAssertEqual(loadedAgent["claudeBin"] as? String, "")
+        XCTAssertEqual(loadedAgent["claudeIncludeAnthropicEnv"] as? Bool, true)
+
+        let unloadedStorage = ConfigFieldSave.storage(
+            backend: "gcs", bucket: "b", prefix: "p", folderId: "",
+            credentialsFile: "", credentialsLoaded: false
+        )
+        XCTAssertEqual(unloadedStorage["gcsBucket"] as? String, "b")
+        XCTAssertNil(unloadedStorage["credentialsFile"])
+        let loadedStorage = ConfigFieldSave.storage(
+            backend: "gcs", bucket: "b", prefix: "p", folderId: "",
+            credentialsFile: "/etc/grokwork/sa.json", credentialsLoaded: true
+        )
+        XCTAssertEqual(loadedStorage["credentialsFile"] as? String, "/etc/grokwork/sa.json")
+
+        let unloadedGCP = ConfigFieldSave.gcp(
+            enabled: true, projectId: "p", projectNumber: "1", service: "api",
+            credentialsFile: "", credentialsLoaded: false
+        )
+        XCTAssertNil(unloadedGCP["credentialsFile"])
+        let loadedGCP = ConfigFieldSave.gcp(
+            enabled: true, projectId: "p", projectNumber: "1", service: "api",
+            credentialsFile: "/etc/grokwork/gcp.json", credentialsLoaded: true
+        )
+        XCTAssertEqual(loadedGCP["credentialsFile"] as? String, "/etc/grokwork/gcp.json")
+
+        let keptTimeout = ConfigFieldSave.deployEnv(
+            env: "prod", requireCapability: "deploy", allowedRefs: ["main"],
+            stepTimeout: "", loadedTimeoutMs: 3_600_000
+        )
+        XCTAssertEqual(keptTimeout["stepTimeoutMaxMs"] as? Int, 3_600_000)
+        let typedTimeout = ConfigFieldSave.deployEnv(
+            env: "prod", requireCapability: "deploy", allowedRefs: ["main"],
+            stepTimeout: "120000", loadedTimeoutMs: 3_600_000
+        )
+        XCTAssertEqual(typedTimeout["stepTimeoutMaxMs"] as? Int, 120000)
+        let newEnv = ConfigFieldSave.deployEnv(
+            env: "stage", requireCapability: "", allowedRefs: [],
+            stepTimeout: "", loadedTimeoutMs: nil
+        )
+        XCTAssertNil(newEnv["stepTimeoutMaxMs"])
+
+        let updatedRule = ConfigFieldSave.actionsRule(
+            repo: "acme/app", workflow: "deploy.yml", branchesText: "", loadedBranches: ["production", "release"]
+        )
+        XCTAssertEqual(updatedRule["branches"] as? [String], ["production", "release"])
+        let typedRule = ConfigFieldSave.actionsRule(
+            repo: "acme/app", workflow: "deploy.yml", branchesText: "main, staging", loadedBranches: ["production"]
+        )
+        XCTAssertEqual(typedRule["branches"] as? [String], ["main", "staging"])
+
+        let redacted = ConfigFieldSave.deployVar(env: "prod", key: "TOKEN", value: "", secret: false)
+        XCTAssertEqual(redacted["secret"] as? Bool, false)
+    }
+
+    func testConfigReadbackDecodesAgentStorageActionsAndDeployVarSecret() throws {
+        let json = """
+        {"grokBin":"/opt/grok","claudeBin":"/opt/claude","claudeIncludeAnthropicEnv":true,"storage":{"backend":"gcs","credentialsFile":"/etc/sa.json"},"projects":[{"storageCredentialsFile":"/etc/proj.json","gcpCredentialsFile":"/etc/gcp.json","actionsRules":[{"repo":"acme/app","workflow":"deploy.yml","branches":["production","release"]}],"deployEnvs":[{"name":"prod","stepTimeoutMaxMs":3600000,"keys":[{"key":"TOKEN","secret":false},{"key":"PUBLIC","secret":true}]}]}]}
+        """.data(using: .utf8)!
+        let snap = try JSONDecoder().decode(ConfigSnapshot.self, from: json)
+        XCTAssertEqual(snap.grokBin, "/opt/grok")
+        XCTAssertEqual(snap.claudeBin, "/opt/claude")
+        XCTAssertEqual(snap.claudeIncludeAnthropicEnv, true)
+        XCTAssertEqual(snap.storage?.credentialsFile, "/etc/sa.json")
+        let item = try JSONDecoder().decode(JSONValue.self, from: json)["projects"]?.array?.first
+        XCTAssertEqual(ConfigFieldSave.credentialPath(item!, keys: ["storageCredentialsFile", "credentialsFile"]), "/etc/proj.json")
+        XCTAssertEqual(ConfigFieldSave.credentialPath(item!, keys: ["gcpCredentialsFile"]), "/etc/gcp.json")
+        let rules = ConfigFieldSave.actionsRules(from: item!)
+        XCTAssertEqual(rules.first?["workflow"]?.string, "deploy.yml")
+        XCTAssertEqual(ConfigFieldSave.branchText(rules[0]), "production, release")
+        let rows = item?["deployEnvs"]?.array ?? []
+        XCTAssertEqual(ConfigFieldSave.deployVarSecret(rows: rows, env: "prod", key: "TOKEN"), false)
+        XCTAssertEqual(ConfigFieldSave.deployVarSecret(rows: rows, env: "prod", key: "PUBLIC"), true)
+        XCTAssertNil(ConfigFieldSave.deployVarSecret(rows: rows, env: "prod", key: "NEW"))
+        XCTAssertEqual(rows.first?["stepTimeoutMaxMs"]?.int, 3_600_000)
+    }
+
     func testConfigSnapshotDecodesWorktreeBoardAndCIFields() throws {
         let json = """
         {"worktreeIdleTTLDays":30,"terminalSessionTTLDays":14,"autoFixCIMax":4,"storage":{"backend":"gcs","bucket":"b","prefix":"p","folderId":"f"}}

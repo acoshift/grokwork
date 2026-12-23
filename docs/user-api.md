@@ -1,6 +1,6 @@
 # User JSON API (`/api/user/v1`)
 
-This is the contract the iOS client on this branch calls. The handlers live on `cursor/ios-backend-abe9` at `f11d1cd054e28f7b45ac413676b75ab9c151c767` (`internal/web/user_api.go`, PR #3). They are not on `main` yet.
+This is the contract the iOS client on this branch calls. The handlers live on `cursor/ios-backend-abe9` at `0fa1aaf39c58de819de6785e23b1972629c5fc6a` (`internal/web/user_api.go`, PR #3). They are not on `main` yet.
 
 Signed-in human REST API. Distinct from `/mcp/user` and `/api/v1` (`gw_` machine tokens).
 
@@ -49,6 +49,8 @@ Actions job log: `GET /projects/{project}/actions/runs/{runId}/job?job={jobId}` 
 Admin: `GET /config`, `GET /config/skills`, `POST /config/{action}`, API token list/mint/revoke.
 
 `GET /config` returns `modelRates`, `disabledModels`, `resumeActiveRuns`, `riskyPathGlobs`, `riskyPathUseDefault`, `maxConcurrentRuns`, `maxConcurrentRunsUser`, `summarizeModel`, `reviewModel`, `askModel`, `worktreeIdleTTLDays`, `terminalSessionTTLDays`, `autoFixCI`, `autoFixCIMax`, `boardStaleDays`, and `notifyOnDone`. Non-secret `apns` includes `enabled`, `teamId`, `keyId`, `bundleId`, `sandbox`, and `keyFileSet`. It never returns the key path or key bytes. Each project includes `sla`, `verifyCommands`, `teams`, `capabilityByUser`, `memberIds`, `allowedUserIds`, `forcePushTargets`, `githubRepos` (`owner`, `repo`), `clickUpWorkspaceId`, `clickUpListId`, `clickUpCustomIdPrefix`, `figmaAccountLabel`, `preferGrokOrigin`, and `grokOriginRepo`. Error integrations return the non-secret identifiers `gcpProjectId`, `gcpProjectNumber`, `gcpService`, `sentryOrg`, `sentryProject`, `sentryBaseURL`, `deploysErrorsProject`, `deploysErrorsLocation`, and `deploysErrorsDeployment`. The existing `*Set` booleans stay. Secrets stay absent. `GET /config` is web-admin only.
+
+`GET /config` also returns host `grokBin`, `claudeBin`, and `claudeIncludeAnthropicEnv`; global `storage.credentialsFile`; and per project `storageCredentialsFile`, `gcpCredentialsFile`, and `actionsRules` (`repo`, `workflow`, `branches`). Deploy env rows include `stepTimeoutMaxMs`, and each env key includes `secret`. Credential fields are paths only. The phone never displays credential file contents. A blank unloaded credentials path is omitted on save.
 
 `POST /config/run` accepts `maxConcurrentRuns` and `maxConcurrentRunsUser`. `0` means unlimited.
 
