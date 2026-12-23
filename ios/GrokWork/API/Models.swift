@@ -100,6 +100,18 @@ enum SessionTitle {
         return shorten(text.replacingOccurrences(of: "\n", with: " "))
     }
 
+    /// Focused-session banner label: case key plus a short title when both exist.
+    static func banner(goal: String?, caseKey: String?, fallback: String) -> String {
+        let title = display(goal, fallback: "")
+        let key = (caseKey ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !key.isEmpty && !title.isEmpty {
+            return "\(key) · \(shorten(title, max: 48))"
+        }
+        if !title.isEmpty { return shorten(title, max: 56) }
+        if !key.isEmpty { return key }
+        return fallback
+    }
+
     static func looksLikeRawPrompt(_ text: String) -> Bool {
         text.contains("## Task") || text.contains("\n") || text.hasPrefix("#")
     }
@@ -131,9 +143,8 @@ enum SessionTitle {
         return joined.isEmpty ? nil : joined
     }
 
-    private static func shorten(_ text: String) -> String {
+    private static func shorten(_ text: String, max: Int = 100) -> String {
         let summary = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        let max = 100
         if summary.count <= max { return summary }
         let idx = summary.index(summary.startIndex, offsetBy: max - 1)
         let cut = summary[..<idx]

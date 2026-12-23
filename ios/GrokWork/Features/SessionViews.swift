@@ -244,13 +244,20 @@ struct SessionDetailView: View {
                     if let error { Text(error).foregroundStyle(.red) }
                 }
                 Color.clear
-                    .frame(height: TabBarInset.sessionBottom)
+                    .frame(height: sessionBottomInset)
                     .accessibilityHidden(true)
             }
         }
         .navigationTitle("Session")
         .task { await load() }
         .refreshable { await load() }
+    }
+
+    private var sessionBottomInset: CGFloat {
+        if model.focusedSessionId == nil {
+            return TabBarInset.sessionBottom
+        }
+        return TabBarInset.sessionBottom + TabBarInset.focusBanner
     }
 
     private func canControl(_ detail: SessionDetail) -> Bool {

@@ -66,6 +66,9 @@ enum TabBarInset {
     /// Session detail paints Claim in the first viewport. Shrink the list so
     /// that first paint already leaves Claim fully above the tab bar.
     static let sessionBottom: CGFloat = 88
+    /// Focused-session banner sits above the tab bar and covers the last
+    /// session controls unless the list reserves this extra height.
+    static let focusBanner: CGFloat = 80
 }
 
 extension View {

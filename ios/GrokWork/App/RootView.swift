@@ -192,8 +192,8 @@ struct FocusBanner: View {
                     Text("Focused session")
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                    Text(sessionId)
-                        .font(.caption.monospaced())
+                    Text(SessionTitle.banner(goal: model.focusedGoal, caseKey: model.focusedCaseKey, fallback: sessionId))
+                        .font(.caption)
                         .lineLimit(1)
                 }
                 Spacer()

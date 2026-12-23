@@ -197,6 +197,7 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertEqual(item.displayKind, "run.cancelled")
         XCTAssertGreaterThanOrEqual(TabBarInset.listBottom, 72)
         XCTAssertGreaterThanOrEqual(TabBarInset.sessionBottom, TabBarInset.listBottom)
+        XCTAssertGreaterThanOrEqual(TabBarInset.focusBanner, 64)
     }
 
     func testSessionTitleHidesRawTaskPrompt() {
@@ -227,6 +228,20 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertEqual(SessionTitle.display("  ", fallback: "w_1"), "w_1")
         XCTAssertFalse(SessionTitle.display(linear).contains("## Task"))
         XCTAssertFalse(SessionTitle.display(linear).contains("https://"))
+        XCTAssertEqual(
+            SessionTitle.banner(goal: "Map LineApp flows across platform and hah-lineapp", caseKey: nil, fallback: "1585329765785804844"),
+            "Map LineApp flows across platform and hah-lineapp"
+        )
+        XCTAssertEqual(
+            SessionTitle.banner(goal: "Map LineApp flows across platform and hah-lineapp", caseKey: "WEBAPP-14", fallback: "1585329765785804844"),
+            "WEBAPP-14 · Map LineApp flows across platform and…"
+        )
+        XCTAssertEqual(
+            SessionTitle.banner(goal: linear, caseKey: "MDS-237", fallback: "1585329765785804844"),
+            "MDS-237 · Fix Linear issue MDS-237: HAH Landing Blog Page"
+        )
+        XCTAssertEqual(SessionTitle.banner(goal: "  ", caseKey: nil, fallback: "1585329765785804844"), "1585329765785804844")
+        XCTAssertFalse(SessionTitle.banner(goal: "Map LineApp flows across platform and hah-lineapp", caseKey: nil, fallback: "1585329765785804844").contains("1585329765785804844"))
     }
 
     func testDeepLinks() {

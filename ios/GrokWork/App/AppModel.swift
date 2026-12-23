@@ -13,6 +13,8 @@ final class AppModel {
     var banner: String?
     var pendingLink: DeepLink?
     var focusedSessionId: String?
+    var focusedGoal: String?
+    var focusedCaseKey: String?
     var inboxUnread = 0
 
     let focus = FocusController()
@@ -63,6 +65,8 @@ final class AppModel {
         gates = nil
         signedIn = false
         focusedSessionId = nil
+        focusedGoal = nil
+        focusedCaseKey = nil
         inboxUnread = 0
         try? await UNUserNotificationCenter.current().setBadgeCount(0)
     }
@@ -94,6 +98,7 @@ final class AppModel {
         guard let client else { return }
         do {
             let status: SessionStatus = try await client.get(UserAPI.path("sessions", id, "status"))
+            rememberFocus(status)
             if status.isIdle && !startedOrContinued {
                 focusedSessionId = id
                 return
@@ -109,6 +114,8 @@ final class AppModel {
     func unfocus() async {
         pollTask?.cancel()
         focusedSessionId = nil
+        focusedGoal = nil
+        focusedCaseKey = nil
         await focus.unfocus(client: client)
     }
 
@@ -154,9 +161,12 @@ final class AppModel {
         guard signedIn, let client else { return }
         if let id = focusedSessionId {
             if let status: SessionStatus = try? await client.get(UserAPI.path("sessions", id, "status")) {
+                rememberFocus(status)
                 await focus.update(status: status)
                 if status.isIdle {
                     focusedSessionId = nil
+                    focusedGoal = nil
+                    focusedCaseKey = nil
                 }
             }
         } else {
@@ -170,5 +180,10 @@ final class AppModel {
         if let id = AutoFocus.candidate(sessions: list.sessions, actorId: actor, currentlyFocused: focusedSessionId) {
             await focusSession(id)
         }
+    }
+
+    private func rememberFocus(_ status: SessionStatus) {
+        focusedGoal = status.goal
+        focusedCaseKey = status.caseKey
     }
 }
