@@ -1374,6 +1374,11 @@ struct CherryPickFile: Decodable, Hashable, Identifiable {
     var id: String { path }
 }
 
+enum DeployListChrome {
+    /// Web project Deploys prints this heading above the run table.
+    static let recentRunsHeading = "Recent runs"
+}
+
 struct DeployList: Decodable {
     var project: String?
     var deployEnabled: Bool?

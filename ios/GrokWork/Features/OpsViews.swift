@@ -22,107 +22,116 @@ struct DeploysView: View {
     @State private var message: String?
 
     var body: some View {
-        List {
-            if let project {
-                Section {
-                    CatalogRepoPicker(repos: repos, owner: $owner, repo: $repo)
-                    if let pipelineError, !pipelineError.isEmpty {
-                        Text(pipelineError).font(.caption).foregroundStyle(.red)
-                    }
-                    ForEach(rows) { row in
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(row.service).font(.headline)
-                            ForEach(row.cells ?? [], id: \.env) { cell in
-                                Button {
-                                    service = row.service
-                                    env = cell.env ?? env
-                                    if !shownSha.isEmpty { expectSha = shownSha }
-                                } label: {
-                                    Text("\(cell.env ?? "") · \(cell.deployable == true ? "deployable" : (cell.reason ?? "unavailable"))")
-                                        .font(.caption)
-                                }
-                                .disabled(cell.deployable != true)
-                            }
+        VStack(spacing: 0) {
+            List {
+                if let project {
+                    Section {
+                        CatalogRepoPicker(repos: repos, owner: $owner, repo: $repo)
+                        if let pipelineError, !pipelineError.isEmpty {
+                            Text(pipelineError).font(.caption).foregroundStyle(.red)
                         }
-                    }
-                    if model.gates?.canDeploy() == true {
-                        if environments.isEmpty {
-                            TextField("Environment", text: $env)
-                        } else {
-                            Picker("Environment", selection: $env) {
-                                ForEach(environments, id: \.self) { Text($0).tag($0) }
-                            }
-                        }
-                        TextField("Service", text: $service)
-                            .textInputAutocapitalization(.never)
-                        TextField("Ref", text: $ref)
-                        TextField(selectedGated ? "expectSha (required)" : "expectSha", text: $expectSha)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                        ConfirmButton(title: "Trigger deploy", message: deployConfirm, role: nil) {
-                            Task { await trigger(project) }
-                        }
-                        .disabled((selectedGated && expectSha.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) || service.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    }
-                    if model.gates?.canGenerateDeploy(project) == true {
-                        TextField("Requirements", text: $requirements, axis: .vertical)
-                        TextField("Model (optional)", text: $modelName)
-                            .textInputAutocapitalization(.never)
-                        Button("Generate pipeline") { Task { await generate(project) } }
-                    }
-                    if let message { Text(message).font(.caption) }
-                }
-                switch projectState {
-                case .idle, .loading:
-                    ProgressView()
-                case .failed(let message):
-                    Text(message).foregroundStyle(.red)
-                    Button("Retry") { Task { await load() } }
-                case .loaded(let list):
-                    ForEach(list.runs) { run in
-                        NavigationLink(value: Route.deploy(project, run.id)) {
-                            VStack(alignment: .leading) {
-                                Text("\(run.env ?? "") \(run.status ?? "")")
-                                Text(run.displayTitle).font(.caption).foregroundStyle(.secondary)
+                        ForEach(rows) { row in
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(row.service).font(.headline)
                                 HStack {
-                                    if let when = run.queuedAt, !when.isEmpty { Text(when) }
-                                    if let service = run.service, !service.isEmpty { Text(service) }
-                                    if let sha = run.shortSha, !sha.isEmpty { Text(sha).font(.caption.monospaced()) }
-                                    if let actor = run.displayActor { Text(actor) }
-                                    if let superseded = run.supersededBy, !superseded.isEmpty {
-                                        StatusChip(text: "superseded")
+                                    ForEach(row.cells ?? [], id: \.env) { cell in
+                                        Button {
+                                            service = row.service
+                                            env = cell.env ?? env
+                                            if !shownSha.isEmpty { expectSha = shownSha }
+                                        } label: {
+                                            Text("\(cell.env ?? "") · \(cell.deployable == true ? "deployable" : (cell.reason ?? "unavailable"))")
+                                                .font(.caption)
+                                        }
+                                        .disabled(cell.deployable != true)
                                     }
                                 }
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                            }
+                        }
+                        if model.gates?.canDeploy() == true {
+                            if environments.isEmpty {
+                                TextField("Environment", text: $env)
+                            } else {
+                                Picker("Environment", selection: $env) {
+                                    ForEach(environments, id: \.self) { Text($0).tag($0) }
+                                }
+                            }
+                            TextField("Service", text: $service)
+                                .textInputAutocapitalization(.never)
+                            TextField("Ref", text: $ref)
+                            TextField(selectedGated ? "expectSha (required)" : "expectSha", text: $expectSha)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                            ConfirmButton(title: "Trigger deploy", message: deployConfirm, role: nil) {
+                                Task { await trigger(project) }
+                            }
+                            .disabled((selectedGated && expectSha.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) || service.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        }
+                        if let message { Text(message).font(.caption) }
+                    }
+                    switch projectState {
+                    case .idle, .loading:
+                        ProgressView()
+                    case .failed(let message):
+                        Text(message).foregroundStyle(.red)
+                        Button("Retry") { Task { await load() } }
+                    case .loaded(let list):
+                        Section(DeployListChrome.recentRunsHeading) {
+                            ForEach(list.runs) { run in
+                                NavigationLink(value: Route.deploy(project, run.id)) {
+                                    VStack(alignment: .leading) {
+                                        Text("\(run.env ?? "") \(run.status ?? "")")
+                                        Text(run.displayTitle).font(.caption).foregroundStyle(.secondary)
+                                        HStack {
+                                            if let when = run.queuedAt, !when.isEmpty { Text(when) }
+                                            if let service = run.service, !service.isEmpty { Text(service) }
+                                            if let sha = run.shortSha, !sha.isEmpty { Text(sha).font(.caption.monospaced()) }
+                                            if let actor = run.displayActor { Text(actor) }
+                                            if let superseded = run.supersededBy, !superseded.isEmpty {
+                                                StatusChip(text: "superseded")
+                                            }
+                                        }
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                    }
+                                }
                             }
                         }
                     }
-                }
-            } else {
-                switch globalState {
-                case .idle, .loading:
-                    ProgressView()
-                case .failed(let message):
-                    Text(message).foregroundStyle(.red)
-                    Button("Retry") { Task { await load() } }
-                case .loaded(let board):
-                    ForEach(board.lanes) { lane in
-                        if !lane.openRunId.isEmpty {
-                            NavigationLink(value: Route.deploy(lane.project, lane.openRunId)) {
+                    if model.gates?.canGenerateDeploy(project) == true {
+                        Section {
+                            TextField("Requirements", text: $requirements, axis: .vertical)
+                            TextField("Model (optional)", text: $modelName)
+                                .textInputAutocapitalization(.never)
+                            Button("Generate pipeline") { Task { await generate(project) } }
+                        }
+                    }
+                } else {
+                    switch globalState {
+                    case .idle, .loading:
+                        ProgressView()
+                    case .failed(let message):
+                        Text(message).foregroundStyle(.red)
+                        Button("Retry") { Task { await load() } }
+                    case .loaded(let board):
+                        ForEach(board.lanes) { lane in
+                            if !lane.openRunId.isEmpty {
+                                NavigationLink(value: Route.deploy(lane.project, lane.openRunId)) {
+                                    deployLaneRow(lane)
+                                }
+                            } else {
                                 deployLaneRow(lane)
                             }
-                        } else {
-                            deployLaneRow(lane)
                         }
-                    }
-                    if board.truncated == true {
-                        Text("Showing the most recently updated lanes.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                        if board.truncated == true {
+                            Text("Showing the most recently updated lanes.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
                     }
                 }
             }
+            .listSectionSpacing(.compact)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             Color.clear

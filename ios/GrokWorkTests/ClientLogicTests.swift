@@ -1377,6 +1377,7 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertEqual(fallback.displayActor, "111")
         XCTAssertEqual(TabBarInset.bottom(focused: true), TabBarInset.listBottom + TabBarInset.focusBanner)
         XCTAssertGreaterThan(TabBarInset.bottom(focused: true), TabBarInset.listBottom)
+        XCTAssertEqual(DeployListChrome.recentRunsHeading, "Recent runs")
     }
 
     func testPR11iListGetOpenFieldsDecode() throws {
