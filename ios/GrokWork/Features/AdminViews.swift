@@ -16,6 +16,16 @@ struct ConfigView: View {
     @State private var newProjectPath = ""
     @State private var removeProject = ""
     @State private var guild = ""
+    @State private var userAPI = false
+    @State private var disabledModels = ""
+    @State private var worktreeDays = ""
+    @State private var boardDays = ""
+    @State private var autoFixCI = false
+    @State private var prLink = ""
+    @State private var riskyGlobs = ""
+    @State private var resume = false
+    @State private var storageBackend = ""
+    @State private var skills: JSONValue?
     @State private var message: String?
 
     var body: some View {
@@ -42,6 +52,36 @@ struct ConfigView: View {
                             Button("Save notify") { Task { await saveNotify() } }
                             TextField("Discord guild id", text: $guild)
                             Button("Save guild") { Task { await saveGuild() } }
+                            Toggle("User API", isOn: $userAPI)
+                            Button("Save user API") { Task { await postHost("user-api", ["enabled": userAPI]) } }
+                            TextField("Disabled models", text: $disabledModels)
+                            Button("Save disabled models") {
+                                Task {
+                                    let models = disabledModels.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+                                    await postHost("models", ["disabled": models])
+                                }
+                            }
+                            TextField("Worktree idle TTL days", text: $worktreeDays)
+                            Button("Save worktrees") { Task { await postHost("worktrees", ["worktreeIdleTTLDays": Int(worktreeDays) ?? 0]) } }
+                            TextField("Board stale days", text: $boardDays)
+                            Button("Save board") { Task { await postHost("board", ["boardStaleDays": Int(boardDays) ?? 0]) } }
+                            Toggle("Auto-fix CI", isOn: $autoFixCI)
+                            Button("Save CI triage") { Task { await postHost("ci", ["autoFixCI": autoFixCI]) } }
+                            TextField("Discord PR link", text: $prLink)
+                            Button("Save PR links") { Task { await postHost("pr-links", ["discordPRLink": prLink]) } }
+                            TextField("Risky path globs", text: $riskyGlobs)
+                            Button("Save risky paths") { Task { await postHost("risky", ["globs": riskyGlobs]) } }
+                            Toggle("Resume active runs", isOn: $resume)
+                            Button("Save resume") { Task { await postHost("resume", ["enabled": resume]) } }
+                            TextField("Global storage backend", text: $storageBackend)
+                            Button("Save global storage") { Task { await postHost("storage", ["backend": storageBackend]) } }
+                        }
+                        Section("Skills") {
+                            if let skills {
+                                Text(skills.display).font(.footnote.monospaced())
+                            } else {
+                                Text("No skills loaded")
+                            }
                         }
                         Section("Projects") {
                             ForEach(snap.projects ?? [], id: \.self) { project in
@@ -96,6 +136,7 @@ struct ConfigView: View {
             notify = snap.notifyOnDone ?? "errors"
             state = .loaded(snap)
             tokens = try? await model.get(UserAPI.path("config", "api-tokens"))
+            skills = try? await model.client?.getJSON(UserAPI.path("config", "skills"))
         } catch {
             state = .failed(error.localizedDescription)
         }
@@ -136,6 +177,11 @@ struct ConfigView: View {
 
     private func deleteProject() async {
         _ = try? await model.post(UserAPI.path("config", "project-remove"), body: ["name": removeProject]) as OKResponse
+        await load()
+    }
+
+    private func postHost(_ action: String, _ body: [String: Any]) async {
+        _ = try? await model.post(UserAPI.path("config", action), body: body) as OKResponse
         await load()
     }
 
@@ -188,6 +234,20 @@ struct ConfigProjectView: View {
     @State private var slaResolve = ""
     @State private var capUser = ""
     @State private var capTemplate = "builder"
+    @State private var gcpEnabled = false
+    @State private var gcpProject = ""
+    @State private var sentryEnabled = false
+    @State private var sentryOrg = ""
+    @State private var sentryProject = ""
+    @State private var deploysErrors = false
+    @State private var storageBackend = ""
+    @State private var deployEnv = ""
+    @State private var deployVarKey = ""
+    @State private var deployVarValue = ""
+    @State private var actionsRepo = ""
+    @State private var actionsWorkflow = ""
+    @State private var verifyName = ""
+    @State private var verifyCommand = ""
 
     var body: some View {
         Group {
@@ -284,7 +344,39 @@ struct ConfigProjectView: View {
                                     ]]])
                                 }
                             }
-                            Button("Save verify") { Task { await post("project-verify", [:]) } }
+                            Button("Save verify") {
+                                Task {
+                                    await post("project-verify", ["commands": [["name": verifyName, "command": verifyCommand]]])
+                                }
+                            }
+                            TextField("Verify name", text: $verifyName)
+                            TextField("Verify command", text: $verifyCommand)
+                        }
+                        Section("Errors and storage") {
+                            Toggle("GCP errors", isOn: $gcpEnabled)
+                            TextField("GCP project id", text: $gcpProject)
+                            Button("Save GCP errors") { Task { await post("project-errors-gcp", ["enabled": gcpEnabled, "projectId": gcpProject]) } }
+                            Toggle("Sentry", isOn: $sentryEnabled)
+                            TextField("Sentry org", text: $sentryOrg)
+                            TextField("Sentry project", text: $sentryProject)
+                            Button("Save Sentry") { Task { await post("project-errors-sentry", ["enabled": sentryEnabled, "org": sentryOrg, "sentryProject": sentryProject]) } }
+                            Toggle("Deploy errors", isOn: $deploysErrors)
+                            Button("Save deploy errors") { Task { await post("project-errors-deploys", ["enabled": deploysErrors]) } }
+                            TextField("Storage backend", text: $storageBackend)
+                            Button("Save project storage") { Task { await post("project-storage", ["backend": storageBackend]) } }
+                        }
+                        Section("Deploy policy and Actions") {
+                            TextField("Environment", text: $deployEnv)
+                            Button("Save environment") { Task { await post("project-deploy-env", ["env": deployEnv]) } }
+                            Button("Remove environment") { Task { await post("project-deploy-env-remove", ["env": deployEnv]) } }
+                            TextField("Var key", text: $deployVarKey)
+                            SecureField("Var value", text: $deployVarValue)
+                            Button("Save var") { Task { await post("project-deploy-var", ["env": deployEnv, "key": deployVarKey, "value": deployVarValue]) } }
+                            Button("Remove var") { Task { await post("project-deploy-var-remove", ["env": deployEnv, "key": deployVarKey]) } }
+                            TextField("Actions repo", text: $actionsRepo)
+                            TextField("Actions workflow", text: $actionsWorkflow)
+                            Button("Save Actions rule") { Task { await post("project-actions-rule", ["repo": actionsRepo, "workflow": actionsWorkflow]) } }
+                            Button("Remove Actions rule") { Task { await post("project-actions-rule-remove", ["repo": actionsRepo, "workflow": actionsWorkflow]) } }
                         }
                         if let message { Text(message) }
                     }

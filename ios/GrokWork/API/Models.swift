@@ -411,6 +411,7 @@ struct PRDetail: Decodable, Hashable {
     var headRef: String?
     var baseRef: String?
     var reviewDecision: String?
+    var checks: String?
     var mergeable: String?
     var mergeStateStatus: String?
     var comments: [CommentRow]?

@@ -73,6 +73,9 @@ struct PRDetailView: View {
                     Text("\(pr.state ?? "") · \(pr.headRef ?? "") → \(pr.baseRef ?? "")")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                    if let checks = pr.checks { Text("Checks \(checks)").font(.caption) }
+                    if let review = pr.reviewDecision { Text("Review \(review)").font(.caption) }
+                    if let merge = pr.mergeStateStatus { Text("Merge state \(merge)").font(.caption) }
                     if let body = pr.body { Text(body) }
                     if let job = pr.mergeJob {
                         Text("Merge \(job.status ?? "") \(job.phase ?? "") \(job.error ?? "")")

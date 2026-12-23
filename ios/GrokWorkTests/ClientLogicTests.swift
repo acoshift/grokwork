@@ -80,6 +80,7 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertEqual(DeepLink.parseNotification(["kind": "sla.breached", "unitId": "w_2"]), .session("w_2"))
         XCTAssertEqual(DeepLink.parseNotification(["kind": "review.requested", "owner": "acme", "repo": "app", "number": 9]), .pr(owner: "acme", repo: "app", number: 9))
         XCTAssertEqual(DeepLink.parseNotification(["kind": "deploy.done", "project": "app", "runId": "r1"]), .deploy(project: "app", runId: "r1"))
+        XCTAssertEqual(DeepLink.parse(URL(string: "https://grok.example/c/WEBAPP-14")!), .caseKey("WEBAPP-14"))
     }
 
     func testIdleMeansNotRunningAndEmptyQueue() {

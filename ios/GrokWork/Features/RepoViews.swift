@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
 struct CommitsView: View {
@@ -254,6 +255,8 @@ struct FilesView: View {
     @State private var state: LoadState<FileList> = .idle
     @State private var importing = false
     @State private var message: String?
+    @State private var previewText: String?
+    @State private var previewImage: UIImage?
 
     var body: some View {
         VStack {
@@ -280,6 +283,14 @@ struct FilesView: View {
                     .padding()
             }
             if let message { Text(message).font(.caption) }
+            if let previewImage {
+                Image(uiImage: previewImage).resizable().scaledToFit().frame(maxHeight: 240)
+            } else if let previewText {
+                ScrollView {
+                    Text(previewText).font(.footnote.monospaced()).textSelection(.enabled)
+                }
+                .frame(maxHeight: 240)
+            }
         }
         .navigationTitle("Files")
         .fileImporter(isPresented: $importing, allowedContentTypes: [.item]) { result in
@@ -308,6 +319,8 @@ struct FilesView: View {
             let data = try await client.download(UserAPI.path("projects", project, "files", "download"), query: ["key": key])
             let url = FileManager.default.temporaryDirectory.appendingPathComponent(file.name ?? "download")
             try data.write(to: url)
+            previewImage = UIImage(data: data)
+            previewText = previewImage == nil ? String(data: data, encoding: .utf8) : nil
             message = "Saved \(url.lastPathComponent)"
         } catch {
             message = error.localizedDescription

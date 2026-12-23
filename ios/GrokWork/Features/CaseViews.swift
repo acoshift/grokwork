@@ -15,13 +15,14 @@ struct CasesView: View {
                 HStack {
                     filter("Phase", $phase, ["", "intake", "investigate", "answered", "fixing", "shipping", "closed"])
                     filter("Owner", $owner, ["", "mine", "unassigned"])
+                    filter("Severity", $severity, ["", "critical", "high", "medium", "low"])
                     filter("SLA", $sla, ["", "breached"])
                 }
                 .padding(.horizontal)
             }
             LoadBox(state: state, retry: { Task { await load() } }) { list in
                 List(list.cases) { row in
-                    NavigationLink(value: Route.session(row.sessionId)) {
+                    NavigationLink(value: row.caseKey.map(Route.caseKey) ?? Route.session(row.sessionId)) {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(row.caseKey ?? row.sessionId).font(.headline)
                             Text(row.title ?? "").font(.subheadline)
@@ -47,6 +48,7 @@ struct CasesView: View {
         .onChange(of: phase) { _, _ in Task { await load() } }
         .onChange(of: owner) { _, _ in Task { await load() } }
         .onChange(of: sla) { _, _ in Task { await load() } }
+        .onChange(of: severity) { _, _ in Task { await load() } }
         .refreshable { await load() }
     }
 

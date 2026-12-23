@@ -11,15 +11,19 @@ struct DeploysView: View {
 
     var body: some View {
         VStack {
-            if let project, model.gates?.canDeploy() == true {
+            if let project {
                 OpaqueCard {
-                    TextField("Environment", text: $env)
-                    TextField("Ref", text: $ref)
-                    TextField("expectSha (gated)", text: $expectSha)
-                    ConfirmButton(title: "Trigger deploy", message: "Trigger a deploy of the shown commit?", role: nil) {
-                        Task { await trigger(project) }
+                    if model.gates?.canDeploy() == true {
+                        TextField("Environment", text: $env)
+                        TextField("Ref", text: $ref)
+                        TextField("expectSha (gated)", text: $expectSha)
+                        ConfirmButton(title: "Trigger deploy", message: "Trigger a deploy of the shown commit?", role: nil) {
+                            Task { await trigger(project) }
+                        }
                     }
-                    Button("Generate pipeline") { Task { await generate(project) } }
+                    if model.gates?.canStart(project) == true {
+                        Button("Generate pipeline") { Task { await generate(project) } }
+                    }
                 }
                 .padding()
             }
@@ -230,7 +234,7 @@ struct WorktreesView: View {
             List(list.rows) { row in
                 VStack(alignment: .leading) {
                     Text(row.threadId).font(.headline.monospaced())
-                    Text("\(row.project ?? "") \(row.branch ?? "")")
+                    Text(row.project ?? "")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     if model.gates?.isAdmin == true {

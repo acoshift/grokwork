@@ -90,6 +90,9 @@ struct SessionDetailView: View {
     @State private var goal = ""
     @State private var label = ""
     @State private var error: String?
+    @State private var turnNumber = "1"
+    @State private var turnFile = ""
+    @State private var runFile = ""
 
     var body: some View {
         LoadBox(state: state, retry: { Task { await load() } }) { detail in
@@ -138,7 +141,7 @@ struct SessionDetailView: View {
                     }
                 }
                 Section("Control") {
-                    if model.gates?.isMember == true {
+                    if let project = detail.project, model.gates?.canControl(project) == true {
                         Button("Claim") { Task { await act("claim") } }
                         TextField("Label", text: $label)
                         Button("Set label") { Task { await setLabel() } }
@@ -187,14 +190,26 @@ struct SessionDetailView: View {
                 Section("Transcript") {
                     SessionTranscript(detail: detail)
                 }
-                if let files = detail.files, !files.isEmpty {
-                    Section("Files") {
+                Section("Files") {
+                    if let files = detail.files {
                         ForEach(files) { file in
                             Button(file.name) {
-                                Task { await downloadArtifact(file.name) }
+                                Task { await download(UserAPI.path("sessions", sessionId, "artifacts", file.name), name: file.name) }
                             }
                         }
                     }
+                    TextField("Turn number", text: $turnNumber)
+                        .keyboardType(.numberPad)
+                    TextField("Turn file name", text: $turnFile)
+                    Button("Download turn file") {
+                        Task { await download(UserAPI.path("sessions", sessionId, "turns", turnNumber, "files", turnFile), name: turnFile) }
+                    }
+                    .disabled(turnFile.isEmpty)
+                    TextField("Run file name", text: $runFile)
+                    Button("Download run file") {
+                        Task { await download(UserAPI.path("sessions", sessionId, "run", "files", runFile), name: runFile) }
+                    }
+                    .disabled(runFile.isEmpty)
                 }
                 if let error { Text(error).foregroundStyle(.red) }
             }
@@ -205,7 +220,7 @@ struct SessionDetailView: View {
     }
 
     private func canControl(_ detail: SessionDetail) -> Bool {
-        guard model.gates?.isMember == true else { return false }
+        guard let project = detail.project, model.gates?.canControl(project) == true else { return false }
         if model.gates?.isAdmin == true { return true }
         guard let actor = model.who?.actorId else { return false }
         if detail.ownerId == actor { return true }
@@ -273,10 +288,10 @@ struct SessionDetailView: View {
         await load()
     }
 
-    private func downloadArtifact(_ name: String) async {
-        guard let client = model.client else { return }
+    private func download(_ path: String, name: String) async {
+        guard let client = model.client, !name.isEmpty else { return }
         do {
-            let data = try await client.download(UserAPI.path("sessions", sessionId, "artifacts", name))
+            let data = try await client.download(path)
             let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)
             try data.write(to: url)
             error = "Saved \(name)"

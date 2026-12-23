@@ -29,6 +29,10 @@ struct Gates: Equatable, Sendable {
         isMember && features.startSessions
     }
 
+    func canControl(_ project: String) -> Bool {
+        isMember && features.startSessions
+    }
+
     func canShip(_ project: String) -> Bool {
         caps(project).canShip ?? false
     }

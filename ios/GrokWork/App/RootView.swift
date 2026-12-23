@@ -165,6 +165,8 @@ struct RootView: View {
         switch link {
         case .session(let id):
             path = [.session(id)]
+        case .caseKey(let key):
+            path = [.caseKey(key)]
         case .pr(let o, let r, let n):
             path = [.pr(o, r, n)]
         case .deploy(let p, let id):

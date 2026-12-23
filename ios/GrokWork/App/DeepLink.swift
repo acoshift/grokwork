@@ -2,6 +2,7 @@ import Foundation
 
 enum DeepLink: Equatable, Hashable {
     case session(String)
+    case caseKey(String)
     case pr(owner: String, repo: String, number: Int)
     case deploy(project: String, runId: String)
     case projectDeploys(String)
@@ -83,7 +84,7 @@ enum DeepLink: Equatable, Hashable {
         }
         if parts.first == "inbox" { return .inbox }
         if parts.first == "c", parts.count >= 2 {
-            return .session(parts[1])
+            return .caseKey(parts[1])
         }
         return .unknown
     }
