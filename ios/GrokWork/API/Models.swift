@@ -1,0 +1,1262 @@
+import Foundation
+
+struct APIErrorBody: Decodable {
+    struct Inner: Decodable {
+        var code: String?
+        var message: String?
+    }
+    var error: Inner?
+    var message: String?
+}
+
+struct WhoAmI: Decodable, Hashable {
+    var actorId: String
+    var displayName: String
+    var role: String
+    var projects: [String]
+    var features: Features
+    var capabilities: [String: Caps]
+
+    struct Features: Decodable, Hashable {
+        var githubWrites: Bool
+        var merge: Bool
+        var startSessions: Bool
+        var prReviews: Bool
+        var deploy: Bool
+        var storage: Bool
+    }
+
+    struct Caps: Decodable, Hashable {
+        var investigate: Bool?
+        var draftCustomerReply: Bool?
+        var fileEscalation: Bool?
+        var startSessions: Bool?
+        var githubWrites: Bool?
+        var merge: Bool?
+        var approve: Bool?
+        var adminProject: Bool?
+        var canShip: Bool?
+    }
+}
+
+struct ProjectList: Decodable {
+    var projects: [ProjectName]
+    struct ProjectName: Decodable, Hashable, Identifiable {
+        var name: String
+        var id: String { name }
+    }
+}
+
+struct ProjectOverview: Decodable, Hashable {
+    var project: String
+    var running: Int?
+    var queued: Int?
+    var openPRs: Int?
+    var checksFailing: Int?
+    var casesOpen: Int?
+    var investigate: Int?
+    var engineering: Int?
+    var draft: Int?
+    var closed: Int?
+    var intake: Int?
+    var answered: Int?
+    var fixing: Int?
+    var shipping: Int?
+    var recent: [SessionRow]?
+    var forcePushTargets: Bool?
+}
+
+struct SessionRow: Decodable, Hashable, Identifiable {
+    var sessionId: String
+    var project: String?
+    var goal: String?
+    var label: String?
+    var mode: String?
+    var ownerId: String?
+    var ownerName: String?
+    var running: Bool?
+    var updatedAt: String?
+    var url: String?
+    var watcherIds: [String]?
+    var watching: Bool?
+    var caseKey: String?
+    var id: String { sessionId }
+
+    var displayTitle: String {
+        SessionTitle.display(goal, fallback: sessionId)
+    }
+}
+
+enum SessionTitle {
+    /// Short row title. A stored goal that is still the raw task prompt is
+    /// reduced to the first readable task line, matching a clamped web goal.
+    static func display(_ raw: String?, fallback: String = "") -> String {
+        let text = (raw ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.isEmpty { return fallback }
+        guard looksLikeRawPrompt(text) else { return text }
+        if let line = readableLine(from: text) {
+            return shorten(line)
+        }
+        return shorten(text.replacingOccurrences(of: "\n", with: " "))
+    }
+
+    /// Focused-session banner label: case key plus a short title when both exist.
+    static func banner(goal: String?, caseKey: String?, fallback: String) -> String {
+        let title = display(goal, fallback: "")
+        let key = (caseKey ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !key.isEmpty && !title.isEmpty {
+            return "\(key) · \(shorten(title, max: 48))"
+        }
+        if !title.isEmpty { return shorten(title, max: 56) }
+        if !key.isEmpty { return key }
+        return fallback
+    }
+
+    static func looksLikeRawPrompt(_ text: String) -> Bool {
+        text.contains("## Task") || text.contains("\n") || text.hasPrefix("#")
+    }
+
+    private static func readableLine(from text: String) -> String? {
+        var collected: [String] = []
+        for raw in text.split(separator: "\n", omittingEmptySubsequences: false) {
+            let line = raw.trimmingCharacters(in: .whitespaces)
+            if line.isEmpty {
+                if !collected.isEmpty { break }
+                continue
+            }
+            if line.hasPrefix("#") {
+                if !collected.isEmpty { break }
+                continue
+            }
+            let lower = line.lowercased()
+            if lower.hasPrefix("url:") || lower.hasPrefix("state:") || lower.hasPrefix("status:") {
+                if !collected.isEmpty { break }
+                continue
+            }
+            if line.hasPrefix("http://") || line.hasPrefix("https://") {
+                if !collected.isEmpty { break }
+                continue
+            }
+            collected.append(line)
+        }
+        let joined = collected.joined(separator: " ")
+        return joined.isEmpty ? nil : joined
+    }
+
+    private static func shorten(_ text: String, max: Int = 100) -> String {
+        let summary = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        if summary.count <= max { return summary }
+        let idx = summary.index(summary.startIndex, offsetBy: max - 1)
+        let cut = summary[..<idx]
+        if let space = cut.lastIndex(of: " "), cut.distance(from: cut.startIndex, to: space) >= max / 3 {
+            return String(cut[..<space]) + "…"
+        }
+        return String(cut) + "…"
+    }
+}
+
+struct SessionList: Decodable {
+    var sessions: [SessionRow]
+}
+
+struct SessionDetail: Decodable, Hashable {
+    var sessionId: String
+    var project: String?
+    var goal: String?
+    var mode: String?
+    var label: String?
+    var ownerId: String?
+    var ownerName: String?
+    var running: Bool?
+    var queueLen: Int?
+    var activity: String?
+    var prs: [TrackedPR]?
+    var url: String?
+    var discordUrl: String?
+    var turns: [Turn]?
+    var caseKey: String?
+    var phase: String?
+    var watcherIds: [String]?
+    var watching: Bool?
+    var coOwnerIds: [String]?
+    var openQuestions: [OpenQuestion]?
+    var openQuestionCount: Int?
+    var elapsed: String?
+    var phases: PhaseText?
+    var startedAt: String?
+    var files: [SessionFile]?
+    var runFiles: [SessionFile]?
+    var artifacts: [SessionFile]?
+
+    /// Files the session GET already lists. Empty means this session has none.
+    var listedFiles: [SessionListedFile] {
+        var out: [SessionListedFile] = []
+        for file in artifacts ?? files ?? [] {
+            out.append(SessionListedFile(file: file, source: .artifact))
+        }
+        for file in runFiles ?? [] {
+            out.append(SessionListedFile(file: file, source: .run))
+        }
+        for turn in turns ?? [] {
+            guard let n = turn.n else { continue }
+            for file in turn.files ?? [] {
+                out.append(SessionListedFile(file: file, source: .turn(n)))
+            }
+        }
+        return out
+    }
+}
+
+struct SessionListedFile: Hashable, Identifiable {
+    enum Source: Hashable {
+        case artifact
+        case run
+        case turn(Int)
+    }
+
+    var file: SessionFile
+    var source: Source
+    var id: String {
+        switch source {
+        case .artifact: return "artifact-\(file.name)"
+        case .run: return "run-\(file.name)"
+        case .turn(let n): return "turn-\(n)-\(file.name)"
+        }
+    }
+
+    var label: String {
+        switch source {
+        case .artifact: return file.summary
+        case .run: return "Run · \(file.summary)"
+        case .turn(let n): return "Turn \(n) · \(file.summary)"
+        }
+    }
+
+    func downloadPath(sessionId: String) -> String {
+        switch source {
+        case .artifact:
+            return UserAPI.path("sessions", sessionId, "artifacts", file.name)
+        case .run:
+            return UserAPI.path("sessions", sessionId, "run", "files", file.name)
+        case .turn(let n):
+            return UserAPI.path("sessions", sessionId, "turns", String(n), "files", file.name)
+        }
+    }
+}
+
+struct TrackedPR: Decodable, Hashable, Identifiable {
+    var number: Int?
+    var url: String?
+    var state: String?
+    var owner: String?
+    var repo: String?
+    var id: String { "\(owner ?? "")/\(repo ?? "")#\(number ?? 0)" }
+}
+
+struct Turn: Decodable, Hashable, Identifiable {
+    var n: Int?
+    var at: String?
+    var user: String?
+    var prompt: String?
+    var response: String?
+    var status: String?
+    var error: String?
+    var files: [SessionFile]?
+    var id: String { n.map(String.init) ?? "\(at ?? "")-\(user ?? "")-\(prompt?.prefix(24) ?? "")" }
+}
+
+struct SessionFile: Decodable, Hashable, Identifiable {
+    var name: String
+    var kind: String?
+    var contentType: String?
+    var size: Int?
+    var id: String { name }
+
+    var summary: String {
+        var parts: [String] = [name]
+        if let contentType, !contentType.isEmpty { parts.append(contentType) }
+        if let size { parts.append("\(size) B") }
+        return parts.joined(separator: " · ")
+    }
+}
+
+struct OpenQuestion: Decodable, Hashable, Identifiable {
+    var id: String
+    var text: String?
+    var status: String?
+    var answer: String?
+    var options: [String]?
+}
+
+/// Backend session GET and status send `phases` as a string. Older fixtures may still send an array.
+struct PhaseText: Decodable, Hashable {
+    var text: String
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.singleValueContainer()
+        if let value = try? c.decode(String.self) {
+            text = value
+            return
+        }
+        if let values = try? c.decode([String].self) {
+            text = values.joined(separator: ", ")
+            return
+        }
+        text = ""
+    }
+}
+
+struct SessionStatus: Decodable, Hashable {
+    var sessionId: String
+    var running: Bool
+    var queueLen: Int
+    var activity: String?
+    var idle: Bool?
+    var elapsed: String?
+    var phases: PhaseText?
+    var startedAt: String?
+    var label: String?
+    var goal: String?
+    var caseKey: String?
+    var casePhase: String?
+    var openQuestionCount: Int?
+    var project: String?
+
+    var isIdle: Bool {
+        if let idle { return idle }
+        return SessionIdle.isIdle(running: running, queueLen: queueLen)
+    }
+}
+
+struct StartResult: Decodable {
+    var sessionId: String
+    var status: String?
+    var queuePos: Int?
+    var created: Bool?
+    var url: String?
+    var discordUrl: String?
+}
+
+struct InboxList: Decodable {
+    var items: [InboxItem]
+}
+
+struct InboxItem: Decodable, Hashable, Identifiable {
+    var seq: Int64
+    var at: String?
+    var kind: String
+    var subject: String?
+    var body: String?
+    var url: String?
+    var unitId: String?
+    var project: String?
+    var unread: Bool?
+    var id: Int64 { seq }
+
+    /// Kind shown on the inbox row. The host stores every finished run as
+    /// `run.done`; cancelled and failed runs are distinguished only by subject.
+    var displayKind: String {
+        InboxKind.display(kind: kind, subject: subject)
+    }
+}
+
+enum InboxKind {
+    static func display(kind: String, subject: String?) -> String {
+        let title = (subject ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if title.hasPrefix("Run cancelled") { return "run.cancelled" }
+        if title.hasPrefix("Run failed") { return "run.failed" }
+        if title.hasPrefix("Run done") { return "run.done" }
+        return kind
+    }
+}
+
+struct TodayBoard: Decodable {
+    var project: String?
+    var waiting: [TodayItem]?
+    var sessions: [SessionRow]?
+}
+
+struct TodayItem: Decodable, Hashable, Identifiable {
+    var kind: String?
+    var sessionId: String?
+    var project: String?
+    var title: String?
+    var caseKey: String?
+    var url: String?
+    var reasons: [String]?
+    var prNumber: Int?
+    var prUrl: String?
+    var id: String { "\(kind ?? "")-\(sessionId ?? "")-\(title ?? "")-\(prNumber ?? 0)" }
+
+    var displayTitle: String {
+        SessionTitle.display(title, fallback: caseKey ?? sessionId ?? "Item")
+    }
+}
+
+struct SearchResponse: Decodable {
+    var query: String?
+    var redirect: SearchRedirect?
+    var groups: [SearchGroup]?
+}
+
+struct SearchRedirect: Decodable {
+    var sessionId: String?
+    var project: String?
+    var caseKey: String?
+}
+
+struct SearchGroup: Decodable, Hashable, Identifiable {
+    var kind: String?
+    var label: String?
+    var hits: [SearchHit]?
+    var total: Int?
+    var capped: Bool?
+    var id: String { kind ?? label ?? UUID().uuidString }
+}
+
+struct SearchHit: Decodable, Hashable, Identifiable {
+    var kind: String?
+    var title: String?
+    var detail: String?
+    var mono: String?
+    var project: String?
+    var badge: String?
+    var href: String?
+    var id: String { "\(kind ?? "")-\(title ?? "")-\(href ?? "")" }
+
+    var displayTitle: String {
+        SessionTitle.display(title, fallback: "Hit")
+    }
+}
+
+struct CaseList: Decodable {
+    var cases: [CaseRow]
+    var mine: Int?
+    var unassigned: Int?
+    var breached: Int?
+}
+
+struct CaseRow: Decodable, Hashable, Identifiable {
+    var sessionId: String
+    var project: String?
+    var caseKey: String?
+    var phase: String?
+    var severity: String?
+    var title: String?
+    var customerRef: String?
+    var ownerName: String?
+    var engineerName: String?
+    var needsEngineer: Bool?
+    var slaBreached: Bool?
+    var slaBadge: String?
+    var running: Bool?
+    var id: String { sessionId }
+}
+
+struct CaseDetail: Decodable, Hashable {
+    var sessionId: String
+    var project: String?
+    var caseKey: String?
+    var phase: String?
+    var severity: String?
+    var customerTitle: String?
+    var customerRef: String?
+    var customerUpdate: String?
+    var resolution: String?
+    var reporterName: String?
+    var engineerName: String?
+    var ownerId: String?
+    var coOwnerIds: [String]?
+    var closed: Bool?
+    var goal: String?
+    var related: [RelatedCase]?
+    var sla: CaseSLA?
+}
+
+struct RelatedCase: Decodable, Hashable, Identifiable {
+    var caseKey: String?
+    var sessionId: String?
+    var title: String?
+    var phase: String?
+    var inbound: Bool?
+    var id: String { caseKey ?? sessionId ?? UUID().uuidString }
+}
+
+struct CaseSLA: Decodable, Hashable {
+    var active: Bool?
+    var breached: Bool?
+    var held: Bool?
+    var badge: String?
+    var detail: String?
+}
+
+struct IssueList: Decodable {
+    var issues: [IssueRow]
+    var owner: String?
+    var repo: String?
+}
+
+struct IssueRow: Decodable, Hashable, Identifiable {
+    var number: Int
+    var title: String?
+    var state: String?
+    var author: String?
+    var workState: String?
+    var url: String?
+    var body: String?
+    var labels: [String]?
+    var comments: [CommentRow]?
+    var id: Int { number }
+}
+
+struct CommentRow: Decodable, Hashable, Identifiable {
+    var author: String?
+    var body: String?
+    var url: String?
+    var createdAt: String?
+    var id: String { "\(author ?? "")-\(createdAt ?? "")-\(body?.prefix(20) ?? "")" }
+}
+
+struct LinearList: Decodable {
+    var issues: [LinearIssue]
+}
+
+struct LinearIssue: Decodable, Hashable, Identifiable {
+    var identifier: String
+    var title: String?
+    var state: String?
+    var url: String?
+    var description: String?
+    var workState: String?
+    var id: String { identifier }
+}
+
+struct ClickUpList: Decodable {
+    var tasks: [ClickUpTask]?
+    var issues: [ClickUpTask]?
+    var items: [ClickUpTask] { tasks ?? issues ?? [] }
+}
+
+struct ClickUpTask: Decodable, Hashable, Identifiable {
+    var id: String
+    var title: String?
+    var name: String?
+    var status: String?
+    var url: String?
+    var displayTitle: String { title ?? name ?? id }
+}
+
+struct ErrorList: Decodable {
+    var errors: [ErrorRow]?
+    var groups: [ErrorRow]?
+    var items: [ErrorRow] { errors ?? groups ?? [] }
+}
+
+struct ErrorRow: Decodable, Hashable, Identifiable {
+    var id: String
+    var title: String?
+    var name: String?
+    var src: String?
+    var count: Int?
+    var displayTitle: String { title ?? name ?? id }
+}
+
+struct ShipBoard: Decodable {
+    var rows: [ShipRow]
+    var open: Int?
+    var checksFailing: Int?
+}
+
+struct ShipRow: Decodable, Hashable, Identifiable {
+    var sessionId: String?
+    var project: String?
+    var number: Int?
+    var title: String?
+    var state: String?
+    var checks: String?
+    var review: String?
+    var ghOwner: String?
+    var ghRepo: String?
+    var checksFailing: Bool?
+    var isDraft: Bool?
+    var id: String { "\(ghOwner ?? "")/\(ghRepo ?? "")#\(number ?? 0)-\(sessionId ?? "")" }
+}
+
+struct PRDetail: Decodable, Hashable {
+    var project: String?
+    var owner: String?
+    var repo: String?
+    var number: Int?
+    var title: String?
+    var state: String?
+    var isDraft: Bool?
+    var url: String?
+    var body: String?
+    var author: String?
+    var headSha: String?
+    var headRef: String?
+    var baseRef: String?
+    var reviewDecision: String?
+    var checks: String?
+    var mergeable: String?
+    var mergeStateStatus: String?
+    var comments: [CommentRow]?
+    var teamRollup: String?
+    var teamReviews: [TeamReview]?
+    var pendingReviewRequests: [ReviewRequest]?
+    var mergeJob: MergeJob?
+}
+
+struct TeamReview: Decodable, Hashable, Identifiable {
+    var id: String
+    var verdict: String?
+    var body: String?
+    var reviewerName: String?
+}
+
+struct ReviewRequest: Decodable, Hashable, Identifiable {
+    var id: String
+    var reviewerName: String?
+    var note: String?
+}
+
+struct MergeJob: Decodable, Hashable {
+    var status: String?
+    var phase: String?
+    var error: String?
+}
+
+struct ReviewList: Decodable {
+    var reviews: [ReviewRow]?
+    var items: [ReviewRow]?
+    var rows: [ReviewRow] { reviews ?? items ?? [] }
+}
+
+struct ReviewRow: Decodable, Hashable, Identifiable {
+    var id: String
+    var owner: String?
+    var repo: String?
+    var number: Int?
+    var project: String?
+    var status: String?
+    var note: String?
+    var stale: Bool?
+}
+
+struct DiffIndex: Decodable {
+    var files: [DiffFile]
+    var totalAdds: Int?
+    var totalDels: Int?
+    var truncated: Bool?
+    var base: String?
+}
+
+struct DiffFile: Decodable, Hashable, Identifiable {
+    var path: String
+    var oldPath: String?
+    var status: String?
+    var adds: Int?
+    var dels: Int?
+    var binary: Bool?
+    var generated: Bool?
+    var id: String { path }
+    var changed: Int { (adds ?? 0) + (dels ?? 0) }
+    var gated: Bool {
+        if generated == true { return true }
+        if binary == true { return true }
+        if status == "deleted" || status == "D" { return true }
+        if changed > 500 { return true }
+        let lower = path.lowercased()
+        return lower.hasSuffix(".lock") || lower.contains("generated") || lower.hasSuffix(".min.js")
+    }
+}
+
+struct DiffFileBody: Decodable {
+    var path: String?
+    var truncated: Bool?
+    var hunks: [DiffHunk]?
+    var error: String?
+}
+
+struct DiffHunk: Decodable, Hashable {
+    var header: String?
+    var lines: [DiffLine]?
+
+    enum CodingKeys: String, CodingKey {
+        case header = "Header"
+        case lines = "Lines"
+        case headerCamel = "header"
+        case linesCamel = "lines"
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        header = try c.decodeIfPresent(String.self, forKey: .header)
+            ?? c.decodeIfPresent(String.self, forKey: .headerCamel)
+        lines = try c.decodeIfPresent([DiffLine].self, forKey: .lines)
+            ?? c.decodeIfPresent([DiffLine].self, forKey: .linesCamel)
+    }
+}
+
+struct DiffLine: Decodable, Hashable {
+    var old: Int?
+    var new: Int?
+    var kind: String?
+    var text: String?
+
+    enum CodingKeys: String, CodingKey {
+        case old = "Old"
+        case new = "New"
+        case kind = "Kind"
+        case text = "Text"
+        case oldCamel = "old"
+        case newCamel = "new"
+        case kindCamel = "kind"
+        case textCamel = "text"
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        old = try c.decodeIfPresent(Int.self, forKey: .old) ?? c.decodeIfPresent(Int.self, forKey: .oldCamel)
+        new = try c.decodeIfPresent(Int.self, forKey: .new) ?? c.decodeIfPresent(Int.self, forKey: .newCamel)
+        kind = try c.decodeIfPresent(String.self, forKey: .kind) ?? c.decodeIfPresent(String.self, forKey: .kindCamel)
+        text = try c.decodeIfPresent(String.self, forKey: .text) ?? c.decodeIfPresent(String.self, forKey: .textCamel)
+    }
+}
+
+struct CommitList: Decodable {
+    var commits: [CommitRow]
+    var hasNext: Bool?
+    var ref: String?
+}
+
+struct CommitRow: Decodable, Hashable, Identifiable {
+    var sha: String
+    var shortSha: String?
+    var subject: String?
+    var authorName: String?
+    var authorDate: String?
+    var body: String?
+    var files: [DiffFile]?
+    var id: String { sha }
+}
+
+struct CodeList: Decodable {
+    var entries: [CodeEntry]?
+    var files: [CodeEntry]?
+    var items: [CodeEntry] { entries ?? files ?? [] }
+}
+
+struct CodeEntry: Decodable, Hashable, Identifiable {
+    var name: String?
+    var path: String?
+    var kind: String?
+    var id: String { path ?? name ?? UUID().uuidString }
+}
+
+struct CodeRead: Decodable {
+    var path: String?
+    var content: String?
+    var tooMany: Bool?
+    var tooBig: Bool?
+    var binary: Bool?
+    var linkText: String?
+}
+
+struct FileDownload: Decodable {
+    var name: String?
+    var contentType: String?
+    var encoding: String?
+    var content: String?
+    var size: Int?
+    var previewKind: String?
+}
+
+struct CodeRaw: Decodable {
+    var path: String?
+    var content: String?
+    var encoding: String?
+    var contentType: String?
+    var binary: Bool?
+    var symlink: Bool?
+    var size: Int?
+}
+
+enum UserAPILimit {
+    /// `userAPIJSONLimit` on ordinary JSON writes.
+    static let requestBytes = 1 << 20
+    /// `maxFileUploadBytes` after the upload body is decoded.
+    static let decodedUploadBytes = 50 << 20
+    /// `userAPIUploadLimit`: 50 MiB plus base64 expansion and JSON framing.
+    static let uploadRequestBytes = decodedUploadBytes + decodedUploadBytes / 3 + (1 << 20)
+}
+
+struct DeployList: Decodable {
+    var project: String?
+    var deployEnabled: Bool?
+    var featureOn: Bool?
+    var environments: [String]?
+    var runs: [DeployRun]
+}
+
+struct DeployBoard: Decodable {
+    var lanes: [JSONValue]?
+    var runs: [DeployRun]?
+    var projects: [JSONValue]?
+}
+
+struct DeployRun: Decodable, Hashable, Identifiable {
+    var id: String
+    var project: String?
+    var env: String?
+    var ref: String?
+    var sha: String?
+    var shortSha: String?
+    var subject: String?
+    var status: String?
+    var error: String?
+    var currentStep: Int?
+}
+
+struct DeployLog: Decodable {
+    var log: String?
+    var clipped: Bool?
+    var name: String?
+}
+
+struct ActionsList: Decodable {
+    var workflows: [WorkflowRow]?
+    var runs: [ActionRun]?
+}
+
+struct WorkflowRow: Decodable, Hashable, Identifiable {
+    var id: Int?
+    var name: String?
+    var path: String?
+    var dispatchable: Bool?
+    var ident: String { path ?? name ?? String(id ?? 0) }
+}
+
+struct ActionRun: Decodable, Hashable, Identifiable {
+    var id: Int
+    var title: String?
+    var workflowName: String?
+    var status: String?
+    var conclusion: String?
+    var branch: String?
+}
+
+struct FileList: Decodable {
+    var files: [StorageFile]
+    var configured: Bool?
+    var prefix: String?
+}
+
+struct StorageFile: Decodable, Hashable, Identifiable {
+    var name: String?
+    var path: String?
+    var key: String?
+    var isDir: Bool?
+    var size: Int?
+    var contentType: String?
+    var id: String { key ?? path ?? name ?? UUID().uuidString }
+}
+
+struct WorktreeList: Decodable {
+    var worktrees: [WorktreeRow]?
+    var items: [WorktreeRow]?
+    var rows: [WorktreeRow] { worktrees ?? items ?? [] }
+}
+
+struct WorktreeRow: Decodable, Hashable, Identifiable {
+    var threadId: String
+    var project: String?
+    var branch: String?
+    var busy: Bool?
+    var idlePastTTL: Bool?
+    var id: String { threadId }
+}
+
+struct HistoryList: Decodable {
+    var threads: [SessionRow]?
+    var sessions: [SessionRow]?
+    var items: [SessionRow] { threads ?? sessions ?? [] }
+}
+
+struct SpendReport: Decodable {
+    var total: JSONValue?
+    var projects: JSONValue?
+    var actors: JSONValue?
+    var sessions: JSONValue?
+}
+
+struct ConfigSnapshot: Decodable {
+    var model: String?
+    var agent: String?
+    var notifyOnDone: String?
+    var userMCPEnabled: Bool?
+    var userAPIEnabled: Bool?
+    var webPublicBaseURL: String?
+    var discordGuildID: String?
+    var clientId: String?
+    var inviteURL: String?
+    var inviteError: String?
+    var invitePermissions: Int?
+    var discordPRLink: String?
+    var maxTurns: Int?
+    var timeoutMs: Int?
+    var maxConcurrentRuns: Int?
+    var maxConcurrentRunsUser: Int?
+    var summarizeModel: String?
+    var reviewModel: String?
+    var askModel: String?
+    var worktreeIdleTTLDays: Int?
+    var terminalSessionTTLDays: Int?
+    var worktreeDir: String?
+    var boardStaleDays: Int?
+    var boardDigestChannel: String?
+    var notifyOnDoneLongMs: Int?
+    var autoFixCI: Bool?
+    var autoFixCIMax: Int?
+    var grokBin: String?
+    var claudeBin: String?
+    var claudeIncludeAnthropicEnv: Bool?
+    var features: WhoAmI.Features?
+    var storage: ConfigStorage?
+    var projects: [JSONValue]?
+    var channels: [JSONValue]?
+    var modelRates: [String: ModelRate]?
+    var disabledModels: [String]?
+    var resumeActiveRuns: Bool?
+    var riskyPathGlobs: String?
+    var riskyPathUseDefault: Bool?
+    var apns: ConfigAPNs?
+}
+
+struct ConfigAPNs: Decodable, Hashable {
+    var enabled: Bool?
+    var teamId: String?
+    var keyId: String?
+    var bundleId: String?
+    var sandbox: Bool?
+    var keyFileSet: Bool?
+}
+
+struct ModelRate: Decodable, Hashable {
+    var inputPerMTok: Double?
+    var outputPerMTok: Double?
+    var cacheReadPerMTok: Double?
+    var cacheWritePerMTok: Double?
+}
+
+struct ConfigStorage: Decodable {
+    var backend: String?
+    var bucket: String?
+    var prefix: String?
+    var folderId: String?
+    var credentialsFile: String?
+
+    enum CodingKeys: String, CodingKey {
+        case backend, bucket, prefix, folderId, credentialsFile, storageCredentialsFile
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        backend = try c.decodeIfPresent(String.self, forKey: .backend)
+        bucket = try c.decodeIfPresent(String.self, forKey: .bucket)
+        prefix = try c.decodeIfPresent(String.self, forKey: .prefix)
+        folderId = try c.decodeIfPresent(String.self, forKey: .folderId)
+        credentialsFile = try c.decodeIfPresent(String.self, forKey: .credentialsFile)
+            ?? c.decodeIfPresent(String.self, forKey: .storageCredentialsFile)
+    }
+}
+
+struct APITokenList: Decodable {
+    var tokens: [APITokenRow]?
+}
+
+struct APITokenRow: Decodable, Hashable, Identifiable {
+    var id: String
+    var label: String?
+}
+
+struct APITokenMint: Decodable {
+    var id: String?
+    var secret: String?
+    var token: String?
+}
+
+struct CherryPickResult: Decodable {
+    var ok: Bool?
+    var conflict: Bool?
+    var jobId: String?
+    var files: [String]?
+}
+
+struct OKResponse: Decodable {
+    var ok: Bool?
+    var message: String?
+}
+
+enum DiscordInvite {
+    /// Same permission bits and scope the web bot page uses.
+    static let defaultPermissions = 2_252_109_051_440_128
+    static let scope = "bot"
+
+    /// The web hub opens this same Discord authorize URL to invite or re-authorize the bot.
+    static func authorizeURL(_ raw: String?) -> URL? {
+        guard let raw, let url = URL(string: raw), url.scheme == "https" else { return nil }
+        let host = url.host?.lowercased() ?? ""
+        guard host == "discord.com" || host == "discordapp.com" else { return nil }
+        return url
+    }
+
+    /// Prefer the API invite URL. If GET omitted it, build the same link from clientId.
+    static func resolve(inviteURL: String?, clientId: String?, permissions: Int?) -> URL? {
+        if let url = authorizeURL(inviteURL) { return url }
+        return authorizeURL(build(clientId: clientId, permissions: permissions))
+    }
+
+    static func build(clientId: String?, permissions: Int?) -> String? {
+        let id = (clientId ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !id.isEmpty, id.allSatisfy(\.isNumber) else { return nil }
+        var parts = URLComponents()
+        parts.scheme = "https"
+        parts.host = "discord.com"
+        parts.path = "/oauth2/authorize"
+        parts.queryItems = [
+            URLQueryItem(name: "client_id", value: id),
+            URLQueryItem(name: "permissions", value: String(permissions ?? defaultPermissions)),
+            URLQueryItem(name: "scope", value: scope),
+        ]
+        return parts.string
+    }
+}
+
+enum ConfigFieldSave {
+    /// Send a field the web form writes. Omit a blank value that config GET never returned.
+    static func put(_ body: inout [String: Any], key: String, value: String, loaded: Bool) {
+        let typed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        if loaded || !typed.isEmpty {
+            body[key] = value
+        }
+    }
+
+    static func worktrees(idleDays: Int, terminalDays: Int, worktreeDir: String, dirLoaded: Bool) -> [String: Any] {
+        var body: [String: Any] = [
+            "worktreeIdleTTLDays": idleDays,
+            "terminalSessionTTLDays": terminalDays,
+        ]
+        put(&body, key: "worktreeDir", value: worktreeDir, loaded: dirLoaded)
+        return body
+    }
+
+    static func board(staleDays: Int, digestChannel: String, channelLoaded: Bool) -> [String: Any] {
+        var body: [String: Any] = ["boardStaleDays": staleDays]
+        put(&body, key: "boardDigestChannel", value: digestChannel, loaded: channelLoaded)
+        return body
+    }
+
+    static func notify(mode: String, longMs: String, longLoaded: Bool) -> [String: Any] {
+        var body: [String: Any] = ["notifyOnDone": mode]
+        let typed = longMs.trimmingCharacters(in: .whitespacesAndNewlines)
+        if longLoaded || !typed.isEmpty {
+            body["notifyOnDoneLongMs"] = Int(typed) ?? 0
+        }
+        return body
+    }
+
+    static func agent(
+        agent: String,
+        model: String,
+        summarizeModel: String,
+        reviewModel: String,
+        askModel: String,
+        grokBin: String,
+        grokBinLoaded: Bool,
+        claudeBin: String,
+        claudeBinLoaded: Bool,
+        claudeIncludeAnthropicEnv: Bool,
+        claudeEnvLoaded: Bool
+    ) -> [String: Any] {
+        var body: [String: Any] = [
+            "agent": agent,
+            "model": model,
+            "summarizeModel": summarizeModel,
+            "reviewModel": reviewModel,
+            "askModel": askModel,
+        ]
+        put(&body, key: "grokBin", value: grokBin, loaded: grokBinLoaded)
+        put(&body, key: "claudeBin", value: claudeBin, loaded: claudeBinLoaded)
+        if claudeEnvLoaded {
+            body["claudeIncludeAnthropicEnv"] = claudeIncludeAnthropicEnv
+        }
+        return body
+    }
+
+    static func storage(
+        backend: String,
+        bucket: String,
+        prefix: String,
+        folderId: String,
+        credentialsFile: String,
+        credentialsLoaded: Bool
+    ) -> [String: Any] {
+        var body: [String: Any] = [
+            "backend": backend,
+            "gcsBucket": bucket,
+            "prefix": prefix,
+            "driveFolderId": folderId,
+        ]
+        put(&body, key: "credentialsFile", value: credentialsFile, loaded: credentialsLoaded)
+        return body
+    }
+
+    static func gcp(
+        enabled: Bool,
+        projectId: String,
+        projectNumber: String,
+        service: String,
+        credentialsFile: String,
+        credentialsLoaded: Bool
+    ) -> [String: Any] {
+        var body: [String: Any] = [
+            "enabled": enabled,
+            "projectId": projectId,
+            "projectNumber": projectNumber,
+            "service": service,
+        ]
+        put(&body, key: "credentialsFile", value: credentialsFile, loaded: credentialsLoaded)
+        return body
+    }
+
+    /// Post the typed ceiling, or the loaded row's `stepTimeoutMaxMs` when the field is blank.
+    /// A blank field must not post `0`, because that clears a stored ceiling.
+    static func deployEnv(
+        env: String,
+        requireCapability: String,
+        allowedRefs: [String],
+        stepTimeout: String,
+        loadedTimeoutMs: Int?
+    ) -> [String: Any] {
+        var body: [String: Any] = [
+            "env": env,
+            "requireCapability": requireCapability,
+            "allowedRefs": allowedRefs,
+        ]
+        let typed = stepTimeout.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let n = Int(typed), !typed.isEmpty {
+            body["stepTimeoutMaxMs"] = n
+        } else if let loadedTimeoutMs {
+            body["stepTimeoutMaxMs"] = loadedTimeoutMs
+        }
+        return body
+    }
+
+    static func actionsRule(repo: String, workflow: String, branchesText: String, loadedBranches: [String]) -> [String: Any] {
+        let typed = branches(from: branchesText)
+        return [
+            "repo": repo,
+            "workflow": workflow,
+            "branches": typed.isEmpty ? loadedBranches : typed,
+        ]
+    }
+
+    static func deployVar(env: String, key: String, value: String, secret: Bool) -> [String: Any] {
+        ["env": env, "key": key, "value": value, "secret": secret]
+    }
+
+    /// Post loaded team label and capabilities. Omit a blank unloaded field so a save cannot clear them.
+    static func team(key: String, label: String, labelLoaded: Bool, capabilities: String, capabilitiesLoaded: Bool) -> [String: Any] {
+        var body: [String: Any] = ["key": key]
+        put(&body, key: "label", value: label, loaded: labelLoaded)
+        put(&body, key: "capabilities", value: capabilities, loaded: capabilitiesLoaded)
+        return body
+    }
+
+    static func teamRow(_ rows: [JSONValue], key: String) -> JSONValue? {
+        let wanted = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !wanted.isEmpty else { return nil }
+        return rows.first { ($0["key"]?.string ?? "").caseInsensitiveCompare(wanted) == .orderedSame }
+    }
+
+    static func capabilityTemplate(_ rows: [JSONValue], id: String) -> String? {
+        let wanted = id.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !wanted.isEmpty else { return nil }
+        return rows.first { ($0["id"]?.string ?? "") == wanted }?["template"]?.string
+    }
+
+    static func slaRow(_ rows: [JSONValue], severity: String) -> JSONValue? {
+        let wanted = severity.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !wanted.isEmpty else { return nil }
+        return rows.first { ($0["severity"]?.string ?? "") == wanted }
+    }
+
+    static func branches(from text: String) -> [String] {
+        text.split(separator: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+    }
+
+    static func credentialPath(_ item: JSONValue, keys: [String]) -> String? {
+        for key in keys {
+            if let value = item[key] {
+                return value.string ?? ""
+            }
+        }
+        return nil
+    }
+
+    static func actionsRules(from item: JSONValue) -> [JSONValue] {
+        if let rules = item["actionsRules"]?.array { return rules }
+        if let rules = item["dispatchRules"]?.array { return rules }
+        if let rules = item["actions"]?["dispatchRules"]?.array { return rules }
+        if let rules = item["actions"]?["rules"]?.array { return rules }
+        return []
+    }
+
+    static func branchText(_ rule: JSONValue) -> String {
+        if let list = rule["branches"]?.array {
+            return list.compactMap(\.string).joined(separator: ", ")
+        }
+        return rule["branches"]?.string ?? ""
+    }
+
+    static func deployEnvRow(_ rows: [JSONValue], env: String) -> JSONValue? {
+        rows.first { ($0["name"]?.string ?? "") == env }
+    }
+
+    /// Stored redact flag for the selected env key. `nil` means the key is new, so the form keeps the web default of true.
+    static func deployVarSecret(rows: [JSONValue], env: String, key: String) -> Bool? {
+        guard let row = deployEnvRow(rows, env: env) else { return nil }
+        let wanted = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !wanted.isEmpty else { return nil }
+        guard let match = (row["keys"]?.array ?? []).first(where: { ($0["key"]?.string ?? "") == wanted }) else {
+            return nil
+        }
+        return match["secret"]?.bool ?? false
+    }
+}
+
+enum ClickUpConfigSave {
+    /// Omit `customIdPrefix` until config GET returned it, or the admin typed one.
+    /// A blank field that was never loaded must not send an empty string, because that clears the stored prefix.
+    static func body(
+        enabled: Bool,
+        workspaceId: String,
+        listId: String,
+        customIdPrefix: String,
+        prefixLoaded: Bool,
+        apiKey: String
+    ) -> [String: Any] {
+        var body: [String: Any] = [
+            "enabled": enabled,
+            "workspaceId": workspaceId,
+            "listId": listId,
+            "apiKey": apiKey,
+        ]
+        let typed = customIdPrefix.trimmingCharacters(in: .whitespacesAndNewlines)
+        if prefixLoaded || !typed.isEmpty {
+            body["customIdPrefix"] = customIdPrefix
+        }
+        return body
+    }
+}

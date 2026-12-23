@@ -1,0 +1,703 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		046C88826B02344B694AB448 /* JSONValue.swift in Sources */ = {isa = PBXBuildFile; fileRef = 85FE4EDD396CB9CE695378B4 /* JSONValue.swift */; };
+		0AB04328398C874DFDF5CA2F /* LoginView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC26301EF03F6AFF9F323E43 /* LoginView.swift */; };
+		11BBFC30F1213434A60B9B60 /* HostURL.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7004895ED835784AA60733CC /* HostURL.swift */; };
+		1F9CB94B3872213E49D962F3 /* GrokWorkWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = ED151B9AC34D1CD060CBD698 /* GrokWorkWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		26258C2219F5616F56BB1959 /* PushController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 83E4B19047D9AF1BB8C3C38F /* PushController.swift */; };
+		295521E82C819899932FE1CD /* LoadState.swift in Sources */ = {isa = PBXBuildFile; fileRef = E0335D9C54594E2989DF2C1B /* LoadState.swift */; };
+		295DE99074D225691B9922F0 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = F62964B0B2624DF584BF823F /* Theme.swift */; };
+		32E79F872734562D94B57E13 /* DiffReviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F58757806B8908C0D2B254A /* DiffReviewView.swift */; };
+		34786D29FA9E7268212AD8B7 /* APIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B51E58E4BE08DED4E1402AB /* APIClient.swift */; };
+		34FE57ED791BC587EA8E2957 /* FocusController.swift in Sources */ = {isa = PBXBuildFile; fileRef = CF2F49641DEA074D0D8DE34D /* FocusController.swift */; };
+		350370CCCE0196E9E7FBA6A9 /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74D24BECA6FAAB235A63D840 /* RootView.swift */; };
+		359C669BA5E08FB647E2034F /* OpsViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B0DC80E38B98E204EE07507 /* OpsViews.swift */; };
+		39D2660E4B3613370B30F440 /* CaseViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F53E5EEAE7E2323D943380F /* CaseViews.swift */; };
+		3CD296F7C18328A41BF576A6 /* GrokWorkApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A07CA39EF13E4FC68DB6C43D /* GrokWorkApp.swift */; };
+		4BA37551F5595D8C5E36F72B /* SessionViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34456FBAD46137DFDEF96EBF /* SessionViews.swift */; };
+		508F773D4512CE3895925026 /* HomeViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE5B102FC410E61521C3C270 /* HomeViews.swift */; };
+		557EDECB9321002537D3E0A1 /* SessionActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = A40B628D3CB0EC988FBE51C9 /* SessionActivityAttributes.swift */; };
+		568695F1AA1586830E7FDE9A /* GrokWorkWidgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = C438FB415931A3265730E974 /* GrokWorkWidgets.swift */; };
+		637B617D9A6972688D79BE57 /* AutoFocus.swift in Sources */ = {isa = PBXBuildFile; fileRef = 78AF35017EF1D588D1F1404B /* AutoFocus.swift */; };
+		67687BFFDADF8C22EC1430CD /* Gates.swift in Sources */ = {isa = PBXBuildFile; fileRef = 42C5B692ED32FB15BEAE531D /* Gates.swift */; };
+		69733875A003B167A9049109 /* QRScannerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6DDA87909012E648BB3EFB1C /* QRScannerView.swift */; };
+		6DEAE6F4094D1AE3CABECA26 /* ClientLogicTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E87199D77CAA7DF65AA31CA2 /* ClientLogicTests.swift */; };
+		6EE5E2E42AF9A4128FB33C31 /* PersonalViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC91262E85CDCFA11EB172D1 /* PersonalViews.swift */; };
+		78F6C4DCEC278CEB7CA8EF8E /* DeepLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC3D31C81A6FF01F701E451E /* DeepLink.swift */; };
+		8490B8BD9B1D462DC27BF9E4 /* IssueViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A54C3DC63090E6CBE2F9AB2 /* IssueViews.swift */; };
+		B051FB59FC009B0DA33FF194 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 4E8096E6D947CCE58B94122A /* Assets.xcassets */; };
+		B82233CB072A040A17D2A74D /* PRViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE616E7B9D441BA032CE8909 /* PRViews.swift */; };
+		CB624050E1583CCFBE8DF9EF /* SessionActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = A40B628D3CB0EC988FBE51C9 /* SessionActivityAttributes.swift */; };
+		CB6AD53471841FDDB9E4F902 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE29D347669543E4F3B5EFF0 /* AppModel.swift */; };
+		D25D4562A8A46A822E3E36FB /* AdminViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 65843D1BE03645913B61B962 /* AdminViews.swift */; };
+		D3D61EE54B9C41137E2155E9 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = E9F0C92222BE1BB7C85EB1EC /* Models.swift */; };
+		E72DF5C0DEF0C9A0EA267243 /* KeychainStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D99ABE7A736583C94E7C0E5 /* KeychainStore.swift */; };
+		FCC00493C32F889DEBC85C64 /* RepoViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7CC36B52BB8A6F0960301CD3 /* RepoViews.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		5B08965BE89725249CAA4F16 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 510BE41FF98DA58C4FA86054 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = F61288F04EF3D1AA2E6CE4FB;
+			remoteInfo = GrokWorkWidgets;
+		};
+		A03CC456E0C6D3B224A1B110 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 510BE41FF98DA58C4FA86054 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 71919DB80DBCCC485B28DA03;
+			remoteInfo = GrokWork;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		46AF3C7DD3E6E504CA292FE4 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				1F9CB94B3872213E49D962F3 /* GrokWorkWidgets.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		1B0DC80E38B98E204EE07507 /* OpsViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpsViews.swift; sourceTree = "<group>"; };
+		2B51E58E4BE08DED4E1402AB /* APIClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APIClient.swift; sourceTree = "<group>"; };
+		34456FBAD46137DFDEF96EBF /* SessionViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionViews.swift; sourceTree = "<group>"; };
+		3F633AD1A932C43EBDADA4DC /* GrokWork.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = GrokWork.entitlements; sourceTree = "<group>"; };
+		42C5B692ED32FB15BEAE531D /* Gates.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Gates.swift; sourceTree = "<group>"; };
+		4E8096E6D947CCE58B94122A /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		58DD2EDCF860D8B5B4CF7A27 /* GrokWork.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = GrokWork.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		5D99ABE7A736583C94E7C0E5 /* KeychainStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainStore.swift; sourceTree = "<group>"; };
+		65843D1BE03645913B61B962 /* AdminViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdminViews.swift; sourceTree = "<group>"; };
+		6A54C3DC63090E6CBE2F9AB2 /* IssueViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IssueViews.swift; sourceTree = "<group>"; };
+		6DDA87909012E648BB3EFB1C /* QRScannerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QRScannerView.swift; sourceTree = "<group>"; };
+		7004895ED835784AA60733CC /* HostURL.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostURL.swift; sourceTree = "<group>"; };
+		74D24BECA6FAAB235A63D840 /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
+		78AF35017EF1D588D1F1404B /* AutoFocus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutoFocus.swift; sourceTree = "<group>"; };
+		7CC36B52BB8A6F0960301CD3 /* RepoViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RepoViews.swift; sourceTree = "<group>"; };
+		83E4B19047D9AF1BB8C3C38F /* PushController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PushController.swift; sourceTree = "<group>"; };
+		85FE4EDD396CB9CE695378B4 /* JSONValue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JSONValue.swift; sourceTree = "<group>"; };
+		9F53E5EEAE7E2323D943380F /* CaseViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaseViews.swift; sourceTree = "<group>"; };
+		9F58757806B8908C0D2B254A /* DiffReviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiffReviewView.swift; sourceTree = "<group>"; };
+		A07CA39EF13E4FC68DB6C43D /* GrokWorkApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GrokWorkApp.swift; sourceTree = "<group>"; };
+		A40B628D3CB0EC988FBE51C9 /* SessionActivityAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionActivityAttributes.swift; sourceTree = "<group>"; };
+		A7D432AE60AD1DAF4A78FD1B /* GrokWorkTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = GrokWorkTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		AC26301EF03F6AFF9F323E43 /* LoginView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoginView.swift; sourceTree = "<group>"; };
+		AE29D347669543E4F3B5EFF0 /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
+		AE5B102FC410E61521C3C270 /* HomeViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeViews.swift; sourceTree = "<group>"; };
+		AFBED399C80B2C65BC8B7622 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		BC91262E85CDCFA11EB172D1 /* PersonalViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersonalViews.swift; sourceTree = "<group>"; };
+		C438FB415931A3265730E974 /* GrokWorkWidgets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GrokWorkWidgets.swift; sourceTree = "<group>"; };
+		CF2F49641DEA074D0D8DE34D /* FocusController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusController.swift; sourceTree = "<group>"; };
+		E0335D9C54594E2989DF2C1B /* LoadState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoadState.swift; sourceTree = "<group>"; };
+		E87199D77CAA7DF65AA31CA2 /* ClientLogicTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClientLogicTests.swift; sourceTree = "<group>"; };
+		E9F0C92222BE1BB7C85EB1EC /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
+		EB8EC31679834717DC60304F /* GrokWorkWidgets.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = GrokWorkWidgets.entitlements; sourceTree = "<group>"; };
+		EC3D31C81A6FF01F701E451E /* DeepLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeepLink.swift; sourceTree = "<group>"; };
+		EC6BA1E0DB6DC2DA70B4315F /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		ED151B9AC34D1CD060CBD698 /* GrokWorkWidgets.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = GrokWorkWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		EE616E7B9D441BA032CE8909 /* PRViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PRViews.swift; sourceTree = "<group>"; };
+		F62964B0B2624DF584BF823F /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXGroup section */
+		06694766C8FBD239907865C1 /* GrokWorkWidgets */ = {
+			isa = PBXGroup;
+			children = (
+				EB8EC31679834717DC60304F /* GrokWorkWidgets.entitlements */,
+				C438FB415931A3265730E974 /* GrokWorkWidgets.swift */,
+				AFBED399C80B2C65BC8B7622 /* Info.plist */,
+			);
+			path = GrokWorkWidgets;
+			sourceTree = "<group>";
+		};
+		13FA2E8DC4AD80D3B953E100 /* API */ = {
+			isa = PBXGroup;
+			children = (
+				2B51E58E4BE08DED4E1402AB /* APIClient.swift */,
+				7004895ED835784AA60733CC /* HostURL.swift */,
+				85FE4EDD396CB9CE695378B4 /* JSONValue.swift */,
+				E9F0C92222BE1BB7C85EB1EC /* Models.swift */,
+			);
+			path = API;
+			sourceTree = "<group>";
+		};
+		247234481005BCA8AD1C59A1 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				58DD2EDCF860D8B5B4CF7A27 /* GrokWork.app */,
+				A7D432AE60AD1DAF4A78FD1B /* GrokWorkTests.xctest */,
+				ED151B9AC34D1CD060CBD698 /* GrokWorkWidgets.appex */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		3B9966F3A0A335ED38D1DEC8 /* Notifications */ = {
+			isa = PBXGroup;
+			children = (
+				83E4B19047D9AF1BB8C3C38F /* PushController.swift */,
+			);
+			path = Notifications;
+			sourceTree = "<group>";
+		};
+		43619CD39F5654F980303BEB /* GrokWork */ = {
+			isa = PBXGroup;
+			children = (
+				4E8096E6D947CCE58B94122A /* Assets.xcassets */,
+				3F633AD1A932C43EBDADA4DC /* GrokWork.entitlements */,
+				A07CA39EF13E4FC68DB6C43D /* GrokWorkApp.swift */,
+				EC6BA1E0DB6DC2DA70B4315F /* Info.plist */,
+				13FA2E8DC4AD80D3B953E100 /* API */,
+				93A6496471ECFAC4993905C5 /* App */,
+				4B7F1F5EA2BB54B5490415FF /* Auth */,
+				761546405C7FFED79E12AB0C /* Design */,
+				6DFC28C7F632EEB34CCCC4EE /* Features */,
+				CFBBBAC745392B42B48A68C5 /* LiveActivity */,
+				3B9966F3A0A335ED38D1DEC8 /* Notifications */,
+			);
+			path = GrokWork;
+			sourceTree = "<group>";
+		};
+		45F183459E875C25F57438A4 = {
+			isa = PBXGroup;
+			children = (
+				43619CD39F5654F980303BEB /* GrokWork */,
+				992BB4CCC737FDB6950C4B99 /* GrokWorkTests */,
+				06694766C8FBD239907865C1 /* GrokWorkWidgets */,
+				D2DA0E0894228DE10C0B0ACB /* Shared */,
+				247234481005BCA8AD1C59A1 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		4B7F1F5EA2BB54B5490415FF /* Auth */ = {
+			isa = PBXGroup;
+			children = (
+				5D99ABE7A736583C94E7C0E5 /* KeychainStore.swift */,
+				AC26301EF03F6AFF9F323E43 /* LoginView.swift */,
+				6DDA87909012E648BB3EFB1C /* QRScannerView.swift */,
+			);
+			path = Auth;
+			sourceTree = "<group>";
+		};
+		6DFC28C7F632EEB34CCCC4EE /* Features */ = {
+			isa = PBXGroup;
+			children = (
+				65843D1BE03645913B61B962 /* AdminViews.swift */,
+				9F53E5EEAE7E2323D943380F /* CaseViews.swift */,
+				9F58757806B8908C0D2B254A /* DiffReviewView.swift */,
+				AE5B102FC410E61521C3C270 /* HomeViews.swift */,
+				6A54C3DC63090E6CBE2F9AB2 /* IssueViews.swift */,
+				E0335D9C54594E2989DF2C1B /* LoadState.swift */,
+				1B0DC80E38B98E204EE07507 /* OpsViews.swift */,
+				BC91262E85CDCFA11EB172D1 /* PersonalViews.swift */,
+				EE616E7B9D441BA032CE8909 /* PRViews.swift */,
+				7CC36B52BB8A6F0960301CD3 /* RepoViews.swift */,
+				34456FBAD46137DFDEF96EBF /* SessionViews.swift */,
+			);
+			path = Features;
+			sourceTree = "<group>";
+		};
+		761546405C7FFED79E12AB0C /* Design */ = {
+			isa = PBXGroup;
+			children = (
+				F62964B0B2624DF584BF823F /* Theme.swift */,
+			);
+			path = Design;
+			sourceTree = "<group>";
+		};
+		93A6496471ECFAC4993905C5 /* App */ = {
+			isa = PBXGroup;
+			children = (
+				AE29D347669543E4F3B5EFF0 /* AppModel.swift */,
+				78AF35017EF1D588D1F1404B /* AutoFocus.swift */,
+				EC3D31C81A6FF01F701E451E /* DeepLink.swift */,
+				42C5B692ED32FB15BEAE531D /* Gates.swift */,
+				74D24BECA6FAAB235A63D840 /* RootView.swift */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		992BB4CCC737FDB6950C4B99 /* GrokWorkTests */ = {
+			isa = PBXGroup;
+			children = (
+				E87199D77CAA7DF65AA31CA2 /* ClientLogicTests.swift */,
+			);
+			path = GrokWorkTests;
+			sourceTree = "<group>";
+		};
+		CFBBBAC745392B42B48A68C5 /* LiveActivity */ = {
+			isa = PBXGroup;
+			children = (
+				CF2F49641DEA074D0D8DE34D /* FocusController.swift */,
+			);
+			path = LiveActivity;
+			sourceTree = "<group>";
+		};
+		D2DA0E0894228DE10C0B0ACB /* Shared */ = {
+			isa = PBXGroup;
+			children = (
+				A40B628D3CB0EC988FBE51C9 /* SessionActivityAttributes.swift */,
+			);
+			path = Shared;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		18F8F231E8775F9E103ECF1D /* GrokWorkTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 7AAF0F315ACA601A8B23FCE5 /* Build configuration list for PBXNativeTarget "GrokWorkTests" */;
+			buildPhases = (
+				9EEAFD6A8CCD55003D78FE2C /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				4A9A45C3680BEABAE105F9F9 /* PBXTargetDependency */,
+			);
+			name = GrokWorkTests;
+			packageProductDependencies = (
+			);
+			productName = GrokWorkTests;
+			productReference = A7D432AE60AD1DAF4A78FD1B /* GrokWorkTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		71919DB80DBCCC485B28DA03 /* GrokWork */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = E23D5337190D31D780BD87F1 /* Build configuration list for PBXNativeTarget "GrokWork" */;
+			buildPhases = (
+				C5496424EEEED8BD410C5D52 /* Sources */,
+				FD6F93E4EF3B58D46F5D1D81 /* Resources */,
+				46AF3C7DD3E6E504CA292FE4 /* Embed Foundation Extensions */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				0C1DF044295172F343CD220B /* PBXTargetDependency */,
+			);
+			name = GrokWork;
+			packageProductDependencies = (
+			);
+			productName = GrokWork;
+			productReference = 58DD2EDCF860D8B5B4CF7A27 /* GrokWork.app */;
+			productType = "com.apple.product-type.application";
+		};
+		F61288F04EF3D1AA2E6CE4FB /* GrokWorkWidgets */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A8EDB98F04F30DF8CC739935 /* Build configuration list for PBXNativeTarget "GrokWorkWidgets" */;
+			buildPhases = (
+				95AB834E49BB40DFABD7C9E6 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = GrokWorkWidgets;
+			packageProductDependencies = (
+			);
+			productName = GrokWorkWidgets;
+			productReference = ED151B9AC34D1CD060CBD698 /* GrokWorkWidgets.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		510BE41FF98DA58C4FA86054 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+				};
+			};
+			buildConfigurationList = 8FD827D35D948A29C6A9D02B /* Build configuration list for PBXProject "GrokWork" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = 45F183459E875C25F57438A4;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 247234481005BCA8AD1C59A1 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				71919DB80DBCCC485B28DA03 /* GrokWork */,
+				F61288F04EF3D1AA2E6CE4FB /* GrokWorkWidgets */,
+				18F8F231E8775F9E103ECF1D /* GrokWorkTests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		FD6F93E4EF3B58D46F5D1D81 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B051FB59FC009B0DA33FF194 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		95AB834E49BB40DFABD7C9E6 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				568695F1AA1586830E7FDE9A /* GrokWorkWidgets.swift in Sources */,
+				557EDECB9321002537D3E0A1 /* SessionActivityAttributes.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		9EEAFD6A8CCD55003D78FE2C /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				6DEAE6F4094D1AE3CABECA26 /* ClientLogicTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C5496424EEEED8BD410C5D52 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				34786D29FA9E7268212AD8B7 /* APIClient.swift in Sources */,
+				D25D4562A8A46A822E3E36FB /* AdminViews.swift in Sources */,
+				CB6AD53471841FDDB9E4F902 /* AppModel.swift in Sources */,
+				637B617D9A6972688D79BE57 /* AutoFocus.swift in Sources */,
+				39D2660E4B3613370B30F440 /* CaseViews.swift in Sources */,
+				78F6C4DCEC278CEB7CA8EF8E /* DeepLink.swift in Sources */,
+				32E79F872734562D94B57E13 /* DiffReviewView.swift in Sources */,
+				34FE57ED791BC587EA8E2957 /* FocusController.swift in Sources */,
+				67687BFFDADF8C22EC1430CD /* Gates.swift in Sources */,
+				3CD296F7C18328A41BF576A6 /* GrokWorkApp.swift in Sources */,
+				508F773D4512CE3895925026 /* HomeViews.swift in Sources */,
+				11BBFC30F1213434A60B9B60 /* HostURL.swift in Sources */,
+				8490B8BD9B1D462DC27BF9E4 /* IssueViews.swift in Sources */,
+				046C88826B02344B694AB448 /* JSONValue.swift in Sources */,
+				E72DF5C0DEF0C9A0EA267243 /* KeychainStore.swift in Sources */,
+				295521E82C819899932FE1CD /* LoadState.swift in Sources */,
+				0AB04328398C874DFDF5CA2F /* LoginView.swift in Sources */,
+				D3D61EE54B9C41137E2155E9 /* Models.swift in Sources */,
+				359C669BA5E08FB647E2034F /* OpsViews.swift in Sources */,
+				B82233CB072A040A17D2A74D /* PRViews.swift in Sources */,
+				6EE5E2E42AF9A4128FB33C31 /* PersonalViews.swift in Sources */,
+				26258C2219F5616F56BB1959 /* PushController.swift in Sources */,
+				69733875A003B167A9049109 /* QRScannerView.swift in Sources */,
+				FCC00493C32F889DEBC85C64 /* RepoViews.swift in Sources */,
+				350370CCCE0196E9E7FBA6A9 /* RootView.swift in Sources */,
+				CB624050E1583CCFBE8DF9EF /* SessionActivityAttributes.swift in Sources */,
+				4BA37551F5595D8C5E36F72B /* SessionViews.swift in Sources */,
+				295DE99074D225691B9922F0 /* Theme.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		0C1DF044295172F343CD220B /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = F61288F04EF3D1AA2E6CE4FB /* GrokWorkWidgets */;
+			targetProxy = 5B08965BE89725249CAA4F16 /* PBXContainerItemProxy */;
+		};
+		4A9A45C3680BEABAE105F9F9 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 71919DB80DBCCC485B28DA03 /* GrokWork */;
+			targetProxy = A03CC456E0C6D3B224A1B110 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		03D17F8425416A17CAD15602 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		28FAA1EDA3133E1E8F9DAE9E /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = GrokWork/GrokWork.entitlements;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = GrokWork/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.acoshift.grokwork;
+				PRODUCT_NAME = GrokWork;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		403978F989FA1CAE85094452 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.acoshift.grokwork.tests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/GrokWork.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/GrokWork";
+			};
+			name = Debug;
+		};
+		52FA3D8455B4B096D84C4EE9 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = GrokWork/GrokWork.entitlements;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = GrokWork/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.acoshift.grokwork;
+				PRODUCT_NAME = GrokWork;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		642F8B6B90CCE8370CB6C15D /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		AFF8EC896F2560774F4095C9 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = GrokWorkWidgets/GrokWorkWidgets.entitlements;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = GrokWorkWidgets/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.acoshift.grokwork.widgets;
+				PRODUCT_NAME = GrokWorkWidgets;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		B8B19AB3A3ABF0125B53BD71 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = GrokWorkWidgets/GrokWorkWidgets.entitlements;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = GrokWorkWidgets/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.acoshift.grokwork.widgets;
+				PRODUCT_NAME = GrokWorkWidgets;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		F481ED61E03D7ADA2A7394FD /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.acoshift.grokwork.tests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/GrokWork.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/GrokWork";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		7AAF0F315ACA601A8B23FCE5 /* Build configuration list for PBXNativeTarget "GrokWorkTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				403978F989FA1CAE85094452 /* Debug */,
+				F481ED61E03D7ADA2A7394FD /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		8FD827D35D948A29C6A9D02B /* Build configuration list for PBXProject "GrokWork" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				642F8B6B90CCE8370CB6C15D /* Debug */,
+				03D17F8425416A17CAD15602 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		A8EDB98F04F30DF8CC739935 /* Build configuration list for PBXNativeTarget "GrokWorkWidgets" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				AFF8EC896F2560774F4095C9 /* Debug */,
+				B8B19AB3A3ABF0125B53BD71 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		E23D5337190D31D780BD87F1 /* Build configuration list for PBXNativeTarget "GrokWork" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				52FA3D8455B4B096D84C4EE9 /* Debug */,
+				28FAA1EDA3133E1E8F9DAE9E /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 510BE41FF98DA58C4FA86054 /* Project object */;
+}

@@ -1,0 +1,72 @@
+name: GrokWork
+options:
+  bundleIdPrefix: com.acoshift
+  deploymentTarget:
+    iOS: "26.0"
+  createIntermediateGroups: true
+  xcodeVersion: "16.0"
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    IPHONEOS_DEPLOYMENT_TARGET: "26.0"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD: NO
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+targets:
+  GrokWork:
+    type: application
+    platform: iOS
+    sources:
+      - path: GrokWork
+      - path: Shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.acoshift.grokwork
+        PRODUCT_NAME: GrokWork
+        INFOPLIST_FILE: GrokWork/Info.plist
+        CODE_SIGN_ENTITLEMENTS: GrokWork/GrokWork.entitlements
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        GENERATE_INFOPLIST_FILE: false
+        CURRENT_PROJECT_VERSION: 1
+        MARKETING_VERSION: 0.1.0
+    entitlements:
+      path: GrokWork/GrokWork.entitlements
+      properties:
+        aps-environment: development
+    dependencies:
+      - target: GrokWorkWidgets
+        embed: true
+    scheme:
+      testTargets:
+        - GrokWorkTests
+  GrokWorkWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: GrokWorkWidgets
+      - path: Shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.acoshift.grokwork.widgets
+        PRODUCT_NAME: GrokWorkWidgets
+        INFOPLIST_FILE: GrokWorkWidgets/Info.plist
+        CODE_SIGN_ENTITLEMENTS: GrokWorkWidgets/GrokWorkWidgets.entitlements
+        GENERATE_INFOPLIST_FILE: false
+        CURRENT_PROJECT_VERSION: 1
+        MARKETING_VERSION: 0.1.0
+        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"
+    entitlements:
+      path: GrokWorkWidgets/GrokWorkWidgets.entitlements
+  GrokWorkTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: GrokWorkTests
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.acoshift.grokwork.tests
+        GENERATE_INFOPLIST_FILE: true
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/GrokWork.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/GrokWork"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+    dependencies:
+      - target: GrokWork

@@ -1,0 +1,617 @@
+import XCTest
+@testable import GrokWork
+
+final class ClientLogicTests: XCTestCase {
+    func testUploadLimitsMatchUserAPI() {
+        XCTAssertEqual(UserAPILimit.requestBytes, 1 << 20)
+        XCTAssertEqual(UserAPILimit.decodedUploadBytes, 50 << 20)
+        XCTAssertEqual(UserAPILimit.uploadRequestBytes, (50 << 20) + (50 << 20) / 3 + (1 << 20))
+        XCTAssertGreaterThan(UserAPILimit.uploadRequestBytes, UserAPILimit.requestBytes)
+    }
+
+    func testUserAPIPrefixMatchesBackend() {
+        XCTAssertEqual(UserAPI.prefix, "/api/user/v1")
+        XCTAssertEqual(UserAPI.path("devices", "phone-1"), "/api/user/v1/devices/phone-1")
+        XCTAssertEqual(UserAPI.path("projects", "app", "code", "file"), "/api/user/v1/projects/app/code/file")
+        XCTAssertEqual(UserAPI.path("projects", "app", "code", "raw"), "/api/user/v1/projects/app/code/raw")
+        XCTAssertEqual(UserAPI.path("projects", "app", "files", "preview"), "/api/user/v1/projects/app/files/preview")
+        XCTAssertEqual(UserAPI.path("sessions", "w_1", "questions", "q1", "answer"), "/api/user/v1/sessions/w_1/questions/q1/answer")
+        XCTAssertEqual(UserAPI.path("projects", "app", "actions", "runs", "9", "job"), "/api/user/v1/projects/app/actions/runs/9/job")
+        XCTAssertEqual(UserAPI.path("config", "model-rates"), "/api/user/v1/config/model-rates")
+        XCTAssertEqual(UserAPI.path("config", "project-verify-generate"), "/api/user/v1/config/project-verify-generate")
+        XCTAssertEqual(UserAPI.path("config", "project-errors-deploys-generate-token"), "/api/user/v1/config/project-errors-deploys-generate-token")
+        XCTAssertEqual(UserAPI.path("config", "model-rates", "official"), "/api/user/v1/config/model-rates/official")
+    }
+
+    func testHostURLRequiresHTTPS() throws {
+        let explicit = try HostURL.normalize("https://grok.example.com")
+        XCTAssertEqual(explicit.scheme, "https")
+        XCTAssertEqual(explicit.host, "grok.example.com")
+        let implied = try HostURL.normalize("grok.example.com")
+        XCTAssertEqual(implied.scheme, "https")
+        XCTAssertEqual(implied.host, "grok.example.com")
+        XCTAssertThrowsError(try HostURL.normalize("http://grok.example.com"))
+        XCTAssertThrowsError(try HostURL.normalize(""))
+        do {
+            _ = try HostURL.normalize("http://example.invalid")
+            XCTFail("HTTP host must be refused")
+        } catch {
+            XCTAssertEqual(error as? HostURL.Failure, .notHTTPS)
+            XCTAssertEqual(error.localizedDescription, "The host must be an HTTPS URL.")
+            XCTAssertFalse(error.localizedDescription.contains("GrokWork.HostURL.Failure"))
+        }
+    }
+
+    func testLoginTokenRequiresGLPrefix() {
+        XCTAssertEqual(LoginToken.normalize("  gl_abc_secret  "), "gl_abc_secret")
+        XCTAssertNil(LoginToken.normalize("gw_abc_secret"))
+        XCTAssertNil(LoginToken.normalize("gl_"))
+        XCTAssertNil(LoginToken.normalize("gl_abc secret"))
+    }
+
+    func testViewerCannotStartOrOpenAdmin() {
+        let who = WhoAmI(
+            actorId: "u1",
+            displayName: "Viewer",
+            role: "viewer",
+            projects: ["app"],
+            features: .init(githubWrites: true, merge: true, startSessions: true, prReviews: true, deploy: true, storage: true),
+            capabilities: ["app": .init(startSessions: true, githubWrites: true, merge: true, canShip: true)]
+        )
+        let gates = Gates(who: who)
+        XCTAssertFalse(gates.canStart("app"))
+        XCTAssertFalse(gates.canMerge("app"))
+        XCTAssertFalse(gates.isAdmin)
+        XCTAssertFalse(gates.canGitHubWrite("app"))
+        XCTAssertFalse(gates.canAnswerQuestion("app"))
+        XCTAssertFalse(gates.canEditModelRates())
+        XCTAssertFalse(gates.canAdminConfig())
+    }
+
+    func testMemberGatesFollowFeaturesAndCaps() {
+        let who = WhoAmI(
+            actorId: "u2",
+            displayName: "Member",
+            role: "member",
+            projects: ["app"],
+            features: .init(githubWrites: false, merge: false, startSessions: true, prReviews: true, deploy: false, storage: true),
+            capabilities: ["app": .init(startSessions: true, githubWrites: true, merge: true, canShip: true)]
+        )
+        let gates = Gates(who: who)
+        XCTAssertTrue(gates.canStart("app"))
+        XCTAssertTrue(gates.canShip("app"))
+        XCTAssertFalse(gates.canGitHubWrite("app"))
+        XCTAssertFalse(gates.canMerge("app"))
+        XCTAssertFalse(gates.canDeploy())
+        XCTAssertTrue(gates.canTeamReview())
+        XCTAssertFalse(gates.isAdmin)
+        XCTAssertTrue(gates.canAnswerQuestion("app"))
+        XCTAssertFalse(gates.canEditModelRates())
+        XCTAssertFalse(gates.canAdminConfig())
+    }
+
+    func testAdminCanEditModelRates() {
+        let who = WhoAmI(
+            actorId: "u3",
+            displayName: "Admin",
+            role: "admin",
+            projects: ["app"],
+            features: .init(githubWrites: true, merge: true, startSessions: false, prReviews: true, deploy: true, storage: true),
+            capabilities: ["app": .init(startSessions: true, canShip: true)]
+        )
+        let gates = Gates(who: who)
+        XCTAssertTrue(gates.canEditModelRates())
+        XCTAssertTrue(gates.canAdminConfig())
+        XCTAssertFalse(gates.canAnswerQuestion("app"))
+    }
+
+    func testAutoFocusOnlyWhenExactlyOneOwnedOrWatchedRun() {
+        let mine = SessionRow(sessionId: "a", project: "app", goal: nil, label: nil, mode: nil, ownerId: "me", ownerName: nil, running: true, updatedAt: nil, url: nil, watcherIds: nil, watching: nil, caseKey: nil)
+        let watched = SessionRow(sessionId: "b", project: "app", goal: nil, label: nil, mode: nil, ownerId: "other", ownerName: nil, running: true, updatedAt: nil, url: nil, watcherIds: ["me"], watching: nil, caseKey: nil)
+        let visible = SessionRow(sessionId: "c", project: "app", goal: nil, label: nil, mode: nil, ownerId: "other", ownerName: nil, running: true, updatedAt: nil, url: nil, watcherIds: [], watching: false, caseKey: nil)
+        XCTAssertEqual(AutoFocus.candidate(sessions: [mine, visible], actorId: "me", currentlyFocused: nil), "a")
+        XCTAssertNil(AutoFocus.candidate(sessions: [mine, watched], actorId: "me", currentlyFocused: nil))
+        XCTAssertNil(AutoFocus.candidate(sessions: [visible], actorId: "me", currentlyFocused: nil))
+        XCTAssertNil(AutoFocus.candidate(sessions: [mine], actorId: "me", currentlyFocused: "a"))
+        let watching = SessionRow(sessionId: "d", project: "app", goal: nil, label: nil, mode: nil, ownerId: "other", ownerName: nil, running: true, updatedAt: nil, url: nil, watcherIds: [], watching: true, caseKey: nil)
+        XCTAssertEqual(AutoFocus.candidate(sessions: [watching, visible], actorId: "me", currentlyFocused: nil), "d")
+    }
+
+    func testSessionDetailDecodesWatchersFilesAndTurns() throws {
+        let json = """
+        {"sessionId":"w_1","phases":"plan, edit","coOwnerIds":["co"],"watcherIds":["me"],"watching":true,"runFiles":[{"name":"out.txt","contentType":"text/plain","size":12}],"artifacts":[{"name":"report.xlsx","contentType":"application/vnd.ms-excel","size":40}],"turns":[{"n":2,"files":[{"name":"shot.png","contentType":"image/png","size":9}]}]}
+        """.data(using: .utf8)!
+        let detail = try JSONDecoder().decode(SessionDetail.self, from: json)
+        XCTAssertEqual(detail.coOwnerIds, ["co"])
+        XCTAssertEqual(detail.watching, true)
+        XCTAssertEqual(detail.runFiles?.first?.name, "out.txt")
+        XCTAssertEqual(detail.artifacts?.first?.size, 40)
+        XCTAssertEqual(detail.turns?.first?.n, 2)
+        XCTAssertEqual(detail.turns?.first?.files?.first?.contentType, "image/png")
+        XCTAssertEqual(detail.phases?.text, "plan, edit")
+        XCTAssertEqual(detail.listedFiles.map(\.file.name), ["report.xlsx", "out.txt", "shot.png"])
+        XCTAssertEqual(detail.listedFiles.map(\.label), [
+            "report.xlsx · application/vnd.ms-excel · 40 B",
+            "Run · out.txt · text/plain · 12 B",
+            "Turn 2 · shot.png · image/png · 9 B",
+        ])
+        XCTAssertEqual(detail.listedFiles[2].downloadPath(sessionId: "w_1"), "/api/user/v1/sessions/w_1/turns/2/files/shot.png")
+        XCTAssertEqual(detail.listedFiles[1].downloadPath(sessionId: "w_1"), "/api/user/v1/sessions/w_1/run/files/out.txt")
+    }
+
+    func testSessionStatusDecodesPhasesString() throws {
+        let json = """
+        {"sessionId":"w_1","running":true,"queueLen":0,"phases":"plan, edit"}
+        """.data(using: .utf8)!
+        let status = try JSONDecoder().decode(SessionStatus.self, from: json)
+        XCTAssertEqual(status.phases?.text, "plan, edit")
+    }
+
+    func testDiffFileGeneratedFlagGatesAndCollapses() throws {
+        let json = """
+        {"path":"go.sum","generated":true,"adds":2,"dels":0}
+        """.data(using: .utf8)!
+        let file = try JSONDecoder().decode(DiffFile.self, from: json)
+        XCTAssertEqual(file.generated, true)
+        XCTAssertTrue(file.gated)
+    }
+
+    func testLiveActivityContentStateDecodesBackendKeys() throws {
+        let json = """
+        {"project":"app","goal":"ship it","caseKey":"APP-1","phase":"fixing","activity":"edit","elapsed":"0:12","startedAt":"2026-12-23T00:00:00Z","queueLen":1,"label":"running","state":"queued","stale":false}
+        """.data(using: .utf8)!
+        let state = try JSONDecoder().decode(SessionActivityAttributes.ContentState.self, from: json)
+        XCTAssertEqual(state.project, "app")
+        XCTAssertEqual(state.goal, "ship it")
+        XCTAssertEqual(state.caseKey, "APP-1")
+        XCTAssertEqual(state.phase, "fixing")
+        XCTAssertEqual(state.activity, "edit")
+        XCTAssertEqual(state.elapsed, "0:12")
+        XCTAssertEqual(state.startedAt, "2026-12-23T00:00:00Z")
+        XCTAssertEqual(state.queueLen, 1)
+        XCTAssertEqual(state.label, "running")
+        XCTAssertEqual(state.state, "queued")
+        XCTAssertEqual(state.stale, false)
+        let idle = try JSONDecoder().decode(SessionActivityAttributes.ContentState.self, from: """
+        {"project":"app","goal":"","caseKey":"","phase":"","activity":"","elapsed":"","queueLen":0,"label":"done","state":"idle","stale":false}
+        """.data(using: .utf8)!)
+        XCTAssertEqual(idle.state, "idle")
+    }
+
+    func testProjectOverviewDecodesForcePushWhenPresent() throws {
+        let json = """
+        {"project":"app","forcePushTargets":true}
+        """.data(using: .utf8)!
+        let overview = try JSONDecoder().decode(ProjectOverview.self, from: json)
+        XCTAssertEqual(overview.forcePushTargets, true)
+        let absent = try JSONDecoder().decode(ProjectOverview.self, from: #"{"project":"app"}"#.data(using: .utf8)!)
+        XCTAssertNil(absent.forcePushTargets)
+    }
+
+    func testInboxDisplayKindMatchesRunOutcome() throws {
+        XCTAssertEqual(InboxKind.display(kind: "run.done", subject: "Run cancelled"), "run.cancelled")
+        XCTAssertEqual(InboxKind.display(kind: "run.done", subject: "Run failed"), "run.failed")
+        XCTAssertEqual(InboxKind.display(kind: "run.done", subject: "Run cancelled · 8m 12s · healthathome"), "run.cancelled")
+        XCTAssertEqual(InboxKind.display(kind: "run.done", subject: "Run failed · 23m 50s · homeconnect"), "run.failed")
+        XCTAssertEqual(InboxKind.display(kind: "run.done", subject: "Run done · 1m 2s · app"), "run.done")
+        XCTAssertEqual(InboxKind.display(kind: "review.requested", subject: "Review requested"), "review.requested")
+        XCTAssertEqual(InboxKind.display(kind: "sla.breached", subject: "SLA breached"), "sla.breached")
+
+        let json = """
+        {"seq":1,"kind":"run.done","subject":"Run cancelled · 8m 12s · healthathome"}
+        """.data(using: .utf8)!
+        let item = try JSONDecoder().decode(InboxItem.self, from: json)
+        XCTAssertEqual(item.kind, "run.done")
+        XCTAssertEqual(item.displayKind, "run.cancelled")
+        XCTAssertGreaterThanOrEqual(TabBarInset.listBottom, 72)
+        XCTAssertGreaterThanOrEqual(TabBarInset.sessionBottom, TabBarInset.listBottom)
+        XCTAssertGreaterThanOrEqual(TabBarInset.focusBanner, 64)
+        XCTAssertEqual(TabBarInset.bottom(focused: false), TabBarInset.listBottom)
+        XCTAssertEqual(TabBarInset.bottom(focused: true), TabBarInset.listBottom + TabBarInset.focusBanner)
+    }
+
+    func testSessionTitleHidesRawTaskPrompt() {
+        let linear = """
+        ## Task (started from web by ACS)
+        Fix Linear issue MDS-237: HAH Landing
+        Blog Page
+        URL: https://linear.app/healthathome/issue/MDS-237/hah-landing-blog-page
+        State: Review
+
+        ### Description
+        ## สถานะ 9 ธ.
+        """
+        XCTAssertEqual(
+            SessionTitle.display(linear),
+            "Fix Linear issue MDS-237: HAH Landing Blog Page"
+        )
+        let github = """
+        ## Task (started from web by ACS)
+        Fix GitHub issue healthathome/platform#3264: [HAH][medium] Worker uses time.Local instead of Asia/Bangkok for
+        URL: https://github.com/healthathome/platform/issues/3264
+        """
+        XCTAssertEqual(
+            SessionTitle.display(github),
+            "Fix GitHub issue healthathome/platform#3264: [HAH][medium] Worker uses time.Local instead of…"
+        )
+        XCTAssertEqual(SessionTitle.display("Map LineApp flows across platform and hah-lineapp"), "Map LineApp flows across platform and hah-lineapp")
+        XCTAssertEqual(SessionTitle.display("  ", fallback: "w_1"), "w_1")
+        XCTAssertFalse(SessionTitle.display(linear).contains("## Task"))
+        XCTAssertFalse(SessionTitle.display(linear).contains("https://"))
+        XCTAssertEqual(
+            SessionTitle.banner(goal: "Map LineApp flows across platform and hah-lineapp", caseKey: nil, fallback: "1585329765785804844"),
+            "Map LineApp flows across platform and hah-lineapp"
+        )
+        XCTAssertEqual(
+            SessionTitle.banner(goal: "Map LineApp flows across platform and hah-lineapp", caseKey: "WEBAPP-14", fallback: "1585329765785804844"),
+            "WEBAPP-14 · Map LineApp flows across platform and…"
+        )
+        XCTAssertEqual(
+            SessionTitle.banner(goal: linear, caseKey: "MDS-237", fallback: "1585329765785804844"),
+            "MDS-237 · Fix Linear issue MDS-237: HAH Landing Blog Page"
+        )
+        XCTAssertEqual(SessionTitle.banner(goal: "  ", caseKey: nil, fallback: "1585329765785804844"), "1585329765785804844")
+        XCTAssertFalse(SessionTitle.banner(goal: "Map LineApp flows across platform and hah-lineapp", caseKey: nil, fallback: "1585329765785804844").contains("1585329765785804844"))
+    }
+
+    func testDeepLinks() {
+        XCTAssertEqual(DeepLink.parse(URL(string: "grokwork://session/w_abc")!), .session("w_abc"))
+        XCTAssertEqual(DeepLink.parse(URL(string: "https://grok.example/sessions/w_abc")!), .session("w_abc"))
+        XCTAssertEqual(DeepLink.parse(URL(string: "https://grok.example/prs/acme/app/12")!), .pr(owner: "acme", repo: "app", number: 12))
+        XCTAssertEqual(DeepLink.parse(URL(string: "https://grok.example/projects/app/deploys/run1")!), .deploy(project: "app", runId: "run1"))
+        XCTAssertEqual(DeepLink.parseNotification(["kind": "run.done", "unitId": "w_1"]), .session("w_1"))
+        XCTAssertEqual(DeepLink.parseNotification(["kind": "sla.breached", "unitId": "w_2"]), .session("w_2"))
+        XCTAssertEqual(DeepLink.parseNotification(["kind": "review.requested", "owner": "acme", "repo": "app", "number": 9]), .pr(owner: "acme", repo: "app", number: 9))
+        XCTAssertEqual(DeepLink.parseNotification(["kind": "deploy.done", "project": "app", "runId": "r1"]), .deploy(project: "app", runId: "r1"))
+        XCTAssertEqual(DeepLink.parse(URL(string: "https://grok.example/c/WEBAPP-14")!), .caseKey("WEBAPP-14"))
+        XCTAssertEqual(DeepLink.parse("/sessions/w_1?project=app"), .session("w_1"))
+        XCTAssertEqual(DeepLink.parse("/prs/acme/app/12?project=app"), .pr(owner: "acme", repo: "app", number: 12))
+        XCTAssertEqual(DeepLink.parse("/c/WEBAPP-14"), .caseKey("WEBAPP-14"))
+        XCTAssertEqual(DeepLink.parse("https://grok.example/projects/app/deploys/run1"), .deploy(project: "app", runId: "run1"))
+        XCTAssertEqual(DeepLink.parseNotification(["kind": "review.requested", "url": "/prs/acme/app/9?project=app"]), .pr(owner: "acme", repo: "app", number: 9))
+        XCTAssertEqual(DeepLink.parseNotification(["kind": "deploy.done", "url": "https://grok.example/projects/app/deploys/run1"]), .deploy(project: "app", runId: "run1"))
+        XCTAssertEqual(DeepLink.parseNotification(["kind": "sla.breached", "url": "/sessions/w_2?project=app"]), .session("w_2"))
+    }
+
+    func testCaseAnswerFollowsDraftGate() {
+        let escalateOnly = WhoAmI(
+            actorId: "u2",
+            displayName: "Member",
+            role: "member",
+            projects: ["app"],
+            features: .init(githubWrites: true, merge: true, startSessions: true, prReviews: true, deploy: true, storage: true),
+            capabilities: ["app": .init(investigate: false, draftCustomerReply: false, fileEscalation: true, startSessions: false, githubWrites: false, canShip: false)]
+        )
+        let gates = Gates(who: escalateOnly)
+        XCTAssertTrue(gates.canEscalate("app"))
+        XCTAssertTrue(gates.canDraft("app"))
+        XCTAssertTrue(gates.canCaseWrite("app"))
+        let investigateOnly = Gates(who: WhoAmI(
+            actorId: "u3", displayName: "Investigator", role: "member", projects: ["app"],
+            features: escalateOnly.features,
+            capabilities: ["app": .init(investigate: true, draftCustomerReply: false, fileEscalation: false, startSessions: false, githubWrites: false, canShip: false)]
+        ))
+        XCTAssertFalse(investigateOnly.canDraft("app"))
+        let viewer = Gates(who: WhoAmI(
+            actorId: "u1", displayName: "Viewer", role: "viewer", projects: ["app"],
+            features: escalateOnly.features, capabilities: escalateOnly.capabilities
+        ))
+        XCTAssertFalse(viewer.canDraft("app"))
+        XCTAssertFalse(viewer.canCaseWrite("app"))
+    }
+
+    func testIdleMeansNotRunningAndEmptyQueue() {
+        XCTAssertTrue(SessionIdle.isIdle(running: false, queueLen: 0))
+        XCTAssertFalse(SessionIdle.isIdle(running: true, queueLen: 0))
+        XCTAssertFalse(SessionIdle.isIdle(running: false, queueLen: 2))
+    }
+
+    func testWhoAmIDecodesUserMCPShape() throws {
+        let json = """
+        {"actorId":"u1","displayName":"Ada","role":"member","projects":["app"],
+         "features":{"githubWrites":true,"merge":false,"startSessions":true,"prReviews":true,"deploy":false,"storage":true},
+         "capabilities":{"app":{"investigate":true,"draftCustomerReply":false,"fileEscalation":true,"startSessions":true,"githubWrites":true,"merge":false,"approve":false,"adminProject":false,"canShip":true}}}
+        """.data(using: .utf8)!
+        let who = try JSONDecoder().decode(WhoAmI.self, from: json)
+        XCTAssertEqual(who.role, "member")
+        XCTAssertEqual(who.capabilities["app"]?.canShip, true)
+        XCTAssertFalse(Gates(who: who).canMerge("app"))
+    }
+
+    func testOpenQuestionDecodesOptions() throws {
+        let json = """
+        {"id":"q1","text":"Ship?","status":"open","options":["Yes","No"]}
+        """.data(using: .utf8)!
+        let question = try JSONDecoder().decode(OpenQuestion.self, from: json)
+        XCTAssertEqual(question.options, ["Yes", "No"])
+    }
+
+    func testConfigSnapshotDecodesModelRates() throws {
+        let json = """
+        {"modelRates":{"grok-4.6":{"inputPerMTok":3,"outputPerMTok":15}}}
+        """.data(using: .utf8)!
+        let snap = try JSONDecoder().decode(ConfigSnapshot.self, from: json)
+        XCTAssertEqual(snap.modelRates?["grok-4.6"]?.inputPerMTok, 3)
+        XCTAssertNil(snap.modelRates?["grok-4.6"]?.cacheReadPerMTok)
+    }
+
+    func testConfigSnapshotDecodesHostReadback() throws {
+        let json = """
+        {"disabledModels":["old"],"resumeActiveRuns":true,"riskyPathGlobs":"*.pem","riskyPathUseDefault":false}
+        """.data(using: .utf8)!
+        let snap = try JSONDecoder().decode(ConfigSnapshot.self, from: json)
+        XCTAssertEqual(snap.disabledModels, ["old"])
+        XCTAssertEqual(snap.resumeActiveRuns, true)
+        XCTAssertEqual(snap.riskyPathGlobs, "*.pem")
+        XCTAssertEqual(snap.riskyPathUseDefault, false)
+        XCTAssertNil(snap.maxConcurrentRuns)
+        XCTAssertNil(snap.summarizeModel)
+    }
+
+    func testConfigSnapshotDecodesRunAndModelReadback() throws {
+        let json = """
+        {"maxConcurrentRuns":4,"summarizeModel":"grok-4.6","reviewModel":"grok-4.6","askModel":"grok-4.6"}
+        """.data(using: .utf8)!
+        let snap = try JSONDecoder().decode(ConfigSnapshot.self, from: json)
+        XCTAssertEqual(snap.maxConcurrentRuns, 4)
+        XCTAssertEqual(snap.summarizeModel, "grok-4.6")
+        XCTAssertEqual(snap.reviewModel, "grok-4.6")
+        XCTAssertEqual(snap.askModel, "grok-4.6")
+    }
+
+    func testConfigSnapshotDecodesAPNsWithoutKeyPath() throws {
+        let json = """
+        {"maxConcurrentRunsUser":2,"apns":{"enabled":true,"teamId":"TEAM","keyId":"KEY","bundleId":"com.acoshift.grokwork","sandbox":true,"keyFileSet":true}}
+        """.data(using: .utf8)!
+        let snap = try JSONDecoder().decode(ConfigSnapshot.self, from: json)
+        XCTAssertEqual(snap.maxConcurrentRunsUser, 2)
+        XCTAssertEqual(snap.apns?.enabled, true)
+        XCTAssertEqual(snap.apns?.teamId, "TEAM")
+        XCTAssertEqual(snap.apns?.keyFileSet, true)
+    }
+
+    func testClickUpSaveOmitsUnloadedBlankPrefix() {
+        let omitted = ClickUpConfigSave.body(
+            enabled: true, workspaceId: "w", listId: "l", customIdPrefix: "", prefixLoaded: false, apiKey: ""
+        )
+        XCTAssertNil(omitted["customIdPrefix"])
+        let typed = ClickUpConfigSave.body(
+            enabled: true, workspaceId: "w", listId: "l", customIdPrefix: "DEV", prefixLoaded: false, apiKey: ""
+        )
+        XCTAssertEqual(typed["customIdPrefix"] as? String, "DEV")
+        let cleared = ClickUpConfigSave.body(
+            enabled: true, workspaceId: "w", listId: "l", customIdPrefix: "", prefixLoaded: true, apiKey: ""
+        )
+        XCTAssertEqual(cleared["customIdPrefix"] as? String, "")
+    }
+
+    func testConfigProjectReadsClickUpPrefixWhenPresent() throws {
+        let json = """
+        {"projects":[{"clickUpCustomIdPrefix":"DEV"},{"customIdPrefix":"OPS"}]}
+        """.data(using: .utf8)!
+        let snap = try JSONDecoder().decode(JSONValue.self, from: json)
+        let projects = snap["projects"]?.array ?? []
+        XCTAssertEqual(projects.first?["clickUpCustomIdPrefix"]?.string, "DEV")
+        XCTAssertEqual(projects.last?["customIdPrefix"]?.string, "OPS")
+        XCTAssertNil(projects.first?["customIdPrefix"])
+    }
+
+    func testConfigFieldSaveOmitsUnloadedBlanksAndSendsLoadedValues() {
+        let worktrees = ConfigFieldSave.worktrees(idleDays: 30, terminalDays: 7, worktreeDir: "", dirLoaded: false)
+        XCTAssertEqual(worktrees["worktreeIdleTTLDays"] as? Int, 30)
+        XCTAssertEqual(worktrees["terminalSessionTTLDays"] as? Int, 7)
+        XCTAssertNil(worktrees["worktreeDir"])
+        let loadedDir = ConfigFieldSave.worktrees(idleDays: 30, terminalDays: 7, worktreeDir: "", dirLoaded: true)
+        XCTAssertEqual(loadedDir["worktreeDir"] as? String, "")
+
+        let board = ConfigFieldSave.board(staleDays: 3, digestChannel: "", channelLoaded: false)
+        XCTAssertEqual(board["boardStaleDays"] as? Int, 3)
+        XCTAssertNil(board["boardDigestChannel"])
+        let typedBoard = ConfigFieldSave.board(staleDays: 3, digestChannel: "123", channelLoaded: false)
+        XCTAssertEqual(typedBoard["boardDigestChannel"] as? String, "123")
+
+        let notify = ConfigFieldSave.notify(mode: "errors", longMs: "", longLoaded: false)
+        XCTAssertEqual(notify["notifyOnDone"] as? String, "errors")
+        XCTAssertNil(notify["notifyOnDoneLongMs"])
+        let loadedNotify = ConfigFieldSave.notify(mode: "long_only", longMs: "300000", longLoaded: true)
+        XCTAssertEqual(loadedNotify["notifyOnDoneLongMs"] as? Int, 300000)
+    }
+
+    func testAdminSaveBodiesOmitUnloadedSecretsAndKeepLoadedSiblings() {
+        let unloadedAgent = ConfigFieldSave.agent(
+            agent: "grok", model: "grok-4", summarizeModel: "", reviewModel: "", askModel: "",
+            grokBin: "", grokBinLoaded: false, claudeBin: "", claudeBinLoaded: false,
+            claudeIncludeAnthropicEnv: false, claudeEnvLoaded: false
+        )
+        XCTAssertNil(unloadedAgent["grokBin"])
+        XCTAssertNil(unloadedAgent["claudeBin"])
+        XCTAssertNil(unloadedAgent["claudeIncludeAnthropicEnv"])
+        let loadedAgent = ConfigFieldSave.agent(
+            agent: "claude", model: "opus", summarizeModel: "haiku", reviewModel: "sonnet", askModel: "haiku",
+            grokBin: "/opt/grok", grokBinLoaded: true, claudeBin: "", claudeBinLoaded: true,
+            claudeIncludeAnthropicEnv: true, claudeEnvLoaded: true
+        )
+        XCTAssertEqual(loadedAgent["grokBin"] as? String, "/opt/grok")
+        XCTAssertEqual(loadedAgent["claudeBin"] as? String, "")
+        XCTAssertEqual(loadedAgent["claudeIncludeAnthropicEnv"] as? Bool, true)
+
+        let unloadedStorage = ConfigFieldSave.storage(
+            backend: "gcs", bucket: "b", prefix: "p", folderId: "",
+            credentialsFile: "", credentialsLoaded: false
+        )
+        XCTAssertEqual(unloadedStorage["gcsBucket"] as? String, "b")
+        XCTAssertNil(unloadedStorage["credentialsFile"])
+        let loadedStorage = ConfigFieldSave.storage(
+            backend: "gcs", bucket: "b", prefix: "p", folderId: "",
+            credentialsFile: "/etc/grokwork/sa.json", credentialsLoaded: true
+        )
+        XCTAssertEqual(loadedStorage["credentialsFile"] as? String, "/etc/grokwork/sa.json")
+
+        let unloadedGCP = ConfigFieldSave.gcp(
+            enabled: true, projectId: "p", projectNumber: "1", service: "api",
+            credentialsFile: "", credentialsLoaded: false
+        )
+        XCTAssertNil(unloadedGCP["credentialsFile"])
+        let loadedGCP = ConfigFieldSave.gcp(
+            enabled: true, projectId: "p", projectNumber: "1", service: "api",
+            credentialsFile: "/etc/grokwork/gcp.json", credentialsLoaded: true
+        )
+        XCTAssertEqual(loadedGCP["credentialsFile"] as? String, "/etc/grokwork/gcp.json")
+
+        let keptTimeout = ConfigFieldSave.deployEnv(
+            env: "prod", requireCapability: "deploy", allowedRefs: ["main"],
+            stepTimeout: "", loadedTimeoutMs: 3_600_000
+        )
+        XCTAssertEqual(keptTimeout["stepTimeoutMaxMs"] as? Int, 3_600_000)
+        let typedTimeout = ConfigFieldSave.deployEnv(
+            env: "prod", requireCapability: "deploy", allowedRefs: ["main"],
+            stepTimeout: "120000", loadedTimeoutMs: 3_600_000
+        )
+        XCTAssertEqual(typedTimeout["stepTimeoutMaxMs"] as? Int, 120000)
+        let newEnv = ConfigFieldSave.deployEnv(
+            env: "stage", requireCapability: "", allowedRefs: [],
+            stepTimeout: "", loadedTimeoutMs: nil
+        )
+        XCTAssertNil(newEnv["stepTimeoutMaxMs"])
+
+        let updatedRule = ConfigFieldSave.actionsRule(
+            repo: "acme/app", workflow: "deploy.yml", branchesText: "", loadedBranches: ["production", "release"]
+        )
+        XCTAssertEqual(updatedRule["branches"] as? [String], ["production", "release"])
+        let typedRule = ConfigFieldSave.actionsRule(
+            repo: "acme/app", workflow: "deploy.yml", branchesText: "main, staging", loadedBranches: ["production"]
+        )
+        XCTAssertEqual(typedRule["branches"] as? [String], ["main", "staging"])
+
+        let redacted = ConfigFieldSave.deployVar(env: "prod", key: "TOKEN", value: "", secret: false)
+        XCTAssertEqual(redacted["secret"] as? Bool, false)
+    }
+
+    func testTeamSaveBodyPostsLoadedValuesAndOmitsBlankUnloadedFields() throws {
+        let unloaded = ConfigFieldSave.team(
+            key: "support", label: "", labelLoaded: false, capabilities: "", capabilitiesLoaded: false
+        )
+        XCTAssertEqual(unloaded["key"] as? String, "support")
+        XCTAssertNil(unloaded["label"])
+        XCTAssertNil(unloaded["capabilities"])
+
+        let loaded = ConfigFieldSave.team(
+            key: "support", label: "Support", labelLoaded: true, capabilities: "support", capabilitiesLoaded: true
+        )
+        XCTAssertEqual(loaded["label"] as? String, "Support")
+        XCTAssertEqual(loaded["capabilities"] as? String, "support")
+
+        let cleared = ConfigFieldSave.team(
+            key: "support", label: "", labelLoaded: true, capabilities: "", capabilitiesLoaded: true
+        )
+        XCTAssertEqual(cleared["label"] as? String, "")
+        XCTAssertEqual(cleared["capabilities"] as? String, "")
+
+        let json = """
+        {"teams":[{"key":"support","label":"Support","capabilities":"support","members":["111"]}],"capabilityByUser":[{"id":"222","template":"builder"}],"sla":[{"severity":"sev1","firstResponse":"15","resolution":"60"}]}
+        """.data(using: .utf8)!
+        let item = try JSONDecoder().decode(JSONValue.self, from: json)
+        let team = ConfigFieldSave.teamRow(item["teams"]?.array ?? [], key: "Support")
+        XCTAssertEqual(team?["label"]?.string, "Support")
+        XCTAssertEqual(team?["capabilities"]?.string, "support")
+        XCTAssertEqual(ConfigFieldSave.capabilityTemplate(item["capabilityByUser"]?.array ?? [], id: "222"), "builder")
+        XCTAssertEqual(ConfigFieldSave.slaRow(item["sla"]?.array ?? [], severity: "sev1")?["firstResponse"]?.string, "15")
+    }
+
+    func testConfigSnapshotDecodesDiscordInviteURL() throws {
+        let json = """
+        {"clientId":"424242424242424242","inviteURL":"https://discord.com/oauth2/authorize?client_id=424242424242424242&permissions=1&scope=bot","inviteError":"","invitePermissions":1}
+        """.data(using: .utf8)!
+        let snap = try JSONDecoder().decode(ConfigSnapshot.self, from: json)
+        XCTAssertEqual(snap.clientId, "424242424242424242")
+        XCTAssertEqual(snap.invitePermissions, 1)
+        XCTAssertEqual(DiscordInvite.authorizeURL(snap.inviteURL)?.host, "discord.com")
+        XCTAssertNil(DiscordInvite.authorizeURL("https://example.com/oauth2/authorize"))
+        XCTAssertNil(DiscordInvite.authorizeURL("http://discord.com/oauth2/authorize"))
+        XCTAssertNil(snap.inviteURL.flatMap { $0.contains("discordToken") ? $0 : nil })
+        let built = DiscordInvite.resolve(inviteURL: nil, clientId: "424242424242424242", permissions: 1)
+        XCTAssertEqual(built?.host, "discord.com")
+        XCTAssertEqual(built?.path, "/oauth2/authorize")
+        XCTAssertTrue(built?.absoluteString.contains("client_id=424242424242424242") == true)
+        XCTAssertTrue(built?.absoluteString.contains("scope=bot") == true)
+        XCTAssertNil(DiscordInvite.resolve(inviteURL: nil, clientId: nil, permissions: nil))
+        XCTAssertEqual(
+            DiscordInvite.resolve(inviteURL: snap.inviteURL, clientId: nil, permissions: nil)?.absoluteString,
+            snap.inviteURL
+        )
+    }
+
+    func testConfigReadbackDecodesAgentStorageActionsAndDeployVarSecret() throws {
+        let json = """
+        {"grokBin":"/opt/grok","claudeBin":"/opt/claude","claudeIncludeAnthropicEnv":true,"storage":{"backend":"gcs","credentialsFile":"/etc/sa.json"},"projects":[{"storageCredentialsFile":"/etc/proj.json","gcpCredentialsFile":"/etc/gcp.json","actionsRules":[{"repo":"acme/app","workflow":"deploy.yml","branches":["production","release"]}],"deployEnvs":[{"name":"prod","stepTimeoutMaxMs":3600000,"keys":[{"key":"TOKEN","secret":false},{"key":"PUBLIC","secret":true}]}]}]}
+        """.data(using: .utf8)!
+        let snap = try JSONDecoder().decode(ConfigSnapshot.self, from: json)
+        XCTAssertEqual(snap.grokBin, "/opt/grok")
+        XCTAssertEqual(snap.claudeBin, "/opt/claude")
+        XCTAssertEqual(snap.claudeIncludeAnthropicEnv, true)
+        XCTAssertEqual(snap.storage?.credentialsFile, "/etc/sa.json")
+        let item = try JSONDecoder().decode(JSONValue.self, from: json)["projects"]?.array?.first
+        XCTAssertEqual(ConfigFieldSave.credentialPath(item!, keys: ["storageCredentialsFile", "credentialsFile"]), "/etc/proj.json")
+        XCTAssertEqual(ConfigFieldSave.credentialPath(item!, keys: ["gcpCredentialsFile"]), "/etc/gcp.json")
+        let rules = ConfigFieldSave.actionsRules(from: item!)
+        XCTAssertEqual(rules.first?["workflow"]?.string, "deploy.yml")
+        XCTAssertEqual(ConfigFieldSave.branchText(rules[0]), "production, release")
+        let rows = item?["deployEnvs"]?.array ?? []
+        XCTAssertEqual(ConfigFieldSave.deployVarSecret(rows: rows, env: "prod", key: "TOKEN"), false)
+        XCTAssertEqual(ConfigFieldSave.deployVarSecret(rows: rows, env: "prod", key: "PUBLIC"), true)
+        XCTAssertNil(ConfigFieldSave.deployVarSecret(rows: rows, env: "prod", key: "NEW"))
+        XCTAssertEqual(rows.first?["stepTimeoutMaxMs"]?.int, 3_600_000)
+    }
+
+    func testConfigSnapshotDecodesWorktreeBoardAndCIFields() throws {
+        let json = """
+        {"worktreeIdleTTLDays":30,"terminalSessionTTLDays":14,"autoFixCIMax":4,"storage":{"backend":"gcs","bucket":"b","prefix":"p","folderId":"f"}}
+        """.data(using: .utf8)!
+        let snap = try JSONDecoder().decode(ConfigSnapshot.self, from: json)
+        XCTAssertEqual(snap.terminalSessionTTLDays, 14)
+        XCTAssertEqual(snap.autoFixCIMax, 4)
+        XCTAssertEqual(snap.storage?.bucket, "b")
+        XCTAssertNil(snap.worktreeDir)
+        XCTAssertNil(snap.boardDigestChannel)
+        XCTAssertNil(snap.notifyOnDoneLongMs)
+    }
+
+    func testConfigProjectMembersAndForcePushDecode() throws {
+        let json = """
+        {"projects":[{"memberIds":["111"],"allowedUserIds":["222"],"forcePushTargets":true}]}
+        """.data(using: .utf8)!
+        let snap = try JSONDecoder().decode(JSONValue.self, from: json)
+        let item = snap["projects"]?.array?.first
+        XCTAssertEqual(item?["memberIds"]?.array?.first?.string, "111")
+        XCTAssertEqual(item?["allowedUserIds"]?.array?.first?.string, "222")
+        XCTAssertEqual(item?["forcePushTargets"]?.bool, true)
+    }
+
+    func testConfigProjectErrorIdentifiersDecode() throws {
+        let json = """
+        {"projects":[{"gcpProjectId":"p","gcpProjectNumber":"1","gcpService":"svc","sentryOrg":"org","sentryProject":"app","sentryBaseURL":"https://sentry.example","deploysErrorsProject":"acme","deploysErrorsLocation":"gke","deploysErrorsDeployment":"api","deploysAPITokenSet":true}]}
+        """.data(using: .utf8)!
+        let snap = try JSONDecoder().decode(JSONValue.self, from: json)
+        let item = snap["projects"]?.array?.first
+        XCTAssertEqual(item?["gcpProjectId"]?.string, "p")
+        XCTAssertEqual(item?["gcpProjectNumber"]?.string, "1")
+        XCTAssertEqual(item?["gcpService"]?.string, "svc")
+        XCTAssertEqual(item?["sentryOrg"]?.string, "org")
+        XCTAssertEqual(item?["sentryProject"]?.string, "app")
+        XCTAssertEqual(item?["sentryBaseURL"]?.string, "https://sentry.example")
+        XCTAssertEqual(item?["deploysErrorsProject"]?.string, "acme")
+        XCTAssertEqual(item?["deploysErrorsLocation"]?.string, "gke")
+        XCTAssertEqual(item?["deploysErrorsDeployment"]?.string, "api")
+        XCTAssertNil(item?["apiToken"])
+        XCTAssertNil(item?["authToken"])
+    }
+
+    func testElapsedUsesStartedAtWhenPresent() {
+        let start = Date(timeIntervalSince1970: 1_700_000_000)
+        let iso = ISO8601DateFormatter()
+        iso.formatOptions = [.withInternetDateTime]
+        let text = SessionElapsed.display(startedAt: iso.string(from: start), fallback: "server", now: start.addingTimeInterval(75))
+        XCTAssertEqual(text, "1:15")
+        XCTAssertEqual(SessionElapsed.display(startedAt: "", fallback: "server"), "server")
+    }
+}

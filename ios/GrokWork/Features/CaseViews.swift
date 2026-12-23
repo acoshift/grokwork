@@ -1,0 +1,243 @@
+import SwiftUI
+
+struct CasesView: View {
+    @Environment(AppModel.self) private var model
+    let project: String?
+    @State private var phase = ""
+    @State private var owner = ""
+    @State private var severity = ""
+    @State private var sla = ""
+    @State private var state: LoadState<CaseList> = .idle
+
+    var body: some View {
+        VStack {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack {
+                    filter("Phase", $phase, ["", "intake", "investigate", "answered", "fixing", "shipping", "closed"])
+                    filter("Owner", $owner, ["", "mine", "unassigned"])
+                    filter("Severity", $severity, ["", "critical", "high", "medium", "low"])
+                    filter("SLA", $sla, ["", "breached"])
+                }
+                .padding(.horizontal)
+            }
+            LoadBox(state: state, retry: { Task { await load() } }) { list in
+                List(list.cases) { row in
+                    NavigationLink(value: row.caseKey.map(Route.caseKey) ?? Route.session(row.sessionId)) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(row.caseKey ?? row.sessionId).font(.headline)
+                            Text(row.title ?? "").font(.subheadline)
+                            HStack {
+                                if let phase = row.phase { StatusChip(text: phase) }
+                                if row.slaBreached == true { StatusChip(text: row.slaBadge ?? "SLA") }
+                                if row.needsEngineer == true { StatusChip(text: "needs engineer") }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .clearsFloatingTabBar()
+        .navigationTitle(project.map { "\($0) Cases" } ?? "Cases")
+        .toolbar {
+            if let project, model.gates?.canCaseOpen(project) == true {
+                ToolbarItem(placement: .topBarTrailing) {
+                    NavigationLink("New", value: Route.newCase(project))
+                }
+            }
+        }
+        .task { await load() }
+        .onChange(of: phase) { _, _ in Task { await load() } }
+        .onChange(of: owner) { _, _ in Task { await load() } }
+        .onChange(of: sla) { _, _ in Task { await load() } }
+        .onChange(of: severity) { _, _ in Task { await load() } }
+        .refreshable { await load() }
+    }
+
+    private func filter(_ title: String, _ value: Binding<String>, _ options: [String]) -> some View {
+        Picker(title, selection: value) {
+            ForEach(options, id: \.self) { Text($0.isEmpty ? title : $0).tag($0) }
+        }
+        .pickerStyle(.menu)
+    }
+
+    private func load() async {
+        state = .loading
+        do {
+            var query = ["phase": phase, "owner": owner, "severity": severity, "sla": sla]
+            if let project { query["project"] = project }
+            let list: CaseList = try await model.get(UserAPI.path("cases"), query: query)
+            state = .loaded(list)
+        } catch {
+            state = .failed(error.localizedDescription)
+        }
+    }
+}
+
+struct NewCaseView: View {
+    @Environment(AppModel.self) private var model
+    let project: String
+    @State private var title = ""
+    @State private var notes = ""
+    @State private var severity = "medium"
+    @State private var customerRef = ""
+    @State private var error: String?
+
+    var body: some View {
+        Form {
+            TextField("Title", text: $title)
+            TextField("Notes", text: $notes, axis: .vertical)
+            TextField("Customer ref", text: $customerRef)
+            Picker("Severity", selection: $severity) {
+                Text("Critical").tag("critical")
+                Text("High").tag("high")
+                Text("Medium").tag("medium")
+                Text("Low").tag("low")
+            }
+            if let error { Text(error).foregroundStyle(.red) }
+            Button("File case") { Task { await create() } }
+        }
+        .clearsFloatingTabBar()
+        .navigationTitle("New case")
+    }
+
+    private func create() async {
+        do {
+            let result: JSONValue = try await model.post(UserAPI.path("projects", project, "cases"), body: [
+                "title": title, "notes": notes, "severity": severity, "customerRef": customerRef,
+            ])
+            if let id = result["sessionId"]?.string {
+                model.pendingLink = .session(id)
+            }
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+}
+
+struct CaseDetailView: View {
+    @Environment(AppModel.self) private var model
+    let key: String?
+    let sessionId: String?
+    @State private var state: LoadState<CaseDetail> = .idle
+    @State private var note = ""
+    @State private var update = ""
+    @State private var linkKey = ""
+    @State private var error: String?
+
+    var body: some View {
+        LoadBox(state: state, retry: { Task { await load() } }) { detail in
+            List {
+                Section {
+                    Text(detail.customerTitle ?? detail.goal ?? detail.caseKey ?? detail.sessionId)
+                    if let phase = detail.phase { StatusChip(text: phase) }
+                    if let sla = detail.sla?.badge { Text(sla).font(.caption) }
+                    if let update = detail.customerUpdate { Text(update) }
+                }
+                if let project = detail.project {
+                    Section("Actions") {
+                        TextField("Note", text: $note)
+                        if model.gates?.canEscalate(project) == true {
+                            Button("Escalate") { Task { await act(detail.sessionId, "escalate") } }
+                        }
+                        if model.gates?.canDraft(project) == true {
+                            Button("Answer") { Task { await act(detail.sessionId, "answer") } }
+                            TextField("Customer update", text: $update, axis: .vertical)
+                            Button("Send customer update") { Task { await customerUpdate(detail.sessionId) } }
+                        }
+                        if canClose(detail, project: project) {
+                            ConfirmButton(title: "Close case", message: "Close this case?") {
+                                Task { await act(detail.sessionId, "close") }
+                            }
+                        }
+                        if canReopenOrLink(detail, project: project) {
+                            Button("Reopen") { Task { await act(detail.sessionId, "reopen") } }
+                            TextField("Related case key", text: $linkKey)
+                            Button("Link") { Task { await link(detail.sessionId, unlink: false) } }
+                            Button("Unlink") { Task { await link(detail.sessionId, unlink: true) } }
+                        }
+                    }
+                }
+                if let related = detail.related, !related.isEmpty {
+                    Section("Related") {
+                        ForEach(related) { item in
+                            if let key = item.caseKey {
+                                NavigationLink(key, value: Route.caseKey(key))
+                            }
+                        }
+                    }
+                }
+                NavigationLink("Open session", value: Route.session(detail.sessionId))
+                if let error { Text(error).foregroundStyle(.red) }
+            }
+        }
+        .clearsFloatingTabBar()
+        .navigationTitle(key ?? "Case")
+        .task { await load() }
+    }
+
+    private func controls(_ detail: CaseDetail) -> Bool {
+        if model.gates?.isAdmin == true { return true }
+        guard let actor = model.who?.actorId else { return false }
+        if detail.ownerId == nil || detail.ownerId?.isEmpty == true { return true }
+        if detail.ownerId == actor { return true }
+        // Case JSON currently omits co-owners. Hide Close only when that list is present and excludes the actor.
+        guard let coOwners = detail.coOwnerIds else { return true }
+        return coOwners.contains(actor)
+    }
+
+    private func canClose(_ detail: CaseDetail, project: String) -> Bool {
+        model.gates?.canCaseWrite(project) == true && controls(detail)
+    }
+
+    private func canReopenOrLink(_ detail: CaseDetail, project: String) -> Bool {
+        guard model.gates?.canCaseWrite(project) == true else { return false }
+        return controls(detail) || model.gates?.canCaseOpen(project) == true
+    }
+
+    private func load() async {
+        state = .loading
+        do {
+            let detail: CaseDetail
+            if let key, !key.isEmpty {
+                detail = try await model.get(UserAPI.path("cases", key))
+            } else if let sessionId {
+                detail = try await model.get(UserAPI.path("cases", sessionId))
+            } else {
+                throw APIClientError.http(404, "not found")
+            }
+            state = .loaded(detail)
+        } catch {
+            state = .failed(error.localizedDescription)
+        }
+    }
+
+    private func act(_ id: String, _ name: String) async {
+        do {
+            _ = try await model.post(UserAPI.path("sessions", id, "case", name), body: ["note": note]) as OKResponse
+            await load()
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    private func customerUpdate(_ id: String) async {
+        do {
+            _ = try await model.post(UserAPI.path("sessions", id, "case", "customer-update"), body: ["body": update]) as OKResponse
+            await load()
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    private func link(_ id: String, unlink: Bool) async {
+        do {
+            _ = try await model.post(
+                UserAPI.path("sessions", id, "case", unlink ? "unlink" : "link"),
+                body: ["key": linkKey]
+            ) as OKResponse
+            await load()
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+}

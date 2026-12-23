@@ -368,6 +368,43 @@ func TestUserAPIAdminConfigGetHasNoSecrets(t *testing.T) {
 	}
 }
 
+func TestUserAPIAdminConfigGetReturnsInviteURL(t *testing.T) {
+	f := newAuthFixture(t, func(cfg *config.Config) {
+		cfg.DiscordToken = "super-secret-discord"
+		cfg.DiscordClientID = "424242424242424242"
+	})
+	enableUserAPI(t, f.cfg)
+	secret := mintUserAPIAdminToken(t, f.srv)
+	w := userAPIReq(t, f.srv, http.MethodGet, "/api/user/v1/config", secret, "", "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("config status=%d body=%s", w.Code, w.Body.String())
+	}
+	var out map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	want := config.BuildInviteURL("424242424242424242", config.BotInvitePermissions, config.BotInviteScopes)
+	if out["inviteURL"] != want {
+		t.Fatalf("inviteURL=%v want %s", out["inviteURL"], want)
+	}
+	if out["clientId"] != "424242424242424242" {
+		t.Fatalf("clientId=%v", out["clientId"])
+	}
+	if out["inviteError"] != "" {
+		t.Fatalf("inviteError=%v", out["inviteError"])
+	}
+	body := w.Body.String()
+	if strings.Contains(body, "super-secret-discord") || strings.Contains(body, "discordToken") {
+		t.Fatalf("config GET leaked a Discord token: %s", body)
+	}
+
+	member := mintMemberLoginToken(t, f.srv)
+	denied := userAPIReq(t, f.srv, http.MethodGet, "/api/user/v1/config", member, "", "")
+	if denied.Code != http.StatusForbidden && denied.Code != http.StatusNotFound {
+		t.Fatalf("member config status=%d body=%s", denied.Code, denied.Body.String())
+	}
+}
+
 func TestUserAPIInboxAppendSucceedsIfPushOff(t *testing.T) {
 	f := newAuthFixture(t, nil)
 	enableUserAPI(t, f.cfg)

@@ -1,0 +1,485 @@
+import PDFKit
+import SwiftUI
+import UIKit
+import UniformTypeIdentifiers
+
+struct CommitsView: View {
+    @Environment(AppModel.self) private var model
+    let project: String
+    @State private var repo = ""
+    @State private var state: LoadState<CommitList> = .idle
+    @State private var target = ""
+    @State private var selected: Set<String> = []
+    @State private var message: String?
+    @State private var cherryJob: String?
+    @State private var forcePushTargets: Bool?
+
+    var body: some View {
+        VStack {
+            TextField("Repo (optional)", text: $repo)
+                .textInputAutocapitalization(.never)
+                .padding(.horizontal)
+            LoadBox(state: state, retry: { Task { await load() } }) { list in
+                List(list.commits) { commit in
+                    HStack {
+                        Button {
+                            if selected.contains(commit.sha) { selected.remove(commit.sha) }
+                            else { selected.insert(commit.sha) }
+                        } label: {
+                            Image(systemName: selected.contains(commit.sha) ? "checkmark.circle.fill" : "circle")
+                        }
+                        .accessibilityLabel(selected.contains(commit.sha) ? "Deselect commit" : "Select commit")
+                        NavigationLink(value: Route.commit(project, commit.sha)) {
+                            VStack(alignment: .leading) {
+                                Text(commit.subject ?? commit.sha)
+                                Text(commit.shortSha ?? commit.sha).font(.caption.monospaced()).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+            }
+            if model.gates?.canFetch() == true {
+                HStack {
+                    Button("Fetch") { Task { await fetch() } }
+                    TextField("Cherry-pick target", text: $target)
+                    if model.gates?.canCherryPick(project) == true {
+                        if forcePushTargets == true {
+                            ConfirmButton(title: "Force-push", message: "Force-push the selected commits onto the allowlisted target?") {
+                                Task { await forcePush() }
+                            }
+                            .accessibilityLabel("Force-push selected commits")
+                        } else if forcePushTargets == false {
+                            Button("Cherry-pick") { Task { await cherryPick() } }
+                                .accessibilityLabel("Cherry-pick selected commits")
+                        } else {
+                            Button("Cherry-pick") { Task { await cherryPick() } }
+                                .accessibilityLabel("Cherry-pick selected commits")
+                            ConfirmButton(title: "Force-push", message: "Force-push the selected commits onto the allowlisted target?") {
+                                Task { await forcePush() }
+                            }
+                            .accessibilityLabel("Force-push selected commits")
+                        }
+                    }
+                }
+                .padding()
+            }
+            if let message { Text(message).font(.caption).padding(.horizontal) }
+            if let cherryJob {
+                NavigationLink("Resolve cherry-pick conflict", value: Route.cherryPick(project, cherryJob))
+                    .padding(.horizontal)
+            }
+        }
+        .clearsFloatingTabBar()
+        .navigationTitle("Commits")
+        .task { await load() }
+    }
+
+    private func load() async {
+        state = .loading
+        do {
+            state = .loaded(try await model.get(UserAPI.path("projects", project, "commits"), query: ["repo": repo]))
+            await loadForcePushSetting()
+        } catch {
+            state = .failed(error.localizedDescription)
+        }
+    }
+
+    private func loadForcePushSetting() async {
+        if let overview: ProjectOverview = try? await model.get(UserAPI.path("projects", project)),
+           let flag = overview.forcePushTargets {
+            forcePushTargets = flag
+            return
+        }
+        guard model.gates?.isAdmin == true, let client = model.client else {
+            forcePushTargets = nil
+            return
+        }
+        do {
+            let snap = try await client.getJSON(UserAPI.path("config"), query: ["project": project])
+            forcePushTargets = snap["projects"]?.array?.first?["forcePushTargets"]?.bool ?? false
+        } catch {
+            forcePushTargets = nil
+        }
+    }
+
+    private func fetch() async {
+        _ = try? await model.post(UserAPI.path("projects", project, "commits", "fetch"), body: ["repo": repo]) as OKResponse
+        await load()
+    }
+
+    private func cherryPick() async {
+        do {
+            let result: CherryPickResult = try await model.post(UserAPI.path("projects", project, "commits", "cherrypick"), body: [
+                "target": target, "shas": Array(selected), "repo": repo,
+            ])
+            if result.conflict == true, let job = result.jobId {
+                message = "Conflict in \(job)"
+                // Navigation is handled by the caller presenting CherryPickView.
+                cherryJob = job
+            } else {
+                message = "Cherry-pick finished"
+            }
+        } catch {
+            message = error.localizedDescription
+        }
+    }
+
+    private func forcePush() async {
+        do {
+            _ = try await model.post(UserAPI.path("projects", project, "commits", "force-push"), body: [
+                "target": target, "shas": Array(selected), "repo": repo,
+            ]) as OKResponse
+            message = "Force-push submitted"
+        } catch {
+            message = error.localizedDescription
+        }
+    }
+}
+
+struct CommitDetailView: View {
+    @Environment(AppModel.self) private var model
+    let project: String
+    let sha: String
+    @State private var state: LoadState<CommitRow> = .idle
+
+    var body: some View {
+        LoadBox(state: state, retry: { Task { await load() } }) { commit in
+            List {
+                Text(commit.subject ?? sha).font(.title3)
+                Text(commit.body ?? "")
+                NavigationLink("Diff", value: Route.projectSection(project, "commit-diff-\(sha)"))
+                DiffReviewView(kind: .commit(project, sha))
+                    .frame(minHeight: 240)
+                if model.gates?.canStart(project) == true {
+                    Button("Review commit") { Task { await review() } }
+                }
+            }
+        }
+        .clearsFloatingTabBar()
+        .navigationTitle(String(sha.prefix(8)))
+        .task { await load() }
+    }
+
+    private func load() async {
+        state = .loading
+        do {
+            state = .loaded(try await model.get(UserAPI.path("projects", project, "commits", sha)))
+        } catch {
+            state = .failed(error.localizedDescription)
+        }
+    }
+
+    private func review() async {
+        if let result: StartResult = try? await model.post(UserAPI.path("projects", project, "commits", sha, "review")) {
+            await model.focusSession(result.sessionId, startedOrContinued: true)
+            model.pendingLink = .session(result.sessionId)
+        }
+    }
+}
+
+struct CherryPickView: View {
+    @Environment(AppModel.self) private var model
+    let project: String
+    let jobId: String
+    @State private var state: LoadState<JSONValue> = .idle
+    @State private var path = ""
+    @State private var content = ""
+
+    var body: some View {
+        LoadBox(state: state, retry: { Task { await load() } }) { value in
+            Form {
+                Text(value.display).font(.footnote.monospaced())
+                if model.gates?.canCherryPick(project) == true {
+                    TextField("File path", text: $path)
+                    TextField("File content", text: $content, axis: .vertical)
+                    Button("Save file") { Task { await post("file", ["path": path, "content": content]) } }
+                    Button("Ours") { Task { await post("ours", ["path": path]) } }
+                    Button("Theirs") { Task { await post("theirs", ["path": path]) } }
+                    Button("Suggest") { Task { await post("suggest", ["path": path]) } }
+                    Button("Continue") { Task { await post("continue") } }
+                    ConfirmButton(title: "Abort", message: "Abort this cherry-pick?") {
+                        Task { await post("abort") }
+                    }
+                }
+            }
+        }
+        .clearsFloatingTabBar()
+        .navigationTitle("Cherry-pick")
+        .task { await load() }
+    }
+
+    private func load() async {
+        state = .loading
+        do {
+            guard let client = model.client else { throw APIClientError.signedOut }
+            state = .loaded(try await client.getJSON(UserAPI.path("projects", project, "cherrypick", jobId)))
+        } catch {
+            state = .failed(error.localizedDescription)
+        }
+    }
+
+    private func post(_ action: String, _ body: [String: Any] = [:]) async {
+        _ = try? await model.post(UserAPI.path("projects", project, "cherrypick", jobId, action), body: body) as OKResponse
+        await load()
+    }
+}
+
+struct CodeView: View {
+    @Environment(AppModel.self) private var model
+    let project: String
+    @State private var path = ""
+    @State private var repo = ""
+    @State private var state: LoadState<CodeList> = .idle
+    @State private var file: CodeRead?
+    @State private var rawBlob: CodeRaw?
+
+    var body: some View {
+        VStack {
+            TextField("Path", text: $path)
+                .textInputAutocapitalization(.never)
+                .padding(.horizontal)
+                .onSubmit { Task { await load() } }
+            if model.gates?.canFetch() == true {
+                Button("Fetch") { Task { await fetch() } }
+            }
+            LoadBox(state: state, retry: { Task { await load() } }) { list in
+                List(list.items) { entry in
+                    Button(entry.path ?? entry.name ?? "") {
+                        Task { await open(entry) }
+                    }
+                }
+            }
+            if let file {
+                ScrollView {
+                    OpaqueCard {
+                        Text("File")
+                            .font(.caption.weight(.semibold))
+                        Text(rawCode(file))
+                            .font(.footnote.monospaced())
+                            .textSelection(.enabled)
+                        Button("Show raw blob") {
+                            Task { await loadRaw(file.path ?? path) }
+                        }
+                    }
+                    .padding()
+                }
+            }
+            if let rawBlob {
+                ScrollView {
+                    OpaqueCard {
+                        Text("Raw blob")
+                            .font(.caption.weight(.semibold))
+                        Text(rawBlobText(rawBlob))
+                            .font(.footnote.monospaced())
+                            .textSelection(.enabled)
+                    }
+                    .padding()
+                }
+            }
+        }
+        .clearsFloatingTabBar()
+        .navigationTitle("Code")
+        .task { await load() }
+    }
+
+    private func load() async {
+        state = .loading
+        do {
+            state = .loaded(try await model.get(UserAPI.path("projects", project, "code"), query: ["path": path, "repo": repo]))
+        } catch {
+            state = .failed(error.localizedDescription)
+        }
+    }
+
+    private func open(_ entry: CodeEntry) async {
+        if entry.kind == "dir" {
+            path = entry.path ?? entry.name ?? path
+            await load()
+            return
+        }
+        rawBlob = nil
+        file = try? await model.get(UserAPI.path("projects", project, "code", "file"), query: ["path": entry.path ?? "", "repo": repo])
+    }
+
+    private func loadRaw(_ filePath: String) async {
+        rawBlob = try? await model.get(UserAPI.path("projects", project, "code", "raw"), query: ["path": filePath, "repo": repo])
+    }
+
+    private func rawBlobText(_ blob: CodeRaw) -> String {
+        if blob.binary == true {
+            return "Binary blob, \(blob.size ?? 0) bytes, base64."
+        }
+        return blob.content ?? ""
+    }
+
+    private func fetch() async {
+        _ = try? await model.post(UserAPI.path("projects", project, "code", "fetch"), body: ["repo": repo]) as OKResponse
+        await load()
+    }
+
+    private func rawCode(_ file: CodeRead) -> String {
+        if file.tooBig == true || file.tooMany == true { return "File too large to show" }
+        if file.binary == true { return "Binary file" }
+        if let link = file.linkText { return link }
+        return file.content ?? ""
+    }
+}
+
+struct FilesView: View {
+    @Environment(AppModel.self) private var model
+    let project: String
+    @State private var prefix = ""
+    @State private var state: LoadState<FileList> = .idle
+    @State private var importing = false
+    @State private var message: String?
+    @State private var previewImage: UIImage?
+    @State private var previewPDF: Data?
+    @State private var previewNote: String?
+
+    var body: some View {
+        VStack {
+            TextField("Prefix", text: $prefix)
+                .textInputAutocapitalization(.never)
+                .padding(.horizontal)
+                .onSubmit { Task { await load() } }
+            LoadBox(state: state, retry: { Task { await load() } }) { list in
+                List(list.files) { file in
+                    Button(file.name ?? file.key ?? "") {
+                        Task { await open(file) }
+                    }
+                    .swipeActions {
+                        if model.gates?.canStorageWrite(project) == true, let key = file.key {
+                            Button("Delete", role: .destructive) {
+                                Task { await delete(key) }
+                            }
+                        }
+                    }
+                }
+            }
+            if model.gates?.canStorageWrite(project) == true {
+                Button("Upload") { importing = true }
+                    .padding()
+                Text("Upload uses POST /api/user/v1/projects/{project}/files/upload. The upload body may hold a 50 MiB file, including base64. Ordinary JSON writes stay at 1 MiB.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal)
+            }
+            if let message { Text(message).font(.caption) }
+            if let previewImage {
+                Image(uiImage: previewImage).resizable().scaledToFit().frame(maxHeight: 240)
+            } else if let previewPDF {
+                PDFPreview(data: previewPDF).frame(maxHeight: 320)
+            } else if let previewNote {
+                Text(previewNote).font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .clearsFloatingTabBar()
+        .navigationTitle("Files")
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.item]) { result in
+            Task { await upload(result) }
+        }
+        .task { await load() }
+    }
+
+    private func load() async {
+        state = .loading
+        do {
+            state = .loaded(try await model.get(UserAPI.path("projects", project, "files"), query: ["prefix": prefix]))
+        } catch {
+            state = .failed(error.localizedDescription)
+        }
+    }
+
+    private func open(_ file: StorageFile) async {
+        if file.isDir == true {
+            prefix = file.path ?? prefix
+            await load()
+            return
+        }
+        guard let key = file.key, let client = model.client else { return }
+        do {
+            previewImage = nil
+            previewPDF = nil
+            previewNote = nil
+            let previewPath = UserAPI.path("projects", project, "files", "preview")
+            do {
+                let payload: FileDownload = try await client.get(previewPath, query: ["key": key])
+                guard let encoded = payload.content, let data = Data(base64Encoded: encoded) else {
+                    throw APIClientError.decoding
+                }
+                let name = payload.name ?? file.name ?? "download"
+                switch payload.previewKind {
+                case "image":
+                    previewImage = UIImage(data: data)
+                case "pdf":
+                    previewPDF = data
+                default:
+                    previewNote = "No preview for this file."
+                }
+                message = "Previewed \(name)"
+                return
+            } catch APIClientError.http(415, _) {
+                previewNote = "This file type cannot be previewed."
+            }
+            let payload: FileDownload = try await client.get(UserAPI.path("projects", project, "files", "download"), query: ["key": key])
+            guard let encoded = payload.content, let data = Data(base64Encoded: encoded) else {
+                throw APIClientError.decoding
+            }
+            let name = payload.name ?? file.name ?? "download"
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)
+            try data.write(to: url)
+            message = "Saved \(name)"
+        } catch {
+            message = error.localizedDescription
+        }
+    }
+
+    private func delete(_ key: String) async {
+        _ = try? await model.post(UserAPI.path("projects", project, "files", "delete"), body: ["key": key]) as OKResponse
+        await load()
+    }
+
+    private func upload(_ result: Result<URL, Error>) async {
+        guard case .success(let url) = result else { return }
+        let accessed = url.startAccessingSecurityScopedResource()
+        defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+        do {
+            let data = try Data(contentsOf: url)
+            if data.count > UserAPILimit.decodedUploadBytes {
+                message = "File exceeds the 50 MiB upload limit."
+                return
+            }
+            let encoded = data.base64EncodedString()
+            let key = [prefix, url.lastPathComponent].filter { !$0.isEmpty }.joined(separator: "/")
+            let body: [String: Any] = [
+                "key": key,
+                "content": encoded,
+                "encoding": "base64",
+            ]
+            let bodyBytes = (try? JSONSerialization.data(withJSONObject: body).count) ?? Int.max
+            if bodyBytes > UserAPILimit.uploadRequestBytes {
+                message = "Upload body is \(bodyBytes) bytes. The user API rejects an upload body larger than a 50 MiB file."
+                return
+            }
+            _ = try await model.post(UserAPI.path("projects", project, "files", "upload"), body: body) as OKResponse
+            await load()
+        } catch {
+            message = error.localizedDescription
+        }
+    }
+}
+
+struct PDFPreview: UIViewRepresentable {
+    let data: Data
+
+    func makeUIView(context: Context) -> PDFView {
+        let view = PDFView()
+        view.autoScales = true
+        view.document = PDFDocument(data: data)
+        return view
+    }
+
+    func updateUIView(_ uiView: PDFView, context: Context) {
+        uiView.document = PDFDocument(data: data)
+    }
+}
