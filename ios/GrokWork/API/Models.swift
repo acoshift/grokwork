@@ -187,6 +187,61 @@ struct SessionDetail: Decodable, Hashable {
     var files: [SessionFile]?
     var runFiles: [SessionFile]?
     var artifacts: [SessionFile]?
+
+    /// Files the session GET already lists. Empty means this session has none.
+    var listedFiles: [SessionListedFile] {
+        var out: [SessionListedFile] = []
+        for file in artifacts ?? files ?? [] {
+            out.append(SessionListedFile(file: file, source: .artifact))
+        }
+        for file in runFiles ?? [] {
+            out.append(SessionListedFile(file: file, source: .run))
+        }
+        for turn in turns ?? [] {
+            guard let n = turn.n else { continue }
+            for file in turn.files ?? [] {
+                out.append(SessionListedFile(file: file, source: .turn(n)))
+            }
+        }
+        return out
+    }
+}
+
+struct SessionListedFile: Hashable, Identifiable {
+    enum Source: Hashable {
+        case artifact
+        case run
+        case turn(Int)
+    }
+
+    var file: SessionFile
+    var source: Source
+    var id: String {
+        switch source {
+        case .artifact: return "artifact-\(file.name)"
+        case .run: return "run-\(file.name)"
+        case .turn(let n): return "turn-\(n)-\(file.name)"
+        }
+    }
+
+    var label: String {
+        switch source {
+        case .artifact: return file.summary
+        case .run: return "Run · \(file.summary)"
+        case .turn(let n): return "Turn \(n) · \(file.summary)"
+        }
+    }
+
+    func downloadPath(sessionId: String) -> String {
+        switch source {
+        case .artifact:
+            return UserAPI.path("sessions", sessionId, "artifacts", file.name)
+        case .run:
+            return UserAPI.path("sessions", sessionId, "run", "files", file.name)
+        case .turn(let n):
+            return UserAPI.path("sessions", sessionId, "turns", String(n), "files", file.name)
+        }
+    }
 }
 
 struct TrackedPR: Decodable, Hashable, Identifiable {

@@ -129,6 +129,14 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertEqual(detail.turns?.first?.n, 2)
         XCTAssertEqual(detail.turns?.first?.files?.first?.contentType, "image/png")
         XCTAssertEqual(detail.phases?.text, "plan, edit")
+        XCTAssertEqual(detail.listedFiles.map(\.file.name), ["report.xlsx", "out.txt", "shot.png"])
+        XCTAssertEqual(detail.listedFiles.map(\.label), [
+            "report.xlsx · application/vnd.ms-excel · 40 B",
+            "Run · out.txt · text/plain · 12 B",
+            "Turn 2 · shot.png · image/png · 9 B",
+        ])
+        XCTAssertEqual(detail.listedFiles[2].downloadPath(sessionId: "w_1"), "/api/user/v1/sessions/w_1/turns/2/files/shot.png")
+        XCTAssertEqual(detail.listedFiles[1].downloadPath(sessionId: "w_1"), "/api/user/v1/sessions/w_1/run/files/out.txt")
     }
 
     func testSessionStatusDecodesPhasesString() throws {

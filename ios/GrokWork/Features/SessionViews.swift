@@ -95,9 +95,6 @@ struct SessionDetailView: View {
     @State private var goal = ""
     @State private var label = ""
     @State private var error: String?
-    @State private var turnNumber = "1"
-    @State private var turnFile = ""
-    @State private var runFile = ""
 
     var body: some View {
         LoadBox(state: state, retry: { Task { await load() } }) { detail in
@@ -216,30 +213,17 @@ struct SessionDetailView: View {
                         }
                     }
                     Section("Files") {
-                        ForEach(detail.artifacts ?? detail.files ?? []) { file in
-                            Button(file.summary) {
-                                Task { await download(UserAPI.path("sessions", sessionId, "artifacts", file.name), name: file.name) }
+                        if detail.listedFiles.isEmpty {
+                            Text("No files")
+                                .foregroundStyle(.secondary)
+                        } else {
+                            ForEach(detail.listedFiles) { item in
+                                Button(item.label) {
+                                    Task { await download(item.downloadPath(sessionId: sessionId), name: item.file.name) }
+                                }
+                                .accessibilityLabel("Download \(item.label)")
                             }
-                            .accessibilityLabel("Download artifact \(file.name)")
                         }
-                        ForEach(detail.runFiles ?? []) { file in
-                            Button(file.summary) {
-                                Task { await download(UserAPI.path("sessions", sessionId, "run", "files", file.name), name: file.name) }
-                            }
-                            .accessibilityLabel("Download run file \(file.name)")
-                        }
-                        TextField("Turn number", text: $turnNumber)
-                            .keyboardType(.numberPad)
-                        TextField("Turn file name", text: $turnFile)
-                        Button("Download turn file") {
-                            Task { await download(UserAPI.path("sessions", sessionId, "turns", turnNumber, "files", turnFile), name: turnFile) }
-                        }
-                        .disabled(turnFile.isEmpty)
-                        TextField("Run file name", text: $runFile)
-                        Button("Download run file") {
-                            Task { await download(UserAPI.path("sessions", sessionId, "run", "files", runFile), name: runFile) }
-                        }
-                        .disabled(runFile.isEmpty)
                     }
                     if let error { Text(error).foregroundStyle(.red) }
                 }
