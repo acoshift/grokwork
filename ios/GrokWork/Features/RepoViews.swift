@@ -107,7 +107,16 @@ struct CommitsView: View {
         .clearsFloatingTabBar()
         .navigationTitle("Commits")
         .task { await loadCatalog(); await load() }
-        .onChange(of: repo) { _, _ in page = 1; Task { await load() } }
+        .onChange(of: owner) { _, _ in
+            CatalogBrowse.reset(ref: &ref, page: &page)
+            refs = []
+            Task { await load() }
+        }
+        .onChange(of: repo) { _, _ in
+            CatalogBrowse.reset(ref: &ref, page: &page)
+            refs = []
+            Task { await load() }
+        }
         .onChange(of: ref) { _, _ in page = 1; Task { await load() } }
     }
 
@@ -376,7 +385,24 @@ struct CodeView: View {
         .clearsFloatingTabBar()
         .navigationTitle("Code")
         .task { await loadCatalog(); await load() }
-        .onChange(of: repo) { _, _ in Task { await load() } }
+        .onChange(of: owner) { _, _ in
+            CatalogBrowse.reset(ref: &ref, commit: &commit, path: &path)
+            branches = []
+            tags = []
+            commits = []
+            file = nil
+            rawBlob = nil
+            Task { await load() }
+        }
+        .onChange(of: repo) { _, _ in
+            CatalogBrowse.reset(ref: &ref, commit: &commit, path: &path)
+            branches = []
+            tags = []
+            commits = []
+            file = nil
+            rawBlob = nil
+            Task { await load() }
+        }
         .onChange(of: ref) { _, _ in commit = ""; Task { await load() } }
         .onChange(of: commit) { _, _ in Task { await load() } }
     }

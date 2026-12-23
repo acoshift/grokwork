@@ -616,10 +616,15 @@ func (s *Server) userMCPActionsList(p userMCPPrincipal, args map[string]any) (ma
 	if wfErr != nil {
 		return nil, wfErr
 	}
-	runs, runErr := s.cachedListRuns(userMCPCtx(), project, active.Owner, active.Repo, cwd, ghpr.RunListOpts{})
+	workflowID := userMCPActionsWorkflowID(workflows, argString(args, "workflow"))
+	runs, runErr := s.cachedListRuns(userMCPCtx(), project, active.Owner, active.Repo, cwd, ghpr.RunListOpts{
+		WorkflowID: workflowID,
+		Branch:     strings.TrimSpace(argString(args, "branch")),
+	})
 	if runErr != nil {
 		return nil, runErr
 	}
+	remoteBranches, _ := ghpr.ListRemoteBranchesWith(userMCPCtx(), s.ghRun(), cwd)
 	wfRows := make([]map[string]any, 0, len(workflows))
 	pref := s.cfg.ProjectPrimaryBranch(project)
 	primaryRef, refErr := ghpr.ResolveOriginPrimaryRef(userMCPCtx(), s.ghRun(), cwd, pref)
@@ -635,6 +640,9 @@ func (s *Server) userMCPActionsList(p userMCPPrincipal, args map[string]any) (ma
 				}
 			}
 		}
+		branches, locked := s.cfg.ActionsDispatchBranches(project, active.Owner, active.Repo, wf.Path)
+		row["locked"] = locked
+		row["branches"] = userMCPActionsWorkflowBranches(locked, branches, remoteBranches)
 		wfRows = append(wfRows, row)
 	}
 	runRows := make([]map[string]any, 0, len(runs))
@@ -799,6 +807,36 @@ func (s *Server) userMCPActionsDispatch(p userMCPPrincipal, args map[string]any)
 		"ok": true, "project": project, "owner": owner, "repo": repo,
 		"workflow": found.Path, "ref": ref,
 	}, nil
+}
+
+func userMCPActionsWorkflowID(workflows []ghpr.WorkflowInfo, raw string) int64 {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return 0
+	}
+	if id, err := strconv.ParseInt(raw, 10, 64); err == nil && id > 0 {
+		return id
+	}
+	base := filepath.Base(raw)
+	for _, wf := range workflows {
+		if wf.Path == raw || wf.Name == raw || filepath.Base(wf.Path) == base || strings.EqualFold(filepath.Base(wf.Path), base) {
+			return wf.ID
+		}
+	}
+	return 0
+}
+
+func userMCPActionsWorkflowBranches(locked bool, ruleBranches, remote []string) []string {
+	if locked {
+		if ruleBranches == nil {
+			return []string{}
+		}
+		return ruleBranches
+	}
+	if remote == nil {
+		return []string{}
+	}
+	return remote
 }
 
 func userMCPDispatchInputsJSON(inputs []ghpr.DispatchInput) []map[string]any {

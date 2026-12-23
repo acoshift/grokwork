@@ -1002,7 +1002,39 @@ final class ClientLogicTests: XCTestCase {
         ErrorLocator.put(&body, location: "asia", name: "api")
         XCTAssertEqual(body["location"] as? String, "asia")
         XCTAssertEqual(body["name"] as? String, "api")
-        XCTAssertEqual(ReusePick.defaultThreadId([BoundSession(sessionId: "w_1", goal: "one", label: "open", ownerId: "u")]), "w_1")
+        XCTAssertEqual(ReusePick.defaultThreadId([BoundSession(sessionId: "w_1", goal: "one", label: "open", ownerId: "u", sessionKind: nil)]), "w_1")
+        let history = [
+            BoundSession(sessionId: "w_done", goal: "done", label: "done", ownerId: "u", sessionKind: nil),
+            BoundSession(sessionId: "w_review", goal: "review", label: "open", ownerId: "u", sessionKind: "pr_review"),
+            BoundSession(sessionId: "w_open", goal: "open", label: "open", ownerId: "u", sessionKind: nil),
+        ]
+        XCTAssertEqual(ReusePick.pickerSessions(fixHits: nil, sessions: history).map(\.sessionId), ["w_open"])
+        XCTAssertEqual(ReusePick.pickerSessions(fixHits: [history[2]], sessions: history).map(\.sessionId), ["w_open"])
+        XCTAssertTrue(WorkState.isFixing("FIXING"))
+        XCTAssertFalse(WorkState.isFixing("fixing-no"))
+        var browseRef = "origin/old"
+        var browsePage = 3
+        CatalogBrowse.reset(ref: &browseRef, page: &browsePage)
+        XCTAssertEqual(browseRef, "")
+        XCTAssertEqual(browsePage, 1)
+        var codeRef = "origin/old"
+        var codeCommit = "abc"
+        var codePath = "cmd"
+        CatalogBrowse.reset(ref: &codeRef, commit: &codeCommit, path: &codePath)
+        XCTAssertEqual(codeRef, "")
+        XCTAssertEqual(codeCommit, "")
+        XCTAssertEqual(codePath, "")
+        XCTAssertEqual(
+            ErrorsListQuery.build(src: "deploys", cursor: " next ", status: "open", sort: "count"),
+            ["src": "deploys", "cursor": "next", "status": "open", "sort": "count"]
+        )
+        let reopen = ErrorResolveBody.build(status: "open", location: "asia", name: "api")
+        XCTAssertEqual(reopen["status"] as? String, "open")
+        XCTAssertEqual(reopen["location"] as? String, "asia")
+        XCTAssertEqual(
+            ActionsListQuery.build(owner: "acme", repo: "web", branch: "main", workflow: "ci.yml"),
+            ["owner": "acme", "repo": "web", "branch": "main", "workflow": "ci.yml"]
+        )
         XCTAssertTrue(QueuePick.canRemove(authorId: "me", actorId: "me", canControl: false))
         XCTAssertFalse(QueuePick.canRemove(authorId: "them", actorId: "me", canControl: false))
         XCTAssertTrue(QueuePick.canRemove(authorId: "them", actorId: "me", canControl: true))
@@ -1016,15 +1048,32 @@ final class ClientLogicTests: XCTestCase {
         )
         let dispatch = ActionsDispatchBody.build(workflow: "ci.yml", ref: "main", owner: "acme", repo: "web", inputs: ["env": "prod"])
         XCTAssertEqual((dispatch["inputs"] as? [String: String])?["env"], "prod")
-        let error = try JSONDecoder().decode(ErrorRow.self, from: Data(#"{"id":"e1","title":"boom","location":"asia","resource":"api","sessions":[{"sessionId":"w_9","goal":"fix"}]}"#.utf8))
+        let error = try JSONDecoder().decode(ErrorRow.self, from: Data(#"{"id":"e1","title":"boom","location":"asia","resource":"api","status":"resolved","count":4,"url":"https://console.example/e1","culprit":"pod-a","lastSeen":"2026-12-24T01:02:03Z","sample":"panic","recent":[{"timestamp":"2026-12-24T01:02:03Z","culprit":"pod-a","extra":"asia"}],"sessions":[{"sessionId":"w_9","goal":"fix"}]}"#.utf8))
         XCTAssertEqual(error.errorId, "e1")
         XCTAssertEqual(error.location, "asia")
         XCTAssertEqual(error.sessions?.first?.sessionId, "w_9")
+        XCTAssertEqual(error.sample, "panic")
+        XCTAssertEqual(error.status, "resolved")
+        XCTAssertEqual(error.count, 4)
+        XCTAssertEqual(error.url, "https://console.example/e1")
+        XCTAssertTrue(error.isResolved)
+        XCTAssertEqual(error.recent?.first?.culprit, "pod-a")
+        let page = try JSONDecoder().decode(ErrorList.self, from: Data(#"{"errors":[],"nextCursor":"c2"}"#.utf8))
+        XCTAssertEqual(page.nextCursor, "c2")
         let spend = try JSONDecoder().decode(SessionDetail.self, from: Data(#"{"sessionId":"w_1","spend":{"turns":2,"tokens":30,"dollars":1.5,"hasCost":true,"partial":false}}"#.utf8))
         XCTAssertEqual(spend.spend?.tokens, 30)
         XCTAssertTrue(spend.spend?.strip.contains("30 tokens") == true)
-        let workflow = try JSONDecoder().decode(WorkflowRow.self, from: Data(#"{"id":7,"name":"CI","path":".github/workflows/ci.yml","dispatchable":true,"inputs":[{"name":"env","required":true,"type":"choice","options":["prod"]}]}"#.utf8))
+        let workflow = try JSONDecoder().decode(WorkflowRow.self, from: Data(#"{"id":7,"name":"CI","path":".github/workflows/ci.yml","dispatchable":true,"locked":true,"branches":["main"],"inputs":[{"name":"env","required":true,"type":"choice","options":["prod"]}]}"#.utf8))
         XCTAssertEqual(workflow.inputs?.first?.name, "env")
+        XCTAssertEqual(workflow.locked, true)
+        XCTAssertEqual(workflow.branches, ["main"])
+        let issue = try JSONDecoder().decode(IssueRow.self, from: Data(#"{"number":4,"workState":"FIXING","sessions":[{"sessionId":"w_done","label":"done"}],"fixHits":[{"sessionId":"w_open","label":"open"}],"tasklist":[{"text":"one","rawLine":"- [ ] one","checked":false}],"plan":true}"#.utf8))
+        XCTAssertEqual(issue.fixHits?.first?.sessionId, "w_open")
+        XCTAssertEqual(issue.tasklist?.first?.rawLine, "- [ ] one")
+        XCTAssertEqual(issue.plan, true)
+        let pr = try JSONDecoder().decode(PRDetail.self, from: Data(#"{"sessions":[{"sessionId":"w_review","sessionKind":"pr_review"}],"fixHits":[{"sessionId":"w_work"}]}"#.utf8))
+        XCTAssertEqual(pr.fixHits?.first?.sessionId, "w_work")
+        XCTAssertEqual(pr.sessions?.first?.sessionKind, "pr_review")
         XCTAssertEqual(SessionListQuery.build(project: "app", state: SessionListFilter.default, mine: false, q: ""), ["project": "app", "state": "active"])
     }
 }

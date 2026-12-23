@@ -255,11 +255,21 @@ struct ActionsView: View {
     @State private var repo = ""
     @State private var repos: [GitHubRepoRef] = []
     @State private var inputValues: [String: String] = [:]
+    @State private var branchFilter = ""
+    @State private var workflowFilter = ""
 
     var body: some View {
         VStack {
             CatalogRepoPicker(repos: repos, owner: $owner, repo: $repo)
                 .padding(.horizontal)
+            TextField("Branch filter", text: $branchFilter)
+                .textInputAutocapitalization(.never)
+                .padding(.horizontal)
+                .onSubmit { Task { await load() } }
+            TextField("Workflow filter", text: $workflowFilter)
+                .textInputAutocapitalization(.never)
+                .padding(.horizontal)
+                .onSubmit { Task { await load() } }
         LoadBox(state: state, retry: { Task { await load() } }) { list in
             List {
                 Section("Runs") {
@@ -267,7 +277,7 @@ struct ActionsView: View {
                         NavigationLink(value: Route.actionRun(project, run.id, owner, repo)) {
                             VStack(alignment: .leading) {
                                 Text(run.title ?? run.workflowName ?? "\(run.id)")
-                                Text("\(run.status ?? "") \(run.conclusion ?? "")")
+                                Text("\(run.status ?? "") \(run.conclusion ?? "") \(run.branch ?? "")")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
@@ -282,11 +292,25 @@ struct ActionsView: View {
                             Picker("Workflow", selection: $workflow) {
                                 Text("Choose").tag("")
                                 ForEach(dispatchableWorkflows(list)) { row in
-                                    Text(row.name ?? row.path ?? row.id).tag(row.path ?? row.name ?? "")
+                                    Text(workflowLabel(row)).tag(row.path ?? row.name ?? "")
                                 }
                             }
                         }
-                        TextField("Ref", text: $ref)
+                        if selectedWorkflow(list)?.locked == true {
+                            Text("Locked to \((selectedWorkflow(list)?.branches ?? []).joined(separator: ", "))")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        if let branches = selectedWorkflow(list)?.branches, !branches.isEmpty {
+                            Picker("Branch", selection: $ref) {
+                                Text("Choose").tag("")
+                                ForEach(branches, id: \.self) { branch in
+                                    Text(branch).tag(branch)
+                                }
+                            }
+                        } else {
+                            TextField("Ref", text: $ref)
+                        }
                         ForEach(selectedInputs(list)) { input in
                             dispatchInputField(input)
                         }
@@ -299,8 +323,28 @@ struct ActionsView: View {
         .clearsFloatingTabBar()
         .navigationTitle("Actions")
         .task { await loadCatalog(); await load() }
-        .onChange(of: repo) { _, _ in Task { await load() } }
-        .onChange(of: workflow) { _, _ in inputValues = [:] }
+        .onChange(of: repo) { _, _ in
+            workflow = ""
+            ref = ""
+            inputValues = [:]
+            Task { await load() }
+        }
+        .onChange(of: workflow) { _, _ in
+            inputValues = [:]
+            if case .loaded(let list) = state, let branches = selectedWorkflow(list)?.branches, !branches.isEmpty {
+                if !branches.contains(ref) { ref = branches[0] }
+            }
+        }
+    }
+
+    private func selectedWorkflow(_ list: ActionsList) -> WorkflowRow? {
+        (list.workflows ?? []).first { ($0.path ?? $0.name ?? "") == workflow }
+    }
+
+    private func workflowLabel(_ row: WorkflowRow) -> String {
+        let name = row.name ?? row.path ?? row.id
+        if row.locked == true { return "\(name) · locked" }
+        return name
     }
 
     private func dispatchableWorkflows(_ list: ActionsList) -> [WorkflowRow] {
@@ -347,7 +391,7 @@ struct ActionsView: View {
     private func load() async {
         state = .loading
         do {
-            state = .loaded(try await model.get(UserAPI.path("projects", project, "actions"), query: RepoQuery.build(owner: owner, repo: repo)))
+            state = .loaded(try await model.get(UserAPI.path("projects", project, "actions"), query: ActionsListQuery.build(owner: owner, repo: repo, branch: branchFilter, workflow: workflowFilter)))
         } catch {
             state = .failed(error.localizedDescription)
         }

@@ -114,6 +114,15 @@ struct PRDetailView: View {
                         }
                     }
                 }
+                if let sessions = pr.sessions, !sessions.isEmpty {
+                    Section("Sessions") {
+                        ForEach(sessions) { hit in
+                            NavigationLink(value: Route.session(hit.sessionId)) {
+                                Text("\(hit.label ?? hit.sessionId) \(hit.goal ?? "")")
+                            }
+                        }
+                    }
+                }
                 if let error { Text(error).foregroundStyle(.red) }
             }
         }
@@ -156,7 +165,7 @@ struct PRDetailView: View {
         if model.gates?.canStart(project) == true {
             Section("Sessions") {
                 DispatchFields(extra: $extra, modelName: $modelName, forceNew: $forceNew, canShip: model.gates?.canShip(project) == true)
-                ReusePicker(sessions: pr.sessions ?? [], threadId: $threadId, forceNew: $forceNew)
+                ReusePicker(sessions: ReusePick.pickerSessions(fixHits: pr.fixHits, sessions: pr.sessions), threadId: $threadId, forceNew: $forceNew)
                 Button("Address CI") { Task { await start("address-ci") } }
                 Button("Address review") { Task { await start("address-review") } }
                 Button("Review in new session") { Task { await start("agent-review") } }
@@ -179,7 +188,7 @@ struct PRDetailView: View {
         state = .loading
         do {
             let pr: PRDetail = try await model.get(UserAPI.path("prs", owner, repo, String(number)))
-            if threadId.isEmpty { threadId = ReusePick.defaultThreadId(pr.sessions) }
+            if threadId.isEmpty { threadId = ReusePick.defaultThreadId(ReusePick.pickerSessions(fixHits: pr.fixHits, sessions: pr.sessions)) }
             state = .loaded(pr)
         } catch {
             state = .failed(error.localizedDescription)

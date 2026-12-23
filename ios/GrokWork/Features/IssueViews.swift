@@ -43,7 +43,7 @@ struct IssuesView: View {
                                 Text("#\(issue.number) \(issue.title ?? "")")
                                 HStack {
                                     if let state = issue.state { StatusChip(text: state) }
-                                    if issue.workState == "fixing" { StatusChip(text: "FIXING") }
+                                    if WorkState.isFixing(issue.workState) { StatusChip(text: "FIXING") }
                                 }
                             }
                         }
@@ -175,17 +175,40 @@ struct IssueDetailView: View {
                     Section("GitHub") {
                         TextField("Comment", text: $comment, axis: .vertical)
                         Button("Comment") { Task { await postComment() } }
-                        ConfirmButton(title: "Close issue", message: "Close this GitHub issue?") {
+                        ConfirmButton(title: "Close issue", message: "Post this comment and close the issue?") {
                             Task { await close() }
+                        }
+                    }
+                }
+                if let sessions = issue.sessions, !sessions.isEmpty {
+                    Section("Sessions") {
+                        ForEach(sessions) { hit in
+                            NavigationLink(value: Route.session(hit.sessionId)) {
+                                Text("\(hit.label ?? hit.sessionId) \(hit.goal ?? "")")
+                            }
+                        }
+                    }
+                }
+                if let items = issue.tasklist, !items.isEmpty {
+                    Section("Tasklist") {
+                        ForEach(items) { row in
+                            Button {
+                                item = row.rawLine ?? row.text ?? ""
+                            } label: {
+                                Text("\(row.checked == true ? "☑" : "☐") \(row.text ?? row.rawLine ?? "")")
+                            }
                         }
                     }
                 }
                 if model.gates?.canStart(project) == true {
                     Section("Start") {
                         DispatchFields(extra: $extra, modelName: $modelName, forceNew: $forceNew, canShip: model.gates?.canShip(project) == true)
-                        ReusePicker(sessions: issue.sessions ?? [], threadId: $threadId, forceNew: $forceNew)
-                        Button("Fix") { Task { await start("fix") } }
-                        Button("Implement") { Task { await start("implement") } }
+                        ReusePicker(sessions: ReusePick.pickerSessions(fixHits: issue.fixHits, sessions: issue.sessions), threadId: $threadId, forceNew: $forceNew)
+                        if issue.plan == true {
+                            Button("Implement") { Task { await start("implement") } }
+                        } else {
+                            Button("Fix") { Task { await start("fix") } }
+                        }
                         Button("Plan") { Task { await start("plan") } }
                         TextField("Plan item", text: $item)
                         Button("Start item") { Task { await startItem() } }
@@ -219,7 +242,7 @@ struct IssueDetailView: View {
         state = .loading
         do {
             let issue: IssueRow = try await model.get(UserAPI.path("projects", project, "issues", String(number)), query: repoQuery())
-            if threadId.isEmpty { threadId = ReusePick.defaultThreadId(issue.sessions) }
+            if threadId.isEmpty { threadId = ReusePick.defaultThreadId(ReusePick.pickerSessions(fixHits: issue.fixHits, sessions: issue.sessions)) }
             state = .loaded(issue)
         } catch {
             state = .failed(error.localizedDescription)
@@ -235,9 +258,10 @@ struct IssueDetailView: View {
     }
 
     private func close() async {
-        var body: [String: Any] = [:]
+        var body: [String: Any] = ["body": comment]
         RepoQuery.put(&body, owner: owner, repo: repo)
         _ = try? await model.post(UserAPI.path("projects", project, "issues", String(number), "close"), body: body) as OKResponse
+        comment = ""
         await load()
     }
 
@@ -281,7 +305,10 @@ struct LinearView: View {
                 NavigationLink(value: Route.linearIssue(project, issue.identifier)) {
                     VStack(alignment: .leading) {
                         Text("\(issue.identifier) \(issue.title ?? "")")
-                        Text(issue.state ?? "").font(.caption).foregroundStyle(.secondary)
+                        HStack {
+                            Text(issue.state ?? "").font(.caption).foregroundStyle(.secondary)
+                            if WorkState.isFixing(issue.workState) { StatusChip(text: "FIXING") }
+                        }
                     }
                 }
             }
@@ -315,10 +342,18 @@ struct LinearDetailView: View {
         LoadBox(state: state, retry: { Task { await load() } }) { issue in
             List {
                 Text(issue.title ?? identifier).font(.title3)
+                if WorkState.isFixing(issue.workState) { StatusChip(text: "FIXING") }
                 Text(issue.description ?? "")
+                if let sessions = issue.sessions, !sessions.isEmpty {
+                    ForEach(sessions) { hit in
+                        NavigationLink(value: Route.session(hit.sessionId)) {
+                            Text("\(hit.label ?? hit.sessionId) \(hit.goal ?? "")")
+                        }
+                    }
+                }
                 if model.gates?.canStart(project) == true {
                     DispatchFields(extra: $extra, modelName: $modelName, forceNew: $forceNew, canShip: model.gates?.canShip(project) == true)
-                    ReusePicker(sessions: issue.sessions ?? [], threadId: $threadId, forceNew: $forceNew)
+                    ReusePicker(sessions: ReusePick.pickerSessions(fixHits: issue.fixHits, sessions: issue.sessions), threadId: $threadId, forceNew: $forceNew)
                     Button("Fix") { Task { await fix() } }
                 }
             }
@@ -332,7 +367,7 @@ struct LinearDetailView: View {
         state = .loading
         do {
             let issue: LinearIssue = try await model.get(UserAPI.path("projects", project, "linear", identifier))
-            if threadId.isEmpty { threadId = ReusePick.defaultThreadId(issue.sessions) }
+            if threadId.isEmpty { threadId = ReusePick.defaultThreadId(ReusePick.pickerSessions(fixHits: issue.fixHits, sessions: issue.sessions)) }
             state = .loaded(issue)
         } catch {
             state = .failed(error.localizedDescription)
@@ -357,7 +392,10 @@ struct ClickUpView: View {
         LoadBox(state: state, retry: { Task { await load() } }) { list in
             List(list.items) { task in
                 NavigationLink(value: Route.clickupTask(project, task.id)) {
-                    Text(task.displayTitle)
+                    VStack(alignment: .leading) {
+                        Text(task.displayTitle)
+                        if WorkState.isFixing(task.workState) { StatusChip(text: "FIXING") }
+                    }
                 }
             }
         }
@@ -391,9 +429,17 @@ struct ClickUpDetailView: View {
             List {
                 Text(task.displayTitle).font(.title3)
                 Text(task.status ?? "")
+                if WorkState.isFixing(task.workState) { StatusChip(text: "FIXING") }
+                if let sessions = task.sessions, !sessions.isEmpty {
+                    ForEach(sessions) { hit in
+                        NavigationLink(value: Route.session(hit.sessionId)) {
+                            Text("\(hit.label ?? hit.sessionId) \(hit.goal ?? "")")
+                        }
+                    }
+                }
                 if model.gates?.canStart(project) == true {
                     DispatchFields(extra: $extra, modelName: $modelName, forceNew: $forceNew, canShip: model.gates?.canShip(project) == true)
-                    ReusePicker(sessions: task.sessions ?? [], threadId: $threadId, forceNew: $forceNew)
+                    ReusePicker(sessions: ReusePick.pickerSessions(fixHits: task.fixHits, sessions: task.sessions), threadId: $threadId, forceNew: $forceNew)
                     Button("Fix") { Task { await fix() } }
                 }
             }
@@ -407,7 +453,7 @@ struct ClickUpDetailView: View {
         state = .loading
         do {
             let task: ClickUpTask = try await model.get(UserAPI.path("projects", project, "clickup", taskId))
-            if threadId.isEmpty { threadId = ReusePick.defaultThreadId(task.sessions) }
+            if threadId.isEmpty { threadId = ReusePick.defaultThreadId(ReusePick.pickerSessions(fixHits: task.fixHits, sessions: task.sessions)) }
             state = .loaded(task)
         } catch {
             state = .failed(error.localizedDescription)
@@ -427,6 +473,9 @@ struct ErrorsView: View {
     @Environment(AppModel.self) private var model
     let project: String
     @State private var src = ""
+    @State private var status = ""
+    @State private var sort = ""
+    @State private var cursor = ""
     @State private var state: LoadState<ErrorList> = .idle
 
     var body: some View {
@@ -434,11 +483,34 @@ struct ErrorsView: View {
             TextField("Source (gcp, sentry, deploys)", text: $src)
                 .textInputAutocapitalization(.never)
                 .padding(.horizontal)
-                .onSubmit { Task { await load() } }
+                .onSubmit { cursor = ""; Task { await load() } }
+            TextField("Status", text: $status)
+                .textInputAutocapitalization(.never)
+                .padding(.horizontal)
+                .onSubmit { cursor = ""; Task { await load() } }
+            TextField("Sort", text: $sort)
+                .textInputAutocapitalization(.never)
+                .padding(.horizontal)
+                .onSubmit { cursor = ""; Task { await load() } }
             LoadBox(state: state, retry: { Task { await load() } }) { list in
-                List(list.items) { row in
-                    NavigationLink(value: Route.error(project, row.src ?? row.provider ?? src, row.errorId, row.location ?? "", row.locatorName)) {
-                        Text(row.displayTitle)
+                List {
+                    ForEach(list.items) { row in
+                        NavigationLink(value: Route.error(project, row.src ?? row.provider ?? src, row.errorId, row.location ?? "", row.locatorName)) {
+                            VStack(alignment: .leading) {
+                                Text(row.displayTitle)
+                                HStack {
+                                    if let status = row.status { StatusChip(text: status) }
+                                    if let count = row.count { Text("\(count)×").font(.caption) }
+                                    if let last = row.lastSeen { Text(last).font(.caption).foregroundStyle(.secondary) }
+                                }
+                            }
+                        }
+                    }
+                    if let next = list.nextCursor, !next.isEmpty {
+                        Button("Next page") {
+                            cursor = next
+                            Task { await load() }
+                        }
                     }
                 }
             }
@@ -451,7 +523,7 @@ struct ErrorsView: View {
     private func load() async {
         state = .loading
         do {
-            state = .loaded(try await model.get(UserAPI.path("projects", project, "errors"), query: ["src": src]))
+            state = .loaded(try await model.get(UserAPI.path("projects", project, "errors"), query: ErrorsListQuery.build(src: src, cursor: cursor, status: status, sort: sort)))
         } catch {
             state = .failed(error.localizedDescription)
         }
@@ -475,8 +547,46 @@ struct ErrorDetailView: View {
         LoadBox(state: state, retry: { Task { await load() } }) { error in
             List {
                 Text(error.displayTitle).font(.title3)
+                HStack {
+                    if let status = error.status { StatusChip(text: status) }
+                    if let count = error.count { Text("\(count)×").font(.caption) }
+                }
+                if let last = error.lastSeen, !last.isEmpty {
+                    Text("Last seen \(last)").font(.caption).foregroundStyle(.secondary)
+                }
+                if let culprit = error.culprit, !culprit.isEmpty {
+                    Text(culprit).font(.caption.monospaced())
+                }
                 if let loc = error.location, !loc.isEmpty {
                     Text(loc).font(.caption).foregroundStyle(.secondary)
+                }
+                if let url = error.url, let link = URL(string: url) {
+                    Link("Console", destination: link)
+                }
+                if let sample = error.sample, !sample.isEmpty {
+                    Section("Sample stack") {
+                        Text(sample).font(.footnote.monospaced()).textSelection(.enabled)
+                    }
+                }
+                if let recent = error.recent, !recent.isEmpty {
+                    Section("Recent events") {
+                        ForEach(recent) { event in
+                            VStack(alignment: .leading) {
+                                Text(event.timestamp ?? "").font(.caption.monospaced())
+                                Text(event.culprit ?? "").font(.caption)
+                                Text(event.extra ?? event.message ?? "").font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+                if let sessions = error.sessions, !sessions.isEmpty {
+                    Section("Sessions") {
+                        ForEach(sessions) { hit in
+                            NavigationLink(value: Route.session(hit.sessionId)) {
+                                Text("\(hit.label ?? hit.sessionId) \(hit.goal ?? "")")
+                            }
+                        }
+                    }
                 }
                 if model.gates?.canStart(project) == true {
                     DispatchFields(extra: $extra, modelName: $modelName, forceNew: $forceNew, canShip: model.gates?.canShip(project) == true)
@@ -484,7 +594,11 @@ struct ErrorDetailView: View {
                     Button("Investigate") { Task { await start("investigate") } }
                     if model.gates?.canStartFixMode(project) == true {
                         Button("Fix") { Task { await start("fix") } }
-                        Button("Resolve") { Task { await resolve() } }
+                        if error.isResolved {
+                            Button("Reopen") { Task { await resolve(status: "open") } }
+                        } else {
+                            Button("Resolve") { Task { await resolve(status: "resolved") } }
+                        }
                     }
                 }
             }
@@ -518,9 +632,8 @@ struct ErrorDetailView: View {
         }
     }
 
-    private func resolve() async {
-        var body: [String: Any] = [:]
-        ErrorLocator.put(&body, location: location, name: name)
+    private func resolve(status: String) async {
+        let body = ErrorResolveBody.build(status: status, location: location, name: name)
         _ = try? await model.post(UserAPI.path("projects", project, "errors", src, errorId, "resolve"), body: body) as OKResponse
         await load()
     }

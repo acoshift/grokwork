@@ -191,19 +191,16 @@ func (s *Server) userMCPPRGet(p userMCPPrincipal, args map[string]any) (map[stri
 		out["pendingReviewRequests"] = pending
 	}
 	sessions := []map[string]any{}
+	fixHits := []map[string]any{}
 	if s.bot != nil && ref.Project != "" {
-		for _, h := range s.bot.FindPRSessions(ref.Project, ref.Owner, ref.Repo, ref.Number) {
-			sessions = append(sessions, map[string]any{
-				"sessionId": h.ThreadID, "goal": h.Goal, "label": h.Label,
-				"ownerId": h.OwnerID, "sessionKind": h.SessionKind,
-				"url": s.sessionPublicURL(h.ThreadID),
-			})
-		}
+		sessions = s.userMCPBoundSessionsJSON(s.bot.FindPRSessions(ref.Project, ref.Owner, ref.Repo, ref.Number))
+		fixHits = s.userMCPBoundSessionsJSON(s.bot.FindByPR(ref.Project, ref.Owner, ref.Repo, ref.Number, false))
 		if job, ok := s.bot.MergeJobFor(ref.Owner, ref.Repo, ref.Number); ok {
 			out["mergeJob"] = userMCPMergeJobJSON(job)
 		}
 	}
 	out["sessions"] = sessions
+	out["fixHits"] = fixHits
 	out["url"] = fmt.Sprintf("/prs/%s/%s/%d", ref.Owner, ref.Repo, ref.Number)
 	return out, nil
 }

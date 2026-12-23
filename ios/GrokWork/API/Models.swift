@@ -209,6 +209,7 @@ struct BoundSession: Decodable, Hashable, Identifiable {
     var goal: String?
     var label: String?
     var ownerId: String?
+    var sessionKind: String?
     var id: String { sessionId }
 }
 
@@ -562,7 +563,18 @@ struct IssueRow: Decodable, Hashable, Identifiable {
     var labels: [String]?
     var comments: [CommentRow]?
     var sessions: [BoundSession]?
+    var fixHits: [BoundSession]?
+    var tasklist: [TasklistItem]?
+    var plan: Bool?
     var id: Int { number }
+}
+
+struct TasklistItem: Decodable, Hashable, Identifiable {
+    var text: String?
+    var checked: Bool?
+    var rawLine: String?
+    var sessionUrl: String?
+    var id: String { rawLine ?? text ?? "" }
 }
 
 struct CommentRow: Decodable, Hashable, Identifiable {
@@ -585,6 +597,7 @@ struct LinearIssue: Decodable, Hashable, Identifiable {
     var description: String?
     var workState: String?
     var sessions: [BoundSession]?
+    var fixHits: [BoundSession]?
     var id: String { identifier }
 }
 
@@ -600,14 +613,25 @@ struct ClickUpTask: Decodable, Hashable, Identifiable {
     var name: String?
     var status: String?
     var url: String?
+    var workState: String?
     var sessions: [BoundSession]?
+    var fixHits: [BoundSession]?
     var displayTitle: String { title ?? name ?? id }
 }
 
 struct ErrorList: Decodable {
     var errors: [ErrorRow]?
     var groups: [ErrorRow]?
+    var nextCursor: String?
     var items: [ErrorRow] { errors ?? groups ?? [] }
+}
+
+struct ErrorEvent: Decodable, Hashable, Identifiable {
+    var timestamp: String?
+    var message: String?
+    var culprit: String?
+    var extra: String?
+    var id: String { "\(timestamp ?? "")|\(culprit ?? "")|\(extra ?? "")|\(message ?? "")" }
 }
 
 struct ErrorRow: Decodable, Hashable, Identifiable {
@@ -619,14 +643,21 @@ struct ErrorRow: Decodable, Hashable, Identifiable {
     var location: String?
     var resource: String?
     var count: Int?
+    var status: String?
+    var url: String?
+    var culprit: String?
+    var lastSeen: String?
+    var sample: String?
+    var recent: [ErrorEvent]?
     var sessions: [BoundSession]?
     var id: String { "\(errorId)|\(location ?? "")|\(resource ?? name ?? "")" }
     var displayTitle: String { title ?? name ?? errorId }
     var locatorName: String { resource ?? name ?? "" }
+    var isResolved: Bool { (status ?? "").lowercased() == "resolved" }
 
     enum CodingKeys: String, CodingKey {
         case errorId = "id"
-        case title, name, src, provider, location, resource, count, sessions
+        case title, name, src, provider, location, resource, count, status, url, culprit, lastSeen, sample, recent, sessions
     }
 }
 
@@ -675,6 +706,7 @@ struct PRDetail: Decodable, Hashable {
     var pendingReviewRequests: [ReviewRequest]?
     var mergeJob: MergeJob?
     var sessions: [BoundSession]?
+    var fixHits: [BoundSession]?
 }
 
 struct TeamReview: Decodable, Hashable, Identifiable {
@@ -978,11 +1010,13 @@ struct WorkflowRow: Decodable, Hashable, Identifiable {
     var path: String?
     var dispatchable: Bool?
     var inputs: [DispatchInput]?
+    var branches: [String]?
+    var locked: Bool?
     var id: String { path ?? name ?? String(workflowId ?? 0) }
 
     enum CodingKeys: String, CodingKey {
         case workflowId = "id"
-        case name, path, dispatchable, inputs
+        case name, path, dispatchable, inputs, branches, locked
     }
 }
 
@@ -1649,6 +1683,70 @@ enum DispatchBody {
 enum ReusePick {
     static func defaultThreadId(_ sessions: [BoundSession]?) -> String {
         sessions?.first?.sessionId ?? ""
+    }
+
+    /// Prefer the server picker list. Fall back to history with terminal and
+    /// PR-review units removed, matching the web Address / Fix pickers.
+    static func pickerSessions(fixHits: [BoundSession]?, sessions: [BoundSession]?) -> [BoundSession] {
+        if let fixHits { return fixHits }
+        return (sessions ?? []).filter { hit in
+            if (hit.sessionKind ?? "") == "pr_review" { return false }
+            let label = (hit.label ?? "").lowercased()
+            return label != "done" && label != "abandoned"
+        }
+    }
+}
+
+enum WorkState {
+    static func isFixing(_ value: String?) -> Bool {
+        (value ?? "").uppercased() == "FIXING"
+    }
+}
+
+enum CatalogBrowse {
+    static func reset(ref: inout String, page: inout Int) {
+        ref = ""
+        page = 1
+    }
+
+    static func reset(ref: inout String, commit: inout String, path: inout String) {
+        ref = ""
+        commit = ""
+        path = ""
+    }
+}
+
+enum ErrorsListQuery {
+    static func build(src: String, cursor: String, status: String, sort: String) -> [String: String] {
+        var query: [String: String] = [:]
+        let trimmedSrc = src.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedSrc.isEmpty { query["src"] = trimmedSrc }
+        let trimmedCursor = cursor.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedCursor.isEmpty { query["cursor"] = trimmedCursor }
+        let trimmedStatus = status.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedStatus.isEmpty { query["status"] = trimmedStatus }
+        let trimmedSort = sort.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedSort.isEmpty { query["sort"] = trimmedSort }
+        return query
+    }
+}
+
+enum ErrorResolveBody {
+    static func build(status: String, location: String, name: String) -> [String: Any] {
+        var body: [String: Any] = ["status": status]
+        ErrorLocator.put(&body, location: location, name: name)
+        return body
+    }
+}
+
+enum ActionsListQuery {
+    static func build(owner: String, repo: String, branch: String, workflow: String) -> [String: String] {
+        var query = RepoQuery.build(owner: owner, repo: repo)
+        let trimmedBranch = branch.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedBranch.isEmpty { query["branch"] = trimmedBranch }
+        let trimmedWorkflow = workflow.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedWorkflow.isEmpty { query["workflow"] = trimmedWorkflow }
+        return query
     }
 }
 
