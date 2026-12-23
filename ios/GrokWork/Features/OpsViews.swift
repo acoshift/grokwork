@@ -7,6 +7,7 @@ struct DeploysView: View {
     @State private var env = ""
     @State private var ref = ""
     @State private var expectSha = ""
+    @State private var environments: [String] = []
     @State private var message: String?
 
     var body: some View {
@@ -14,10 +15,18 @@ struct DeploysView: View {
             if let project {
                 OpaqueCard {
                     if model.gates?.canDeploy() == true {
-                        TextField("Environment", text: $env)
+                        if environments.isEmpty {
+                            TextField("Environment", text: $env)
+                        } else {
+                            Picker("Environment", selection: $env) {
+                                ForEach(environments, id: \.self) { Text($0).tag($0) }
+                            }
+                        }
                         TextField("Ref", text: $ref)
-                        TextField("expectSha (gated)", text: $expectSha)
-                        ConfirmButton(title: "Trigger deploy", message: "Trigger a deploy of the shown commit?", role: nil) {
+                        TextField("expectSha (required on gated environments)", text: $expectSha)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                        ConfirmButton(title: "Trigger deploy", message: deployConfirm, role: nil) {
                             Task { await trigger(project) }
                         }
                     }
@@ -57,7 +66,10 @@ struct DeploysView: View {
         do {
             guard let client = model.client else { throw APIClientError.signedOut }
             if let project {
-                state = .loaded(try await client.getJSON(UserAPI.path("projects", project, "deploys")))
+                let value: JSONValue = try await client.getJSON(UserAPI.path("projects", project, "deploys"))
+                environments = value["environments"]?.array?.compactMap(\.string) ?? []
+                if env.isEmpty { env = environments.first ?? "" }
+                state = .loaded(value)
             } else {
                 state = .loaded(try await client.getJSON(UserAPI.path("deploys")))
             }
@@ -66,10 +78,19 @@ struct DeploysView: View {
         }
     }
 
+    private var deployConfirm: String {
+        let sha = expectSha.trimmingCharacters(in: .whitespacesAndNewlines)
+        if sha.isEmpty {
+            return "Trigger a deploy of \(ref.isEmpty ? "the selected ref" : ref) to \(env.isEmpty ? "this environment" : env)? A gated environment refuses the deploy unless expectSha is the commit shown."
+        }
+        return "Deploy \(ref.isEmpty ? "the selected ref" : ref) to \(env.isEmpty ? "this environment" : env) at \(sha)? If the branch has moved, a gated environment refuses the deploy."
+    }
+
     private func trigger(_ project: String) async {
         do {
             var body: [String: Any] = ["env": env, "ref": ref]
-            if !expectSha.isEmpty { body["expectSha"] = expectSha }
+            let sha = expectSha.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !sha.isEmpty { body["expectSha"] = sha }
             _ = try await model.post(UserAPI.path("projects", project, "deploys"), body: body) as JSONValue
             await load()
         } catch {

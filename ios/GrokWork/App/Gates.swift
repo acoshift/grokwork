@@ -65,9 +65,13 @@ struct Gates: Equatable, Sendable {
         isMember && canShip(project)
     }
 
+    func canCaseWrite(_ project: String) -> Bool {
+        isMember && features.startSessions
+    }
+
     func canCaseOpen(_ project: String) -> Bool {
         let c = caps(project)
-        return isMember && features.startSessions && ((c.investigate ?? false) || (c.fileEscalation ?? false) || (c.startSessions ?? false))
+        return canCaseWrite(project) && ((c.investigate ?? false) || (c.fileEscalation ?? false) || (c.startSessions ?? false))
     }
 
     func canEscalate(_ project: String) -> Bool {
@@ -75,6 +79,7 @@ struct Gates: Equatable, Sendable {
     }
 
     func canDraft(_ project: String) -> Bool {
-        isMember && features.startSessions && ((caps(project).draftCustomerReply ?? false) || canShip(project))
+        let c = caps(project)
+        return isMember && features.startSessions && ((c.draftCustomerReply ?? false) || (c.fileEscalation ?? false) || (c.githubWrites ?? false) || (c.startSessions ?? false))
     }
 }

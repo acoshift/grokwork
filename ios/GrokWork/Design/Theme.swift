@@ -19,19 +19,25 @@ struct OpaqueCard<Content: View>: View {
 
 struct GlassChrome<Content: View>: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ViewBuilder var content: Content
 
     var body: some View {
-        if reduceTransparency {
-            content
-                .padding(10)
-                .background(Theme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        } else {
-            GlassEffectContainer {
+        Group {
+            if reduceTransparency {
                 content
                     .padding(10)
-                    .glassEffect(.regular, in: .rect(cornerRadius: 16))
+                    .background(Theme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            } else {
+                GlassEffectContainer {
+                    content
+                        .padding(10)
+                        .glassEffect(.regular, in: .rect(cornerRadius: 16))
+                }
             }
+        }
+        .transaction { transaction in
+            if reduceMotion { transaction.animation = nil }
         }
     }
 }
@@ -61,5 +67,6 @@ struct StatusChip: View {
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
             .background(Theme.card, in: Capsule())
+            .accessibilityLabel(text)
     }
 }

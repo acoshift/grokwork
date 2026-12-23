@@ -136,16 +136,18 @@ struct CaseDetailView: View {
                         TextField("Note", text: $note)
                         if model.gates?.canEscalate(project) == true {
                             Button("Escalate") { Task { await act(detail.sessionId, "escalate") } }
-                            Button("Answer") { Task { await act(detail.sessionId, "answer") } }
                         }
                         if model.gates?.canDraft(project) == true {
+                            Button("Answer") { Task { await act(detail.sessionId, "answer") } }
                             TextField("Customer update", text: $update, axis: .vertical)
                             Button("Send customer update") { Task { await customerUpdate(detail.sessionId) } }
                         }
-                        if model.gates?.isMember == true {
+                        if canClose(detail, project: project) {
                             ConfirmButton(title: "Close case", message: "Close this case?") {
                                 Task { await act(detail.sessionId, "close") }
                             }
+                        }
+                        if canReopenOrLink(detail, project: project) {
                             Button("Reopen") { Task { await act(detail.sessionId, "reopen") } }
                             TextField("Related case key", text: $linkKey)
                             Button("Link") { Task { await link(detail.sessionId, unlink: false) } }
@@ -168,6 +170,25 @@ struct CaseDetailView: View {
         }
         .navigationTitle(key ?? "Case")
         .task { await load() }
+    }
+
+    private func controls(_ detail: CaseDetail) -> Bool {
+        if model.gates?.isAdmin == true { return true }
+        guard let actor = model.who?.actorId else { return false }
+        if detail.ownerId == nil || detail.ownerId?.isEmpty == true { return true }
+        if detail.ownerId == actor { return true }
+        // Case JSON currently omits co-owners. Hide Close only when that list is present and excludes the actor.
+        guard let coOwners = detail.coOwnerIds else { return true }
+        return coOwners.contains(actor)
+    }
+
+    private func canClose(_ detail: CaseDetail, project: String) -> Bool {
+        model.gates?.canCaseWrite(project) == true && controls(detail)
+    }
+
+    private func canReopenOrLink(_ detail: CaseDetail, project: String) -> Bool {
+        guard model.gates?.canCaseWrite(project) == true else { return false }
+        return controls(detail) || model.gates?.canCaseOpen(project) == true
     }
 
     private func load() async {

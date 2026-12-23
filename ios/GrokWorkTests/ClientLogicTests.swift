@@ -86,6 +86,40 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertEqual(DeepLink.parseNotification(["kind": "review.requested", "owner": "acme", "repo": "app", "number": 9]), .pr(owner: "acme", repo: "app", number: 9))
         XCTAssertEqual(DeepLink.parseNotification(["kind": "deploy.done", "project": "app", "runId": "r1"]), .deploy(project: "app", runId: "r1"))
         XCTAssertEqual(DeepLink.parse(URL(string: "https://grok.example/c/WEBAPP-14")!), .caseKey("WEBAPP-14"))
+        XCTAssertEqual(DeepLink.parse("/sessions/w_1?project=app"), .session("w_1"))
+        XCTAssertEqual(DeepLink.parse("/prs/acme/app/12?project=app"), .pr(owner: "acme", repo: "app", number: 12))
+        XCTAssertEqual(DeepLink.parse("/c/WEBAPP-14"), .caseKey("WEBAPP-14"))
+        XCTAssertEqual(DeepLink.parse("https://grok.example/projects/app/deploys/run1"), .deploy(project: "app", runId: "run1"))
+        XCTAssertEqual(DeepLink.parseNotification(["kind": "review.requested", "url": "/prs/acme/app/9?project=app"]), .pr(owner: "acme", repo: "app", number: 9))
+        XCTAssertEqual(DeepLink.parseNotification(["kind": "deploy.done", "url": "https://grok.example/projects/app/deploys/run1"]), .deploy(project: "app", runId: "run1"))
+        XCTAssertEqual(DeepLink.parseNotification(["kind": "sla.breached", "url": "/sessions/w_2?project=app"]), .session("w_2"))
+    }
+
+    func testCaseAnswerFollowsDraftGate() {
+        let escalateOnly = WhoAmI(
+            actorId: "u2",
+            displayName: "Member",
+            role: "member",
+            projects: ["app"],
+            features: .init(githubWrites: true, merge: true, startSessions: true, prReviews: true, deploy: true, storage: true),
+            capabilities: ["app": .init(investigate: false, draftCustomerReply: false, fileEscalation: true, startSessions: false, githubWrites: false, canShip: false)]
+        )
+        let gates = Gates(who: escalateOnly)
+        XCTAssertTrue(gates.canEscalate("app"))
+        XCTAssertTrue(gates.canDraft("app"))
+        XCTAssertTrue(gates.canCaseWrite("app"))
+        let investigateOnly = Gates(who: WhoAmI(
+            actorId: "u3", displayName: "Investigator", role: "member", projects: ["app"],
+            features: escalateOnly.features,
+            capabilities: ["app": .init(investigate: true, draftCustomerReply: false, fileEscalation: false, startSessions: false, githubWrites: false, canShip: false)]
+        ))
+        XCTAssertFalse(investigateOnly.canDraft("app"))
+        let viewer = Gates(who: WhoAmI(
+            actorId: "u1", displayName: "Viewer", role: "viewer", projects: ["app"],
+            features: escalateOnly.features, capabilities: escalateOnly.capabilities
+        ))
+        XCTAssertFalse(viewer.canDraft("app"))
+        XCTAssertFalse(viewer.canCaseWrite("app"))
     }
 
     func testIdleMeansNotRunningAndEmptyQueue() {

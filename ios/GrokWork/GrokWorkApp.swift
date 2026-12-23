@@ -9,9 +9,21 @@ struct GrokWorkApp: App {
         WindowGroup {
             RootView()
                 .environment(model)
+                .modifier(AccessibilityPreferences())
                 .onOpenURL { url in
                     model.handleOpenURL(url)
                 }
         }
+    }
+}
+
+private struct AccessibilityPreferences: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .transaction { transaction in
+                if reduceMotion { transaction.animation = nil }
+            }
     }
 }

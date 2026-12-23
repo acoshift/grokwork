@@ -67,7 +67,12 @@ struct InboxView: View {
                             if item.unread == true { StatusChip(text: "unread") }
                         }
                         if let body = item.body, !body.isEmpty {
-                            Text(body).font(.subheadline).foregroundStyle(.secondary).lineLimit(3)
+                            Text(body)
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(3)
+                                .padding(8)
+                                .background(Theme.card, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                         }
                         Text(item.kind).font(.caption).foregroundStyle(.secondary)
                     }
@@ -104,8 +109,8 @@ struct InboxView: View {
 
     private func open(_ item: InboxItem) async {
         _ = try? await model.post(UserAPI.path("inbox", "read"), body: ["seq": item.seq]) as OKResponse
-        if let url = item.url, let parsed = URL(string: url) {
-            model.pendingLink = DeepLink.parse(parsed)
+        if let url = item.url, !url.isEmpty {
+            model.pendingLink = DeepLink.parse(url)
         } else {
             model.pendingLink = DeepLink.parseNotification([
                 "kind": item.kind,
@@ -135,8 +140,11 @@ struct SearchView: View {
             }
             .padding()
             LoadBox(state: state, retry: { Task { await load() } }) { result in
-                if let redirect = result.redirect, let id = redirect.sessionId {
-                    NavigationLink("Open \(redirect.caseKey ?? id)", value: Route.session(id))
+                if let redirect = result.redirect, let key = redirect.caseKey, !key.isEmpty {
+                    NavigationLink("Open \(key)", value: Route.caseKey(key))
+                        .padding()
+                } else if let redirect = result.redirect, let id = redirect.sessionId {
+                    NavigationLink("Open \(id)", value: Route.session(id))
                         .padding()
                 }
                 List(result.groups ?? []) { group in
@@ -166,7 +174,9 @@ struct SearchView: View {
             let result: SearchResponse = try await model.get(UserAPI.path("search"), query: [
                 "q": query, "project": project,
             ])
-            if let id = result.redirect?.sessionId {
+            if let key = result.redirect?.caseKey, !key.isEmpty {
+                model.pendingLink = .caseKey(key)
+            } else if let id = result.redirect?.sessionId {
                 model.pendingLink = .session(id)
             }
             state = .loaded(result)

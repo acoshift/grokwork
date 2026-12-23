@@ -104,6 +104,7 @@ struct DiffFilePane: View {
                 }
                 .padding(8)
                 .background(Theme.card)
+                .accessibilityElement(children: .contain)
             } else {
                 ProgressView()
             }

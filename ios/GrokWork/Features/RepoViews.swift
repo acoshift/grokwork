@@ -27,6 +27,7 @@ struct CommitsView: View {
                         } label: {
                             Image(systemName: selected.contains(commit.sha) ? "checkmark.circle.fill" : "circle")
                         }
+                        .accessibilityLabel(selected.contains(commit.sha) ? "Deselect commit" : "Select commit")
                         NavigationLink(value: Route.commit(project, commit.sha)) {
                             VStack(alignment: .leading) {
                                 Text(commit.subject ?? commit.sha)
@@ -154,15 +155,17 @@ struct CherryPickView: View {
         LoadBox(state: state, retry: { Task { await load() } }) { value in
             Form {
                 Text(value.display).font(.footnote.monospaced())
-                TextField("File path", text: $path)
-                TextField("File content", text: $content, axis: .vertical)
-                Button("Save file") { Task { await post("file", ["path": path, "content": content]) } }
-                Button("Ours") { Task { await post("ours", ["path": path]) } }
-                Button("Theirs") { Task { await post("theirs", ["path": path]) } }
-                Button("Suggest") { Task { await post("suggest", ["path": path]) } }
-                Button("Continue") { Task { await post("continue") } }
-                ConfirmButton(title: "Abort", message: "Abort this cherry-pick?") {
-                    Task { await post("abort") }
+                if model.gates?.canCherryPick(project) == true {
+                    TextField("File path", text: $path)
+                    TextField("File content", text: $content, axis: .vertical)
+                    Button("Save file") { Task { await post("file", ["path": path, "content": content]) } }
+                    Button("Ours") { Task { await post("ours", ["path": path]) } }
+                    Button("Theirs") { Task { await post("theirs", ["path": path]) } }
+                    Button("Suggest") { Task { await post("suggest", ["path": path]) } }
+                    Button("Continue") { Task { await post("continue") } }
+                    ConfirmButton(title: "Abort", message: "Abort this cherry-pick?") {
+                        Task { await post("abort") }
+                    }
                 }
             }
         }

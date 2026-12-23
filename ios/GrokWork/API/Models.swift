@@ -281,6 +281,8 @@ struct CaseDetail: Decodable, Hashable {
     var resolution: String?
     var reporterName: String?
     var engineerName: String?
+    var ownerId: String?
+    var coOwnerIds: [String]?
     var closed: Bool?
     var goal: String?
     var related: [RelatedCase]?

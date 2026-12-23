@@ -201,6 +201,7 @@ struct FocusBanner: View {
                 Button("Unfocus") {
                     Task { await model.unfocus() }
                 }
+                .accessibilityLabel("Unfocus session")
             }
         }
         .padding(.horizontal)

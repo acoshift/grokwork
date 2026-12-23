@@ -13,15 +13,29 @@ enum DeepLink: Equatable, Hashable {
         if url.scheme == "grokwork" {
             return parseGrokwork(url)
         }
+        if url.scheme == nil || url.scheme?.isEmpty == true {
+            return parsePath(url.path.isEmpty ? url.absoluteString : url.path)
+        }
         return parsePath(url.path)
+    }
+
+    static func parse(_ raw: String) -> DeepLink {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.hasPrefix("/") {
+            return parsePath(trimmed)
+        }
+        if let url = URL(string: trimmed) {
+            return parse(url)
+        }
+        return .unknown
     }
 
     static func parseNotification(_ userInfo: [AnyHashable: Any]) -> DeepLink {
         let kind = (userInfo["kind"] as? String) ?? ""
         let unit = (userInfo["unitId"] as? String) ?? (userInfo["sessionId"] as? String) ?? ""
         let urlString = userInfo["url"] as? String
-        if let urlString, let url = URL(string: urlString) {
-            let parsed = parse(url)
+        if let urlString, !urlString.isEmpty {
+            let parsed = parse(urlString)
             if parsed != .unknown { return parsed }
         }
         switch kind {
@@ -69,7 +83,8 @@ enum DeepLink: Equatable, Hashable {
     }
 
     static func parsePath(_ path: String) -> DeepLink {
-        let parts = path.split(separator: "/").map(String.init)
+        let bare = path.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init) ?? path
+        let parts = bare.split(separator: "/").map(String.init)
         if parts.count >= 2, parts[0] == "sessions" {
             return .session(parts[1])
         }

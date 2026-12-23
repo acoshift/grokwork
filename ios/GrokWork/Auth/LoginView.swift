@@ -38,6 +38,7 @@ struct LoginView: View {
                     .disabled(model.signingIn)
                     Button("Scan QR") { scanning = true }
                         .buttonStyle(.glass)
+                        .accessibilityLabel("Scan login token QR code")
                 }
                 .padding()
             }
@@ -74,6 +75,7 @@ struct LoginView: View {
         do {
             try await model.signIn(host: host, token: token)
             token = ""
+            scanning = false
         } catch {
             self.error = error.localizedDescription
         }
