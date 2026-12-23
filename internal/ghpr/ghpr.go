@@ -373,9 +373,20 @@ func ListChecksWith(ctx context.Context, run Runner, repoDir, selector string) (
 	raw, err := run(ctx, repoDir, "gh", "pr", "checks", selector,
 		"--json", "name,state,bucket,link")
 	if err != nil {
+		// gh pr checks --json exits 1 with empty stdout when the pull
+		// request has zero check runs. That is a settled empty rollup,
+		// not a failed lookup: SummarizeChecks turns it into "none".
+		if noChecksReported(err) {
+			return nil, nil
+		}
 		return nil, err
 	}
 	return ParseChecksJSON(raw)
+}
+
+// noChecksReported reports gh's answer for a pull request with no check runs.
+func noChecksReported(err error) bool {
+	return err != nil && strings.Contains(strings.ToLower(err.Error()), "no checks reported")
 }
 
 func fillOwnerRepo(info *Info) {

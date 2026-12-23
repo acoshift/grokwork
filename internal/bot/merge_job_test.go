@@ -16,6 +16,84 @@ import (
 	"github.com/acoshift/grokwork/internal/sessionstore"
 )
 
+func TestStartMergeMergesWhenNoChecks(t *testing.T) {
+	b, _ := mergeJobBot(t)
+	var mu sync.Mutex
+	merged := false
+	b.SetGHRunner(func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
+		joined := strings.Join(args, " ")
+		mu.Lock()
+		defer mu.Unlock()
+		if strings.Contains(joined, "pr view") {
+			return []byte(`{"number":9,"url":"https://github.com/acme/app/pull/9","title":"No CI","state":"OPEN","isDraft":false,"headRefOid":"abc","headRefName":"feat","baseRefName":"main"}`), nil
+		}
+		if strings.Contains(joined, "pr checks") {
+			// gh pr checks --json exits 1 with this stderr and empty stdout
+			// when the pull request has zero check runs.
+			return nil, errors.New("gh pr checks https://github.com/acme/app/pull/9 --json name,state,bucket,link: no checks reported on the 'feat' branch")
+		}
+		if strings.Contains(joined, "/merge") {
+			merged = true
+			return []byte(`{"merged":true,"message":"ok"}`), nil
+		}
+		return nil, nil
+	})
+	if _, err := b.StartMerge(StartMergeOpts{
+		Project: "app", Owner: "acme", Repo: "app", Number: 9, Method: ghpr.MergeSquash,
+		Actor: Actor{ID: "u1", DisplayName: "Ada"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	job, ok := WaitMergeJobForTest(b, "acme", "app", 9, 2*time.Second)
+	if !ok || job.Status != MergeJobMerged {
+		t.Fatalf("job=%+v ok=%v", job, ok)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if !merged {
+		t.Fatal("PR with zero checks never reached merge")
+	}
+}
+
+func TestStartMergeWaitsWhenChecksLookupFails(t *testing.T) {
+	b, _ := mergeJobBot(t)
+	var mu sync.Mutex
+	merged := false
+	b.SetGHRunner(func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
+		joined := strings.Join(args, " ")
+		mu.Lock()
+		defer mu.Unlock()
+		if strings.Contains(joined, "pr view") {
+			return []byte(`{"number":10,"url":"https://github.com/acme/app/pull/10","title":"Lookup","state":"OPEN","isDraft":false,"headRefOid":"abc","headRefName":"feat","baseRefName":"main"}`), nil
+		}
+		if strings.Contains(joined, "pr checks") {
+			return nil, errors.New("gh pr checks: GraphQL: API rate limit already exceeded")
+		}
+		if strings.Contains(joined, "/merge") {
+			merged = true
+			return []byte(`{"merged":true,"message":"ok"}`), nil
+		}
+		return nil, nil
+	})
+	if _, err := b.StartMerge(StartMergeOpts{
+		Project: "app", Owner: "acme", Repo: "app", Number: 10, Method: ghpr.MergeSquash,
+		Actor: Actor{ID: "u1", DisplayName: "Ada"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(80 * time.Millisecond)
+	mu.Lock()
+	if merged {
+		mu.Unlock()
+		t.Fatal("merged while the checks lookup was failing")
+	}
+	mu.Unlock()
+	job, ok := b.MergeJobFor("acme", "app", 10)
+	if !ok || job.Status != MergeJobWaitingChecks {
+		t.Fatalf("job=%+v ok=%v", job, ok)
+	}
+}
+
 func TestStartMergeWaitsForPendingChecks(t *testing.T) {
 	b, run := mergeJobBot(t)
 	var mu sync.Mutex
