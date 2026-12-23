@@ -337,9 +337,12 @@ struct ConfigProjectView: View {
     @State private var capTemplate = "builder"
     @State private var gcpEnabled = false
     @State private var gcpProject = ""
+    @State private var gcpProjectNumber = ""
+    @State private var gcpService = ""
     @State private var sentryEnabled = false
     @State private var sentryOrg = ""
     @State private var sentryProject = ""
+    @State private var sentryBaseURL = ""
     @State private var deploysErrors = false
     @State private var deploysProject = ""
     @State private var deploysLocation = ""
@@ -505,11 +508,33 @@ struct ConfigProjectView: View {
                         Section("Errors and storage") {
                             Toggle("GCP errors", isOn: $gcpEnabled)
                             TextField("GCP project id", text: $gcpProject)
-                            Button("Save GCP errors") { Task { await post("project-errors-gcp", ["enabled": gcpEnabled, "projectId": gcpProject]) } }
+                            TextField("GCP project number", text: $gcpProjectNumber)
+                            TextField("GCP service", text: $gcpService)
+                            Button("Save GCP errors") {
+                                Task {
+                                    await post("project-errors-gcp", [
+                                        "enabled": gcpEnabled,
+                                        "projectId": gcpProject,
+                                        "projectNumber": gcpProjectNumber,
+                                        "service": gcpService,
+                                    ])
+                                }
+                            }
                             Toggle("Sentry", isOn: $sentryEnabled)
                             TextField("Sentry org", text: $sentryOrg)
                             TextField("Sentry project", text: $sentryProject)
-                            Button("Save Sentry") { Task { await post("project-errors-sentry", ["enabled": sentryEnabled, "org": sentryOrg, "sentryProject": sentryProject]) } }
+                            TextField("Sentry base URL", text: $sentryBaseURL)
+                                .textInputAutocapitalization(.never)
+                            Button("Save Sentry") {
+                                Task {
+                                    await post("project-errors-sentry", [
+                                        "enabled": sentryEnabled,
+                                        "org": sentryOrg,
+                                        "sentryProject": sentryProject,
+                                        "baseURL": sentryBaseURL,
+                                    ])
+                                }
+                            }
                             Toggle("Deploy errors", isOn: $deploysErrors)
                             TextField("Deploys project", text: $deploysProject)
                                 .textInputAutocapitalization(.never)
@@ -586,8 +611,17 @@ struct ConfigProjectView: View {
                 if let n = item["repoFetchIntervalMinutes"]?.int { fetchMinutes = String(n) }
                 deployEnabled = item["deployEnabled"]?.bool ?? false
                 gcpEnabled = item["gcpErrorsEnabled"]?.bool ?? false
+                gcpProject = item["gcpProjectId"]?.string ?? ""
+                gcpProjectNumber = item["gcpProjectNumber"]?.string ?? ""
+                gcpService = item["gcpService"]?.string ?? ""
                 sentryEnabled = item["sentryEnabled"]?.bool ?? false
+                sentryOrg = item["sentryOrg"]?.string ?? ""
+                sentryProject = item["sentryProject"]?.string ?? ""
+                sentryBaseURL = item["sentryBaseURL"]?.string ?? ""
                 deploysErrors = item["deploysErrorsEnabled"]?.bool ?? false
+                deploysProject = item["deploysErrorsProject"]?.string ?? ""
+                deploysLocation = item["deploysErrorsLocation"]?.string ?? ""
+                deploysDeployment = item["deploysErrorsDeployment"]?.string ?? ""
                 deploysTokenSet = item["deploysAPITokenSet"]?.bool ?? false
                 storageBackend = item["storageBackend"]?.string ?? ""
                 channelId = item["discordChannelID"]?.string ?? ""

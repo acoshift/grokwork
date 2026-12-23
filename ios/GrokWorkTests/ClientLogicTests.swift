@@ -198,6 +198,25 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertEqual(snap.riskyPathUseDefault, false)
     }
 
+    func testConfigProjectErrorIdentifiersDecode() throws {
+        let json = """
+        {"projects":[{"gcpProjectId":"p","gcpProjectNumber":"1","gcpService":"svc","sentryOrg":"org","sentryProject":"app","sentryBaseURL":"https://sentry.example","deploysErrorsProject":"acme","deploysErrorsLocation":"gke","deploysErrorsDeployment":"api","deploysAPITokenSet":true}]}
+        """.data(using: .utf8)!
+        let snap = try JSONDecoder().decode(JSONValue.self, from: json)
+        let item = snap["projects"]?.array?.first
+        XCTAssertEqual(item?["gcpProjectId"]?.string, "p")
+        XCTAssertEqual(item?["gcpProjectNumber"]?.string, "1")
+        XCTAssertEqual(item?["gcpService"]?.string, "svc")
+        XCTAssertEqual(item?["sentryOrg"]?.string, "org")
+        XCTAssertEqual(item?["sentryProject"]?.string, "app")
+        XCTAssertEqual(item?["sentryBaseURL"]?.string, "https://sentry.example")
+        XCTAssertEqual(item?["deploysErrorsProject"]?.string, "acme")
+        XCTAssertEqual(item?["deploysErrorsLocation"]?.string, "gke")
+        XCTAssertEqual(item?["deploysErrorsDeployment"]?.string, "api")
+        XCTAssertNil(item?["apiToken"])
+        XCTAssertNil(item?["authToken"])
+    }
+
     func testElapsedUsesStartedAtWhenPresent() {
         let start = Date(timeIntervalSince1970: 1_700_000_000)
         let iso = ISO8601DateFormatter()
