@@ -50,7 +50,7 @@ func (s *Server) githubImage(ctx *hime.Context) error {
 	return nil
 }
 
-func (s *Server) githubMarkdown(project, src string) template.HTML {
+func githubMarkdown(project, src string) template.HTML {
 	project = strings.TrimSpace(project)
 	return markdown.RenderRewriting(src, func(img string) string {
 		if project == "" || !ghpr.UserAssetURLAllowed(img) {
@@ -58,6 +58,10 @@ func (s *Server) githubMarkdown(project, src string) template.HTML {
 		}
 		return "/projects/" + url.PathEscape(project) + "/github-images?u=" + url.QueryEscape(img)
 	})
+}
+
+func (s *Server) githubMarkdown(project, src string) template.HTML {
+	return githubMarkdown(project, src)
 }
 
 type githubImageCacheEntry struct {

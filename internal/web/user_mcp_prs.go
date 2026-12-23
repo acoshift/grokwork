@@ -140,7 +140,7 @@ func (s *Server) userMCPAuditPR(p userMCPPrincipal, action string, err error, de
 	if detail == nil {
 		detail = map[string]any{}
 	}
-	s.auditUserMCP(p.ActorID, string(p.Role), action, err, detail, p.TokenID)
+	s.auditUserP(p, action, err, detail)
 }
 
 func userMCPPRDetailMap(owner, repo string, n int, project string) map[string]any {

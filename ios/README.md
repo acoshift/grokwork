@@ -2,7 +2,7 @@
 
 Native iOS 26 client for a public HTTPS grokwork host. The phone signs in with a `gl_` login token, stores it in the Keychain, and talks to the planned JSON user API in [`docs/user-api.md`](../docs/user-api.md).
 
-The client calls `/api/user/v1` as registered on `cursor/ios-backend-abe9`. Those handlers are not on `main` yet.
+The client calls `/api/user/v1` as documented in [`docs/user-api.md`](../docs/user-api.md). Those handlers are on `main`.
 
 ## Requirements
 

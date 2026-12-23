@@ -1,10 +1,8 @@
 # User JSON API (`/api/user/v1`)
 
-This is the contract the iOS client on this branch calls. The handlers live on `cursor/ios-backend-abe9` at `0fa1aaf39c58de819de6785e23b1972629c5fc6a` (`internal/web/user_api.go`, PR #3). They are not on `main` yet.
+Signed-in human REST API for the native iOS app. Distinct from `/mcp/user` (external agents) and `/api/v1` (machine `gw_` tokens).
 
-Signed-in human REST API. Distinct from `/mcp/user` and `/api/v1` (`gw_` machine tokens).
-
-Enable with `"userAPI": { "enabled": true }`. Also requires `webAuth.enabled`.
+Enable with `"userAPI": { "enabled": true }` in `config.json`. Default off. Also requires `webAuth.enabled`. Independent of `userMCP.enabled`.
 
 ## Auth
 
@@ -12,66 +10,50 @@ Enable with `"userAPI": { "enabled": true }`. Also requires `webAuth.enabled`.
 Authorization: Bearer gl_<publicId>_<secret>
 ```
 
-Cookies are ignored. `gw_` tokens are rejected. Failed Bearer attempts are rate-limited. Hidden and missing resources both return 404.
+Mint the secret at `/account/tokens`. Cookies are ignored. CSRF does not apply. Success does not set a cookie.
 
-JSON writes stay capped at 1 MiB. `POST /projects/{project}/files/upload` accepts a body large enough for a 50 MiB file, including base64.
+`gw_` API tokens are rejected here. `gl_` login tokens are still rejected on `/api/v1`. Failed Bearer attempts are rate-limited per client IP. The limiter key is the request `RemoteAddr` host, the same address the rest of this web process sees. Forwarded headers are ignored, matching web auth. Role, project visibility, feature flags, and capability templates are re-checked on every request.
 
-## Routes registered by the backend
+When `webAuth` is off the API refuses (404), even if `userAPI.enabled` is true.
 
-Identity and personal: `GET /whoami`, `GET /account`, `GET /projects`, `GET /projects/{project}`, `GET /today`, `GET /projects/{project}/today`, `GET /inbox`, `POST /inbox/read`, `GET /search`, `GET /reviews`, `GET /history`, `GET /history/{sessionId}`, `GET /spend`, `GET /projects/{project}/spend`.
+## Push
 
-Sessions: `GET /sessions`, `GET /projects/{project}/sessions`, `GET /sessions/{sessionId}` (includes `openQuestions`), `GET /sessions/{sessionId}/status` (includes `startedAt` when the run has started), `POST /projects/{project}/sessions`, `POST /sessions/{sessionId}/continue|cancel|reset|dequeue|claim|label|goal|watch|unwatch`, `POST /sessions/{sessionId}/questions/{qid}/answer`, `GET /sessions/{sessionId}/diff`, turn/run/artifact file downloads.
+Inbox remains the durable notification record. When `apns.enabled` is true and team/key/bundle/keyFile are set, a successful `inbox.Append` also sends an APNs alert to that actor's registered devices. A failed push does not drop the inbox row.
 
-`GET /sessions` rows include `watcherIds` and `watching`. `GET /sessions/{sessionId}` includes `coOwnerIds`, `watcherIds`, `watching`, `runFiles`, and `artifacts`. Each turn includes `n` and `files` (`name`, `contentType`, `size`). Session GET and status send `phases` as a string. Diff index files include `generated`.
+The operator holds the APNs `.p8` at `apns.keyFile`. Config GET never returns the key bytes or the path.
 
-`GET /projects/{project}` is member-visible and includes `forcePushTargets`.
+Live Activity content-state is pushed while a focused session is running or queued. The phone decodes `project`, `goal`, `caseKey`, `phase`, `activity`, `elapsed`, `startedAt`, `queueLen`, `label`, `state`, and `stale`. `state` is `running`, `queued`, or `idle`. `stale` is false on each push. `startedAt` is present when the run has started. Unchanged content-state is not pushed again; `elapsed` alone does not count as a change because the client can derive it from `startedAt`. Payloads omit LiveText, prompts, diffs, and filesystem paths. Lock-screen case copy is the case key plus a truncated title. The APNs badge counts unread inbox rows for projects the actor can see. Review alerts include `owner`, `repo`, and `number`. Deploy alerts include `runId`. Those keys are filled from the inbox URL when present, and from the review subject or deploy run id when the URL is absent.
 
-`POST /sessions/{sessionId}/questions/{qid}/answer` records a `DECISION:` answer and queues the follow-up continue. Body is `{ "answer": "Yes" }` or `{ "optionIndex": 0 }`. Gates match continue: member + `startSessions`, and the session must be visible.
+JSON writes stay capped at 1 MiB. `POST /projects/{project}/files/upload` accepts a body large enough for a 50 MiB file (base64 included).
 
-Cases: `GET /cases`, `GET /projects/{project}/cases`, `GET /cases/{key}` (a session id is accepted), `POST /projects/{project}/cases`, `POST /sessions/{sessionId}/case/escalate|answer|close|reopen|customer-update|link|unlink`.
+Discord DMs and thread pings are unchanged.
 
-Issues, Linear, ClickUp, errors: list/get plus the write and start actions under `/projects/{project}/...`.
+## Routes
 
-PRs: `GET /ship`, `GET /projects/{project}/ship`, `GET /projects/{project}/reviews`, `GET /prs/{owner}/{repo}/{n}`, diff, and the comment/close/review/merge actions.
+Every path is prefixed with `/api/user/v1`. Hidden and missing resources both return 404.
 
-Commits and code: commits list/get/diff/fetch/review, cherry-pick and conflict actions, force-push, `GET /projects/{project}/code`, `GET /projects/{project}/code/file`, `GET /projects/{project}/code/raw`, `POST /projects/{project}/code/fetch`.
+Projects: `GET /projects`, `GET /projects/{project}`. The project GET is member-visible and includes `forcePushTargets`.
 
-`GET /projects/{project}/code/file` stays the line-oriented read. `GET /projects/{project}/code/raw` returns the blob: UTF-8 text, or base64 when the file is binary.
+Sessions: `GET /sessions`, `GET /sessions/{sessionId}` (includes `openQuestions`), `GET /sessions/{sessionId}/status`, `POST /projects/{project}/sessions`, `POST /sessions/{sessionId}/continue|cancel|reset|dequeue|claim|label|goal|watch|unwatch`, `POST /sessions/{sessionId}/questions/{qid}/answer`, `GET /sessions/{sessionId}/diff`, turn/run/artifact file downloads.
 
-Deploys, Actions, files, worktrees: the list/get/log/trigger/cancel/redeploy/generate/dispatch/upload/download/prune routes under `/api/user/v1`.
+`GET /sessions` rows include `watcherIds` and `watching`. `GET /sessions/{sessionId}` includes `coOwnerIds`, `watcherIds`, `watching`, `runFiles`, and `artifacts`. Each turn includes `n` and `files` (`name`, `contentType`, `size`). Diff index files include `generated`, the same flag the web diff review uses.
 
-`GET /projects/{project}/deploys` keeps `environments` as names and adds `gated` plus `environmentGates`. A gated environment requires `expectSha` on trigger.
+`GET /sessions/{sessionId}` and `GET /sessions/{sessionId}/status` return `phases` as a string, the same value `SessionRuntime` already exposes.
 
-`GET /projects/{project}/files/preview` returns the same base64 download JSON plus `previewKind` (`image` or `pdf`) and refuses types the web preview refuses.
+`GET /projects/{project}` is member-visible and includes `forcePushTargets`. When that flag is true, the commits UI force-pushes one SHA onto the cherry-pick targets instead of cherry-picking, same as the web commit view. The field is a boolean and never carries a secret.
 
-Actions job log: `GET /projects/{project}/actions/runs/{runId}/job?job={jobId}` (also accepts `jobId`). Visible project. Missing or invalid `job` returns 400. The response includes `jobLog` and `jobLogClipped`.
+`POST /projects/{project}/sessions` prefers a Discord thread when the gateway is up and a channel is mapped, same as the web composer. Otherwise it allocates a web-native `w_*` unit.
 
-Admin: `GET /config`, `GET /config/skills`, `POST /config/{action}`, API token list/mint/revoke.
+`POST /sessions/{sessionId}/questions/{qid}/answer` records a `DECISION:` answer and queues the follow-up continue. Body is `{ "answer": "Yes" }` or `{ "optionIndex": 0 }`. Gates match continue: member + `startSessions`, and the session must be visible. The audit row stores the question id, never the option label.
 
-`GET /config` returns `modelRates`, `disabledModels`, `resumeActiveRuns`, `riskyPathGlobs`, `riskyPathUseDefault`, `maxConcurrentRuns`, `maxConcurrentRunsUser`, `summarizeModel`, `reviewModel`, `askModel`, `worktreeIdleTTLDays`, `terminalSessionTTLDays`, `autoFixCI`, `autoFixCIMax`, `boardStaleDays`, and `notifyOnDone`. Non-secret `apns` includes `enabled`, `teamId`, `keyId`, `bundleId`, `sandbox`, and `keyFileSet`. It never returns the key path or key bytes. Each project includes `sla`, `verifyCommands`, `teams`, `capabilityByUser`, `memberIds`, `allowedUserIds`, `forcePushTargets`, `githubRepos` (`owner`, `repo`), `clickUpWorkspaceId`, `clickUpListId`, `clickUpCustomIdPrefix`, `figmaAccountLabel`, `preferGrokOrigin`, and `grokOriginRepo`. Error integrations return the non-secret identifiers `gcpProjectId`, `gcpProjectNumber`, `gcpService`, `sentryOrg`, `sentryProject`, `sentryBaseURL`, `deploysErrorsProject`, `deploysErrorsLocation`, and `deploysErrorsDeployment`. The existing `*Set` booleans stay. Secrets stay absent. `GET /config` is web-admin only.
+Actions: `GET /projects/{project}/actions`, `GET /projects/{project}/actions/runs/{runId}`, `GET /projects/{project}/actions/runs/{runId}/job?job={jobId}` (also accepts `jobId`), `POST /projects/{project}/actions/dispatch`. Job log is visible-project, same as the web Actions job fragment. Missing or invalid `job` returns 400.
 
-`GET /config` also returns host `grokBin`, `claudeBin`, and `claudeIncludeAnthropicEnv`; global `storage.credentialsFile`; and per project `storageCredentialsFile`, `gcpCredentialsFile`, and `actionsRules` (`repo`, `workflow`, `branches`). Deploy env rows include `stepTimeoutMaxMs`, and each env key includes `secret`. Each team includes `key`, `label`, and `capabilities`. Credential fields are paths only. The phone never displays credential file contents. A blank unloaded credentials path is omitted on save. A team save posts the loaded label and capabilities, and omits a blank unloaded field.
+Admin writes use `POST /config/{action}` and the web-admin gate. `POST /config/project-clickup` and `POST /config/project-figma` keep the stored `workspaceId`, `listId`, `customIdPrefix`, or `accountLabel` when that key is omitted. An explicit empty string clears that field. An empty `apiKey` keeps the current key. `POST /config/worktrees`, `board`, `project-fetch`, and `ci` keep the stored value for any omitted key. An explicit value still writes. A `ci` save of only `autoFixCI` keeps the stored `autoFixCIMax`. The same omit-preserve rule applies to the other admin writes that share a form with sibling fields: `agent` (`grokBin`, `claudeBin`, `claudeIncludeAnthropicEnv`, and the model fields), `storage` and `project-storage` (`credentialsFile` and the other storage fields), `project-errors-gcp` (`credentialsFile` and the GCP identifiers), `project-errors-sentry`, `project-errors-deploys`, `project-linear`, `project-deploy-env` (`stepTimeoutMaxMs`, `requireCapability`, `allowedRefs`), `project-deploy-var` (`secret`), `project-actions-rule` (`branches`), `apns`, `notify`, `risky`, `models`, `project-github`, `project-cherry-pick-targets`, `project-safe-team`, `project-mode`, and `project-team-set`. On `project-team-set`, an omitted `label` or `capabilities` keeps the stored value of an existing team. Members stay unchanged. An explicit empty string or empty list still clears that field. `POST /config/project-verify-generate` returns suggested verify commands and does not save them; save with `project-verify`. `POST /config/project-errors-deploys-generate-token` mints a deploys.app token, stores it, and never returns the secret. `POST /config/model-rates` replaces the spend price table, same as `/config/model-rates` on the web. Body: `{ "rates": { "grok-4.6": { "inputPerMTok": 3, "outputPerMTok": 15, "cacheReadPerMTok": 0.75, "cacheWritePerMTok": 3.75 } } }`. An empty `rates` object clears the table. `POST /config/model-rates/official` fills the table from the official docs, same as the web button. `GET /config` is admin-only and returns the numeric `modelRates` map plus `disabledModels`, `resumeActiveRuns`, `riskyPathGlobs`, `riskyPathUseDefault`, `worktreeDir`, `boardDigestChannel`, `notifyOnDoneLongMs`, `grokBin`, `claudeBin`, and `claudeIncludeAnthropicEnv`. Global `storage` includes `credentialsFile`, the stored path only. Each project includes `sla`, `verifyCommands`, `teams` (`key`, `label`, `capabilities`, `members`), `capabilityByUser`, and `actionsRules` (`repo`, `workflow`, `branches`). Each project also returns `githubRepos` (`owner`, `repo`), `clickUpWorkspaceId`, `clickUpListId`, `clickUpCustomIdPrefix`, `figmaAccountLabel`, `storageCredentialsFile`, and `gcpCredentialsFile`. Those credential fields are paths, never file contents. Error integrations return the non-secret identifiers the web form shows: `gcpProjectId`, `gcpProjectNumber`, `gcpService`, `sentryOrg`, `sentryProject`, `sentryBaseURL`, `deploysErrorsProject`, `deploysErrorsLocation`, and `deploysErrorsDeployment`. The existing `*Set` booleans stay. Unset pointer fields stay unset; they are not treated as free. Config GET never returns Discord tokens, OAuth secrets, API keys, auth tokens, deploys tokens, credential file contents, or the APNs key path.
 
-`POST /config/run` accepts `maxConcurrentRuns` and `maxConcurrentRunsUser`. `0` means unlimited.
+`GET /projects/{project}/deploys` keeps `environments` as names and adds `gated` plus `environmentGates`. A gated environment requires `expectSha` on trigger, same as the web.
 
-`POST /config/project-clickup` keeps the stored `customIdPrefix` when that key is omitted. An explicit empty string clears it. Config GET may later return `clickUpCustomIdPrefix`.
+`GET /projects/{project}/files/preview` returns the same base64 download JSON plus `previewKind` (`image` or `pdf`) and refuses types the web preview refuses. `GET /projects/{project}/code/file` stays the line-oriented read. `GET /projects/{project}/code/raw` returns the blob: UTF-8 text, or base64 when the file is binary.
 
-`POST /config/apns` accepts `enabled`, `teamId`, `keyId`, `bundleId`, `sandbox`, and `keyFile`. A blank `keyFile` keeps the stored path.
+## Operator notes
 
-`POST /config/model-rates` is web-admin only. Body: `{ "rates": { "<model>": { "inputPerMTok", "outputPerMTok", "cacheReadPerMTok", "cacheWritePerMTok" } } }`. An empty `rates` object clears the table. Unset pointer fields stay unset.
-
-`POST /config/model-rates/official` is web-admin only. It fills the table from the official docs.
-
-`POST /config/project-verify-generate` is web-admin only. Body includes `project`. It returns suggested verify commands in `text` and does not save them. Save with `project-verify`.
-
-`POST /config/project-errors-deploys-generate-token` is web-admin only. Body includes `project`, `enabled`, `deploysProject`, `location`, and `deployment`. It stores the token and never returns the secret. The response may include `expiresAt`.
-
-Devices: `PUT|DELETE /devices/{deviceId}` with body `{ "apnsToken" }`. Live Activity: `PUT|DELETE /devices/{deviceId}/live-activity` with `{ "sessionId", "liveActivityToken" }`. Live Activity content-state includes `project`, `goal`, `caseKey`, `phase`, `activity`, `elapsed`, `startedAt`, `queueLen`, `label`, `state`, and `stale`. `state` is `running`, `queued`, or `idle`. Payloads omit LiveText, prompts, diffs, and filesystem paths.
-
-Every path above is prefixed with `/api/user/v1`.
-
-## Routes the iOS app does not call
-
-- `GET /sessions/{sessionId}/case` (use `GET /cases/{sessionId}`)
-- `POST /devices` and unscoped `/devices/live-activity`
-- Nested `/config/projects/{project}/...` writes (use `POST /config/{action}`)
+Keep `webAuth` on. Point the app at `webPublicBaseURL` (HTTPS). The load balancer must forward `Authorization` on `/api/user/v1`. Device tokens live in `data/ios-devices.json` and are dropped when the registering `gl_` is revoked.

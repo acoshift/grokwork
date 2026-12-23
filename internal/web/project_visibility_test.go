@@ -94,7 +94,9 @@ func twoProjectAuthServer(t *testing.T) *Server {
 			t.Fatal(err)
 		}
 	}
-	return New(cfg, store, hist, bot.New(cfg, store, hist))
+	b := bot.New(cfg, store, hist)
+	stopBotOnCleanup(t, b)
+	return New(cfg, store, hist, b)
 }
 
 func TestAcrossProjectsHidesUnauthorizedProjects(t *testing.T) {
