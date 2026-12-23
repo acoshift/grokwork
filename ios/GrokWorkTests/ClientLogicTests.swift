@@ -405,6 +405,37 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertEqual(redacted["secret"] as? Bool, false)
     }
 
+    func testTeamSaveBodyPostsLoadedValuesAndOmitsBlankUnloadedFields() throws {
+        let unloaded = ConfigFieldSave.team(
+            key: "support", label: "", labelLoaded: false, capabilities: "", capabilitiesLoaded: false
+        )
+        XCTAssertEqual(unloaded["key"] as? String, "support")
+        XCTAssertNil(unloaded["label"])
+        XCTAssertNil(unloaded["capabilities"])
+
+        let loaded = ConfigFieldSave.team(
+            key: "support", label: "Support", labelLoaded: true, capabilities: "support", capabilitiesLoaded: true
+        )
+        XCTAssertEqual(loaded["label"] as? String, "Support")
+        XCTAssertEqual(loaded["capabilities"] as? String, "support")
+
+        let cleared = ConfigFieldSave.team(
+            key: "support", label: "", labelLoaded: true, capabilities: "", capabilitiesLoaded: true
+        )
+        XCTAssertEqual(cleared["label"] as? String, "")
+        XCTAssertEqual(cleared["capabilities"] as? String, "")
+
+        let json = """
+        {"teams":[{"key":"support","label":"Support","capabilities":"support","members":["111"]}],"capabilityByUser":[{"id":"222","template":"builder"}],"sla":[{"severity":"sev1","firstResponse":"15","resolution":"60"}]}
+        """.data(using: .utf8)!
+        let item = try JSONDecoder().decode(JSONValue.self, from: json)
+        let team = ConfigFieldSave.teamRow(item["teams"]?.array ?? [], key: "Support")
+        XCTAssertEqual(team?["label"]?.string, "Support")
+        XCTAssertEqual(team?["capabilities"]?.string, "support")
+        XCTAssertEqual(ConfigFieldSave.capabilityTemplate(item["capabilityByUser"]?.array ?? [], id: "222"), "builder")
+        XCTAssertEqual(ConfigFieldSave.slaRow(item["sla"]?.array ?? [], severity: "sev1")?["firstResponse"]?.string, "15")
+    }
+
     func testConfigReadbackDecodesAgentStorageActionsAndDeployVarSecret() throws {
         let json = """
         {"grokBin":"/opt/grok","claudeBin":"/opt/claude","claudeIncludeAnthropicEnv":true,"storage":{"backend":"gcs","credentialsFile":"/etc/sa.json"},"projects":[{"storageCredentialsFile":"/etc/proj.json","gcpCredentialsFile":"/etc/gcp.json","actionsRules":[{"repo":"acme/app","workflow":"deploy.yml","branches":["production","release"]}],"deployEnvs":[{"name":"prod","stepTimeoutMaxMs":3600000,"keys":[{"key":"TOKEN","secret":false},{"key":"PUBLIC","secret":true}]}]}]}

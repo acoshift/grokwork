@@ -976,6 +976,32 @@ enum ConfigFieldSave {
         ["env": env, "key": key, "value": value, "secret": secret]
     }
 
+    /// Post loaded team label and capabilities. Omit a blank unloaded field so a save cannot clear them.
+    static func team(key: String, label: String, labelLoaded: Bool, capabilities: String, capabilitiesLoaded: Bool) -> [String: Any] {
+        var body: [String: Any] = ["key": key]
+        put(&body, key: "label", value: label, loaded: labelLoaded)
+        put(&body, key: "capabilities", value: capabilities, loaded: capabilitiesLoaded)
+        return body
+    }
+
+    static func teamRow(_ rows: [JSONValue], key: String) -> JSONValue? {
+        let wanted = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !wanted.isEmpty else { return nil }
+        return rows.first { ($0["key"]?.string ?? "").caseInsensitiveCompare(wanted) == .orderedSame }
+    }
+
+    static func capabilityTemplate(_ rows: [JSONValue], id: String) -> String? {
+        let wanted = id.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !wanted.isEmpty else { return nil }
+        return rows.first { ($0["id"]?.string ?? "") == wanted }?["template"]?.string
+    }
+
+    static func slaRow(_ rows: [JSONValue], severity: String) -> JSONValue? {
+        let wanted = severity.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !wanted.isEmpty else { return nil }
+        return rows.first { ($0["severity"]?.string ?? "") == wanted }
+    }
+
     static func branches(from text: String) -> [String] {
         text.split(separator: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
     }

@@ -528,7 +528,9 @@ struct ConfigProjectView: View {
     @State private var memberId = ""
     @State private var teamKey = ""
     @State private var teamLabel = ""
+    @State private var teamLabelLoaded = false
     @State private var teamCaps = "builder"
+    @State private var teamCapsLoaded = false
     @State private var channelId = ""
     @State private var defaultMode = ""
     @State private var caseKey = ""
@@ -583,6 +585,7 @@ struct ConfigProjectView: View {
     @State private var slaResolve = ""
     @State private var capUser = ""
     @State private var capTemplate = "builder"
+    @State private var capTemplateLoaded = false
     @State private var gcpEnabled = false
     @State private var gcpProject = ""
     @State private var gcpProjectNumber = ""
@@ -624,7 +627,13 @@ struct ConfigProjectView: View {
                         if !capabilityRows.isEmpty {
                             Section("Capability by user") {
                                 ForEach(Array(capabilityRows.enumerated()), id: \.offset) { _, row in
-                                    Text("\(row["id"]?.string ?? "") · \(row["template"]?.string ?? "")")
+                                    Button {
+                                        capUser = row["id"]?.string ?? ""
+                                        fillCapabilityTemplate()
+                                    } label: {
+                                        Text("\(row["id"]?.string ?? "") · \(row["template"]?.string ?? "")")
+                                    }
+                                    .accessibilityLabel("Load capability for \(row["id"]?.string ?? "")")
                                 }
                             }
                         }
@@ -651,26 +660,40 @@ struct ConfigProjectView: View {
                             Button("Remove member") { Task { await post("project-members-remove", ["id": memberId]) } }
                                 .accessibilityLabel("Remove member")
                             TextField("Capability user id", text: $capUser)
+                                .onChange(of: capUser) { _, _ in fillCapabilityTemplate() }
                             TextField("Capability template", text: $capTemplate)
-                            Button("Set capability") { Task { await post("project-capability-user", ["id": capUser, "template": capTemplate]) } }
+                            Button("Set capability") {
+                                Task {
+                                    if !capTemplateLoaded { fillCapabilityTemplate() }
+                                    var body: [String: Any] = ["id": capUser]
+                                    ConfigFieldSave.put(&body, key: "template", value: capTemplate, loaded: capTemplateLoaded)
+                                    await post("project-capability-user", body)
+                                }
+                            }
                             Button("Remove capability") { Task { await post("project-capability-user-remove", ["id": capUser]) } }
                         }
                         Section("Teams") {
                             ForEach(Array(teamRows.enumerated()), id: \.offset) { _, row in
-                                VStack(alignment: .leading) {
-                                    Text(row["label"]?.string ?? row["key"]?.string ?? "Team")
-                                    Text("\(row["key"]?.string ?? "") · \(row["capabilities"]?.string ?? "")")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                    Text((row["members"]?.array ?? []).compactMap(\.string).joined(separator: ", "))
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
+                                Button {
+                                    fillTeam(row)
+                                } label: {
+                                    VStack(alignment: .leading) {
+                                        Text(row["label"]?.string ?? row["key"]?.string ?? "Team")
+                                        Text("\(row["key"]?.string ?? "") · \(row["capabilities"]?.string ?? "")")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                        Text((row["members"]?.array ?? []).compactMap(\.string).joined(separator: ", "))
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
                                 }
+                                .accessibilityLabel("Load team \(row["key"]?.string ?? "")")
                             }
                             TextField("Team key", text: $teamKey)
+                                .onChange(of: teamKey) { _, _ in fillTeamIfMatched() }
                             TextField("Label", text: $teamLabel)
                             TextField("Capabilities", text: $teamCaps)
-                            Button("Save team") { Task { await post("project-team-set", ["key": teamKey, "label": teamLabel, "capabilities": teamCaps]) } }
+                            Button("Save team") { Task { await saveTeam() } }
                             Button("Add team member") { Task { await post("project-team-member-add", ["key": teamKey, "id": memberId]) } }
                             Button("Remove team member") { Task { await post("project-team-member-remove", ["key": teamKey, "id": memberId]) } }
                             ConfirmButton(title: "Remove team", message: "Remove this team and every grant it carried?") {
@@ -794,6 +817,7 @@ struct ConfigProjectView: View {
                                     .font(.caption)
                             }
                             TextField("SLA severity", text: $slaSeverity)
+                                .onChange(of: slaSeverity) { _, _ in fillSLAIfMatched() }
                             TextField("First response minutes", text: $slaFirst)
                             TextField("Resolution minutes", text: $slaResolve)
                             Button("Save SLA") {
@@ -1077,12 +1101,76 @@ struct ConfigProjectView: View {
                 }
                 verifyText = item["verifyCommands"]?.string ?? ""
                 teamRows = item["teams"]?.array ?? []
+                if teamKey.isEmpty, let first = teamRows.first {
+                    fillTeam(first)
+                } else {
+                    fillTeamIfMatched()
+                }
                 capabilityRows = item["capabilityByUser"]?.array ?? []
+                fillCapabilityTemplate()
             }
             state = .loaded(snap)
         } catch {
             state = .failed(error.localizedDescription)
         }
+    }
+
+    private func saveTeam() async {
+        if !teamLabelLoaded && !teamCapsLoaded {
+            fillTeamIfMatched()
+        }
+        await post("project-team-set", ConfigFieldSave.team(
+            key: teamKey,
+            label: teamLabel,
+            labelLoaded: teamLabelLoaded,
+            capabilities: teamCaps,
+            capabilitiesLoaded: teamCapsLoaded
+        ))
+    }
+
+    private func fillTeam(_ row: JSONValue) {
+        teamKey = row["key"]?.string ?? teamKey
+        if let label = row["label"] {
+            teamLabelLoaded = true
+            teamLabel = label.string ?? ""
+        } else {
+            teamLabelLoaded = false
+            teamLabel = ""
+        }
+        if let caps = row["capabilities"] {
+            teamCapsLoaded = true
+            teamCaps = caps.string ?? ""
+        } else {
+            teamCapsLoaded = false
+            teamCaps = ""
+        }
+    }
+
+    private func fillTeamIfMatched() {
+        if let row = ConfigFieldSave.teamRow(teamRows, key: teamKey) {
+            fillTeam(row)
+        } else if teamLabelLoaded || teamCapsLoaded {
+            teamLabelLoaded = false
+            teamCapsLoaded = false
+            teamLabel = ""
+            teamCaps = "builder"
+        }
+    }
+
+    private func fillCapabilityTemplate() {
+        if let template = ConfigFieldSave.capabilityTemplate(capabilityRows, id: capUser) {
+            capTemplateLoaded = true
+            capTemplate = template
+        } else if capTemplateLoaded {
+            capTemplateLoaded = false
+            capTemplate = "builder"
+        }
+    }
+
+    private func fillSLAIfMatched() {
+        guard let row = ConfigFieldSave.slaRow(slaRows, severity: slaSeverity) else { return }
+        slaFirst = row["firstResponse"]?.string ?? ""
+        slaResolve = row["resolution"]?.string ?? ""
     }
 
     private func saveSLA() async {
