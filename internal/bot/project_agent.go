@@ -6,6 +6,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/acoshift/grokwork/internal/agentmcp"
@@ -25,6 +26,8 @@ const (
 	ModeChat = "chat"
 	// RunKindChat marks a project-agent turn in history.
 	RunKindChat = "chat"
+	// RunKindNotice marks a line grokwork wrote into a chat. No model ran.
+	RunKindNotice = "notice"
 )
 
 const chatInterruptedMsg = "Interrupted by a restart. Nothing was re-run. Send the message again if you still want it."
@@ -37,7 +40,7 @@ var (
 	// ErrProjectAgentActor means there is nobody for the agent to act as.
 	ErrProjectAgentActor = errors.New("sign in to talk to the project agent")
 	// ErrProjectAgentBusy refuses a new conversation while a turn is running.
-	ErrProjectAgentBusy = errors.New("the agent is still working — cancel the turn or wait for it to finish")
+	ErrProjectAgentBusy = errors.New("the agent is still working: stop it, or wait for it to finish")
 )
 
 // ProjectAgentOpts is one message to a project's agent.
@@ -134,8 +137,9 @@ func (b *Bot) FindProjectAgent(project, actorID string) string {
 }
 
 // ResetProjectAgent starts a new conversation: the agent forgets the old one,
-// and the transcript stays. The CLI is stamped again because no session id is
-// left to bind the chat to the old one, so it picks up the current model.
+// and the transcript stays, with a line marking where the agent's memory starts.
+// The CLI is stamped again because no session id is left to bind the chat to the
+// old one, so it picks up the current model.
 func (b *Bot) ResetProjectAgent(project, actorID string) error {
 	unitID := b.FindProjectAgent(project, actorID)
 	if unitID == "" {
@@ -144,10 +148,65 @@ func (b *Bot) ResetProjectAgent(project, actorID string) error {
 	if b.threadBusy(unitID) {
 		return ErrProjectAgentBusy
 	}
-	if _, _, err := b.sessions.Patch(unitID, func(e *sessionstore.Entry) { e.SessionID = "" }); err != nil {
+	remembered := false
+	if _, _, err := b.sessions.Patch(unitID, func(e *sessionstore.Entry) {
+		remembered = e.SessionID != ""
+		e.SessionID = ""
+	}); err != nil {
 		return err
 	}
+	if remembered {
+		b.appendChatNotice(unitID, "New conversation. The agent does not remember anything before this.")
+	}
 	return b.stampNewSessionCLI(unitID, b.cfg.ProjectAgentCLI())
+}
+
+// appendChatNotice writes a line into the chat without running the agent.
+func (b *Bot) appendChatNotice(unitID, text string) {
+	if b.history == nil {
+		return
+	}
+	project := ""
+	if e, ok := b.sessions.Get(unitID); ok {
+		project = e.Project
+	}
+	if err := b.history.Append(unitID, history.Turn{
+		Response: text, Status: "done", Project: project, RunKind: RunKindNotice, Mode: ModeChat,
+	}); err != nil {
+		log.Printf("error: record chat notice thread=%s: %v", unitID, err)
+	}
+}
+
+// LinkProjectAgentTask records that the chat started or continued a session.
+func (b *Bot) LinkProjectAgentTask(chatID, taskID string) {
+	taskID = strings.TrimSpace(taskID)
+	if taskID == "" || !b.isProjectAgentUnit(chatID) || b.isProjectAgentUnit(taskID) {
+		return
+	}
+	if _, _, err := b.sessions.Patch(taskID, func(e *sessionstore.Entry) {
+		if !slices.Contains(e.AgentUnits, chatID) {
+			e.AgentUnits = append(e.AgentUnits, chatID)
+		}
+	}); err != nil {
+		log.Printf("error: link chat task thread=%s: %v", taskID, err)
+	}
+}
+
+// ProjectAgentTasks lists the sessions a chat started or continued, the most
+// recently active first.
+func (b *Bot) ProjectAgentTasks(chatID string) []sessionstore.Listed {
+	if b == nil || b.sessions == nil || chatID == "" {
+		return nil
+	}
+	chat, ok := b.sessions.Get(chatID)
+	if !ok {
+		return nil
+	}
+	out := slices.DeleteFunc(b.sessions.List(), func(l sessionstore.Listed) bool {
+		return !slices.Contains(l.AgentUnits, chatID) || l.OwnerOnly() || !strings.EqualFold(l.Project, chat.Project)
+	})
+	slices.SortStableFunc(out, func(x, y sessionstore.Listed) int { return strings.Compare(y.UpdatedAt, x.UpdatedAt) })
+	return out
 }
 
 // isProjectAgentUnit reports whether threadID is a project-agent chat. It reads
@@ -246,6 +305,12 @@ func (b *Bot) chatTurnRecorded(threadID string, rec runjournal.TaskRecord) bool 
 		return false
 	}
 	last := th.Turns[len(th.Turns)-1]
+	for _, turn := range slices.Backward(th.Turns) {
+		if turn.RunKind != RunKindNotice {
+			last = turn
+			break
+		}
+	}
 	created, at := parseRFC3339(rec.CreatedAt), parseRFC3339(last.At)
 	return last.Prompt == rec.Prompt && !created.IsZero() && !at.Before(created)
 }

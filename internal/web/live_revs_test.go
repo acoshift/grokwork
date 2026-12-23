@@ -203,6 +203,14 @@ func TestHistoryRevMovesOnRunIdleAndSessionChrome(t *testing.T) {
 		t.Fatal("history rev should change when Work unit PR chrome is patched")
 	}
 
+	beforeLink := srv.fpHistory()
+	if _, _, err := srv.sessions.Patch("thread-99", func(e *sessionstore.Entry) { e.AgentUnits = []string{"w_chat"} }); err != nil {
+		t.Fatal(err)
+	}
+	if srv.fpHistory() == beforeLink {
+		t.Fatal("history rev should change when a project-agent chat takes on a session")
+	}
+
 	beforeVerify := srv.fpHistory()
 	if _, _, err := srv.sessions.Patch("thread-99", func(e *sessionstore.Entry) {
 		e.LastVerify = &sessionstore.LastVerify{Name: "unit", OK: true, At: "2026-08-28T00:00:00Z"}

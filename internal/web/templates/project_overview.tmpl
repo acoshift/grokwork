@@ -1,9 +1,10 @@
 {{define "content"}}
 <div class="pr-title-row">
   <h1 id="page-project-overview">{{.Project}} <span class="muted" style="font-weight:500;font-size:0.95rem">· overview</span></h1>
-  {{if .CanStartSession}}
+  {{if or .CanStartSession .NavAgent}}
   <div class="pr-head-links">
-    <a class="btn btn-compact" href="/projects/{{.Project}}/start">New task</a>
+    {{if .NavAgent}}<a class="btn btn-compact" href="/projects/{{.Project}}/agent">Ask the agent</a>{{end}}
+    {{if .CanStartSession}}<a class="btn btn-compact" href="/projects/{{.Project}}/start">New task</a>{{end}}
   </div>
   {{end}}
 </div>
@@ -46,6 +47,11 @@
 <div class="section m-only" id="m-workspace-browse">
   <h2>Browse</h2>
   <div class="m-rows">
+    {{if .NavAgent}}
+    <a class="m-row" href="/projects/{{.Project}}/agent">
+      <span class="m-row-main"><span class="m-row-t">Agent</span><span class="m-row-s">your private chat · start and follow work</span></span>
+    </a>
+    {{end}}
     <a class="m-row" href="/projects/{{.Project}}/issues">
       <span class="m-row-main"><span class="m-row-t">Issues</span><span class="m-row-s">GitHub issues across project repos</span></span>
     </a>

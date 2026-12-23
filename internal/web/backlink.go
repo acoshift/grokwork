@@ -106,6 +106,9 @@ func backLinkLabel(path string) (string, bool) {
 		label, ok := backLinkSections[parts[1]]
 		return label, ok
 	case len(parts) == 4 && parts[1] == "projects":
+		if parts[3] == "agent" { // workspace only, so not a section
+			return "Agent", true
+		}
 		label, ok := backLinkSections[parts[3]]
 		return label, ok
 	case len(parts) == 5 && parts[1] == "projects" && parts[3] == "issues" && allDigits(parts[4]):

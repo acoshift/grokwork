@@ -114,6 +114,7 @@ While the process runs it also serves a small server-rendered admin UI (hime + `
 | `/config/model-rates` | Per-model token prices behind `/spend` (admin) |
 | `/login` | OAuth login — one button per **configured** provider (only when `webAuth.enabled`) |
 | `/issues` | Project picker for GitHub issues |
+| `/projects/{project}/agent` | Your private chat with the project's agent, and the sessions it started (when `webAuth.features.projectAgent` is on) |
 | `/projects/{project}/issues` | Issue list with multi-repo picker |
 | `/projects/{project}/linear` | Linear issues (when Linear enabled on the project) |
 | `/prs/{owner}/{repo}/{n}` | PR detail (ship board links here); address CI / address review / review-in-new-session when `startSessions` is on |

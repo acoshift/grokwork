@@ -272,9 +272,10 @@ func TestProjectAgentInterruptedTurnIsNotRerun(t *testing.T) {
 	if err := b.history.Append(id, history.Turn{Prompt: "deploy prod", Status: "cancelled", Project: "app"}); err != nil {
 		t.Fatal(err)
 	}
+	b.appendChatNotice(id, "a line written after the turn")
 	journal("deploy prod", runjournal.StatusInterrupted)
-	if n := len(prompts()); n != 3 {
-		t.Fatalf("turns=%d, want 3: %v", n, prompts())
+	if n := len(prompts()); n != 4 {
+		t.Fatalf("turns=%d, want 4: %v", n, prompts())
 	}
 
 	if _, err := os.Stat(filepath.Join(dir, "n")); !os.IsNotExist(err) {
@@ -310,8 +311,15 @@ func TestProjectAgentNewConversation(t *testing.T) {
 	if e.SessionID != "" || e.Model != "claude-opus-5-6" || b.FindProjectAgent("app", "u1") != id {
 		t.Fatalf("entry=%+v", e)
 	}
-	if th, err := b.history.Get(id); err != nil || len(th.Turns) != 2 {
-		t.Fatalf("the transcript must stay: turns=%d err=%v", len(th.Turns), err)
+	th, err := b.history.Get(id)
+	if err != nil || len(th.Turns) != 3 || th.Turns[2].RunKind != RunKindNotice {
+		t.Fatalf("the transcript must stay and end with a marker: %+v err=%v", th.Turns, err)
+	}
+	if err := b.ResetProjectAgent("app", "u1"); err != nil {
+		t.Fatal(err)
+	}
+	if again, _ := b.history.Get(id); len(again.Turns) != 3 {
+		t.Fatal("starting over with nothing to forget must not add another marker")
 	}
 	sendChat(t, b, "what number?")
 	WaitIdleForTest(b, 10*time.Second)
@@ -341,6 +349,40 @@ func TestProjectAgentChatOutlivesLabelSweep(t *testing.T) {
 	}
 	if _, ok := b.sessions.Get("w_ordinary"); ok {
 		t.Fatal("the sweep did not run")
+	}
+}
+
+// A stopped turn keeps what the agent had already said, which can name a session
+// it started. The timeline is not used: it is capped, and a chat is not.
+func TestProjectAgentStoppedTurnKeepsPartialReply(t *testing.T) {
+	b, _ := projectAgentBot(t)
+	bin := filepath.Join(t.TempDir(), "claude")
+	script := "#!/bin/sh\ncat >/dev/null\n" +
+		`printf '%s\n' '{"type":"stream_event","session_id":"s","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"Started the login fix."}}}'` +
+		"\nexec sleep 30\n"
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	b.cfg.ClaudeBin = bin
+	b.cfg.TimeoutMs = 30_000
+	id := sendChat(t, b, "fix login").ThreadID
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		if runs := b.StatusSnapshot().ActiveRuns; len(runs) == 1 && strings.Contains(runs[0].LiveText, "login fix") {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if msg, ok := b.CancelRun(id, "Alice"); !ok {
+		t.Fatal(msg)
+	}
+	WaitIdleForTest(b, 15*time.Second)
+	th, err := b.history.Get(id)
+	if err != nil || len(th.Turns) != 1 || th.Turns[0].Status != "cancelled" || !strings.Contains(th.Turns[0].Response, "Started the login fix.") {
+		t.Fatalf("turns=%+v err=%v", th.Turns, err)
+	}
+	if evs, _ := b.Events().Read(id); len(evs) != 0 {
+		t.Fatalf("a chat turn wrote %d timeline events", len(evs))
 	}
 }
 

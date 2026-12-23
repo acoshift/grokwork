@@ -170,7 +170,7 @@ func (s *Server) postSessionContinue(ctx *hime.Context) error {
 	if err != nil {
 		return forbiddenProject(ctx, err)
 	}
-	if handled, err := s.redirectIfPRAsk(ctx, threadID); handled {
+	if handled, err := s.redirectPrivateUnit(ctx, threadID); handled {
 		return err
 	}
 	prompt := strings.TrimSpace(ctx.PostFormValue("prompt"))

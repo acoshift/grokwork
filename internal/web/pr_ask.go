@@ -198,11 +198,17 @@ func (s *Server) attachPRAsk(d *pageData, project, owner, repo string, n int, lo
 	}
 }
 
-func (s *Server) redirectIfPRAsk(ctx *hime.Context, threadID string) (handled bool, err error) {
+// redirectPrivateUnit sends a unit that has its own page (a PR ask, a
+// project-agent chat) there. The session page would offer controls it must not
+// have, such as Continue and Abandon.
+func (s *Server) redirectPrivateUnit(ctx *hime.Context, threadID string) (handled bool, err error) {
 	if s.sessions == nil {
 		return false, nil
 	}
 	e, ok := s.sessions.Get(threadID)
+	if ok && e.IsProjectAgent() {
+		return true, ctx.Redirect(projectAgentPath(e.Project))
+	}
 	if !ok || !e.IsPRAsk() {
 		return false, nil
 	}
@@ -222,12 +228,12 @@ func (s *Server) redirectIfPRAsk(ctx *hime.Context, threadID string) (handled bo
 	return true, ctx.Redirect(loc + "#pr-ask")
 }
 
-func (s *Server) refusePRAskPartial(ctx *hime.Context, threadID string) bool {
+func (s *Server) refusePrivatePartial(threadID string) bool {
 	if s.sessions == nil {
 		return false
 	}
 	e, ok := s.sessions.Get(threadID)
-	return ok && e.IsPRAsk()
+	return ok && e.OwnerOnly()
 }
 
 func truncateRunes(s string, n int) string {

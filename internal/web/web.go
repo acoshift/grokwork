@@ -300,6 +300,17 @@ func New(cfg *config.Config, sessions *sessionstore.Store, hist *history.Store, 
 	mux.Handle("GET /projects/{project}", s.requireAuth(hime.Handler(s.projectOverview)))
 	mux.Handle("GET /projects/{project}/today", s.requireAuth(hime.Handler(s.todayScoped)))
 	mux.Handle("GET /projects/{project}/start", s.requireAuth(hime.Handler(s.startComposer)))
+	agent := func(pattern string, h hime.Handler) {
+		mux.Handle(pattern, s.requireFeature("projectAgent", s.requireMember(h)))
+	}
+	agent("GET /projects/{project}/agent", s.projectAgentPage)
+	agent("GET /partials/projects/{project}/agent", s.partialProjectAgent)
+	agent("GET /partials/projects/{project}/agent/run", s.partialProjectAgentRun)
+	agent("GET /partials/projects/{project}/agent/tasks", s.partialProjectAgentTasks)
+	agent("POST /projects/{project}/agent", s.postProjectAgent)
+	agent("POST /projects/{project}/agent/cancel", s.postProjectAgentCancel)
+	agent("POST /projects/{project}/agent/new", s.postProjectAgentNew)
+	agent("POST /projects/{project}/agent/queue/remove", s.postProjectAgentQueueRemove)
 	mux.Handle("GET /projects/{project}/ship", s.requireAuth(hime.Handler(s.shipScoped)))
 	mux.Handle("GET /projects/{project}/cases", s.requireAuth(hime.Handler(s.casesScoped)))
 	mux.Handle("GET /projects/{project}/cases/new", s.requireAuth(hime.Handler(s.caseNewPage)))
@@ -637,6 +648,7 @@ type pageData struct {
 	IsCode         bool
 	IsReviews      bool
 	IsStart        bool
+	IsAgent        bool
 	IsDeploys      bool
 	IsFiles        bool
 	IsActions      bool
@@ -699,6 +711,7 @@ type pageData struct {
 	NavLinearEnabled  bool     // workspace nav: show the Linear item
 	NavClickUpEnabled bool     // workspace nav: show the ClickUp item
 	NavErrorsEnabled  bool     // workspace nav: show the Errors item
+	NavAgent          bool     // workspace nav: show the Agent item (feature on, member+)
 	// Home launcher cards.
 	ProjectCards []projectCard
 	// Auth chrome
@@ -935,6 +948,8 @@ type pageData struct {
 	// PRAskThreadID is this viewer's throwaway in-page ask on this PR, if any.
 	// Hidden from /sessions; conversation is embedded on the PR page.
 	PRAskThreadID string
+	// AgentChat is this viewer's chat with the project's agent.
+	AgentChat agentChat
 	// IssueTasklist is the parsed GitHub tasklist from the issue body (Phase 2
 	// breakdown). Empty when the body has no checkbox items.
 	IssueTasklist []bot.TasklistItem
@@ -1054,6 +1069,7 @@ func (s *Server) basePage(ctx *hime.Context) pageData {
 	d.CanMerge = s.cfg.FeatureMerge()
 	d.CanStartSession = s.cfg.FeatureStartSessions()
 	d.CanPRReview = s.cfg.FeaturePRReviews()
+	d.NavAgent = s.cfg.FeatureProjectAgent()
 	// Auth off = private-network trust model; treat as admin for chrome (Config nav, etc.).
 	d.IsAdmin = !d.AuthEnabled
 	if !d.AuthEnabled {
@@ -1077,12 +1093,14 @@ func (s *Server) basePage(ctx *hime.Context) pageData {
 			d.CanMerge = false
 			d.CanStartSession = false
 			d.CanPRReview = false
+			d.NavAgent = false
 		}
 	} else {
 		d.CanGitHubWrite = false
 		d.CanMerge = false
 		d.CanStartSession = false
 		d.CanPRReview = false
+		d.NavAgent = false
 	}
 	return d
 }
@@ -2877,6 +2895,7 @@ func cloneWebApp() *hime.App {
 		tp.ParseFiles("diff", "layout.tmpl", "diff.tmpl", "diff_review.tmpl")
 		tp.ParseFiles("session", "layout.tmpl", "session.tmpl")
 		tp.ParseFiles("start", "layout.tmpl", "start.tmpl")
+		tp.ParseFiles("agent", "layout.tmpl", "agent.tmpl", "session_badges.tmpl")
 		tp.ParseFiles("commits", "layout.tmpl", "commits.tmpl")
 		tp.ParseFiles("code", "layout.tmpl", "code.tmpl")
 		tp.ParseFiles("deploys", "layout.tmpl", "deploys.tmpl")

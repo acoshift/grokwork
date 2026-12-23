@@ -100,6 +100,8 @@ func TestPreviewServer(t *testing.T) {
 			"900000000000000002": "api",
 		},
 		GrokBin: "grok",
+		// Answers the Agent page slowly enough to watch a turn stream.
+		ClaudeBin: writePreviewClaude(t, dir),
 		// Only the claude models are priced, deliberately: the spend report has to
 		// be reviewable in the mixed state a real deployment lives in, where some
 		// runs show dollars and the rest show tokens with a "no rate" badge.
@@ -131,6 +133,7 @@ func TestPreviewServer(t *testing.T) {
 				StartSessions: true,
 				PRReviews:     true,
 				Storage:       true,
+				ProjectAgent:  true,
 			},
 		}
 	}
@@ -283,6 +286,20 @@ func TestPreviewServer(t *testing.T) {
 			Resolution: "fixed", ResolutionNote: "Shipped in the July invoice template refresh.",
 		},
 	}
+	// The signed-in admin's chat with webapp's agent, and two sessions it runs.
+	seedSessions["w_preview_agent"] = sessionstore.Entry{
+		SessionID: "sess-agent", Agent: "claude", Project: "webapp", Origin: "web", Goal: "Project agent",
+		SessionKind: sessionstore.SessionKindProjectAgent, Mode: bot.ModeChat,
+		OwnerID: "111111111111111111", OwnerName: "mint",
+	}
+	for id, at := range map[string]string{
+		"1390000000000000001": previewStamp(-20 * time.Minute), "1390000000000000003": previewStamp(-3 * time.Hour),
+		"1390000000000000024": previewStamp(-5 * time.Hour), "1390000000000000025": previewStamp(-6 * time.Hour), "1390000000000000026": previewStamp(-7 * time.Hour),
+	} {
+		e := seedSessions[id]
+		e.AgentUnits, e.UpdatedAt = []string{"w_preview_agent"}, at
+		seedSessions[id] = e
+	}
 	for id, e := range seedSessions {
 		if err := store.Set(id, e); err != nil {
 			t.Fatal(err)
@@ -315,6 +332,18 @@ func TestPreviewServer(t *testing.T) {
 		{"1390000000000000002", history.Turn{At: "2026-09-14T16:00:00Z", User: "poon#0", Prompt: "Add standard X-RateLimit-Limit / Remaining / Reset headers to all public endpoints, with tests.", Response: "Done — middleware emits the three headers from the token bucket state; added table-driven tests.\n\nPR: https://github.com/acme/api/pull/86 (merged)", Status: "done", Elapsed: "9m51s", Project: "api", SessionID: "sess-b2", Agent: "grok", Model: "grok-4.5", Usage: &history.Usage{TotalTokens: 318_400}}},
 		{"1390000000000000003", history.Turn{At: "2026-10-01T04:00:00Z", User: "mint#0", Prompt: "Start the SameSite=Lax migration for session cookies behind a flag.", Response: "", Status: "cancelled", Error: "Cancelled by owner via /cancel", Elapsed: "0m48s", Project: "webapp", SessionID: "sess-c3", Agent: "claude", Model: "claude-opus-5", Usage: claudeUsage(410, 9_800, 6_100, 1_240, 17_500)}},
 		{"1390000000000000003", history.Turn{At: "2026-10-03T07:00:00Z", User: "mint#0", Prompt: "Resume: SameSite=Lax behind GROK_COOKIE_LAX flag, draft PR is fine.", Response: "Draft PR up: https://github.com/acme/webapp/pull/131 — flag default off, e2e matrix added for both modes.", Status: "done", Elapsed: "6m22s", Project: "webapp", SessionID: "sess-c3", Agent: "claude", Model: "claude-opus-5", Usage: claudeUsage(1_020, 274_500, 33_800, 12_600, 84_200)}},
+	}
+	for _, turn := range []history.Turn{
+		{At: previewStamp(-26 * time.Hour), Prompt: "What is open right now?", Response: "Two pull requests are open:\n\n- [#128](https://github.com/acme/webapp/pull/128) has one failing check and changes requested.\n- [#131](https://github.com/acme/webapp/pull/131) is a draft, waiting on 2 checks."},
+		{At: previewStamp(-25 * time.Hour), RunKind: bot.RunKindNotice, Response: "New conversation. The agent does not remember anything before this."},
+		{At: previewStamp(-3 * time.Hour), Prompt: "Continue the SameSite cookie work and get it out of draft.", Response: "I continued **Migrate session cookies to SameSite=Lax** and asked it to finish the e2e matrix and mark #131 ready."},
+		{At: previewStamp(-40 * time.Minute), Prompt: "Merge #131", Status: "error", Error: "Interrupted by a restart. Nothing was re-run. Send the message again if you still want it."},
+		{At: previewStamp(-20 * time.Minute), Prompt: "Fix whatever is failing on 128", Response: "The lint job fails on `payment_retry.go`. A session already covers that pull request, so I continued it instead of starting another:\n\n1. Format the file.\n2. Answer the review about the retry limit."},
+	} {
+		turn.Project, turn.User, turn.UserID = "webapp", "mint", "111111111111111111"
+		if err := hist.Append("w_preview_agent", turn); err != nil {
+			t.Fatal(err)
+		}
 	}
 	for _, tt := range turns {
 		if err := hist.Append(tt.thread, tt.turn); err != nil {
@@ -806,6 +835,23 @@ func previewGitRunner() func(ctx context.Context, dir, name string, args ...stri
 
 // previewRate builds one model's price row for the preview config (dollars per
 // million tokens).
+// writePreviewClaude is a stand-in CLI that streams a short reply over a few
+// seconds, so no preview click reaches a real model.
+func writePreviewClaude(t *testing.T, dir string) string {
+	t.Helper()
+	path := filepath.Join(dir, "preview-claude")
+	script := `#!/bin/sh
+cat >/dev/null
+delta() { printf '{"type":"stream_event","session_id":"sess-preview","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"%s "}}}\n' "$1"; }
+for w in Looking at the open pull requests now. Two of them need work, and one is ready to merge.; do delta "$w"; sleep 0.4; done
+printf '%s\n' '{"type":"result","subtype":"success","session_id":"sess-preview","result":"Looking at the open pull requests now. Two of them need work, and one is ready to merge.","num_turns":1,"usage":{"input_tokens":3,"output_tokens":3}}'
+`
+	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
 func previewRate(in, out, cacheRead, cacheWrite float64) config.ModelRate {
 	return config.ModelRate{
 		InputPerMTok: &in, OutputPerMTok: &out,

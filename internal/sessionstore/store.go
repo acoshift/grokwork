@@ -108,6 +108,11 @@ type Entry struct {
 	// reuse, the ship board, and FindPRSessions cannot see this unit.
 	AskPRKey string `json:"askPrKey,omitempty"`
 
+	// AgentUnits are the project-agent chats that started or continued this
+	// session. A list, because two people's agents may work on one session and
+	// each chat shows its own tasks.
+	AgentUnits []string `json:"agentUnits,omitempty"`
+
 	// Agent and Model are pinned when the session is created and never change.
 	// SessionID is issued by one CLI and is meaningless to the other, so the
 	// agent cannot move; the model is pinned with it so a thread's turns stay

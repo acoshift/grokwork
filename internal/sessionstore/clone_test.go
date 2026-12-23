@@ -93,6 +93,7 @@ func cloneFixture() Entry {
 		RelatedCases:    []string{"WEBAPP-1"},
 		Checkpoints:     []CheckpointMeta{{ID: "c1", Ref: "refs/x", SHA: "abc"}},
 		WatcherIDs:      []string{"w1"},
+		AgentUnits:      []string{"w_chat"},
 		OpenQuestions:   []OpenQuestion{{ID: "q1", Text: "t", Options: []string{"yes", "no"}}},
 		Discord:         &DiscordRef{ThreadID: "th", URL: "u"},
 		LastVerify:      &LastVerify{Name: "unit", OK: true},

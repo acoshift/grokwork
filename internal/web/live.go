@@ -311,6 +311,9 @@ func appendSessionLiveChrome(b *strings.Builder, sessions []sessionstore.Listed)
 		fmt.Fprintf(b, "s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s",
 			se.ThreadID, e.EffectiveLabel(), e.Mode, e.CasePhase(), e.Resolution, e.ResolutionNote,
 			e.WorktreeBranch, e.OwnerName, e.CustomerTitle, e.CustomerUpdate)
+		for _, id := range e.AgentUnits {
+			fmt.Fprintf(b, "|a|%s", id)
+		}
 		for _, key := range e.RelatedCases {
 			fmt.Fprintf(b, "|r|%s", key)
 		}

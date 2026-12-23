@@ -775,7 +775,7 @@ func (s *Server) sessionPage(ctx *hime.Context) error {
 	if err := s.ensureSessionPageAccess(ctx, threadID); err != nil {
 		return forbiddenProject(ctx, err)
 	}
-	if handled, err := s.redirectIfPRAsk(ctx, threadID); handled {
+	if handled, err := s.redirectPrivateUnit(ctx, threadID); handled {
 		return err
 	}
 	d := s.sessionPageData(ctx, threadID)
@@ -805,7 +805,7 @@ func (s *Server) partialSession(ctx *hime.Context) error {
 	if err := s.ensureSessionPageAccess(ctx, threadID); err != nil {
 		return forbiddenProject(ctx, err)
 	}
-	if s.refusePRAskPartial(ctx, threadID) {
+	if s.refusePrivatePartial(threadID) {
 		return ctx.Status(http.StatusNotFound).Error("not found")
 	}
 	return s.viewFragment(ctx, "session", "session_live", s.sessionPageData(ctx, threadID))
@@ -820,7 +820,7 @@ func (s *Server) partialSessionRun(ctx *hime.Context) error {
 	if err := s.ensureSessionPageAccess(ctx, threadID); err != nil {
 		return forbiddenProject(ctx, err)
 	}
-	if s.refusePRAskPartial(ctx, threadID) {
+	if s.refusePrivatePartial(threadID) {
 		return ctx.Status(http.StatusNotFound).Error("not found")
 	}
 	return s.viewFragment(ctx, "session", "session_run", s.sessionRunPageData(ctx, threadID))
@@ -886,7 +886,7 @@ func (s *Server) partialSessionRail(ctx *hime.Context) error {
 	if err := s.ensureSessionPageAccess(ctx, threadID); err != nil {
 		return forbiddenProject(ctx, err)
 	}
-	if s.refusePRAskPartial(ctx, threadID) {
+	if s.refusePrivatePartial(threadID) {
 		return ctx.Status(http.StatusNotFound).Error("not found")
 	}
 	return s.viewFragment(ctx, "session", "session_rail_live", s.sessionPageData(ctx, threadID))

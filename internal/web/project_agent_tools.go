@@ -112,6 +112,27 @@ var projectAgentTools = map[string]projectAgentNeed{
 	usermcp.ToolPRMerge:        needsMerge,
 }
 
+// projectAgentStarts are the tools whose result names a session they started or
+// continued. That session becomes one of the chat's tasks.
+var projectAgentStarts = map[string]bool{
+	usermcp.ToolSessionStart:       true,
+	usermcp.ToolSessionContinue:    true,
+	usermcp.ToolCaseCreate:         true,
+	usermcp.ToolIssueFix:           true,
+	usermcp.ToolIssueImplement:     true,
+	usermcp.ToolIssuePlan:          true,
+	usermcp.ToolIssueItemStart:     true,
+	usermcp.ToolLinearFix:          true,
+	usermcp.ToolClickUpFix:         true,
+	usermcp.ToolErrorInvestigate:   true,
+	usermcp.ToolErrorFix:           true,
+	usermcp.ToolPRAddressCI:        true,
+	usermcp.ToolPRAddressReview:    true,
+	usermcp.ToolPRAgentReview:      true,
+	usermcp.ToolPRResolveConflicts: true,
+	usermcp.ToolCommitReview:       true,
+}
+
 // errFor returns why caps do not cover the need, or nil. It names the grant so
 // the person can ask for it.
 func (n projectAgentNeed) errFor(caps config.Capabilities) error {
@@ -212,7 +233,13 @@ func (s *Server) ProjectAgentCall(ctx context.Context, cred agentauth.Cred, name
 	if err := s.projectAgentScope(p, cred.Project, name, args); err != nil {
 		return deny("scope", err)
 	}
-	return s.callUserMCPTool(ctx, p, name, args)
+	out, err := s.callUserMCPTool(ctx, p, name, args)
+	if err == nil && projectAgentStarts[name] {
+		if res, ok := out.(map[string]any); ok {
+			s.bot.LinkProjectAgentTask(cred.ThreadID, argString(res, "sessionId"))
+		}
+	}
+	return out, err
 }
 
 // projectAgentScope keeps references that do not carry a project — session ids

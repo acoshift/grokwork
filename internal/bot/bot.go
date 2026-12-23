@@ -2808,7 +2808,11 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) {
 	b.recordTurnActorPolicy(threadID, actor, histM, proj.Name, b.userFacingPrompt(threadID, parsed.Prompt), result, elapsed, pol, runFiles, runArts)
 	// Durable per-unit record. Outside the !result.Cancelled branch below on
 	// purpose: a cancelled run is exactly the case whose output history drops.
-	b.recordRunTimeline(threadID, streamer.Text(), result, elapsed)
+	// A chat has history only: the timeline stops at a fixed number of events per
+	// unit, and a chat outlives that.
+	if !chat {
+		b.recordRunTimeline(threadID, streamer.Text(), result, elapsed)
+	}
 
 	if !result.Cancelled {
 		replyText := result.Text
