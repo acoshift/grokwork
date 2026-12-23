@@ -229,6 +229,7 @@ func (s *Server) registerUserAPI(mux *http.ServeMux) {
 
 	mux.Handle("GET /api/user/v1/config", h(s.userAPIConfigGet))
 	mux.Handle("GET /api/user/v1/config/skills", h(s.userAPIConfigSkills))
+	mux.Handle("POST /api/user/v1/config/model-rates/official", h(s.userAPIConfigWrite))
 	mux.Handle("POST /api/user/v1/config/{action}", h(s.userAPIConfigWrite))
 	mux.Handle("GET /api/user/v1/config/api-tokens", h(s.userAPITokensList))
 	mux.Handle("POST /api/user/v1/config/api-tokens", h(s.userAPITokensMint))

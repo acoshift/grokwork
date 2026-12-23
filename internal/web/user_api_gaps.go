@@ -704,6 +704,9 @@ func (s *Server) userAPIConfigWrite(w http.ResponseWriter, r *http.Request, p us
 		return
 	}
 	action := r.PathValue("action")
+	if action == "" && strings.HasSuffix(r.URL.Path, "/config/model-rates/official") {
+		action = "model-rates/official"
+	}
 	out, err := s.userAPIApplyConfig(p, action, args)
 	s.writeUserAPIResult(w, err, out)
 }
@@ -928,6 +931,23 @@ func (s *Server) userAPIApplyConfig(p userMCPPrincipal, action string, args map[
 			return nil, err
 		}
 		return map[string]any{"ok": true, "modelRates": s.cfg.ModelRatesCopy()}, nil
+	case "model-rates/official":
+		cat, err := config.FetchOfficialRates(context.Background(), s.officialRateHTTP, s.officialRateURLs)
+		if err != nil {
+			s.auditUserP(p, audit.ActionConfigSettings, err, map[string]any{"section": "modelRates.official"})
+			return nil, err
+		}
+		res, err := s.cfg.ApplyOfficialRates(cat)
+		s.auditUserP(p, audit.ActionConfigSettings, err, map[string]any{
+			"section": "modelRates.official", "updated": len(res.Updated), "unmatched": len(res.Unmatched),
+		})
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{
+			"ok": true, "updated": res.Updated, "unmatched": res.Unmatched,
+			"sources": res.Sources, "modelRates": s.cfg.ModelRatesCopy(),
+		}, nil
 	default:
 		return nil, fmt.Errorf("unknown config action %q", action)
 	}

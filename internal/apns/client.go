@@ -143,6 +143,10 @@ type Alert struct {
 	UnitID   string
 	Project  string
 	ThreadID string
+	Owner    string
+	Repo     string
+	Number   int
+	RunID    string
 }
 
 // PushAlert sends an alert push to one device token.
@@ -160,6 +164,18 @@ func (c *Client) PushAlert(ctx context.Context, deviceToken string, a Alert) err
 		"url":     a.URL,
 		"unitId":  a.UnitID,
 		"project": a.Project,
+	}
+	if a.Owner != "" {
+		payload["owner"] = a.Owner
+	}
+	if a.Repo != "" {
+		payload["repo"] = a.Repo
+	}
+	if a.Number > 0 {
+		payload["number"] = a.Number
+	}
+	if a.RunID != "" {
+		payload["runId"] = a.RunID
 	}
 	return c.push(ctx, deviceToken, "alert", c.BundleID, payload)
 }

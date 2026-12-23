@@ -1378,12 +1378,13 @@ func userMCPDiffIndexJSON(index ghpr.DiffIndex) map[string]any {
 	files := make([]map[string]any, 0, len(index.Files))
 	for _, f := range index.Files {
 		files = append(files, map[string]any{
-			"path":    f.Path,
-			"oldPath": f.OldPath,
-			"status":  f.Status,
-			"adds":    f.Adds,
-			"dels":    f.Dels,
-			"binary":  f.Binary,
+			"path":      f.Path,
+			"oldPath":   f.OldPath,
+			"status":    f.Status,
+			"adds":      f.Adds,
+			"dels":      f.Dels,
+			"binary":    f.Binary,
+			"generated": isGeneratedPath(f.Path),
 		})
 	}
 	return map[string]any{

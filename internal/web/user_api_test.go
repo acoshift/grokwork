@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/acoshift/grokwork/internal/apitoken"
+	"github.com/acoshift/grokwork/internal/bot"
 	"github.com/acoshift/grokwork/internal/config"
 	"github.com/acoshift/grokwork/internal/inbox"
 	"github.com/acoshift/grokwork/internal/sessionstore"
@@ -214,6 +215,9 @@ func TestUserAPISessionStatusHasLiveFieldsNoPaths(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	if err := bot.SeedActiveRunForTest(f.srv.bot, "w_case", "proj", "secret prompt", "live transcript"); err != nil {
+		t.Fatal(err)
+	}
 	secret := mintMemberLoginToken(t, f.srv)
 	w := userAPIReq(t, f.srv, http.MethodGet, "/api/user/v1/sessions/w_case/status", secret, "", "")
 	if w.Code != http.StatusOK {
@@ -243,6 +247,10 @@ func TestUserAPISessionStatusHasLiveFieldsNoPaths(t *testing.T) {
 	}
 	if _, ok := out["phases"]; !ok {
 		t.Fatal("phases missing")
+	}
+	started, _ := out["startedAt"].(string)
+	if started == "" {
+		t.Fatal("startedAt missing")
 	}
 }
 

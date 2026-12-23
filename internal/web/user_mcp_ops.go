@@ -1267,9 +1267,13 @@ func userMCPProjectConfigJSON(item config.ProjectItem) map[string]any {
 		"linearTeamKey":            item.LinearTeamKey,
 		"linearAPIKeySet":          item.LinearAPIKeySet,
 		"clickUpEnabled":           item.ClickUpEnabled,
+		"clickUpWorkspaceId":       item.ClickUpWorkspaceID,
+		"clickUpListId":            item.ClickUpListID,
 		"clickUpAPIKeySet":         item.ClickUpAPIKeySet,
 		"figmaEnabled":             item.FigmaEnabled,
+		"figmaAccountLabel":        item.FigmaAccountLabel,
 		"figmaAPIKeySet":           item.FigmaAPIKeySet,
+		"githubRepos":              userMCPGitHubReposJSON(item.GitHubReposText),
 		"gcpErrorsEnabled":         item.GCPErrorsEnabled,
 		"gcpProjectId":             item.GCPProjectID,
 		"gcpProjectNumber":         item.GCPProjectNumber,
@@ -1315,6 +1319,19 @@ func userMCPProjectConfigJSON(item config.ProjectItem) map[string]any {
 		"storagePrefix":            item.StoragePrefix,
 		"storageDriveFolderId":     item.StorageDriveFolderID,
 	}
+}
+
+func userMCPGitHubReposJSON(text string) []map[string]any {
+	out := []map[string]any{}
+	for _, line := range strings.Split(text, "\n") {
+		line = strings.TrimSpace(line)
+		owner, repo, ok := strings.Cut(line, "/")
+		if !ok || owner == "" || repo == "" || strings.Contains(repo, "/") {
+			continue
+		}
+		out = append(out, map[string]any{"owner": owner, "repo": repo})
+	}
+	return out
 }
 
 func userMCPSlaJSON(rows []config.SLAItem) []map[string]any {

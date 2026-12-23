@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -22,6 +23,7 @@ import (
 	"github.com/acoshift/grokwork/internal/bot"
 	"github.com/acoshift/grokwork/internal/config"
 	"github.com/acoshift/grokwork/internal/grokrun"
+	"github.com/acoshift/grokwork/internal/history"
 	"github.com/acoshift/grokwork/internal/inbox"
 	"github.com/acoshift/grokwork/internal/iosdevice"
 	"github.com/acoshift/grokwork/internal/sessionstore"
@@ -115,6 +117,19 @@ func TestLiveActivityStateIncludesStartedAt(t *testing.T) {
 	}
 	if _, err := time.Parse(time.RFC3339, started); err != nil {
 		t.Fatalf("startedAt=%q: %v", started, err)
+	}
+	for _, key := range []string{"project", "goal", "caseKey", "phase", "activity", "elapsed", "startedAt", "queueLen", "label", "state", "stale"} {
+		if _, ok := state[key]; !ok {
+			t.Fatalf("live state missing %s: %v", key, state)
+		}
+	}
+	if state["goal"] != "ship it" || state["state"] != "running" || state["stale"] != false {
+		t.Fatalf("live state=%v", state)
+	}
+	for _, old := range []string{"title", "phases", "running", "idle"} {
+		if _, ok := state[old]; ok {
+			t.Fatalf("live state still sends %s: %v", old, state)
+		}
 	}
 	raw, _ := json.Marshal(state)
 	for _, leak := range []string{"live transcript", "secret prompt", "cwd", "LiveText"} {
@@ -629,5 +644,277 @@ func waitAPNs(t *testing.T, ch <-chan string) string {
 	case <-time.After(3 * time.Second):
 		t.Fatal("timed out waiting for APNs payload")
 		return ""
+	}
+}
+
+func TestUserAPISessionListAndGetCarryWatchersFilesAndCoOwners(t *testing.T) {
+	f := newAuthFixture(t, nil)
+	enableUserAPI(t, f.cfg)
+	if err := f.srv.sessions.Set("w_watch", sessionstore.Entry{
+		Project: "proj", OwnerID: "admin-1", Goal: "watch me",
+		CoOwnerIDs: []string{"member-1"}, WatcherIDs: []string{"member-1"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	src := filepath.Join(t.TempDir(), "note.txt")
+	if err := os.WriteFile(src, []byte("hello"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.srv.history.AppendFiles("w_watch", history.Turn{
+		Prompt: "see file", Response: "ok", Status: "done", Project: "proj",
+	}, []history.File{{Path: src, Name: "note.txt", ContentType: "text/plain"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.srv.history.PutArtifact("w_watch", history.File{
+		Path: src, Name: "out.txt", ContentType: "text/plain",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := bot.SeedActiveRunForTest(f.srv.bot, "w_watch", "proj", "prompt", ""); err != nil {
+		t.Fatal(err)
+	}
+	bot.PublishRunAttachmentsForTest(f.srv.bot, "w_watch", []string{src})
+
+	secret := mintMemberLoginToken(t, f.srv)
+	list := userAPIReq(t, f.srv, http.MethodGet, "/api/user/v1/sessions", secret, "", "")
+	if list.Code != http.StatusOK {
+		t.Fatalf("list status=%d body=%s", list.Code, list.Body.String())
+	}
+	var listed map[string]any
+	if err := json.Unmarshal(list.Body.Bytes(), &listed); err != nil {
+		t.Fatal(err)
+	}
+	rows, _ := listed["sessions"].([]any)
+	var row map[string]any
+	for _, item := range rows {
+		m, _ := item.(map[string]any)
+		if m["sessionId"] == "w_watch" {
+			row = m
+		}
+	}
+	if row == nil {
+		t.Fatalf("session missing from list: %s", list.Body.String())
+	}
+	if row["watching"] != true {
+		t.Fatalf("watching=%v", row["watching"])
+	}
+	watchers, _ := row["watcherIds"].([]any)
+	if len(watchers) != 1 || watchers[0] != "member-1" {
+		t.Fatalf("watcherIds=%v", row["watcherIds"])
+	}
+
+	get := userAPIReq(t, f.srv, http.MethodGet, "/api/user/v1/sessions/w_watch", secret, "", "")
+	if get.Code != http.StatusOK {
+		t.Fatalf("get status=%d body=%s", get.Code, get.Body.String())
+	}
+	var sess map[string]any
+	if err := json.Unmarshal(get.Body.Bytes(), &sess); err != nil {
+		t.Fatal(err)
+	}
+	co, _ := sess["coOwnerIds"].([]any)
+	if len(co) != 1 || co[0] != "member-1" {
+		t.Fatalf("coOwnerIds=%v", sess["coOwnerIds"])
+	}
+	turns, _ := sess["turns"].([]any)
+	if len(turns) != 1 {
+		t.Fatalf("turns=%v", sess["turns"])
+	}
+	turn, _ := turns[0].(map[string]any)
+	files, _ := turn["files"].([]any)
+	if len(files) != 1 {
+		t.Fatalf("turn files=%v", turn["files"])
+	}
+	file, _ := files[0].(map[string]any)
+	if file["name"] != "note.txt" {
+		t.Fatalf("turn file=%v", file)
+	}
+	runFiles, _ := sess["runFiles"].([]any)
+	if len(runFiles) != 1 {
+		t.Fatalf("runFiles=%v", sess["runFiles"])
+	}
+	arts, _ := sess["artifacts"].([]any)
+	if len(arts) != 1 {
+		t.Fatalf("artifacts=%v", sess["artifacts"])
+	}
+}
+
+func TestUserAPIDiffIndexMarksGeneratedFiles(t *testing.T) {
+	f := newAuthFixture(t, nil)
+	enableUserAPI(t, f.cfg)
+	repo, _ := f.cfg.ProjectPath("proj")
+	runGit := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = repo
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	runGit("init")
+	runGit("config", "user.email", "t@example.com")
+	runGit("config", "user.name", "t")
+	if err := os.WriteFile(filepath.Join(repo, "README"), []byte("hi\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit("add", "README")
+	runGit("commit", "-m", "init")
+	if err := os.WriteFile(filepath.Join(repo, "go.sum"), []byte("example.com/mod v1.0.0 h1:abc=\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit("add", "go.sum")
+	if err := f.srv.sessions.Set("w_diff", sessionstore.Entry{
+		Project: "proj", OwnerID: "member-1", Goal: "diff", Cwd: repo,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	secret := mintMemberLoginToken(t, f.srv)
+	w := userAPIReq(t, f.srv, http.MethodGet, "/api/user/v1/sessions/w_diff/diff", secret, "", "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("diff status=%d body=%s", w.Code, w.Body.String())
+	}
+	var out map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	files, _ := out["files"].([]any)
+	found := false
+	for _, item := range files {
+		file, _ := item.(map[string]any)
+		if file["path"] == "go.sum" {
+			found = true
+			if file["generated"] != true {
+				t.Fatalf("go.sum generated=%v", file["generated"])
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("go.sum missing from diff: %s", w.Body.String())
+	}
+}
+
+func TestUserAPIModelRatesOfficial(t *testing.T) {
+	f := newAuthFixture(t, nil)
+	enableUserAPI(t, f.cfg)
+	doc := func(body string) *httptest.Server {
+		t.Helper()
+		s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			io.WriteString(w, body)
+		}))
+		t.Cleanup(s.Close)
+		return s
+	}
+	xai := doc(`| Model | Input / 1M tokens | Cached input / 1M tokens | Output / 1M tokens |
+| --- | --- | --- | --- |
+| grok-4.6 (< 200k prompt tokens) | $2.00 | $0.50 | $6.00 |
+`)
+	anth := doc(`| Model | Base Input Tokens | 5m Cache Writes | Cache Hits & Refreshes | Output Tokens |
+| --- | --- | --- | --- | --- |
+| Claude Opus 5 | $5 / MTok | $6.25 / MTok | $0.50 / MTok | $25 / MTok |
+`)
+	f.srv.officialRateHTTP = xai.Client()
+	f.srv.officialRateURLs = config.OfficialRateURLs{XAI: xai.URL, Anthropic: anth.URL}
+
+	member := mintMemberLoginToken(t, f.srv)
+	denied := userAPIReq(t, f.srv, http.MethodPost, "/api/user/v1/config/model-rates/official", member, "", "")
+	if denied.Code != http.StatusForbidden {
+		t.Fatalf("member official rates status=%d body=%s", denied.Code, denied.Body.String())
+	}
+	admin := mintUserAPIAdminToken(t, f.srv)
+	w := userAPIReq(t, f.srv, http.MethodPost, "/api/user/v1/config/model-rates/official", admin, "", "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("official rates status=%d body=%s", w.Code, w.Body.String())
+	}
+	rates := f.cfg.ModelRatesCopy()
+	got, ok := rates["grok-4.6"]
+	if !ok || got.InputPerMTok == nil || *got.InputPerMTok != 2 {
+		t.Fatalf("grok-4.6 rate=%v ok=%v", got, ok)
+	}
+}
+
+func TestUserAPIConfigGetIntegrationCatalog(t *testing.T) {
+	f := newAuthFixture(t, nil)
+	enableUserAPI(t, f.cfg)
+	if err := f.cfg.SetProjectGitHubRepos("proj", []config.GitHubRepoRef{{Owner: "acme", Repo: "app"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.cfg.SetProjectClickUp("proj", true, "ws-1", "list-9", "DEV", "clickup-secret", false); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.cfg.SetProjectFigma("proj", true, "Acme org", "figma-secret", false); err != nil {
+		t.Fatal(err)
+	}
+	admin := mintUserAPIAdminToken(t, f.srv)
+	w := userAPIReq(t, f.srv, http.MethodGet, "/api/user/v1/config?project=proj", admin, "", "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("config status=%d body=%s", w.Code, w.Body.String())
+	}
+	body := w.Body.String()
+	for _, leak := range []string{"clickup-secret", "figma-secret"} {
+		if strings.Contains(body, leak) {
+			t.Fatalf("config GET leaked %q: %s", leak, body)
+		}
+	}
+	var out map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	projects, _ := out["projects"].([]any)
+	if len(projects) != 1 {
+		t.Fatalf("projects=%v", out["projects"])
+	}
+	proj, _ := projects[0].(map[string]any)
+	if proj["clickUpWorkspaceId"] != "ws-1" || proj["clickUpListId"] != "list-9" {
+		t.Fatalf("clickup ids=%v %v", proj["clickUpWorkspaceId"], proj["clickUpListId"])
+	}
+	if proj["figmaAccountLabel"] != "Acme org" {
+		t.Fatalf("figmaAccountLabel=%v", proj["figmaAccountLabel"])
+	}
+	repos, _ := proj["githubRepos"].([]any)
+	if len(repos) != 1 {
+		t.Fatalf("githubRepos=%v", proj["githubRepos"])
+	}
+	repo, _ := repos[0].(map[string]any)
+	if repo["owner"] != "acme" || repo["repo"] != "app" {
+		t.Fatalf("githubRepos[0]=%v", repo)
+	}
+}
+
+func TestPushAlertFallbackKeysWhenURLAbsent(t *testing.T) {
+	f := newAuthFixture(t, nil)
+	enableUserAPI(t, f.cfg)
+	payloads := captureAPNs(t, f)
+	secret := mintMemberLoginToken(t, f.srv)
+	tok := strings.Repeat("ef", 32)
+	reg := userAPIReq(t, f.srv, http.MethodPut, "/api/user/v1/devices/phone-1", secret, "", `{"apnsToken":"`+tok+`"}`)
+	if reg.Code != http.StatusOK {
+		t.Fatalf("register status=%d body=%s", reg.Code, reg.Body.String())
+	}
+	if _, err := f.srv.bot.Inbox().Append("member-1", inbox.Item{
+		Kind: inbox.KindReviewRequested, Subject: "Review requested · acme/app#12",
+		Project: "proj",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	raw := waitAPNs(t, payloads)
+	var review map[string]any
+	if err := json.Unmarshal([]byte(raw), &review); err != nil {
+		t.Fatal(err)
+	}
+	if review["owner"] != "acme" || review["repo"] != "app" || review["number"] != float64(12) {
+		t.Fatalf("review fallback=%s", raw)
+	}
+	runID := "d_" + strings.Repeat("ab", 16)
+	if _, err := f.srv.bot.Inbox().Append("member-1", inbox.Item{
+		Kind: "deploy.done", Subject: "Deploy api → prod failed", Body: runID, Project: "proj",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	raw = waitAPNs(t, payloads)
+	var deploy map[string]any
+	if err := json.Unmarshal([]byte(raw), &deploy); err != nil {
+		t.Fatal(err)
+	}
+	if deploy["runId"] != runID {
+		t.Fatalf("deploy fallback=%s", raw)
 	}
 }

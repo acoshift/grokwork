@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -183,16 +184,29 @@ func (s *Server) userMCPSessionsList(p userMCPPrincipal, project string) (map[st
 	}
 	rows := make([]map[string]any, 0, len(threads))
 	for _, t := range threads {
+		watchers := []string{}
+		watching := false
+		if s.sessions != nil {
+			if ent, ok := s.sessions.Get(t.ThreadID); ok {
+				watchers = slices.Clone(ent.WatcherIDs)
+				if watchers == nil {
+					watchers = []string{}
+				}
+				watching = ent.IsWatcher(p.ActorID)
+			}
+		}
 		rows = append(rows, map[string]any{
-			"sessionId": t.ThreadID,
-			"project":   t.Project,
-			"goal":      t.Goal,
-			"label":     t.Label,
-			"mode":      t.Mode,
-			"ownerId":   t.OwnerID,
-			"running":   t.Running,
-			"updatedAt": t.UpdatedAt,
-			"url":       s.sessionPublicURL(t.ThreadID),
+			"sessionId":  t.ThreadID,
+			"project":    t.Project,
+			"goal":       t.Goal,
+			"label":      t.Label,
+			"mode":       t.Mode,
+			"ownerId":    t.OwnerID,
+			"running":    t.Running,
+			"updatedAt":  t.UpdatedAt,
+			"url":        s.sessionPublicURL(t.ThreadID),
+			"watcherIds": watchers,
+			"watching":   watching,
 		})
 	}
 	return map[string]any{"sessions": rows}, nil
@@ -261,6 +275,7 @@ func (s *Server) userMCPSessionGet(p userMCPPrincipal, sessionID string) (map[st
 	}
 	out := s.userMCPSessionJSON(sessionID, project, ent)
 	out["turns"] = s.userMCPRecentTurns(sessionID)
+	out["watching"] = ent.IsWatcher(p.ActorID)
 	return out, nil
 }
 
@@ -333,7 +348,19 @@ func (s *Server) userMCPSessionJSON(id, project string, ent sessionstore.Entry) 
 	live["label"] = ent.EffectiveLabel()
 	live["ownerId"] = ent.OwnerID
 	live["ownerName"] = ent.OwnerName
+	coOwners := slices.Clone(ent.CoOwnerIDs)
+	if coOwners == nil {
+		coOwners = []string{}
+	}
+	live["coOwnerIds"] = coOwners
+	watchers := slices.Clone(ent.WatcherIDs)
+	if watchers == nil {
+		watchers = []string{}
+	}
+	live["watcherIds"] = watchers
 	live["prs"] = prs
+	live["runFiles"] = s.userMCPRunFiles(id)
+	live["artifacts"] = s.userMCPSessionArtifacts(id)
 	live["url"] = s.sessionPublicURL(id)
 	live["discordUrl"] = discordURL
 	qs := make([]map[string]any, 0, len(ent.OpenQuestions))
@@ -363,20 +390,54 @@ func (s *Server) userMCPRecentTurns(sessionID string) []map[string]any {
 		return out
 	}
 	turns := th.Turns
+	start := 0
 	if len(turns) > userMCPTurnCap {
-		turns = turns[len(turns)-userMCPTurnCap:]
+		start = len(turns) - userMCPTurnCap
+		turns = turns[start:]
 	}
-	for _, t := range turns {
+	for i, t := range turns {
 		out = append(out, map[string]any{
+			"n":        start + i + 1,
 			"at":       t.At,
 			"user":     t.User,
 			"prompt":   t.Prompt,
 			"response": t.Response,
 			"status":   t.Status,
 			"error":    t.Error,
+			"files":    userMCPAttachmentJSON(t.Attachments),
 		})
 	}
 	return out
+}
+
+func userMCPAttachmentJSON(files []history.Attachment) []map[string]any {
+	out := make([]map[string]any, 0, len(files))
+	for _, f := range files {
+		out = append(out, map[string]any{
+			"name":        f.Name,
+			"contentType": f.ContentType,
+			"size":        f.Size,
+		})
+	}
+	return out
+}
+
+func (s *Server) userMCPRunFiles(sessionID string) []map[string]any {
+	if s.bot == nil {
+		return []map[string]any{}
+	}
+	return userMCPAttachmentJSON(s.bot.RunAttachmentMeta(sessionID))
+}
+
+func (s *Server) userMCPSessionArtifacts(sessionID string) []map[string]any {
+	if s.history == nil {
+		return []map[string]any{}
+	}
+	th, err := s.history.Get(sessionID)
+	if err != nil {
+		return []map[string]any{}
+	}
+	return userMCPAttachmentJSON(th.Artifacts)
 }
 
 func (s *Server) userMCPSessionStart(p userMCPPrincipal, args map[string]any) (map[string]any, error) {

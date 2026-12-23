@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log"
 	"maps"
+	"strconv"
 	"strings"
 	"time"
 
@@ -116,11 +117,13 @@ func (s *Server) deliverInboxPush(actorID string, it inbox.Item) {
 	badge := s.inboxUnreadVisibleFor(actorID)
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
+	alert := apns.Alert{
+		Title: title, Body: body, Badge: badge, Kind: it.Kind,
+		URL: it.URL, UnitID: it.UnitID, Project: it.Project,
+	}
+	fillAlertFallback(&alert, it)
 	for _, d := range store.ListActor(actorID) {
-		err := cli.PushAlert(ctx, d.APNsToken, apns.Alert{
-			Title: title, Body: body, Badge: badge, Kind: it.Kind,
-			URL: it.URL, UnitID: it.UnitID, Project: it.Project,
-		})
+		err := cli.PushAlert(ctx, d.APNsToken, alert)
 		if err != nil {
 			log.Printf("warn: apns alert actor=%s: %v", actorID, err)
 			if ae, ok := errors.AsType[apns.Error](err); ok && ae.Gone() {
@@ -128,6 +131,79 @@ func (s *Server) deliverInboxPush(actorID string, it inbox.Item) {
 			}
 		}
 	}
+}
+
+func fillAlertFallback(alert *apns.Alert, it inbox.Item) {
+	if alert == nil {
+		return
+	}
+	raw := strings.TrimSpace(it.URL)
+	path := raw
+	if i := strings.Index(raw, "://"); i >= 0 {
+		if slash := strings.Index(raw[i+3:], "/"); slash >= 0 {
+			path = raw[i+3+slash:]
+		} else {
+			path = ""
+		}
+	}
+	if q := strings.IndexByte(path, '?'); q >= 0 {
+		path = path[:q]
+	}
+	parts := strings.Split(strings.Trim(path, "/"), "/")
+	switch it.Kind {
+	case inbox.KindReviewRequested:
+		if len(parts) >= 4 && parts[0] == "prs" {
+			alert.Owner = parts[1]
+			alert.Repo = parts[2]
+			if n, err := strconv.Atoi(parts[3]); err == nil {
+				alert.Number = n
+			}
+		}
+		if alert.Owner == "" || alert.Repo == "" || alert.Number <= 0 {
+			parseReviewSubject(alert, it.Subject)
+		}
+	case "deploy.done":
+		if len(parts) >= 4 && parts[0] == "projects" && parts[2] == "deploys" {
+			alert.RunID = parts[3]
+		}
+		if alert.RunID == "" {
+			alert.RunID = deployRunIDIn(it.UnitID, it.Subject, it.Body, it.URL)
+		}
+	}
+}
+
+func parseReviewSubject(alert *apns.Alert, subject string) {
+	subject = strings.TrimSpace(subject)
+	_, ref, ok := strings.CutLast(subject, " · ")
+	if !ok {
+		return
+	}
+	ownerRepo, num, ok := strings.Cut(ref, "#")
+	if !ok {
+		return
+	}
+	owner, repo, ok := strings.Cut(ownerRepo, "/")
+	if !ok || owner == "" || repo == "" {
+		return
+	}
+	n, err := strconv.Atoi(num)
+	if err != nil || n <= 0 {
+		return
+	}
+	alert.Owner, alert.Repo, alert.Number = owner, repo, n
+}
+
+func deployRunIDIn(parts ...string) string {
+	for _, part := range parts {
+		for _, field := range strings.FieldsFunc(part, func(r rune) bool {
+			return r == '/' || r == ' ' || r == '<' || r == '>' || r == '?' || r == '\n'
+		}) {
+			if strings.HasPrefix(field, "d_") && len(field) == 34 {
+				return field
+			}
+		}
+	}
+	return ""
 }
 
 func lockScreenCopy(s *Server, it inbox.Item) (title, body string) {
@@ -279,29 +355,30 @@ func (s *Server) liveActivityState(d iosdevice.Device) (map[string]any, bool) {
 	if s.bot != nil {
 		rt = s.bot.SessionRuntime(sessionID)
 	}
-	title := strings.TrimSpace(ent.Goal)
-	if key := strings.TrimSpace(ent.CaseKey); key != "" {
-		if ct := strings.TrimSpace(ent.CustomerTitle); ct != "" {
-			title = key + " · " + truncateRunes(ct, 40)
-		} else {
-			title = key + " · " + truncateRunes(title, 40)
-		}
-	} else {
-		title = truncateRunes(title, 48)
+	goal := strings.TrimSpace(ent.Goal)
+	phase := strings.TrimSpace(ent.CasePhase())
+	if phase == "" {
+		phase = strings.TrimSpace(rt.Phases)
 	}
 	idle := !rt.Running && rt.QueueLen == 0
+	stateName := "idle"
+	if rt.Running {
+		stateName = "running"
+	} else if rt.QueueLen > 0 {
+		stateName = "queued"
+	}
 	state := map[string]any{
 		"sessionId": sessionID,
 		"project":   ent.Project,
-		"title":     title,
+		"goal":      goal,
 		"caseKey":   ent.CaseKey,
-		"phases":    rt.Phases,
+		"phase":     phase,
 		"activity":  rt.Activity,
 		"elapsed":   rt.Elapsed,
 		"queueLen":  rt.QueueLen,
-		"running":   rt.Running,
 		"label":     ent.EffectiveLabel(),
-		"idle":      idle,
+		"state":     stateName,
+		"stale":     false,
 	}
 	if !rt.StartedAt.IsZero() {
 		state["startedAt"] = rt.StartedAt.UTC().Format(time.RFC3339)
