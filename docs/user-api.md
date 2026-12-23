@@ -1,6 +1,6 @@
 # User JSON API (`/api/user/v1`)
 
-This is the contract the iOS client on this branch calls. The handlers live on `cursor/ios-backend-abe9` at `94ed2221a9d6080fbdb7c5ee321fbd2231e93ff0` (`internal/web/user_api.go`, PR #3). They are not on `main` yet.
+This is the contract the iOS client on this branch calls. The handlers live on `cursor/ios-backend-abe9` at `0f5d5a36510c9b40a995cef934a83e82a5b752ab` (`internal/web/user_api.go`, PR #3). They are not on `main` yet.
 
 Signed-in human REST API. Distinct from `/mcp/user` and `/api/v1` (`gw_` machine tokens).
 
@@ -21,6 +21,8 @@ JSON writes stay capped at 1 MiB. `POST /projects/{project}/files/upload` accept
 Identity and personal: `GET /whoami`, `GET /account`, `GET /projects`, `GET /projects/{project}`, `GET /today`, `GET /projects/{project}/today`, `GET /inbox`, `POST /inbox/read`, `GET /search`, `GET /reviews`, `GET /history`, `GET /history/{sessionId}`, `GET /spend`, `GET /projects/{project}/spend`.
 
 Sessions: `GET /sessions`, `GET /projects/{project}/sessions`, `GET /sessions/{sessionId}` (includes `openQuestions`), `GET /sessions/{sessionId}/status` (includes `startedAt` when the run has started), `POST /projects/{project}/sessions`, `POST /sessions/{sessionId}/continue|cancel|reset|dequeue|claim|label|goal|watch|unwatch`, `POST /sessions/{sessionId}/questions/{qid}/answer`, `GET /sessions/{sessionId}/diff`, turn/run/artifact file downloads.
+
+`GET /sessions` rows include `watcherIds` and `watching`. `GET /sessions/{sessionId}` includes `coOwnerIds`, `watcherIds`, `watching`, `runFiles`, and `artifacts`. Each turn includes `n` and `files` (`name`, `contentType`, `size`). Diff index files include `generated`.
 
 `POST /sessions/{sessionId}/questions/{qid}/answer` records a `DECISION:` answer and queues the follow-up continue. Body is `{ "answer": "Yes" }` or `{ "optionIndex": 0 }`. Gates match continue: member + `startSessions`, and the session must be visible.
 
@@ -44,15 +46,17 @@ Actions job log: `GET /projects/{project}/actions/runs/{runId}/job?job={jobId}` 
 
 Admin: `GET /config`, `GET /config/skills`, `POST /config/{action}`, API token list/mint/revoke.
 
-`GET /config` returns `modelRates`, `disabledModels`, `resumeActiveRuns`, `riskyPathGlobs`, `riskyPathUseDefault`, `maxConcurrentRuns`, `summarizeModel`, `reviewModel`, and `askModel`. Each project includes `sla`, `verifyCommands`, `teams`, `capabilityByUser`, `memberIds`, `allowedUserIds`, and `forcePushTargets`. Error integrations return the non-secret identifiers `gcpProjectId`, `gcpProjectNumber`, `gcpService`, `sentryOrg`, `sentryProject`, `sentryBaseURL`, `deploysErrorsProject`, `deploysErrorsLocation`, and `deploysErrorsDeployment`. The existing `*Set` booleans stay. Secrets stay absent. `GET /config` is web-admin only.
+`GET /config` returns `modelRates`, `disabledModels`, `resumeActiveRuns`, `riskyPathGlobs`, `riskyPathUseDefault`, `maxConcurrentRuns`, `summarizeModel`, `reviewModel`, and `askModel`. Each project includes `sla`, `verifyCommands`, `teams`, `capabilityByUser`, `memberIds`, `allowedUserIds`, `forcePushTargets`, `githubRepos` (`owner`, `repo`), `clickUpWorkspaceId`, `clickUpListId`, and `figmaAccountLabel`. Error integrations return the non-secret identifiers `gcpProjectId`, `gcpProjectNumber`, `gcpService`, `sentryOrg`, `sentryProject`, `sentryBaseURL`, `deploysErrorsProject`, `deploysErrorsLocation`, and `deploysErrorsDeployment`. The existing `*Set` booleans stay. Secrets stay absent. `GET /config` is web-admin only.
 
 `POST /config/model-rates` is web-admin only. Body: `{ "rates": { "<model>": { "inputPerMTok", "outputPerMTok", "cacheReadPerMTok", "cacheWritePerMTok" } } }`. An empty `rates` object clears the table. Unset pointer fields stay unset.
+
+`POST /config/model-rates/official` is web-admin only. It fills the table from the official docs.
 
 `POST /config/project-verify-generate` is web-admin only. Body includes `project`. It returns suggested verify commands in `text` and does not save them. Save with `project-verify`.
 
 `POST /config/project-errors-deploys-generate-token` is web-admin only. Body includes `project`, `enabled`, `deploysProject`, `location`, and `deployment`. It stores the token and never returns the secret. The response may include `expiresAt`.
 
-Devices: `PUT|DELETE /devices/{deviceId}` with body `{ "apnsToken" }`. Live Activity: `PUT|DELETE /devices/{deviceId}/live-activity` with `{ "sessionId", "liveActivityToken" }`. Live Activity content-state includes `startedAt` when the run has started. Payloads omit LiveText, prompts, diffs, and filesystem paths.
+Devices: `PUT|DELETE /devices/{deviceId}` with body `{ "apnsToken" }`. Live Activity: `PUT|DELETE /devices/{deviceId}/live-activity` with `{ "sessionId", "liveActivityToken" }`. Live Activity content-state includes `project`, `goal`, `caseKey`, `phase`, `activity`, `elapsed`, `startedAt`, `queueLen`, `label`, `state`, and `stale`. `state` is `running`, `queued`, or `idle`. Payloads omit LiveText, prompts, diffs, and filesystem paths.
 
 Every path above is prefixed with `/api/user/v1`.
 

@@ -127,6 +127,8 @@ struct ConfigView: View {
                                     .keyboardType(.decimalPad)
                                 Button("Add or replace rate") { addRate() }
                                 Button("Save model rates") { Task { await saveRates() } }
+                                Button("Fill official model rates") { Task { await fillOfficialRates() } }
+                                    .accessibilityLabel("Fill official model rates")
                                 ConfirmButton(title: "Clear model rates", message: "Clear the spend price table?") {
                                     Task { await clearRates() }
                                 }
@@ -309,6 +311,11 @@ struct ConfigView: View {
         await postHost("model-rates", ["rates": [String: Any]()])
     }
 
+    private func fillOfficialRates() async {
+        _ = try? await model.post(UserAPI.path("config", "model-rates", "official")) as OKResponse
+        await load()
+    }
+
     private func postHost(_ action: String, _ body: [String: Any]) async {
         _ = try? await model.post(UserAPI.path("config", action), body: body) as OKResponse
         await load()
@@ -351,6 +358,10 @@ struct ConfigProjectView: View {
     @State private var safeTeam = false
     @State private var message: String?
     @State private var githubRepo = ""
+    @State private var githubRepos: [String] = []
+    @State private var clickUpWorkspaceId = ""
+    @State private var clickUpListId = ""
+    @State private var figmaAccountLabel = ""
     @State private var linearEnabled = false
     @State private var linearTeam = ""
     @State private var linearKey = ""
@@ -491,6 +502,9 @@ struct ConfigProjectView: View {
                             Text("Secrets never round-trip. Leave a secret field empty to keep the current value.")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
+                            ForEach(githubRepos, id: \.self) { repo in
+                                Text(repo).font(.footnote.monospaced())
+                            }
                             TextField("GitHub owner/repo", text: $githubRepo)
                             Button("Save GitHub") {
                                 Task {
@@ -504,9 +518,12 @@ struct ConfigProjectView: View {
                             SecureField("Linear API key", text: $linearKey)
                             Button("Save Linear") { Task { await post("project-linear", ["enabled": linearEnabled, "teamKey": linearTeam, "apiKey": linearKey]) } }
                             Toggle("ClickUp enabled", isOn: $clickUpEnabled)
+                            LabeledContent("ClickUp workspace", value: clickUpWorkspaceId.isEmpty ? "—" : clickUpWorkspaceId)
+                            LabeledContent("ClickUp list", value: clickUpListId.isEmpty ? "—" : clickUpListId)
                             SecureField("ClickUp API key", text: $clickUpKey)
                             Button("Save ClickUp") { Task { await post("project-clickup", ["enabled": clickUpEnabled, "apiKey": clickUpKey]) } }
                             Toggle("Figma enabled", isOn: $figmaEnabled)
+                            LabeledContent("Figma account", value: figmaAccountLabel.isEmpty ? "—" : figmaAccountLabel)
                             SecureField("Figma API key", text: $figmaKey)
                             Button("Save Figma") { Task { await post("project-figma", ["enabled": figmaEnabled, "apiKey": figmaKey]) } }
                             TextField("Fetch interval minutes", text: $fetchMinutes)
@@ -660,7 +677,17 @@ struct ConfigProjectView: View {
                 linearEnabled = item["linearEnabled"]?.bool ?? false
                 linearTeam = item["linearTeamKey"]?.string ?? ""
                 clickUpEnabled = item["clickUpEnabled"]?.bool ?? false
+                clickUpWorkspaceId = item["clickUpWorkspaceId"]?.string ?? ""
+                clickUpListId = item["clickUpListId"]?.string ?? ""
                 figmaEnabled = item["figmaEnabled"]?.bool ?? false
+                figmaAccountLabel = item["figmaAccountLabel"]?.string ?? ""
+                githubRepos = (item["githubRepos"]?.array ?? []).compactMap { repo in
+                    let owner = repo["owner"]?.string ?? ""
+                    let name = repo["repo"]?.string ?? ""
+                    if owner.isEmpty || name.isEmpty { return nil }
+                    return "\(owner)/\(name)"
+                }
+                if githubRepo.isEmpty { githubRepo = githubRepos.first ?? "" }
                 if let n = item["repoFetchIntervalMinutes"]?.int { fetchMinutes = String(n) }
                 deployEnabled = item["deployEnabled"]?.bool ?? false
                 gcpEnabled = item["gcpErrorsEnabled"]?.bool ?? false

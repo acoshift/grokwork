@@ -25,6 +25,11 @@ struct DiffReviewView: View {
                     } label: {
                         HStack {
                             Text(file.path).font(.subheadline.monospaced())
+                            if file.generated == true {
+                                Text("generated")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
                             Spacer()
                             Text("+\(file.adds ?? 0) −\(file.dels ?? 0)")
                                 .font(.caption)
@@ -47,6 +52,7 @@ struct DiffReviewView: View {
     }
 
     private func gateReason(_ file: DiffFile) -> String {
+        if file.generated == true { return "Generated file — tap to load" }
         if file.binary == true { return "Binary file — tap to load" }
         if file.status == "deleted" || file.status == "D" { return "Deleted file — tap to load" }
         if file.changed > 500 { return "Large file — tap to load" }

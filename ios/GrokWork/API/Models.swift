@@ -63,6 +63,7 @@ struct ProjectOverview: Decodable, Hashable {
     var fixing: Int?
     var shipping: Int?
     var recent: [SessionRow]?
+    var forcePushTargets: Bool?
 }
 
 struct SessionRow: Decodable, Hashable, Identifiable {
@@ -104,6 +105,7 @@ struct SessionDetail: Decodable, Hashable {
     var caseKey: String?
     var phase: String?
     var watcherIds: [String]?
+    var watching: Bool?
     var coOwnerIds: [String]?
     var openQuestions: [OpenQuestion]?
     var openQuestionCount: Int?
@@ -111,6 +113,8 @@ struct SessionDetail: Decodable, Hashable {
     var phases: [String]?
     var startedAt: String?
     var files: [SessionFile]?
+    var runFiles: [SessionFile]?
+    var artifacts: [SessionFile]?
 }
 
 struct TrackedPR: Decodable, Hashable, Identifiable {
@@ -123,6 +127,7 @@ struct TrackedPR: Decodable, Hashable, Identifiable {
 }
 
 struct Turn: Decodable, Hashable, Identifiable {
+    var n: Int?
     var at: String?
     var user: String?
     var prompt: String?
@@ -130,13 +135,22 @@ struct Turn: Decodable, Hashable, Identifiable {
     var status: String?
     var error: String?
     var files: [SessionFile]?
-    var id: String { "\(at ?? "")-\(user ?? "")-\(prompt?.prefix(24) ?? "")" }
+    var id: String { n.map(String.init) ?? "\(at ?? "")-\(user ?? "")-\(prompt?.prefix(24) ?? "")" }
 }
 
 struct SessionFile: Decodable, Hashable, Identifiable {
     var name: String
     var kind: String?
+    var contentType: String?
+    var size: Int?
     var id: String { name }
+
+    var summary: String {
+        var parts: [String] = [name]
+        if let contentType, !contentType.isEmpty { parts.append(contentType) }
+        if let size { parts.append("\(size) B") }
+        return parts.joined(separator: " · ")
+    }
 }
 
 struct OpenQuestion: Decodable, Hashable, Identifiable {
@@ -475,9 +489,11 @@ struct DiffFile: Decodable, Hashable, Identifiable {
     var adds: Int?
     var dels: Int?
     var binary: Bool?
+    var generated: Bool?
     var id: String { path }
     var changed: Int { (adds ?? 0) + (dels ?? 0) }
     var gated: Bool {
+        if generated == true { return true }
         if binary == true { return true }
         if status == "deleted" || status == "D" { return true }
         if changed > 500 { return true }

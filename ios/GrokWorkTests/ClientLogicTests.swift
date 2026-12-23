@@ -20,6 +20,7 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertEqual(UserAPI.path("config", "model-rates"), "/api/user/v1/config/model-rates")
         XCTAssertEqual(UserAPI.path("config", "project-verify-generate"), "/api/user/v1/config/project-verify-generate")
         XCTAssertEqual(UserAPI.path("config", "project-errors-deploys-generate-token"), "/api/user/v1/config/project-errors-deploys-generate-token")
+        XCTAssertEqual(UserAPI.path("config", "model-rates", "official"), "/api/user/v1/config/model-rates/official")
     }
 
     func testHostURLRequiresHTTPS() throws {
@@ -104,6 +105,62 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertNil(AutoFocus.candidate(sessions: [mine, watched], actorId: "me", currentlyFocused: nil))
         XCTAssertNil(AutoFocus.candidate(sessions: [visible], actorId: "me", currentlyFocused: nil))
         XCTAssertNil(AutoFocus.candidate(sessions: [mine], actorId: "me", currentlyFocused: "a"))
+        let watching = SessionRow(sessionId: "d", project: "app", goal: nil, label: nil, mode: nil, ownerId: "other", ownerName: nil, running: true, updatedAt: nil, url: nil, watcherIds: [], watching: true, caseKey: nil)
+        XCTAssertEqual(AutoFocus.candidate(sessions: [watching, visible], actorId: "me", currentlyFocused: nil), "d")
+    }
+
+    func testSessionDetailDecodesWatchersFilesAndTurns() throws {
+        let json = """
+        {"sessionId":"w_1","coOwnerIds":["co"],"watcherIds":["me"],"watching":true,"runFiles":[{"name":"out.txt","contentType":"text/plain","size":12}],"artifacts":[{"name":"report.xlsx","contentType":"application/vnd.ms-excel","size":40}],"turns":[{"n":2,"files":[{"name":"shot.png","contentType":"image/png","size":9}]}]}
+        """.data(using: .utf8)!
+        let detail = try JSONDecoder().decode(SessionDetail.self, from: json)
+        XCTAssertEqual(detail.coOwnerIds, ["co"])
+        XCTAssertEqual(detail.watching, true)
+        XCTAssertEqual(detail.runFiles?.first?.name, "out.txt")
+        XCTAssertEqual(detail.artifacts?.first?.size, 40)
+        XCTAssertEqual(detail.turns?.first?.n, 2)
+        XCTAssertEqual(detail.turns?.first?.files?.first?.contentType, "image/png")
+    }
+
+    func testDiffFileGeneratedFlagGatesAndCollapses() throws {
+        let json = """
+        {"path":"go.sum","generated":true,"adds":2,"dels":0}
+        """.data(using: .utf8)!
+        let file = try JSONDecoder().decode(DiffFile.self, from: json)
+        XCTAssertEqual(file.generated, true)
+        XCTAssertTrue(file.gated)
+    }
+
+    func testLiveActivityContentStateDecodesBackendKeys() throws {
+        let json = """
+        {"project":"app","goal":"ship it","caseKey":"APP-1","phase":"fixing","activity":"edit","elapsed":"0:12","startedAt":"2026-12-23T00:00:00Z","queueLen":1,"label":"running","state":"queued","stale":false}
+        """.data(using: .utf8)!
+        let state = try JSONDecoder().decode(SessionActivityAttributes.ContentState.self, from: json)
+        XCTAssertEqual(state.project, "app")
+        XCTAssertEqual(state.goal, "ship it")
+        XCTAssertEqual(state.caseKey, "APP-1")
+        XCTAssertEqual(state.phase, "fixing")
+        XCTAssertEqual(state.activity, "edit")
+        XCTAssertEqual(state.elapsed, "0:12")
+        XCTAssertEqual(state.startedAt, "2026-12-23T00:00:00Z")
+        XCTAssertEqual(state.queueLen, 1)
+        XCTAssertEqual(state.label, "running")
+        XCTAssertEqual(state.state, "queued")
+        XCTAssertEqual(state.stale, false)
+        let idle = try JSONDecoder().decode(SessionActivityAttributes.ContentState.self, from: """
+        {"project":"app","goal":"","caseKey":"","phase":"","activity":"","elapsed":"","queueLen":0,"label":"done","state":"idle","stale":false}
+        """.data(using: .utf8)!)
+        XCTAssertEqual(idle.state, "idle")
+    }
+
+    func testProjectOverviewDecodesForcePushWhenPresent() throws {
+        let json = """
+        {"project":"app","forcePushTargets":true}
+        """.data(using: .utf8)!
+        let overview = try JSONDecoder().decode(ProjectOverview.self, from: json)
+        XCTAssertEqual(overview.forcePushTargets, true)
+        let absent = try JSONDecoder().decode(ProjectOverview.self, from: #"{"project":"app"}"#.data(using: .utf8)!)
+        XCTAssertNil(absent.forcePushTargets)
     }
 
     func testDeepLinks() {

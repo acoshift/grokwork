@@ -84,6 +84,11 @@ struct CommitsView: View {
     }
 
     private func loadForcePushSetting() async {
+        if let overview: ProjectOverview = try? await model.get(UserAPI.path("projects", project)),
+           let flag = overview.forcePushTargets {
+            forcePushTargets = flag
+            return
+        }
         guard model.gates?.isAdmin == true, let client = model.client else {
             forcePushTargets = nil
             return

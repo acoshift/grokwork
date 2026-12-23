@@ -205,15 +205,22 @@ struct SessionDetailView: View {
                     }
                 }
                 Section("Transcript") {
-                    SessionTranscript(detail: detail)
+                    SessionTranscript(detail: detail, sessionId: sessionId) { path, name in
+                        Task { await download(path, name: name) }
+                    }
                 }
                 Section("Files") {
-                    if let files = detail.files {
-                        ForEach(files) { file in
-                            Button(file.name) {
-                                Task { await download(UserAPI.path("sessions", sessionId, "artifacts", file.name), name: file.name) }
-                            }
+                    ForEach(detail.artifacts ?? detail.files ?? []) { file in
+                        Button(file.summary) {
+                            Task { await download(UserAPI.path("sessions", sessionId, "artifacts", file.name), name: file.name) }
                         }
+                        .accessibilityLabel("Download artifact \(file.name)")
+                    }
+                    ForEach(detail.runFiles ?? []) { file in
+                        Button(file.summary) {
+                            Task { await download(UserAPI.path("sessions", sessionId, "run", "files", file.name), name: file.name) }
+                        }
+                        .accessibilityLabel("Download run file \(file.name)")
                     }
                     TextField("Turn number", text: $turnNumber)
                         .keyboardType(.numberPad)
@@ -365,6 +372,8 @@ struct QuestionRow: View {
 
 struct SessionTranscript: View {
     let detail: SessionDetail
+    var sessionId: String = ""
+    var download: ((String, String) -> Void)? = nil
     var body: some View {
         ForEach(detail.turns ?? []) { turn in
             OpaqueCard {
@@ -378,6 +387,18 @@ struct SessionTranscript: View {
                     }
                     if let error = turn.error, !error.isEmpty {
                         Text(error).foregroundStyle(.red)
+                    }
+                    ForEach(turn.files ?? []) { file in
+                        if let n = turn.n, let download {
+                            Button(file.summary) {
+                                download(UserAPI.path("sessions", sessionId, "turns", String(n), "files", file.name), file.name)
+                            }
+                            .accessibilityLabel("Download turn file \(file.name)")
+                        } else {
+                            Text(file.summary)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
                     }
                 }
             }
