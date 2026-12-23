@@ -175,7 +175,7 @@ struct CaseDetailView: View {
             if let key, !key.isEmpty {
                 detail = try await model.get(UserAPI.path("cases", key))
             } else if let sessionId {
-                detail = try await model.get(UserAPI.path("sessions", sessionId, "case"))
+                detail = try await model.get(UserAPI.path("cases", sessionId))
             } else {
                 throw APIClientError.http(404, "not found")
             }

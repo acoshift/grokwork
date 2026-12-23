@@ -2,7 +2,7 @@
 
 Native iOS 26 client for a public HTTPS grokwork host. The phone signs in with a `gl_` login token, stores it in the Keychain, and talks to the planned JSON user API in [`docs/user-api.md`](../docs/user-api.md).
 
-The Go backend on `main` does not serve `/api/user` yet. Keep this client pointed at those routes. A separate change is expected to add the JSON user API and APNs.
+The client calls `/api/user/v1` as registered on `cursor/ios-backend-abe9`. Those handlers are not on `main` yet.
 
 ## Requirements
 
@@ -44,7 +44,7 @@ Account link/unlink and login-token mint/revoke stay on the web.
 
 ## What still needs the real host
 
-- `/api/user` JSON routes and `gl_` Bearer auth
+- `/api/user/v1` JSON routes and `gl_` Bearer auth on the public host
 - APNs key, team id, and bundle id on the grokwork host
 - Device token registration and Live Activity push while the app is backgrounded
 - End-to-end checks as viewer, member, and admin on the public HTTPS URL

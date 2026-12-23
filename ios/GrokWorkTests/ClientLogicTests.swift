@@ -2,6 +2,12 @@ import XCTest
 @testable import GrokWork
 
 final class ClientLogicTests: XCTestCase {
+    func testUserAPIPrefixMatchesBackend() {
+        XCTAssertEqual(UserAPI.prefix, "/api/user/v1")
+        XCTAssertEqual(UserAPI.path("devices", "phone-1"), "/api/user/v1/devices/phone-1")
+        XCTAssertEqual(UserAPI.path("projects", "app", "code", "file"), "/api/user/v1/projects/app/code/file")
+    }
+
     func testHostURLRequiresHTTPS() throws {
         let explicit = try HostURL.normalize("https://grok.example.com")
         XCTAssertEqual(explicit.scheme, "https")

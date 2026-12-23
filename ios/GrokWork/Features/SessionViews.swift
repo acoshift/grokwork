@@ -287,26 +287,17 @@ struct SessionDetailView: View {
 }
 
 struct QuestionRow: View {
-    @Environment(AppModel.self) private var model
     let sessionId: String
     let question: OpenQuestion
     var onAnswered: () -> Void
-    @State private var answer = ""
 
     var body: some View {
         VStack(alignment: .leading) {
             Text(question.text ?? question.id)
             if question.status != "answered" {
-                TextField("Answer", text: $answer)
-                Button("Answer") {
-                    Task {
-                        _ = try? await model.post(
-                            UserAPI.path("sessions", sessionId, "questions", question.id, "answer"),
-                            body: ["answer": answer]
-                        ) as OKResponse
-                        onAnswered()
-                    }
-                }
+                Text("Answer this on the web session page. The user API has no question-answer route.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             } else if let a = question.answer {
                 Text(a).foregroundStyle(.secondary)
             }

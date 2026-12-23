@@ -195,16 +195,14 @@ struct ActionRunView: View {
     let project: String
     let runId: Int
     @State private var state: LoadState<JSONValue> = .idle
-    @State private var jobLog = ""
 
     var body: some View {
         LoadBox(state: state, retry: { Task { await load() } }) { value in
             List {
                 Text(value.display).font(.footnote.monospaced())
-                Button("Load job log") { Task { await loadJob() } }
-                if !jobLog.isEmpty {
-                    Text(jobLog).font(.caption.monospaced()).textSelection(.enabled)
-                }
+                Text("Job logs are not on the user API. Open the run on the web for the job log.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
         }
         .navigationTitle("Run \(runId)")
@@ -218,15 +216,6 @@ struct ActionRunView: View {
             state = .loaded(try await client.getJSON(UserAPI.path("projects", project, "actions", "runs", String(runId))))
         } catch {
             state = .failed(error.localizedDescription)
-        }
-    }
-
-    private func loadJob() async {
-        if let log: DeployLog = try? await model.get(UserAPI.path("projects", project, "actions", "runs", String(runId), "job")) {
-            jobLog = log.log ?? ""
-        } else if let client = model.client,
-                  let value = try? await client.getJSON(UserAPI.path("projects", project, "actions", "runs", String(runId), "job")) {
-            jobLog = value.display
         }
     }
 }

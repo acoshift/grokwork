@@ -238,7 +238,7 @@ struct CodeView: View {
             await load()
             return
         }
-        file = try? await model.get(UserAPI.path("projects", project, "code", "raw"), query: ["path": entry.path ?? "", "repo": repo])
+        file = try? await model.get(UserAPI.path("projects", project, "code", "file"), query: ["path": entry.path ?? "", "repo": repo])
     }
 
     private func fetch() async {

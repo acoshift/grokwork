@@ -5,6 +5,16 @@ enum KeychainStore {
     private static let service = "com.acoshift.grokwork"
     private static let hostAccount = "host"
     private static let tokenAccount = "gl_token"
+    private static let deviceAccount = "device_id"
+
+    static func deviceID() -> String {
+        if let existing = get(account: deviceAccount), !existing.isEmpty {
+            return existing
+        }
+        let id = UUID().uuidString
+        try? set(account: deviceAccount, value: id)
+        return id
+    }
 
     static func save(host: String, token: String) throws {
         try set(account: hostAccount, value: host)

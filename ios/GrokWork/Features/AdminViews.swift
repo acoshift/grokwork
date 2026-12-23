@@ -125,17 +125,17 @@ struct ConfigView: View {
     }
 
     private func saveGuild() async {
-        _ = try? await model.post(UserAPI.path("config", "guild"), body: ["guildId": guild]) as OKResponse
+        _ = try? await model.post(UserAPI.path("config", "guild"), body: ["discordGuildId": guild]) as OKResponse
         await load()
     }
 
     private func addProject() async {
-        _ = try? await model.post(UserAPI.path("config", "projects"), body: ["name": newProject, "path": newProjectPath]) as OKResponse
+        _ = try? await model.post(UserAPI.path("config", "project-add"), body: ["name": newProject, "path": newProjectPath]) as OKResponse
         await load()
     }
 
     private func deleteProject() async {
-        _ = try? await model.post(UserAPI.path("config", "projects", "remove"), body: ["name": removeProject]) as OKResponse
+        _ = try? await model.post(UserAPI.path("config", "project-remove"), body: ["name": removeProject]) as OKResponse
         await load()
     }
 
@@ -201,73 +201,90 @@ struct ConfigProjectView: View {
                         }
                         Section("Members") {
                             TextField("Actor id", text: $memberId)
-                            Button("Add member") { Task { await post("members", ["id": memberId]) } }
-                            Button("Remove member") { Task { await post("members/remove", ["id": memberId]) } }
+                            Button("Add member") { Task { await post("project-members-add", ["id": memberId]) } }
+                            Button("Remove member") { Task { await post("project-members-remove", ["id": memberId]) } }
                             TextField("Capability user id", text: $capUser)
                             TextField("Capability template", text: $capTemplate)
-                            Button("Set capability") { Task { await post("capabilities/users", ["id": capUser, "template": capTemplate]) } }
-                            Button("Remove capability") { Task { await post("capabilities/users/remove", ["id": capUser]) } }
+                            Button("Set capability") { Task { await post("project-capability-user", ["id": capUser, "template": capTemplate]) } }
+                            Button("Remove capability") { Task { await post("project-capability-user-remove", ["id": capUser]) } }
                         }
                         Section("Teams") {
                             TextField("Team key", text: $teamKey)
                             TextField("Label", text: $teamLabel)
                             TextField("Capabilities", text: $teamCaps)
-                            Button("Save team") { Task { await post("teams", ["key": teamKey, "label": teamLabel, "capabilities": teamCaps]) } }
-                            Button("Add team member") { Task { await post("teams/members", ["key": teamKey, "id": memberId]) } }
-                            Button("Remove team member") { Task { await post("teams/members/remove", ["key": teamKey, "id": memberId]) } }
+                            Button("Save team") { Task { await post("project-team-set", ["key": teamKey, "label": teamLabel, "capabilities": teamCaps]) } }
+                            Button("Add team member") { Task { await post("project-team-member-add", ["key": teamKey, "id": memberId]) } }
+                            Button("Remove team member") { Task { await post("project-team-member-remove", ["key": teamKey, "id": memberId]) } }
                             ConfirmButton(title: "Remove team", message: "Remove this team and every grant it carried?") {
-                                Task { await post("teams/remove", ["key": teamKey]) }
+                                Task { await post("project-team-remove", ["key": teamKey]) }
                             }
                         }
                         Section("Workflow") {
                             Toggle("Disabled", isOn: $disabled)
-                            Button("Save disabled") { Task { await post("disabled", ["disabled": disabled]) } }
+                            Button("Save disabled") { Task { await post("project-disabled", ["disabled": disabled]) } }
                             Toggle("Direct to primary", isOn: $direct)
-                            Button("Save ship mode") { Task { await post("ship", ["directToPrimary": direct]) } }
+                            Button("Save ship mode") { Task { await post("project-ship", ["directToPrimary": direct]) } }
                             Toggle("Safe team", isOn: $safeTeam)
-                            Button("Save safe team") { Task { await post("safe-team", ["safeTeamMode": safeTeam]) } }
+                            Button("Save safe team") { Task { await post("project-safe-team", ["safeTeamMode": safeTeam]) } }
                             TextField("Default mode", text: $defaultMode)
-                            Button("Save mode") { Task { await post("mode", ["defaultMode": defaultMode]) } }
+                            Button("Save mode") { Task { await post("project-mode", ["defaultMode": defaultMode]) } }
                             TextField("Case key prefix", text: $caseKey)
-                            Button("Save case key") { Task { await post("case-key", ["caseKey": caseKey]) } }
+                            Button("Save case key") { Task { await post("project-case-key", ["caseKey": caseKey]) } }
                             TextField("Primary branch", text: $primaryBranch)
-                            Button("Save primary branch") { Task { await post("primary-branch", ["primaryBranch": primaryBranch]) } }
+                            Button("Save primary branch") { Task { await post("project-primary-branch", ["primaryBranch": primaryBranch]) } }
                             TextField("Cherry-pick targets", text: $cherryTargets)
-                            Button("Save cherry-pick targets") { Task { await post("cherry-pick-targets", ["targets": cherryTargets]) } }
+                            Button("Save cherry-pick targets") {
+                                Task {
+                                    let targets = cherryTargets.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+                                    await post("project-cherry-pick-targets", ["targets": targets])
+                                }
+                            }
                         }
                         Section("Channel") {
                             TextField("Discord channel id", text: $channelId)
-                            Button("Map channel") { Task { await postGlobal("channels", ["channelId": channelId, "project": project]) } }
-                            Button("Remove channel") { Task { await postGlobal("channels/remove", ["channelId": channelId]) } }
+                            Button("Map channel") { Task { await postGlobal("channel-add", ["channelId": channelId, "project": project]) } }
+                            Button("Remove channel") { Task { await postGlobal("channel-remove", ["channelId": channelId]) } }
                         }
                         Section("Integrations") {
                             Text("Secrets never round-trip. Leave a secret field empty to keep the current value.")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                             TextField("GitHub owner/repo", text: $githubRepo)
-                            Button("Save GitHub") { Task { await post("github", ["repo": githubRepo]) } }
+                            Button("Save GitHub") {
+                                Task {
+                                    let parts = githubRepo.split(separator: "/").map(String.init)
+                                    guard parts.count == 2 else { return }
+                                    await post("project-github", ["repos": [["owner": parts[0], "repo": parts[1]]]])
+                                }
+                            }
                             Toggle("Linear enabled", isOn: $linearEnabled)
                             TextField("Linear team key", text: $linearTeam)
                             SecureField("Linear API key", text: $linearKey)
-                            Button("Save Linear") { Task { await post("linear", ["enabled": linearEnabled, "teamKey": linearTeam, "apiKey": linearKey]) } }
+                            Button("Save Linear") { Task { await post("project-linear", ["enabled": linearEnabled, "teamKey": linearTeam, "apiKey": linearKey]) } }
                             Toggle("ClickUp enabled", isOn: $clickUpEnabled)
                             SecureField("ClickUp API key", text: $clickUpKey)
-                            Button("Save ClickUp") { Task { await post("clickup", ["enabled": clickUpEnabled, "apiKey": clickUpKey]) } }
+                            Button("Save ClickUp") { Task { await post("project-clickup", ["enabled": clickUpEnabled, "apiKey": clickUpKey]) } }
                             Toggle("Figma enabled", isOn: $figmaEnabled)
                             SecureField("Figma API key", text: $figmaKey)
-                            Button("Save Figma") { Task { await post("figma", ["enabled": figmaEnabled, "apiKey": figmaKey]) } }
+                            Button("Save Figma") { Task { await post("project-figma", ["enabled": figmaEnabled, "apiKey": figmaKey]) } }
                             TextField("Fetch interval minutes", text: $fetchMinutes)
-                            Button("Save fetch") { Task { await post("fetch", ["repoFetchIntervalMinutes": Int(fetchMinutes) ?? 0]) } }
+                            Button("Save fetch") { Task { await post("project-fetch", ["repoFetchIntervalMinutes": Int(fetchMinutes) ?? 0]) } }
                             Toggle("Agent MCP always", isOn: $agentMCP)
-                            Button("Save agent MCP") { Task { await post("agent-mcp", ["agentMCPAlways": agentMCP]) } }
+                            Button("Save agent MCP") { Task { await post("project-agent-mcp", ["enabled": agentMCP]) } }
                             Toggle("Deploy enabled", isOn: $deployEnabled)
-                            Button("Save deploy") { Task { await post("deploy/enabled", ["enabled": deployEnabled]) } }
+                            Button("Save deploy") { Task { await post("project-deploy-enabled", ["enabled": deployEnabled]) } }
                             TextField("SLA severity", text: $slaSeverity)
                             TextField("First response minutes", text: $slaFirst)
                             TextField("Resolution minutes", text: $slaResolve)
-                            Button("Save SLA") { Task { await post("sla", ["severity": slaSeverity, "firstResponseMinutes": Int(slaFirst) ?? 0, "resolutionMinutes": Int(slaResolve) ?? 0]) } }
-                            Button("Save verify") { Task { await post("verify", [:]) } }
-                            Button("Generate verify") { Task { await post("verify/generate", [:]) } }
+                            Button("Save SLA") {
+                                Task {
+                                    await post("project-sla", ["sla": [slaSeverity: [
+                                        "firstResponseMinutes": Int(slaFirst) ?? 0,
+                                        "resolutionMinutes": Int(slaResolve) ?? 0,
+                                    ]]])
+                                }
+                            }
+                            Button("Save verify") { Task { await post("project-verify", [:]) } }
                         }
                         if let message { Text(message) }
                     }
@@ -302,7 +319,7 @@ struct ConfigProjectView: View {
         var payload = body
         payload["project"] = project
         do {
-            _ = try await model.post(UserAPI.path("config/projects/\(project)/\(suffix)"), body: payload) as OKResponse
+            _ = try await model.post(UserAPI.path("config", suffix), body: payload) as OKResponse
             await load()
         } catch {
             message = error.localizedDescription
@@ -311,7 +328,7 @@ struct ConfigProjectView: View {
 
     private func postGlobal(_ suffix: String, _ body: [String: Any]) async {
         do {
-            _ = try await model.post(UserAPI.path("config/\(suffix)"), body: body) as OKResponse
+            _ = try await model.post(UserAPI.path("config", suffix), body: body) as OKResponse
             await load()
         } catch {
             message = error.localizedDescription

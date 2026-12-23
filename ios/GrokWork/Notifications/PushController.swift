@@ -25,16 +25,14 @@ final class PushController: NSObject, UNUserNotificationCenterDelegate {
 
     func uploadToken() async {
         guard let client, let deviceTokenHex else { return }
-        _ = try? await client.post(UserAPI.path("devices"), body: [
-            "token": deviceTokenHex,
-            "platform": "ios",
-            "bundleId": Bundle.main.bundleIdentifier ?? "com.acoshift.grokwork",
+        _ = try? await client.put(UserAPI.path("devices", KeychainStore.deviceID()), body: [
+            "apnsToken": deviceTokenHex,
         ]) as OKResponse
     }
 
     func unregister() async {
         guard let client else { return }
-        _ = try? await client.delete(UserAPI.path("devices")) as OKResponse
+        _ = try? await client.delete(UserAPI.path("devices", KeychainStore.deviceID())) as OKResponse
         deviceTokenHex = nil
     }
 

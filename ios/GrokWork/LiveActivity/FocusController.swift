@@ -27,7 +27,7 @@ final class FocusController: @unchecked Sendable {
     func unfocus(client: APIClient?) async {
         await end()
         if let client {
-            _ = try? await client.delete(UserAPI.path("devices", "live-activity")) as OKResponse
+            _ = try? await client.delete(UserAPI.path("devices", KeychainStore.deviceID(), "live-activity")) as OKResponse
         }
     }
 
@@ -95,9 +95,9 @@ final class FocusController: @unchecked Sendable {
     private func registerLiveActivity(sessionId: String, token: Data, client: APIClient?) async {
         guard let client else { return }
         let hex = token.map { String(format: "%02x", $0) }.joined()
-        _ = try? await client.put(UserAPI.path("devices", "live-activity"), body: [
+        _ = try? await client.put(UserAPI.path("devices", KeychainStore.deviceID(), "live-activity"), body: [
             "sessionId": sessionId,
-            "pushToken": hex,
+            "liveActivityToken": hex,
         ]) as OKResponse
     }
 }

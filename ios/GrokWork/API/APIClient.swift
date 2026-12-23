@@ -125,7 +125,7 @@ final class APIClient {
 }
 
 enum UserAPI {
-    static let prefix = "/api/user"
+    static let prefix = "/api/user/v1"
 
     static func path(_ parts: String...) -> String {
         prefix + "/" + parts.map { $0.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? $0 }.joined(separator: "/")
