@@ -81,6 +81,7 @@ func TestRateModelStripsGrokAndClaudeEffort(t *testing.T) {
 		{"claude-opus-5-high", "claude-opus-5"},
 		{"claude-haiku-4-5-high", "claude-haiku-4-5"},
 		{"claude-opus-5-6-high", "claude-opus-5-6"},
+		{"claude-opus-5-6-medium", "claude-opus-5-6"},
 		{"claude-opus-5-6-xhigh", "claude-opus-5-6"},
 		{"claude-opus-5-5-high", "claude-opus-5-5"},
 		{"claude-opus-5-5-xhigh", "claude-opus-5-5"},

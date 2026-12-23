@@ -274,6 +274,7 @@ func TestPagesRender(t *testing.T) {
 		{"/config/agent", `<option value="claude-fable-5-2-xhigh"`},
 		{"/config/agent", `<option value="claude-fable-5-1-xhigh"`},
 		{"/config/agent", `<option value="claude-opus-5-6-high"`},
+		{"/config/agent", `<option value="claude-opus-5-6-medium"`},
 		{"/config/agent", `<option value="claude-opus-5-5-high"`},
 		{"/config/agent", `<option value="claude-opus-5-high"`},
 		{"/config/agent", `<option value="claude-sonnet-5-6-high"`},
