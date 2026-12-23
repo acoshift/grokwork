@@ -86,7 +86,8 @@ func (s *Server) buildProjectCards(ctx *hime.Context) []projectCard {
 		cards[i] = projectCard{Name: n, Inactive: s.cfg.ProjectDisabled(n)}
 		idx[n] = i
 	}
-	for _, r := range s.bot.StatusSnapshot().ActiveRuns {
+	userID, _ := s.sessionIdentity(ctx)
+	for _, r := range s.dropPrivateRuns(s.bot.StatusSnapshot(), userID).ActiveRuns {
 		if i, ok := idx[r.Project]; ok {
 			cards[i].Running++
 			cards[i].Queued += r.QueueLen
@@ -107,7 +108,7 @@ func (s *Server) buildProjectCards(ctx *hime.Context) []projectCard {
 	}
 	if threads, err := s.history.List(); err == nil {
 		var lastAt = make([]string, len(names))
-		for _, t := range dropPRAskRows(mergeSessionRows(threads, s.sessions.List())) {
+		for _, t := range dropOwnerOnlyRows(mergeSessionRows(threads, s.sessions.List())) {
 			if i, ok := idx[t.Project]; ok {
 				cards[i].Sessions++
 				if t.UpdatedAt > lastAt[i] {
@@ -265,7 +266,8 @@ func (s *Server) homeStatusCounts(ctx *hime.Context) map[string]homeStatusCount 
 	for _, n := range names {
 		out[n] = homeStatusCount{}
 	}
-	for _, r := range s.bot.StatusSnapshot().ActiveRuns {
+	userID, _ := s.sessionIdentity(ctx)
+	for _, r := range s.dropPrivateRuns(s.bot.StatusSnapshot(), userID).ActiveRuns {
 		c, ok := out[r.Project]
 		if !ok {
 			continue
@@ -356,7 +358,7 @@ func filterWorktreesProject(list []bot.WorktreeInfo, project string) []bot.Workt
 func (s *Server) projectPulseData(ctx *hime.Context, project string) pageData {
 	d := s.basePage(ctx)
 	d.Project = project
-	d.Status = statusForProject(s.bot.StatusSnapshot(), project)
+	d.Status = statusForProject(s.dropPrivateRuns(s.bot.StatusSnapshot(), d.UserID), project)
 	d.Ship = s.bot.ListShipBoard(project, "open")
 	if s.bot != nil {
 		// Unfiltered pipeline counts (scope open for OpenTotal; board still has Closed).
@@ -374,7 +376,7 @@ func (s *Server) projectThreads(project string) []history.Summary {
 		threads = nil
 	}
 	threads = filterThreadsProject(mergeSessionRows(threads, s.sessions.List()), project)
-	threads = dropPRAskRows(threads)
+	threads = dropOwnerOnlyRows(threads)
 	sortThreadsByUpdated(threads)
 	return threads
 }
@@ -428,7 +430,7 @@ func (s *Server) partialProjectPulseRuns(ctx *hime.Context) error {
 	// boards, which this fragment does not render.
 	d := s.basePage(ctx)
 	d.Project = project
-	d.Status = statusForProject(s.bot.StatusSnapshot(), project)
+	d.Status = statusForProject(s.dropPrivateRuns(s.bot.StatusSnapshot(), d.UserID), project)
 	return s.viewFragment(ctx, "project_overview", "project_pulse_runs", d)
 }
 

@@ -270,6 +270,9 @@ func (b *Bot) collectBoardRows(projectFilter, labelFilter, activityFilter string
 	out := make([]boardRow, 0, len(list))
 	for _, listed := range list {
 		e := listed.Entry
+		if e.OwnerOnly() {
+			continue
+		}
 		lab := e.EffectiveLabel()
 		if labelFilter != "" && lab != labelFilter {
 			continue

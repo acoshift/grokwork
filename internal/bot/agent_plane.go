@@ -383,7 +383,7 @@ func (b *Bot) prepareAgentMCP(threadID, project, actorID string, agent grokrun.A
 	// direct use; same-UID residual is accepted (identity, not secrecy).
 	doc := map[string]any{
 		"mcpServers": map[string]any{
-			"grokwork": map[string]any{
+			grokrun.MCPServerName: map[string]any{
 				"command": exe,
 				"args":    []string{"agent-mcp-stdio"},
 				"env": map[string]string{

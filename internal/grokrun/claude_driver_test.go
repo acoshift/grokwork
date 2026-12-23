@@ -103,6 +103,20 @@ func TestClaudeArgsMCPConfigUsesStrict(t *testing.T) {
 	}
 }
 
+// Without an allow rule the CLI refuses every MCP call in its stock permission
+// mode ("you haven't granted it yet"), so an attached server is dead weight on
+// any host whose own settings do not happen to approve it.
+func TestClaudeArgsMCPConfigApprovesOurServerOnly(t *testing.T) {
+	tools := ""
+	args := claudeArgs(Options{Tools: &tools, MCPConfigPath: "/tmp/mcp.json"})
+	if got := argValue(args, "--allowedTools"); got != "mcp__grokwork" {
+		t.Fatalf("allowedTools=%q args=%v", got, args)
+	}
+	if slices.Contains(claudeArgs(Options{}), "--allowedTools") {
+		t.Fatal("no MCP config must not approve anything")
+	}
+}
+
 func TestClaudeArgsInvestigateAllowlistKeepsOurMCPConfig(t *testing.T) {
 	tools := "Read,Grep,Glob"
 	args := claudeArgs(Options{Tools: &tools, MCPConfigPath: "/tmp/mcp.json"})

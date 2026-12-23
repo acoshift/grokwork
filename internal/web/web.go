@@ -1107,7 +1107,7 @@ func (s *Server) historyList(ctx *hime.Context) error {
 	// Also surface sessions that have no turns yet (legacy / mid-run).
 	threads = mergeSessionRows(threads, s.sessions.List())
 	threads = s.filterThreadsVisible(ctx, threads)
-	threads = dropPRAskRows(threads)
+	threads = dropOwnerOnlyRows(threads)
 	d := s.basePage(ctx)
 	d.Title = "History"
 	d.IsHistory = true
@@ -1123,7 +1123,7 @@ func (s *Server) sessionsList(ctx *hime.Context) error {
 	}
 	threads = mergeSessionRows(threads, s.sessions.List())
 	threads = s.filterThreadsVisible(ctx, threads)
-	threads = dropPRAskRows(threads)
+	threads = dropOwnerOnlyRows(threads)
 	annotateSessionRunning(threads, s.bot)
 	f := parseSessionFilters(ctx, true, s.fixActor(ctx).ID)
 	f.Projects = s.filterProjectNames(ctx)
@@ -1333,7 +1333,7 @@ func (s *Server) partialHistoryTable(ctx *hime.Context) error {
 	}
 	threads = mergeSessionRows(threads, s.sessions.List())
 	threads = s.filterThreadsVisible(ctx, threads)
-	threads = dropPRAskRows(threads)
+	threads = dropOwnerOnlyRows(threads)
 	d := s.basePage(ctx)
 	d.Threads = threads
 	return s.viewFragment(ctx, "history", "history_table", d)

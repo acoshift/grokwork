@@ -91,7 +91,12 @@ func (claudeDriver) args(in argInput) []string {
 	}
 	if mcp := strings.TrimSpace(opt.MCPConfigPath); mcp != "" {
 		// Only our MCP servers: --strict-mcp-config ignores ambient host MCP.
-		args = append(args, "--mcp-config", mcp, "--strict-mcp-config")
+		// Attaching a server does not approve its tools. Print mode has nobody to
+		// ask, so outside bypassPermissions every call is refused unless a rule
+		// allows it — and whether one does would otherwise depend on the
+		// operator's own ~/.claude settings.
+		args = append(args, "--mcp-config", mcp, "--strict-mcp-config",
+			"--allowedTools", "mcp__"+MCPServerName)
 	}
 	if deny := claudeDenyList(opt); deny != "" {
 		args = append(args, "--disallowedTools", deny)

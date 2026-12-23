@@ -82,13 +82,13 @@ func parseSessionFilters(ctx *hime.Context, withProject bool, viewerID string) s
 	return f
 }
 
-// filterSessionRows applies f to merged, visibility-filtered session rows.
-// dropPRAskRows removes throwaway in-page PR asks from session/history lists.
-// They still exist in the store (and fpHistory) so the PR page can stream them.
-func dropPRAskRows(threads []history.Summary) []history.Summary {
+// dropOwnerOnlyRows removes private units (in-page PR asks) from session/history
+// lists. They still exist in the store (and fpHistory) so the page that owns
+// them can stream them.
+func dropOwnerOnlyRows(threads []history.Summary) []history.Summary {
 	out := make([]history.Summary, 0, len(threads))
 	for _, t := range threads {
-		if t.SessionKind == sessionstore.SessionKindPRAsk {
+		if sessionstore.OwnerOnlyKind(t.SessionKind) {
 			continue
 		}
 		out = append(out, t)
@@ -96,6 +96,7 @@ func dropPRAskRows(threads []history.Summary) []history.Summary {
 	return out
 }
 
+// filterSessionRows applies f to merged, visibility-filtered session rows.
 func filterSessionRows(threads []history.Summary, f sessionFilters, now time.Time) []history.Summary {
 	if !f.Filtered() {
 		return threads

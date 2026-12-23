@@ -113,6 +113,18 @@ func (s *Server) spendReport(ctx *hime.Context, project, actorID string) (spend.
 	return rep, nil
 }
 
+// hidePrivateSpendLabels blanks the prompt text on rows for other people's
+// private units. The cost stays: it is the project's bill, but the label is the
+// first thing someone typed into a chat only they may open. It runs on the
+// caller's copy, after the cache, because two viewers share one cached report.
+func (s *Server) hidePrivateSpendLabels(rows []spend.Row, userID string) {
+	for i := range rows {
+		if !s.threadReadableBy(rows[i].Key, userID) {
+			rows[i].Label = "Private chat"
+		}
+	}
+}
+
 // spendVisibilityFingerprint is "*" for an unrestricted viewer (nil set: auth
 // off, or an admin). Otherwise it is the sorted project names, one per line.
 func spendVisibilityFingerprint(allowed map[string]struct{}) string {
@@ -156,6 +168,7 @@ func (s *Server) spendPage(ctx *hime.Context) error {
 		return ctx.Status(http.StatusInternalServerError).Error("spend rollup: " + err.Error())
 	}
 	d := s.basePage(ctx)
+	s.hidePrivateSpendLabels(rep.BySession, d.UserID)
 	d.Title = "Spend"
 	d.IsSpend = true
 	d.Spend = rep
@@ -177,6 +190,7 @@ func (s *Server) spendScoped(ctx *hime.Context) error {
 		return ctx.Status(http.StatusInternalServerError).Error("spend rollup: " + err.Error())
 	}
 	d := s.basePage(ctx)
+	s.hidePrivateSpendLabels(rep.BySession, d.UserID)
 	d.Title = project + " · Spend"
 	d.IsSpend = true
 	d.Project = project

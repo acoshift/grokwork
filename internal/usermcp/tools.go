@@ -162,7 +162,9 @@ func ToolDefs() []ToolDef {
 		{Name: ToolWhoami, Description: "Signed-in identity: actor id, display name, web role, visible projects, feature flags, and per-project capabilities. No secrets.", InputSchema: obj(nil)},
 		{Name: ToolProjectsList, Description: "List projects the caller may see.", InputSchema: obj(nil)},
 		{Name: ToolProjectGet, Description: "Project overview counts for one visible project.", InputSchema: obj(map[string]any{"project": str}, "project")},
-		{Name: ToolSessionsList, Description: "List visible sessions. Optional project filter. Hidden projects are omitted.", InputSchema: obj(map[string]any{"project": str})},
+		{Name: ToolSessionsList, Description: "List visible sessions. Optional filters: project, mine (sessions the caller owns or co-owns), state (all, active, running, closed, or a board label), q (text in the goal, last prompt, user, or id). limit returns the newest N; total is the count before limit. Hidden projects are omitted.", InputSchema: obj(map[string]any{
+			"project": str, "mine": boolean, "state": str, "q": str, "limit": num,
+		})},
 		{Name: ToolSessionGet, Description: "Open one session: metadata, live run state, and capped recent turns. Hidden or missing ids look the same.", InputSchema: obj(map[string]any{"sessionId": str}, "sessionId")},
 		{Name: ToolSessionDiff, Description: "Session worktree diff file index, or one file's hunks when path is set.", InputSchema: obj(map[string]any{"sessionId": str, "path": str}, "sessionId")},
 		{Name: ToolSearch, Description: "Search visible cases, sessions, PRs, issues, and optionally commits. Visibility is applied before ranking.", InputSchema: obj(map[string]any{"q": str, "project": str}, "q")},

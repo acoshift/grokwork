@@ -1,6 +1,7 @@
 package web
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -65,20 +66,36 @@ func (s *Server) threadProject(threadID string) string {
 	return ""
 }
 
-// ensureThreadAccess checks the caller may open a thread's project.
-// Threads with no project are admin-only (matches filterThreadsVisible).
+var errThreadForbidden = errors.New("forbidden: no access to thread")
+
+// threadReadableBy is the owner check for private units (Entry.OwnerOnly). It
+// says nothing about the project: callers still apply the project ACL.
+func (s *Server) threadReadableBy(threadID, userID string) bool {
+	if s.sessions == nil {
+		return true
+	}
+	e, ok := s.sessions.Get(threadID)
+	return !ok || e.ReadableBy(userID)
+}
+
+// ensureThreadAccess checks the caller may open a thread's project, and that a
+// private unit is theirs. Threads with no project are admin-only (matches
+// filterThreadsVisible).
 func (s *Server) ensureThreadAccess(ctx *hime.Context, threadID string) (project string, err error) {
 	threadID = strings.TrimSpace(threadID)
 	if threadID == "" {
 		return "", fmt.Errorf("thread id is required")
 	}
 	project = s.threadProject(threadID)
-	_, role := s.sessionIdentity(ctx)
+	userID, role := s.sessionIdentity(ctx)
+	if !s.threadReadableBy(threadID, userID) {
+		return "", errThreadForbidden
+	}
 	if config.RoleAtLeast(role, config.WebRoleAdmin) {
 		return project, nil
 	}
 	if project == "" {
-		return "", fmt.Errorf("forbidden: no access to thread")
+		return "", errThreadForbidden
 	}
 	if err := s.ensureProjectAccess(ctx, project); err != nil {
 		return "", err

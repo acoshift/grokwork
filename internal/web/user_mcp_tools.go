@@ -46,7 +46,7 @@ func (s *Server) callUserMCPTool(ctx context.Context, p userMCPPrincipal, name s
 	case usermcp.ToolProjectsList:
 		return s.userMCPProjectsList(p), nil
 	case usermcp.ToolSessionsList:
-		return s.userMCPSessionsList(p, argString(args, "project"))
+		return s.userMCPSessionsList(p, args)
 	case usermcp.ToolSessionGet:
 		return s.userMCPSessionGet(p, argString(args, "sessionId"))
 	case usermcp.ToolSessionStart:
@@ -154,11 +154,16 @@ func (s *Server) userMCPProjectsList(p userMCPPrincipal) map[string]any {
 	return map[string]any{"projects": list}
 }
 
-func (s *Server) userMCPSessionsList(p userMCPPrincipal, project string) (map[string]any, error) {
-	project = strings.TrimSpace(project)
+func (s *Server) userMCPSessionsList(p userMCPPrincipal, args map[string]any) (map[string]any, error) {
+	project := strings.TrimSpace(argString(args, "project"))
 	if project != "" && !s.cfg.CanAccessProject(project, p.ActorID, p.Role) {
 		return nil, errUserMCPNotFound
 	}
+	f, limit, err := userMCPSessionFilters(p, args)
+	if err != nil {
+		return nil, err
+	}
+	f.Project = project
 	var threads []history.Summary
 	if s.history != nil {
 		var err error
@@ -171,16 +176,13 @@ func (s *Server) userMCPSessionsList(p userMCPPrincipal, project string) (map[st
 		threads = mergeSessionRows(threads, s.sessions.List())
 	}
 	threads = s.filterThreadsVisibleFor(p.ActorID, p.Role, threads)
-	threads = dropPRAskRows(threads)
+	threads = dropOwnerOnlyRows(threads)
 	annotateSessionRunning(threads, s.bot)
-	if project != "" {
-		filtered := make([]history.Summary, 0, len(threads))
-		for _, t := range threads {
-			if t.Project == project {
-				filtered = append(filtered, t)
-			}
-		}
-		threads = filtered
+	threads = filterSessionRows(threads, f, time.Now())
+	total := len(threads)
+	if limit > 0 {
+		sortThreadsByUpdated(threads)
+		threads = threads[:min(limit, total)]
 	}
 	rows := make([]map[string]any, 0, len(threads))
 	for _, t := range threads {
@@ -209,7 +211,32 @@ func (s *Server) userMCPSessionsList(p userMCPPrincipal, project string) (map[st
 			"watching":   watching,
 		})
 	}
-	return map[string]any{"sessions": rows}, nil
+	// total is the match count before limit, so a cut list does not read as all
+	// of them.
+	return map[string]any{"sessions": rows, "total": total}, nil
+}
+
+// userMCPSessionFilters reads the optional sessions_list narrowing. No arguments
+// means every visible session. An unknown state is an error rather than an empty
+// or unfiltered list, because the caller is usually a model that would report
+// either one as the answer.
+func userMCPSessionFilters(p userMCPPrincipal, args map[string]any) (f sessionFilters, limit int, err error) {
+	f = sessionFilters{State: "all", ViewerID: p.ActorID, Query: strings.TrimSpace(argString(args, "q"))}
+	if mine, _ := opsArgBool(args, "mine"); mine {
+		f.Owner = sessionOwnerMine
+	}
+	switch state := strings.ToLower(strings.TrimSpace(argString(args, "state"))); state {
+	case "":
+	case "all", "active", "closed", "running":
+		f.State = state
+	default:
+		label, ok := sessionstore.ParseLabel(state)
+		if !ok {
+			return f, 0, fmt.Errorf("unknown state %q: use all, active, running, closed, or a board label", state)
+		}
+		f.State = label
+	}
+	return f, max(userMCPPRInt(args, "limit"), 0), nil
 }
 
 func (s *Server) filterThreadsVisibleFor(userID string, role config.WebRole, threads []history.Summary) []history.Summary {
@@ -253,6 +280,9 @@ func (s *Server) userMCPLoadVisibleSession(p userMCPPrincipal, sessionID string)
 		}
 	}
 	if !hasSession && !hasHistory {
+		return sessionstore.Entry{}, "", errUserMCPNotFound
+	}
+	if !ent.ReadableBy(p.ActorID) {
 		return sessionstore.Entry{}, "", errUserMCPNotFound
 	}
 	project := s.threadProject(sessionID)

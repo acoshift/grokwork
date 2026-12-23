@@ -182,7 +182,7 @@ func waitingProjectOK(project, filter string, allowed map[string]struct{}) bool 
 }
 
 func skipWaitingEntry(e sessionstore.Entry) bool {
-	if e.IsPRAsk() {
+	if e.OwnerOnly() {
 		return true
 	}
 	if e.IsCase() {

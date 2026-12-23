@@ -239,7 +239,9 @@ func (s *Server) spendReportFor(p userMCPPrincipal, project, actorID string) (sp
 			return ok
 		}
 	}
-	return spend.Build(s.history, s.cfg, spend.Query{Project: project, ActorID: actorID, Visible: gate})
+	rep, err := spend.Build(s.history, s.cfg, spend.Query{Project: project, ActorID: actorID, Visible: gate})
+	s.hidePrivateSpendLabels(rep.BySession, p.ActorID)
+	return rep, err
 }
 
 func spendReportJSON(rep spend.Report) map[string]any {

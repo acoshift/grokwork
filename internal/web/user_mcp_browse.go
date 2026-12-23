@@ -124,7 +124,7 @@ func (s *Server) userMCPProjectGet(p userMCPPrincipal, project string) (map[stri
 	}
 	status := bot.StatusSnapshot{}
 	if s.bot != nil {
-		status = statusForProject(s.bot.StatusSnapshot(), project)
+		status = statusForProject(s.dropPrivateRuns(s.bot.StatusSnapshot(), p.ActorID), project)
 	}
 	ship := bot.ShipBoard{}
 	cases := bot.CaseBoard{}
@@ -269,7 +269,7 @@ func (s *Server) userMCPRunSearch(q, project string, allowed map[string]struct{}
 				continue
 			}
 			e.NormalizePRs()
-			if e.IsPRAsk() {
+			if e.OwnerOnly() {
 				continue
 			}
 			if e.IsCase() {
@@ -1189,7 +1189,7 @@ func (s *Server) userMCPTodaySessions(p userMCPPrincipal, project string) ([]his
 	}
 	threads = mergeSessionRows(threads, s.sessions.List())
 	threads = s.filterThreadsVisibleFor(p.ActorID, p.Role, threads)
-	threads = dropPRAskRows(threads)
+	threads = dropOwnerOnlyRows(threads)
 	annotateSessionRunning(threads, s.bot)
 	return clipTodaySessions(threads, sessionFilters{
 		State:    "active",

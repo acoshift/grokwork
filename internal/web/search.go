@@ -223,7 +223,7 @@ func (s *Server) runSearch(ctx *hime.Context, q, project string, allowed map[str
 		// Legacy single-PR entries carry their PR only in the mirrored fields.
 		e.NormalizePRs()
 
-		if e.IsPRAsk() {
+		if e.OwnerOnly() {
 			continue
 		}
 		if e.IsCase() {

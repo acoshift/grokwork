@@ -56,7 +56,8 @@ type Options struct {
 	// Callers should pass a fully built env (Layer A filter, token omit, etc.).
 	Env []string
 	// MCPConfigPath, when set, is passed to claude as --mcp-config (and
-	// --strict-mcp-config so only that file's servers attach).
+	// --strict-mcp-config so only that file's servers attach). The file must
+	// name its server MCPServerName: that is the one whose tools are approved.
 	MCPConfigPath string
 	// AgentToken is re-admitted into the child env as GROKWORK_AGENT_TOKEN when
 	// IncludeAgentToken is set on ChildEnvPolicy (or appended by the caller).
@@ -70,6 +71,9 @@ type Options struct {
 	// OnStartPID is called with the child process id after Start succeeds.
 	OnStartPID func(pid int)
 }
+
+// MCPServerName is the server entry callers write into the MCPConfigPath file.
+const MCPServerName = "grokwork"
 
 // toolsOffAllowlist is used when Options.Tools points to "".
 // Grok CLI: empty --tools means "no allowlist" (all built-ins), not "zero tools".

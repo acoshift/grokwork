@@ -75,7 +75,7 @@ func (s *Server) listTodaySessions(ctx *hime.Context, project string) ([]history
 	}
 	threads = mergeSessionRows(threads, s.sessions.List())
 	threads = s.filterThreadsVisible(ctx, threads)
-	threads = dropPRAskRows(threads)
+	threads = dropOwnerOnlyRows(threads)
 	annotateSessionRunning(threads, s.bot)
 	return clipTodaySessions(threads, sessionFilters{
 		State:    "active",

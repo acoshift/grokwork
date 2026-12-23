@@ -900,7 +900,7 @@ func (s *Server) partialSessionRail(ctx *hime.Context) error {
 func (s *Server) ensureSessionPageAccess(ctx *hime.Context, threadID string) error {
 	if _, err := s.ensureThreadAccess(ctx, threadID); err == nil {
 		return nil
-	} else if s.threadProject(threadID) != "" {
+	} else if userID, _ := s.sessionIdentity(ctx); s.threadProject(threadID) != "" || !s.threadReadableBy(threadID, userID) {
 		// Project known from store/history — denial is real, do not override.
 		return err
 	} else {

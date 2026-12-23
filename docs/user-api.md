@@ -36,7 +36,7 @@ Projects: `GET /projects`, `GET /projects/{project}`. The project GET is member-
 
 Sessions: `GET /sessions`, `GET /sessions/{sessionId}` (includes `openQuestions`), `GET /sessions/{sessionId}/status`, `POST /projects/{project}/sessions`, `POST /sessions/{sessionId}/continue|cancel|reset|dequeue|claim|label|goal|watch|unwatch`, `POST /sessions/{sessionId}/questions/{qid}/answer`, `GET /sessions/{sessionId}/diff`, turn/run/artifact file downloads.
 
-`GET /sessions` rows include `watcherIds` and `watching`. `GET /sessions/{sessionId}` includes `coOwnerIds`, `watcherIds`, `watching`, `runFiles`, and `artifacts`. Each turn includes `n` and `files` (`name`, `contentType`, `size`). Diff index files include `generated`, the same flag the web diff review uses.
+`GET /sessions` with no query returns every visible session. Optional filters: `project`, `mine` (sessions the caller owns or co-owns), `state` (`all`, `active`, `running`, `closed`, or a board label; anything else is an error), `q` (text in the goal, last prompt, user, or id), and `limit` (the newest N). `total` is the match count before `limit`. Private units, such as an in-page PR question, are never listed, and only their owner can open one by id. Rows include `watcherIds` and `watching`. `GET /sessions/{sessionId}` includes `coOwnerIds`, `watcherIds`, `watching`, `runFiles`, and `artifacts`. Each turn includes `n` and `files` (`name`, `contentType`, `size`). Diff index files include `generated`, the same flag the web diff review uses.
 
 `GET /sessions/{sessionId}` and `GET /sessions/{sessionId}/status` return `phases` as a string, the same value `SessionRuntime` already exposes.
 

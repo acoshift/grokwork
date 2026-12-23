@@ -58,6 +58,7 @@ func (s *Server) sessionIdentityHTTP(r *http.Request) (userID string, role confi
 }
 
 func (s *Server) filterStatusVisible(snap bot.StatusSnapshot, userID string, role config.WebRole) bot.StatusSnapshot {
+	snap = s.dropPrivateRuns(snap, userID)
 	allowed := s.visibleProjectSetFor(userID, role)
 	if allowed == nil {
 		return snap
@@ -80,6 +81,22 @@ func (s *Server) filterStatusVisible(snap bot.StatusSnapshot, userID string, rol
 	} else {
 		snap.ProjectCount = 0
 	}
+	return snap
+}
+
+// dropPrivateRuns removes other people's private units from a snapshot. A run
+// row carries live activity and links to a page only the owner may open.
+func (s *Server) dropPrivateRuns(snap bot.StatusSnapshot, userID string) bot.StatusSnapshot {
+	runs := make([]bot.ActiveRun, 0, len(snap.ActiveRuns))
+	for _, r := range snap.ActiveRuns {
+		if s.threadReadableBy(r.ThreadID, userID) {
+			runs = append(runs, r)
+			continue
+		}
+		snap.ActiveCount--
+		snap.QueuedTotal -= r.QueueLen
+	}
+	snap.ActiveRuns = runs
 	return snap
 }
 

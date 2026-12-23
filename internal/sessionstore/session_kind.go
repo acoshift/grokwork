@@ -1,5 +1,7 @@
 package sessionstore
 
+import "strings"
+
 // SessionKind values on Entry. Empty is ordinary work (Address/Fix reuse).
 const (
 	// SessionKindPRReview is an agentic PR review started from the PR detail
@@ -19,6 +21,26 @@ const (
 	// reuse, and the PR Sessions table. Lookup is Entry.AskPRKey, not PRs[].
 	SessionKindPRAsk = "pr_ask"
 )
+
+// OwnerOnlyKind reports whether units of this kind are one person's private
+// conversation rather than shared team work. Lists, search, and boards leave
+// them out, and only the owner may open one by id.
+func OwnerOnlyKind(kind string) bool {
+	return kind == SessionKindPRAsk
+}
+
+// OwnerOnly reports whether e is one person's private conversation.
+func (e Entry) OwnerOnly() bool {
+	return OwnerOnlyKind(e.SessionKind)
+}
+
+// ReadableBy reports whether actorID may open e, given that they may already
+// see its project. It is true for every shared unit. Both ids are empty when web
+// auth is off, which is one shared viewer, so that pair matches too. A web admin
+// gets no exception.
+func (e Entry) ReadableBy(actorID string) bool {
+	return !e.OwnerOnly() || strings.TrimSpace(e.OwnerID) == strings.TrimSpace(actorID)
+}
 
 // IsPRReview reports whether e is an agentic PR-review unit.
 func (e Entry) IsPRReview() bool {
