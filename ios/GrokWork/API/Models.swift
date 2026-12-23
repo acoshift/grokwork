@@ -542,6 +542,15 @@ struct CaseDetail: Decodable, Hashable {
     var goal: String?
     var related: [RelatedCase]?
     var sla: CaseSLA?
+
+    var isClosed: Bool {
+        ClosedCaseGate.isClosed(closed: closed, phase: phase)
+    }
+
+    var isShipPhase: Bool {
+        let value = (phase ?? "").lowercased()
+        return value == "fixing" || value == "shipping"
+    }
 }
 
 struct RelatedCase: Decodable, Hashable, Identifiable {
@@ -640,6 +649,7 @@ struct ClickUpTask: Decodable, Hashable, Identifiable {
     var name: String?
     var status: String?
     var url: String?
+    var description: String?
     var workState: String?
     var sessions: [BoundSession]?
     var fixHits: [BoundSession]?
@@ -1830,6 +1840,45 @@ enum ErrorListFilter {
 enum SessionContinue {
     static func visible(canContinue: Bool, closed: Bool) -> Bool {
         canContinue && !closed
+    }
+}
+
+enum ClosedCaseGate {
+    static func isClosed(closed: Bool?, phase: String?) -> Bool {
+        if closed == true { return true }
+        return (phase ?? "").lowercased() == "closed"
+    }
+
+    static func showEscalate(canEscalate: Bool, closed: Bool, shipPhase: Bool) -> Bool {
+        canEscalate && !closed && !shipPhase
+    }
+
+    static func showAnswer(canDraft: Bool, closed: Bool, shipPhase: Bool) -> Bool {
+        canDraft && !closed && !shipPhase
+    }
+
+    static func showCustomerUpdate(canDraft: Bool, closed: Bool) -> Bool {
+        canDraft && !closed
+    }
+
+    static func showClose(canClose: Bool, closed: Bool) -> Bool {
+        canClose && !closed
+    }
+
+    static func showReopen(canReopen: Bool, closed: Bool) -> Bool {
+        canReopen && closed
+    }
+
+    static func showLink(canLink: Bool) -> Bool {
+        canLink
+    }
+
+    static func showLabelGoal(canControl: Bool, closed: Bool) -> Bool {
+        canControl && !closed
+    }
+
+    static func showDecisionAnswer(canAnswer: Bool, closed: Bool) -> Bool {
+        canAnswer && !closed
     }
 }
 

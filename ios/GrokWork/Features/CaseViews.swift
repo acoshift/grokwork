@@ -141,25 +141,29 @@ struct CaseDetailView: View {
                 if let project = detail.project {
                     Section("Actions") {
                         TextField("Note", text: $note)
-                        if model.gates?.canEscalate(project) == true {
+                        if ClosedCaseGate.showEscalate(canEscalate: model.gates?.canEscalate(project) == true, closed: detail.isClosed, shipPhase: detail.isShipPhase) {
                             Button("Escalate") { Task { await act(detail.sessionId, "escalate") } }
                         }
-                        if model.gates?.canDraft(project) == true {
+                        if ClosedCaseGate.showAnswer(canDraft: model.gates?.canDraft(project) == true, closed: detail.isClosed, shipPhase: detail.isShipPhase) {
                             Button("Answer") { Task { await act(detail.sessionId, "answer") } }
+                        }
+                        if ClosedCaseGate.showCustomerUpdate(canDraft: model.gates?.canDraft(project) == true, closed: detail.isClosed) {
                             TextField("Customer update", text: $update, axis: .vertical)
                             Button("Send customer update") { Task { await customerUpdate(detail.sessionId) } }
                         }
-                        if canClose(detail, project: project) {
+                        if ClosedCaseGate.showClose(canClose: canClose(detail, project: project), closed: detail.isClosed) {
                             ConfirmButton(title: "Close case", message: "Close this case?") {
                                 Task { await act(detail.sessionId, "close") }
                             }
                         }
-                        if canReopenOrLink(detail, project: project) {
+                        if ClosedCaseGate.showReopen(canReopen: canReopenOrLink(detail, project: project), closed: detail.isClosed) {
                             Picker("Reopen phase", selection: $reopenPhase) {
                                 Text("Investigate").tag("investigate")
                                 Text("Fixing").tag("fixing")
                             }
                             Button("Reopen") { Task { await reopen(detail.sessionId) } }
+                        }
+                        if ClosedCaseGate.showLink(canLink: canReopenOrLink(detail, project: project)) {
                             TextField("Related case key", text: $linkKey)
                             Button("Link") { Task { await link(detail.sessionId, unlink: false) } }
                             Button("Unlink") { Task { await link(detail.sessionId, unlink: true) } }

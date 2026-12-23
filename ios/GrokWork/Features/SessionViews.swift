@@ -325,10 +325,12 @@ struct SessionDetailView: View {
                     Section("Control") {
                         if let project = detail.project, model.gates?.canControl(project) == true {
                             Button("Claim") { Task { await act("claim") } }
-                            TextField("Label", text: $label)
-                            Button("Set label") { Task { await setLabel() } }
-                            TextField("Goal", text: $goal)
-                            Button("Set goal") { Task { await setGoal() } }
+                            if ClosedCaseGate.showLabelGoal(canControl: true, closed: detail.isClosedCase) {
+                                TextField("Label", text: $label)
+                                Button("Set label") { Task { await setLabel() } }
+                                TextField("Goal", text: $goal)
+                                Button("Set goal") { Task { await setGoal() } }
+                            }
                         }
                         if canControl(detail) {
                             GlassChrome {
@@ -372,7 +374,8 @@ struct SessionDetailView: View {
                                 QuestionRow(
                                     sessionId: sessionId,
                                     project: detail.project ?? "",
-                                    question: q
+                                    question: q,
+                                    closed: detail.isClosedCase
                                 ) {
                                     Task { await load() }
                                 }
@@ -536,6 +539,7 @@ struct QuestionRow: View {
     let sessionId: String
     let project: String
     let question: OpenQuestion
+    var closed: Bool = false
     var onAnswered: () -> Void
     @State private var freeAnswer = ""
     @State private var error: String?
@@ -545,7 +549,7 @@ struct QuestionRow: View {
             Text(question.text ?? question.id)
             if question.status == "answered", let a = question.answer {
                 Text(a).foregroundStyle(.secondary)
-            } else if model.gates?.canAnswerQuestion(project) == true {
+            } else if ClosedCaseGate.showDecisionAnswer(canAnswer: model.gates?.canAnswerQuestion(project) == true, closed: closed) {
                 if let options = question.options, !options.isEmpty {
                     ForEach(Array(options.enumerated()), id: \.offset) { index, option in
                         Button(option) {

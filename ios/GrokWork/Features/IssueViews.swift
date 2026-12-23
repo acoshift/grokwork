@@ -377,6 +377,9 @@ struct LinearDetailView: View {
             List {
                 Text(issue.title ?? identifier).font(.title3)
                 if WorkState.isFixing(issue.workState) { StatusChip(text: "FIXING") }
+                if let url = issue.url, let link = URL(string: url) {
+                    Link("Linear", destination: link)
+                }
                 Text(issue.description ?? "")
                 if let sessions = issue.sessions, !sessions.isEmpty {
                     ForEach(sessions) { hit in
@@ -464,6 +467,10 @@ struct ClickUpDetailView: View {
                 Text(task.displayTitle).font(.title3)
                 Text(task.status ?? "")
                 if WorkState.isFixing(task.workState) { StatusChip(text: "FIXING") }
+                if let url = task.url, let link = URL(string: url) {
+                    Link("ClickUp", destination: link)
+                }
+                Text(task.description ?? "")
                 if let sessions = task.sessions, !sessions.isEmpty {
                     ForEach(sessions) { hit in
                         NavigationLink(value: Route.session(hit.sessionId)) {

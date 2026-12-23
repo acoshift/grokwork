@@ -1108,4 +1108,27 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertEqual(ActionsFilterChoices.workflows(actions), ["ci.yml"])
         XCTAssertEqual(ActionsFilterChoices.branches(actions), ["main", "dev"])
     }
+
+    func testClickUpLinearDecodeAndClosedCaseHides() throws {
+        let task = try JSONDecoder().decode(ClickUpTask.self, from: Data(#"{"id":"abc","name":"Pay wall","status":"open","url":"https://app.clickup.com/t/abc","description":"Customer cannot pay"}"#.utf8))
+        XCTAssertEqual(task.description, "Customer cannot pay")
+        XCTAssertEqual(task.url, "https://app.clickup.com/t/abc")
+        let linear = try JSONDecoder().decode(LinearIssue.self, from: Data(#"{"identifier":"ENG-9","title":"Crash","url":"https://linear.app/acme/issue/ENG-9","description":"stack"}"#.utf8))
+        XCTAssertEqual(linear.url, "https://linear.app/acme/issue/ENG-9")
+        XCTAssertEqual(linear.description, "stack")
+        let closed = try JSONDecoder().decode(CaseDetail.self, from: Data(#"{"sessionId":"w_closed","phase":"closed","closed":true}"#.utf8))
+        XCTAssertTrue(closed.isClosed)
+        XCTAssertFalse(ClosedCaseGate.showEscalate(canEscalate: true, closed: closed.isClosed, shipPhase: closed.isShipPhase))
+        XCTAssertFalse(ClosedCaseGate.showAnswer(canDraft: true, closed: closed.isClosed, shipPhase: closed.isShipPhase))
+        XCTAssertFalse(ClosedCaseGate.showCustomerUpdate(canDraft: true, closed: closed.isClosed))
+        XCTAssertFalse(ClosedCaseGate.showClose(canClose: true, closed: closed.isClosed))
+        XCTAssertTrue(ClosedCaseGate.showReopen(canReopen: true, closed: closed.isClosed))
+        XCTAssertTrue(ClosedCaseGate.showLink(canLink: true))
+        XCTAssertFalse(ClosedCaseGate.showLabelGoal(canControl: true, closed: true))
+        XCTAssertFalse(ClosedCaseGate.showDecisionAnswer(canAnswer: true, closed: true))
+        XCTAssertTrue(ClosedCaseGate.showEscalate(canEscalate: true, closed: false, shipPhase: false))
+        XCTAssertFalse(ClosedCaseGate.showEscalate(canEscalate: true, closed: false, shipPhase: true))
+        XCTAssertTrue(ClosedCaseGate.showLabelGoal(canControl: true, closed: false))
+        XCTAssertTrue(ClosedCaseGate.showDecisionAnswer(canAnswer: true, closed: false))
+    }
 }
