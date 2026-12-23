@@ -101,149 +101,153 @@ struct SessionDetailView: View {
 
     var body: some View {
         LoadBox(state: state, retry: { Task { await load() } }) { detail in
-            List {
-                Section {
-                    OpaqueCard {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text(SessionTitle.display(detail.goal, fallback: sessionId))
-                                .font(.title3.weight(.semibold))
+            VStack(spacing: 0) {
+                List {
+                    Section {
+                        OpaqueCard {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text(SessionTitle.display(detail.goal, fallback: sessionId))
+                                    .font(.title3.weight(.semibold))
+                                HStack {
+                                    if let label = detail.label { StatusChip(text: label) }
+                                    if detail.running == true { StatusChip(text: "running") }
+                                    if let q = detail.queueLen, q > 0 { StatusChip(text: "queue \(q)") }
+                                }
+                                if let activity = detail.activity, !activity.isEmpty {
+                                    Text(activity).font(.caption).foregroundStyle(.secondary)
+                                }
+                                if let phases = detail.phases?.text, !phases.isEmpty {
+                                    Text(phases).font(.caption).foregroundStyle(.secondary)
+                                }
+                                if let owner = detail.ownerName { Text("Owner \(owner)").font(.caption) }
+                            }
+                        }
+                        .listRowBackground(Color.clear)
+                    }
+                    Section("Live") {
+                        GlassChrome {
                             HStack {
-                                if let label = detail.label { StatusChip(text: label) }
-                                if detail.running == true { StatusChip(text: "running") }
-                                if let q = detail.queueLen, q > 0 { StatusChip(text: "queue \(q)") }
-                            }
-                            if let activity = detail.activity, !activity.isEmpty {
-                                Text(activity).font(.caption).foregroundStyle(.secondary)
-                            }
-                            if let phases = detail.phases?.text, !phases.isEmpty {
-                                Text(phases).font(.caption).foregroundStyle(.secondary)
-                            }
-                            if let owner = detail.ownerName { Text("Owner \(owner)").font(.caption) }
-                        }
-                    }
-                    .listRowBackground(Color.clear)
-                }
-                Section("Live") {
-                    GlassChrome {
-                        HStack {
-                            Button(model.focusedSessionId == sessionId ? "Focused" : "Focus") {
-                                Task { await model.focusSession(sessionId) }
-                            }
-                            .buttonStyle(.glass)
-                            .disabled(model.focusedSessionId == sessionId)
-                            .accessibilityLabel(model.focusedSessionId == sessionId ? "Session focused" : "Focus session")
-                            if model.gates?.canWatch() == true {
-                                Button("Watch") { Task { await act("watch") } }
-                                    .buttonStyle(.glass)
-                                    .accessibilityLabel("Watch session")
-                                Button("Unwatch") { Task { await act("unwatch") } }
-                                    .buttonStyle(.glass)
-                                    .accessibilityLabel("Unwatch session")
-                            }
-                        }
-                    }
-                    .listRowBackground(Color.clear)
-                }
-                if let project = detail.project, model.gates?.canContinue(project) == true {
-                    Section("Continue") {
-                        TextField("Follow-up", text: $followUp, axis: .vertical)
-                        GlassChrome {
-                            Button("Send") { Task { await continueRun() } }
+                                Button(model.focusedSessionId == sessionId ? "Focused" : "Focus") {
+                                    Task { await model.focusSession(sessionId) }
+                                }
                                 .buttonStyle(.glass)
-                                .accessibilityLabel("Continue session")
-                        }
-                    }
-                }
-                Section("Control") {
-                    if let project = detail.project, model.gates?.canControl(project) == true {
-                        Button("Claim") { Task { await act("claim") } }
-                        TextField("Label", text: $label)
-                        Button("Set label") { Task { await setLabel() } }
-                        TextField("Goal", text: $goal)
-                        Button("Set goal") { Task { await setGoal() } }
-                    }
-                    if canControl(detail) {
-                        GlassChrome {
-                            ConfirmButton(title: "Cancel run", message: "Cancel the active run on this session?") {
-                                Task { await act("cancel") }
+                                .disabled(model.focusedSessionId == sessionId)
+                                .accessibilityLabel(model.focusedSessionId == sessionId ? "Session focused" : "Focus session")
+                                if model.gates?.canWatch() == true {
+                                    Button("Watch") { Task { await act("watch") } }
+                                        .buttonStyle(.glass)
+                                        .accessibilityLabel("Watch session")
+                                    Button("Unwatch") { Task { await act("unwatch") } }
+                                        .buttonStyle(.glass)
+                                        .accessibilityLabel("Unwatch session")
+                                }
                             }
-                            .buttonStyle(.glass)
-                            .accessibilityLabel("Cancel run")
                         }
-                        ConfirmButton(title: "Abandon", message: "Reset and abandon this session?") {
-                            Task { await act("reset") }
-                        }
-                        Button("Dequeue last") { Task { await dequeue() } }
+                        .listRowBackground(Color.clear)
                     }
-                    NavigationLink("Diff", value: Route.sessionDiff(sessionId))
-                    if let key = detail.caseKey, !key.isEmpty {
-                        NavigationLink("Case \(key)", value: Route.caseKey(key))
-                    }
-                }
-                if let questions = detail.openQuestions, !questions.isEmpty {
-                    Section("Open questions") {
-                        ForEach(questions) { q in
-                            QuestionRow(
-                                sessionId: sessionId,
-                                project: detail.project ?? "",
-                                question: q
-                            ) {
-                                Task { await load() }
+                    if let project = detail.project, model.gates?.canContinue(project) == true {
+                        Section("Continue") {
+                            TextField("Follow-up", text: $followUp, axis: .vertical)
+                            GlassChrome {
+                                Button("Send") { Task { await continueRun() } }
+                                    .buttonStyle(.glass)
+                                    .accessibilityLabel("Continue session")
                             }
                         }
                     }
-                }
-                if let prs = detail.prs, !prs.isEmpty {
-                    Section("Pull requests") {
-                        ForEach(prs) { pr in
-                            if let url = pr.url, let parsed = URL(string: url) {
-                                let link = DeepLink.parse(parsed)
-                                if case .pr(let o, let r, let n) = link {
-                                    NavigationLink("#\(pr.number ?? n) \(pr.state ?? "")", value: Route.pr(o, r, n))
+                    Section("Control") {
+                        if let project = detail.project, model.gates?.canControl(project) == true {
+                            Button("Claim") { Task { await act("claim") } }
+                            TextField("Label", text: $label)
+                            Button("Set label") { Task { await setLabel() } }
+                            TextField("Goal", text: $goal)
+                            Button("Set goal") { Task { await setGoal() } }
+                        }
+                        if canControl(detail) {
+                            GlassChrome {
+                                ConfirmButton(title: "Cancel run", message: "Cancel the active run on this session?") {
+                                    Task { await act("cancel") }
+                                }
+                                .buttonStyle(.glass)
+                                .accessibilityLabel("Cancel run")
+                            }
+                            ConfirmButton(title: "Abandon", message: "Reset and abandon this session?") {
+                                Task { await act("reset") }
+                            }
+                            Button("Dequeue last") { Task { await dequeue() } }
+                        }
+                        NavigationLink("Diff", value: Route.sessionDiff(sessionId))
+                        if let key = detail.caseKey, !key.isEmpty {
+                            NavigationLink("Case \(key)", value: Route.caseKey(key))
+                        }
+                    }
+                    if let questions = detail.openQuestions, !questions.isEmpty {
+                        Section("Open questions") {
+                            ForEach(questions) { q in
+                                QuestionRow(
+                                    sessionId: sessionId,
+                                    project: detail.project ?? "",
+                                    question: q
+                                ) {
+                                    Task { await load() }
+                                }
+                            }
+                        }
+                    }
+                    if let prs = detail.prs, !prs.isEmpty {
+                        Section("Pull requests") {
+                            ForEach(prs) { pr in
+                                if let url = pr.url, let parsed = URL(string: url) {
+                                    let link = DeepLink.parse(parsed)
+                                    if case .pr(let o, let r, let n) = link {
+                                        NavigationLink("#\(pr.number ?? n) \(pr.state ?? "")", value: Route.pr(o, r, n))
+                                    } else {
+                                        Text("#\(pr.number ?? 0) \(pr.state ?? "")")
+                                    }
                                 } else {
                                     Text("#\(pr.number ?? 0) \(pr.state ?? "")")
                                 }
-                            } else {
-                                Text("#\(pr.number ?? 0) \(pr.state ?? "")")
                             }
                         }
                     }
-                }
-                Section("Transcript") {
-                    SessionTranscript(detail: detail, sessionId: sessionId) { path, name in
-                        Task { await download(path, name: name) }
-                    }
-                }
-                Section("Files") {
-                    ForEach(detail.artifacts ?? detail.files ?? []) { file in
-                        Button(file.summary) {
-                            Task { await download(UserAPI.path("sessions", sessionId, "artifacts", file.name), name: file.name) }
+                    Section("Transcript") {
+                        SessionTranscript(detail: detail, sessionId: sessionId) { path, name in
+                            Task { await download(path, name: name) }
                         }
-                        .accessibilityLabel("Download artifact \(file.name)")
                     }
-                    ForEach(detail.runFiles ?? []) { file in
-                        Button(file.summary) {
-                            Task { await download(UserAPI.path("sessions", sessionId, "run", "files", file.name), name: file.name) }
+                    Section("Files") {
+                        ForEach(detail.artifacts ?? detail.files ?? []) { file in
+                            Button(file.summary) {
+                                Task { await download(UserAPI.path("sessions", sessionId, "artifacts", file.name), name: file.name) }
+                            }
+                            .accessibilityLabel("Download artifact \(file.name)")
                         }
-                        .accessibilityLabel("Download run file \(file.name)")
+                        ForEach(detail.runFiles ?? []) { file in
+                            Button(file.summary) {
+                                Task { await download(UserAPI.path("sessions", sessionId, "run", "files", file.name), name: file.name) }
+                            }
+                            .accessibilityLabel("Download run file \(file.name)")
+                        }
+                        TextField("Turn number", text: $turnNumber)
+                            .keyboardType(.numberPad)
+                        TextField("Turn file name", text: $turnFile)
+                        Button("Download turn file") {
+                            Task { await download(UserAPI.path("sessions", sessionId, "turns", turnNumber, "files", turnFile), name: turnFile) }
+                        }
+                        .disabled(turnFile.isEmpty)
+                        TextField("Run file name", text: $runFile)
+                        Button("Download run file") {
+                            Task { await download(UserAPI.path("sessions", sessionId, "run", "files", runFile), name: runFile) }
+                        }
+                        .disabled(runFile.isEmpty)
                     }
-                    TextField("Turn number", text: $turnNumber)
-                        .keyboardType(.numberPad)
-                    TextField("Turn file name", text: $turnFile)
-                    Button("Download turn file") {
-                        Task { await download(UserAPI.path("sessions", sessionId, "turns", turnNumber, "files", turnFile), name: turnFile) }
-                    }
-                    .disabled(turnFile.isEmpty)
-                    TextField("Run file name", text: $runFile)
-                    Button("Download run file") {
-                        Task { await download(UserAPI.path("sessions", sessionId, "run", "files", runFile), name: runFile) }
-                    }
-                    .disabled(runFile.isEmpty)
+                    if let error { Text(error).foregroundStyle(.red) }
                 }
-                if let error { Text(error).foregroundStyle(.red) }
+                Color.clear
+                    .frame(height: TabBarInset.sessionBottom)
+                    .accessibilityHidden(true)
             }
         }
-        .clearsFloatingTabBar()
         .navigationTitle("Session")
         .task { await load() }
         .refreshable { await load() }

@@ -196,6 +196,7 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertEqual(item.kind, "run.done")
         XCTAssertEqual(item.displayKind, "run.cancelled")
         XCTAssertGreaterThanOrEqual(TabBarInset.listBottom, 72)
+        XCTAssertGreaterThanOrEqual(TabBarInset.sessionBottom, TabBarInset.listBottom)
     }
 
     func testSessionTitleHidesRawTaskPrompt() {

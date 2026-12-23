@@ -63,6 +63,9 @@ struct PrimaryButton: View {
 enum TabBarInset {
     /// Extra scroll room so the last list row sits above the floating iOS 26 tab bar.
     static let listBottom: CGFloat = 88
+    /// Session detail paints Claim in the first viewport. Shrink the list so
+    /// that first paint already leaves Claim fully above the tab bar.
+    static let sessionBottom: CGFloat = 88
 }
 
 extension View {
