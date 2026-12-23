@@ -168,9 +168,11 @@ struct CaseDetailView: View {
                 }
                 NavigationLink("Open session", value: Route.session(detail.sessionId))
                 if let error { Text(error).foregroundStyle(.red) }
+                Color.clear
+                    .frame(height: TabBarInset.bottom(focused: model.focusedSessionId != nil))
+                    .accessibilityHidden(true)
             }
         }
-        .clearsFloatingTabBar()
         .navigationTitle(key ?? "Case")
         .task { await load() }
     }

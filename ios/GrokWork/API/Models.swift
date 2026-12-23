@@ -716,11 +716,28 @@ struct DiffLine: Decodable, Hashable {
     }
 
     init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        old = try c.decodeIfPresent(Int.self, forKey: .old) ?? c.decodeIfPresent(Int.self, forKey: .oldCamel)
-        new = try c.decodeIfPresent(Int.self, forKey: .new) ?? c.decodeIfPresent(Int.self, forKey: .newCamel)
-        kind = try c.decodeIfPresent(String.self, forKey: .kind) ?? c.decodeIfPresent(String.self, forKey: .kindCamel)
-        text = try c.decodeIfPresent(String.self, forKey: .text) ?? c.decodeIfPresent(String.self, forKey: .textCamel)
+        // Live PR diffs send each hunk line as a unified-diff string
+        // (`" keep"`, `"-old"`, `"+new"`). Session and commit diffs still
+        // send objects with kind/text, including PascalCase keys.
+        // Ask for a keyed container first: a JSONDecoder may refuse a
+        // second container type after singleValueContainer() has been used.
+        if let c = try? decoder.container(keyedBy: CodingKeys.self) {
+            old = try c.decodeIfPresent(Int.self, forKey: .old) ?? c.decodeIfPresent(Int.self, forKey: .oldCamel)
+            new = try c.decodeIfPresent(Int.self, forKey: .new) ?? c.decodeIfPresent(Int.self, forKey: .newCamel)
+            kind = try c.decodeIfPresent(String.self, forKey: .kind) ?? c.decodeIfPresent(String.self, forKey: .kindCamel)
+            text = try c.decodeIfPresent(String.self, forKey: .text) ?? c.decodeIfPresent(String.self, forKey: .textCamel)
+            return
+        }
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        text = raw
+        kind = Self.kind(fromUnifiedLine: raw)
+    }
+
+    static func kind(fromUnifiedLine raw: String) -> String {
+        if raw.hasPrefix("+") { return "add" }
+        if raw.hasPrefix("-") { return "del" }
+        if raw.hasPrefix("\\") { return "meta" }
+        return "ctx"
     }
 }
 
