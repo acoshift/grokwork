@@ -839,10 +839,14 @@ func (s *Server) userMCPFilesList(p userMCPPrincipal, args map[string]any) (map[
 		}
 		rows = append(rows, row)
 	}
-	return map[string]any{
+	out := map[string]any{
 		"project": project, "configured": true, "prefix": prefix,
 		"files": rows, "total": total, "clipped": clipped,
-	}, nil
+	}
+	if listing.FolderOpenURL != "" {
+		out["folderOpenURL"] = listing.FolderOpenURL
+	}
+	return out, nil
 }
 
 func (s *Server) userMCPFilesDownload(p userMCPPrincipal, args map[string]any) (map[string]any, error) {

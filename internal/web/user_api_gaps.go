@@ -26,6 +26,54 @@ import (
 	"github.com/acoshift/grokwork/internal/spend"
 )
 
+// userAPIGrokOriginStatus is the Bearer equivalent of
+// GET /partials/config/projects/{name}/grok-origin. Admin only. The repo
+// comes from saved config, never the query string, so the probe cannot be
+// pointed at an arbitrary URL. JSON carries state, the web badge label, and
+// a sanitized failure detail — never a checkout path or credentials.
+func (s *Server) userAPIGrokOriginStatus(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
+	if err := s.userMCPRequireAdmin(p); err != nil {
+		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionAccessDeny, err, map[string]any{
+			"reason": "forbidden", "source": p.auditSource(),
+		}, p.TokenID)
+		writeUserAPIError(w, http.StatusForbidden, "forbidden", "forbidden")
+		return
+	}
+	name := strings.TrimSpace(r.PathValue("project"))
+	path, err := s.projectPath(name)
+	if err != nil {
+		writeUserAPIError(w, http.StatusNotFound, "not_found", "not found")
+		return
+	}
+	link := gitworktree.GrokOriginLink{State: gitworktree.GrokOriginUnconfigured}
+	repo := s.cfg.ProjectGrokOriginSettings(name).Repo
+	if norm, ok := gitworktree.NormalizeGrokOriginRepo(repo); ok && norm != "" {
+		probeCtx, cancel := context.WithTimeout(r.Context(), grokOriginProbeTimeout)
+		defer cancel()
+		link = gitworktree.ProbeGrokOrigin(probeCtx, path, norm)
+	}
+	out := map[string]any{
+		"project": name,
+		"state":   link.State,
+		"label":   grokOriginStatusLabel(link.State),
+	}
+	if link.State == gitworktree.GrokOriginFailed && link.Detail != "" {
+		out["detail"] = link.Detail
+	}
+	writeUserAPIJSON(w, http.StatusOK, out)
+}
+
+func grokOriginStatusLabel(state string) string {
+	switch state {
+	case gitworktree.GrokOriginConnected:
+		return "connected"
+	case gitworktree.GrokOriginFailed:
+		return "not connected"
+	default:
+		return "not configured"
+	}
+}
+
 // userAPIAnswerQuestion records a DECISION answer and queues the follow-up
 // continue, matching Discord handleDecisionClick. Gates match continue:
 // member + startSessions, and the session must be visible.

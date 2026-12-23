@@ -567,6 +567,8 @@ struct ConfigProjectView: View {
     @State private var safeTeamTemplateLoaded = false
     @State private var preferGrokOrigin = false
     @State private var grokOriginRepo = ""
+    @State private var grokOriginStatus: GrokOriginStatus?
+    @State private var grokOriginChecking = false
     @State private var projectStorageBucket = ""
     @State private var projectStoragePrefix = ""
     @State private var projectStorageFolder = ""
@@ -847,6 +849,7 @@ struct ConfigProjectView: View {
                             TextField("Grok origin repo", text: $grokOriginRepo)
                                 .accessibilityLabel("Grok origin repo")
                                 .textInputAutocapitalization(.never)
+                            grokOriginStatusRow
                             Button("Save fetch") {
                                 Task {
                                     await post("project-fetch", [
@@ -1191,8 +1194,38 @@ struct ConfigProjectView: View {
                 fillCapabilityTemplate()
             }
             state = .loaded(snap)
+            await probeGrokOrigin()
         } catch {
             state = .failed(error.localizedDescription)
+        }
+    }
+
+    @ViewBuilder
+    private var grokOriginStatusRow: some View {
+        if grokOriginChecking {
+            Text("Grok Origin: checking")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        } else if let status = grokOriginStatus {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Grok Origin: \(status.displayLabel)")
+                    .font(.caption)
+                    .foregroundStyle(status.state == "failed" ? Color.red : Color.secondary)
+                if status.state == "failed", let detail = status.detail, !detail.isEmpty {
+                    Text(detail).font(.caption2).foregroundStyle(.secondary)
+                }
+            }
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    private func probeGrokOrigin() async {
+        grokOriginChecking = true
+        defer { grokOriginChecking = false }
+        do {
+            grokOriginStatus = try await model.get(UserAPI.path("config", "projects", project, "grok-origin"))
+        } catch {
+            grokOriginStatus = GrokOriginStatus(state: "failed", label: "not connected", detail: error.localizedDescription)
         }
     }
 

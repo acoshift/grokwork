@@ -342,6 +342,10 @@ struct FilesView: View {
                 .textInputAutocapitalization(.never)
                 .padding(.horizontal)
                 .onSubmit { Task { await load() } }
+            if case .loaded(let list) = state, let url = DriveFolderOpen.url(list.folderOpenURL) {
+                Link("Open in Drive", destination: url)
+                    .padding(.horizontal)
+            }
             LoadBox(state: state, retry: { Task { await load() } }) { list in
                 List(list.files) { file in
                     Button(file.name ?? file.key ?? "") {
