@@ -65,6 +65,25 @@ struct ProjectOverview: Decodable, Hashable {
     var shipping: Int?
     var recent: [SessionRow]?
     var forcePushTargets: Bool?
+    var defaultMode: String?
+    var githubRepos: [GitHubRepoRef]?
+}
+
+struct GitHubRepoRef: Decodable, Hashable, Identifiable {
+    var owner: String
+    var repo: String
+    var id: String { "\(owner)/\(repo)" }
+    var slug: String { id }
+}
+
+struct QueueItem: Decodable, Hashable, Identifiable {
+    var taskId: String
+    var authorId: String?
+    var authorName: String?
+    var mode: String?
+    var intent: String?
+    var position: Int?
+    var id: String { taskId }
 }
 
 struct SessionRow: Decodable, Hashable, Identifiable {
@@ -188,6 +207,7 @@ struct SessionDetail: Decodable, Hashable {
     var files: [SessionFile]?
     var runFiles: [SessionFile]?
     var artifacts: [SessionFile]?
+    var queue: [QueueItem]?
 
     /// Files the session GET already lists. Empty means this session has none.
     var listedFiles: [SessionListedFile] {
@@ -807,6 +827,17 @@ enum UserAPILimit {
     static let decodedUploadBytes = 50 << 20
     /// `userAPIUploadLimit`: 50 MiB plus base64 expansion and JSON framing.
     static let uploadRequestBytes = decodedUploadBytes + decodedUploadBytes / 3 + (1 << 20)
+
+    /// Start, continue, and case create may carry the same staged attachments as
+    /// the web multipart forms, so those writes use the upload body limit.
+    static func bodyLimit(for path: String) -> Int {
+        if path.hasSuffix("/files/upload") { return uploadRequestBytes }
+        if path.hasSuffix("/continue") { return uploadRequestBytes }
+        if path.contains("/projects/") && (path.hasSuffix("/sessions") || path.hasSuffix("/cases")) {
+            return uploadRequestBytes
+        }
+        return requestBytes
+    }
 }
 
 struct DeployList: Decodable {
@@ -814,7 +845,30 @@ struct DeployList: Decodable {
     var deployEnabled: Bool?
     var featureOn: Bool?
     var environments: [String]?
+    var gated: [String: Bool]?
     var runs: [DeployRun]
+    var owner: String?
+    var repo: String?
+    var sha: String?
+    var ref: String?
+    var canGenerate: Bool?
+    var notConfigured: Bool?
+    var pipelineError: String?
+    var repos: [GitHubRepoRef]?
+    var rows: [DeployPipelineRow]?
+}
+
+struct DeployPipelineRow: Decodable, Hashable, Identifiable {
+    var service: String
+    var cells: [DeployPipelineCell]?
+    var id: String { service }
+}
+
+struct DeployPipelineCell: Decodable, Hashable {
+    var env: String?
+    var deployable: Bool?
+    var reason: String?
+    var steps: Int?
 }
 
 struct DeployBoard: Decodable {
@@ -1393,5 +1447,122 @@ enum SecretConfigSave {
             let id = row["channelId"]?.string ?? ""
             return id.isEmpty ? nil : id
         }
+    }
+
+    static func addMember(id: String, template: String) -> [String: Any] {
+        var body: [String: Any] = ["id": id]
+        let trimmed = template.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty { body["template"] = trimmed }
+        return body
+    }
+}
+
+enum StartMode {
+    static let shipModes = ["fix", "investigate", "explain", "plan", "operate"]
+    static let limitedModes = ["investigate", "explain"]
+
+    static func visible(canShip: Bool) -> [String] {
+        canShip ? shipModes : limitedModes
+    }
+
+    static func label(_ mode: String, defaultMode: String) -> String {
+        switch mode {
+        case "":
+            let shown = defaultMode.isEmpty ? "fix" : defaultMode
+            return shown == "fix" ? "Fix & ship (default)" : "Project default (\(shown))"
+        case "fix": return "Fix & ship"
+        case "investigate": return "Investigate"
+        case "explain": return "Explain"
+        case "plan": return "Plan"
+        case "operate": return "Operate"
+        default: return mode
+        }
+    }
+}
+
+enum IssueListFilter {
+    static let `default` = "active"
+    static let segments = ["active", "open", "fixing", "closed", "all"]
+}
+
+enum SessionListQuery {
+    static func build(project: String?, state: String, mine: Bool, q: String) -> [String: String] {
+        var query: [String: String] = [:]
+        if let project, !project.isEmpty { query["project"] = project }
+        let trimmedState = state.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedState.isEmpty { query["state"] = trimmedState }
+        if mine { query["mine"] = "1" }
+        let trimmedQ = q.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedQ.isEmpty { query["q"] = trimmedQ }
+        return query
+    }
+}
+
+enum RepoQuery {
+    static func build(owner: String, repo: String) -> [String: String] {
+        var query: [String: String] = [:]
+        let o = owner.trimmingCharacters(in: .whitespacesAndNewlines)
+        let r = repo.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !o.isEmpty { query["owner"] = o }
+        if !r.isEmpty { query["repo"] = r }
+        return query
+    }
+
+    static func put(_ body: inout [String: Any], owner: String, repo: String) {
+        let o = owner.trimmingCharacters(in: .whitespacesAndNewlines)
+        let r = repo.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !o.isEmpty { body["owner"] = o }
+        if !r.isEmpty { body["repo"] = r }
+    }
+}
+
+enum DispatchBody {
+    static func build(extra: String, model: String, forceNew: Bool, canShip: Bool) -> [String: Any] {
+        var body: [String: Any] = [:]
+        let trimmedExtra = extra.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedExtra.isEmpty { body["extra"] = trimmedExtra }
+        let trimmedModel = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        if canShip && !trimmedModel.isEmpty { body["model"] = trimmedModel }
+        if forceNew { body["forceNew"] = true }
+        return body
+    }
+}
+
+enum QueuePick {
+    /// Remove the chosen queued item. Index 0 is the first item, so a last-item
+    /// request must send that item's taskId.
+    static func dequeueBody(taskId: String) -> [String: Any] {
+        ["taskId": taskId]
+    }
+}
+
+struct AttachmentDraft: Hashable, Identifiable {
+    var name: String
+    var data: Data
+    var id: String { name }
+
+    var json: [String: Any] {
+        ["name": name, "content": data.base64EncodedString(), "encoding": "base64"]
+    }
+
+    static func put(_ body: inout [String: Any], files: [AttachmentDraft]) {
+        if !files.isEmpty {
+            body["attachments"] = files.map(\.json)
+        }
+    }
+}
+
+enum DeployTriggerBody {
+    static func build(service: String, env: String, ref: String, owner: String, repo: String, expectSha: String, gated: Bool) -> [String: Any]? {
+        let sha = expectSha.trimmingCharacters(in: .whitespacesAndNewlines)
+        if gated && sha.isEmpty { return nil }
+        var body: [String: Any] = [
+            "service": service,
+            "env": env,
+            "ref": ref,
+        ]
+        RepoQuery.put(&body, owner: owner, repo: repo)
+        if !sha.isEmpty { body["expectSha"] = sha }
+        return body
     }
 }

@@ -80,6 +80,7 @@ struct NewCaseView: View {
     @State private var notes = ""
     @State private var severity = "medium"
     @State private var customerRef = ""
+    @State private var attachments: [AttachmentDraft] = []
     @State private var error: String?
 
     var body: some View {
@@ -93,6 +94,7 @@ struct NewCaseView: View {
                 Text("Medium").tag("medium")
                 Text("Low").tag("low")
             }
+            AttachmentPicker(files: $attachments)
             if let error { Text(error).foregroundStyle(.red) }
             Button("File case") { Task { await create() } }
         }
@@ -102,9 +104,11 @@ struct NewCaseView: View {
 
     private func create() async {
         do {
-            let result: JSONValue = try await model.post(UserAPI.path("projects", project, "cases"), body: [
+            var body: [String: Any] = [
                 "title": title, "notes": notes, "severity": severity, "customerRef": customerRef,
-            ])
+            ]
+            AttachmentDraft.put(&body, files: attachments)
+            let result: JSONValue = try await model.post(UserAPI.path("projects", project, "cases"), body: body)
             if let id = result["sessionId"]?.string {
                 model.pendingLink = .session(id)
             }
@@ -122,6 +126,7 @@ struct CaseDetailView: View {
     @State private var note = ""
     @State private var update = ""
     @State private var linkKey = ""
+    @State private var reopenPhase = "investigate"
     @State private var error: String?
 
     var body: some View {
@@ -150,7 +155,11 @@ struct CaseDetailView: View {
                             }
                         }
                         if canReopenOrLink(detail, project: project) {
-                            Button("Reopen") { Task { await act(detail.sessionId, "reopen") } }
+                            Picker("Reopen phase", selection: $reopenPhase) {
+                                Text("Investigate").tag("investigate")
+                                Text("Fixing").tag("fixing")
+                            }
+                            Button("Reopen") { Task { await reopen(detail.sessionId) } }
                             TextField("Related case key", text: $linkKey)
                             Button("Link") { Task { await link(detail.sessionId, unlink: false) } }
                             Button("Unlink") { Task { await link(detail.sessionId, unlink: true) } }
@@ -216,6 +225,17 @@ struct CaseDetailView: View {
     private func act(_ id: String, _ name: String) async {
         do {
             _ = try await model.post(UserAPI.path("sessions", id, "case", name), body: ["note": note]) as OKResponse
+            await load()
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    private func reopen(_ id: String) async {
+        do {
+            _ = try await model.post(UserAPI.path("sessions", id, "case", "reopen"), body: [
+                "note": note, "phase": reopenPhase,
+            ]) as OKResponse
             await load()
         } catch {
             self.error = error.localizedDescription

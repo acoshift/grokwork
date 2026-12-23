@@ -167,6 +167,8 @@ func (s *Server) userMCPProjectGet(p userMCPPrincipal, project string) (map[stri
 		"shipping":         cases.Shipping,
 		"recent":           recent,
 		"forcePushTargets": s.cfg.ProjectForcePushTargets(project),
+		"defaultMode":      s.cfg.ProjectDefaultMode(project),
+		"githubRepos":      s.userMCPProjectReposJSON(project),
 	}
 	if s.cfg.FeatureProjectAgent() {
 		if id := s.bot.FindProjectAgent(project, p.ActorID); id != "" {
@@ -174,6 +176,14 @@ func (s *Server) userMCPProjectGet(p userMCPPrincipal, project string) (map[stri
 		}
 	}
 	return out, nil
+}
+
+func (s *Server) userMCPProjectReposJSON(project string) []map[string]any {
+	catalog, err := s.cfg.ProjectRepoCatalogWith(context.Background(), project, nil)
+	if err != nil || len(catalog) == 0 {
+		return []map[string]any{}
+	}
+	return userMCPCatalogReposJSON(catalog)
 }
 
 func (s *Server) userMCPSessionDiff(p userMCPPrincipal, args map[string]any) (map[string]any, error) {

@@ -350,15 +350,24 @@ func (s *Server) userMCPCaseCreate(p userMCPPrincipal, args map[string]any) (map
 	if err != nil {
 		return nil, err
 	}
+	paths, cleanup, stageErr := s.userMCPStageAttachments(args)
+	if stageErr != nil {
+		files.finish(stageErr)
+		s.auditUserP(p, audit.ActionSessionStart, stageErr, map[string]any{
+			"project": project, "origin": "user-mcp", "severity": severity,
+		})
+		return nil, stageErr
+	}
+	attach := append(append([]string{}, files.paths...), paths...)
+	investigate := notes != "" || len(attach) > 0
 	res, startErr := s.bot.StartCase(bot.StartCaseOpts{
 		Project: project, Title: title, Severity: severity, Ref: ref, Notes: notes,
-		Actor:           s.userMCPCasesActor(p),
-		AttachmentPaths: files.paths,
+		Actor: s.userMCPCasesActor(p), AttachmentPaths: attach,
 	})
 	files.finish(startErr)
 	detail := map[string]any{
 		"project": project, "origin": "user-mcp", "severity": severity, "ref": ref,
-		"investigate": notes != "" || len(files.paths) > 0, "attachments": len(files.paths),
+		"investigate": investigate, "attachments": len(attach),
 	}
 	if startErr == nil {
 		detail["threadId"] = res.ThreadID
@@ -367,6 +376,7 @@ func (s *Server) userMCPCaseCreate(p userMCPPrincipal, args map[string]any) (map
 	}
 	s.auditUserP(p, audit.ActionSessionStart, startErr, detail)
 	if startErr != nil {
+		cleanup()
 		return nil, startErr
 	}
 	out := map[string]any{

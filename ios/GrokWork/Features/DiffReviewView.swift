@@ -3,7 +3,7 @@ import SwiftUI
 enum DiffKind: Hashable {
     case session(String)
     case pr(String, String, Int)
-    case commit(String, String)
+    case commit(String, String, String, String)
 }
 
 struct DiffReviewView: View {
@@ -73,8 +73,8 @@ struct DiffReviewView: View {
                 index = try await model.get(UserAPI.path("sessions", id, "diff"))
             case .pr(let o, let r, let n):
                 index = try await model.get(UserAPI.path("prs", o, r, String(n), "diff"))
-            case .commit(let p, let sha):
-                index = try await model.get(UserAPI.path("projects", p, "commits", sha, "diff"))
+            case .commit(let p, let sha, let owner, let repo):
+                index = try await model.get(UserAPI.path("projects", p, "commits", sha, "diff"), query: RepoQuery.build(owner: owner, repo: repo))
             }
             opened = Set(index.files.filter { !$0.gated }.map(\.path))
             state = .loaded(index)
@@ -167,7 +167,8 @@ struct DiffFilePane: View {
                 loaded = try await model.get(UserAPI.path("sessions", id, "diff"), query: query)
             case .pr(let o, let r, let n):
                 loaded = try await model.get(UserAPI.path("prs", o, r, String(n), "diff"), query: query)
-            case .commit(let p, let sha):
+            case .commit(let p, let sha, let owner, let repo):
+                for (key, value) in RepoQuery.build(owner: owner, repo: repo) { query[key] = value }
                 loaded = try await model.get(UserAPI.path("projects", p, "commits", sha, "diff"), query: query)
             }
             bodyText = loaded

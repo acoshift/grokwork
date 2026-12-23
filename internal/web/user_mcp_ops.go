@@ -316,7 +316,7 @@ func (s *Server) userMCPDeployList(p userMCPPrincipal, args map[string]any) (map
 		gated[env] = needSHA
 		envRows = append(envRows, map[string]any{"name": env, "gated": needSHA, "expectSha": needSHA})
 	}
-	return map[string]any{
+	result := map[string]any{
 		"project":          project,
 		"deployEnabled":    s.cfg.ProjectDeployEnabled(project),
 		"featureOn":        s.cfg.FeatureDeploy(),
@@ -324,7 +324,88 @@ func (s *Server) userMCPDeployList(p userMCPPrincipal, args map[string]any) (map
 		"environmentGates": envRows,
 		"gated":            gated,
 		"runs":             out,
-	}, nil
+		"canGenerate": s.cfg.FeatureStartSessions() &&
+			config.RoleAtLeast(p.Role, config.WebRoleMember) &&
+			s.cfg.ResolveCapabilities(project, p.ActorID).CanShip(),
+	}
+	s.userMCPAttachDeployPipeline(p, project, args, result)
+	return result, nil
+}
+
+// userMCPAttachDeployPipeline fills the selected catalog repo's service ×
+// environment board, shown commit, and repo picker. Paths stay off the JSON.
+func (s *Server) userMCPAttachDeployPipeline(p userMCPPrincipal, project string, args map[string]any, result map[string]any) {
+	result["repos"] = []map[string]any{}
+	result["rows"] = []map[string]any{}
+	result["notConfigured"] = false
+	owner := strings.TrimSpace(argString(args, "owner"))
+	repo := strings.TrimSpace(argString(args, "repo"))
+	catalog, catErr := s.cfg.ProjectRepoCatalogWith(userMCPCtx(), project, nil)
+	if catErr == nil && len(catalog) > 0 {
+		result["repos"] = userMCPCatalogReposJSON(catalog)
+	}
+	repoPath, slug, repoErr := s.userMCPDeployRepo(p, project, owner, repo)
+	if repoErr != nil {
+		result["pipelineError"] = audit.ScrubPaths(repoErr.Error())
+		return
+	}
+	if o, r, ok := strings.Cut(slug, "/"); ok {
+		result["owner"] = o
+		result["repo"] = r
+	}
+	if mins := s.cfg.ProjectRepoFetchIntervalMinutes(project); mins > 0 {
+		g := s.cfg.ProjectGrokOriginSettings(project)
+		opts := gitworktree.FetchOpts{PreferGrokOrigin: g.Prefer, GrokOriginRepo: g.Repo}
+		_, _ = gitworktree.MaybeFetchOpts(userMCPCtx(), repoPath, time.Duration(mins)*time.Minute, opts)
+	}
+	pref := s.cfg.ProjectPrimaryBranch(project)
+	ref := gitworktree.PrimaryStartRef(userMCPCtx(), repoPath, pref)
+	result["ref"] = ref
+	if sha, err := gitworktree.ResolveRefSHA(userMCPCtx(), repoPath, ref); err == nil {
+		result["sha"] = sha
+	}
+	manifestPath := s.cfg.ProjectDeployManifestPath(project)
+	m, err := deploy.LoadAt(userMCPCtx(), deploy.Runner(s.ghRun()), repoPath, ref, manifestPath)
+	switch {
+	case errors.Is(err, deploy.ErrNoManifest):
+		result["notConfigured"] = true
+		return
+	case err != nil:
+		result["pipelineError"] = audit.ScrubPaths(err.Error())
+		return
+	}
+	if len(m.Environments) > 0 {
+		result["environments"] = m.Environments
+		gated := map[string]bool{}
+		envRows := make([]map[string]any, 0, len(m.Environments))
+		for _, env := range m.Environments {
+			needSHA := false
+			if envCfg, ok := s.cfg.ProjectDeployEnv(project, env); ok && envCfg.RequireCapability != "" {
+				needSHA = true
+			}
+			gated[env] = needSHA
+			envRows = append(envRows, map[string]any{"name": env, "gated": needSHA, "expectSha": needSHA})
+		}
+		result["gated"] = gated
+		result["environmentGates"] = envRows
+	}
+	rows := make([]map[string]any, 0, len(m.Services))
+	for _, name := range m.ServiceNames() {
+		cells := make([]map[string]any, 0, len(m.Environments))
+		for _, env := range m.Environments {
+			cell := map[string]any{"env": env, "deployable": false}
+			steps, resErr := m.Resolve(name, env)
+			if resErr != nil {
+				cell["reason"] = resErr.Error()
+			} else {
+				cell["deployable"] = true
+				cell["steps"] = len(steps)
+			}
+			cells = append(cells, cell)
+		}
+		rows = append(rows, map[string]any{"service": name, "cells": cells})
+	}
+	result["rows"] = rows
 }
 
 func (s *Server) userMCPDeployGet(p userMCPPrincipal, args map[string]any) (map[string]any, error) {

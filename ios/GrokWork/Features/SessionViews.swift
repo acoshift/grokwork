@@ -1,30 +1,146 @@
 import SwiftUI
+import UniformTypeIdentifiers
+
+struct AttachmentPicker: View {
+    @Binding var files: [AttachmentDraft]
+    @State private var importing = false
+    @State private var error: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Button("Attach files") { importing = true }
+                .accessibilityLabel("Attach files")
+            ForEach(files) { file in
+                HStack {
+                    Text(file.name).font(.caption)
+                    Spacer()
+                    Button("Remove") { files.removeAll { $0.id == file.id } }
+                        .font(.caption)
+                }
+            }
+            if let error { Text(error).font(.caption).foregroundStyle(.red) }
+        }
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+            Task { await add(result) }
+        }
+    }
+
+    private func add(_ result: Result<[URL], Error>) async {
+        guard case .success(let urls) = result else { return }
+        var next = files
+        for url in urls {
+            let accessed = url.startAccessingSecurityScopedResource()
+            defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+            do {
+                let data = try Data(contentsOf: url)
+                if data.count > UserAPILimit.decodedUploadBytes {
+                    error = "\(url.lastPathComponent) exceeds the 50 MiB upload limit."
+                    continue
+                }
+                next.append(AttachmentDraft(name: url.lastPathComponent, data: data))
+            } catch {
+                self.error = error.localizedDescription
+            }
+        }
+        if next.count > 10 {
+            error = "At most 10 attachments."
+            next = Array(next.prefix(10))
+        }
+        files = next
+    }
+}
+
+struct DispatchFields: View {
+    @Binding var extra: String
+    @Binding var modelName: String
+    @Binding var forceNew: Bool
+    var canShip: Bool
+
+    var body: some View {
+        TextField("Extra instructions", text: $extra, axis: .vertical)
+        if canShip {
+            TextField("Model (optional)", text: $modelName)
+                .textInputAutocapitalization(.never)
+        }
+        Toggle("Start a new session", isOn: $forceNew)
+    }
+}
+
+struct CatalogRepoPicker: View {
+    let repos: [GitHubRepoRef]
+    @Binding var owner: String
+    @Binding var repo: String
+
+    var body: some View {
+        if repos.count > 1 {
+            Picker("Repository", selection: repoID) {
+                ForEach(repos) { ref in
+                    Text(ref.slug).tag(ref.id)
+                }
+            }
+        }
+    }
+
+    private var repoID: Binding<String> {
+        Binding(
+            get: { "\(owner)/\(repo)" },
+            set: { slug in
+                if let ref = repos.first(where: { $0.id == slug }) {
+                    owner = ref.owner
+                    repo = ref.repo
+                }
+            }
+        )
+    }
+}
 
 struct SessionsView: View {
     @Environment(AppModel.self) private var model
     let project: String?
+    @State private var filterState = ""
+    @State private var mine = false
+    @State private var query = ""
     @State private var state: LoadState<SessionList> = .idle
 
     var body: some View {
-        LoadBox(state: state, retry: { Task { await load() } }) { list in
-            List(list.sessions) { row in
-                NavigationLink(value: Route.session(row.sessionId)) {
-                    SessionRowLabel(row: row)
+        VStack {
+            Picker("State", selection: $filterState) {
+                Text("All").tag("")
+                Text("Active").tag("active")
+                Text("Running").tag("running")
+                Text("Closed").tag("closed")
+            }
+            .pickerStyle(.segmented)
+            .padding(.horizontal)
+            Toggle("Mine", isOn: $mine)
+                .padding(.horizontal)
+            TextField("Search", text: $query)
+                .textInputAutocapitalization(.never)
+                .padding(.horizontal)
+                .onSubmit { Task { await load() } }
+            LoadBox(state: state, retry: { Task { await load() } }) { list in
+                List(list.sessions) { row in
+                    NavigationLink(value: Route.session(row.sessionId)) {
+                        SessionRowLabel(row: row)
+                    }
                 }
             }
         }
         .clearsFloatingTabBar()
         .navigationTitle(project.map { "\($0) Sessions" } ?? "Sessions")
         .task { await load() }
+        .onChange(of: filterState) { _, _ in Task { await load() } }
+        .onChange(of: mine) { _, _ in Task { await load() } }
         .refreshable { await load() }
     }
 
     private func load() async {
         state = .loading
         do {
-            var query: [String: String] = [:]
-            if let project, !project.isEmpty { query["project"] = project }
-            let list: SessionList = try await model.get(UserAPI.path("sessions"), query: query)
+            let list: SessionList = try await model.get(
+                UserAPI.path("sessions"),
+                query: SessionListQuery.build(project: project, state: filterState, mine: mine, q: query)
+            )
             state = .loaded(list)
         } catch {
             state = .failed(error.localizedDescription)
@@ -38,8 +154,10 @@ struct StartSessionView: View {
     let project: String
     @State private var prompt = ""
     @State private var title = ""
-    @State private var mode = "ship"
+    @State private var mode = ""
+    @State private var defaultMode = ""
     @State private var modelName = ""
+    @State private var attachments: [AttachmentDraft] = []
     @State private var error: String?
     @State private var busy = false
 
@@ -50,14 +168,16 @@ struct StartSessionView: View {
                 TextField("Prompt", text: $prompt, axis: .vertical)
                     .lineLimit(6...16)
                 Picker("Mode", selection: $mode) {
-                    Text("Ship").tag("ship")
-                    Text("Investigate").tag("investigate")
-                    Text("Plan").tag("plan")
+                    Text(StartMode.label("", defaultMode: defaultMode)).tag("")
+                    ForEach(StartMode.visible(canShip: model.gates?.canStartFixMode(project) == true), id: \.self) { item in
+                        Text(StartMode.label(item, defaultMode: defaultMode)).tag(item)
+                    }
                 }
                 if model.gates?.canShip(project) == true {
                     TextField("Model (optional)", text: $modelName)
                         .textInputAutocapitalization(.never)
                 }
+                AttachmentPicker(files: $attachments)
             }
             if let error { Text(error).foregroundStyle(.red) }
             GlassChrome {
@@ -70,14 +190,23 @@ struct StartSessionView: View {
         }
         .clearsFloatingTabBar()
         .navigationTitle("Start")
+        .task { await loadDefault() }
+    }
+
+    private func loadDefault() async {
+        if let overview: ProjectOverview = try? await model.get(UserAPI.path("projects", project)) {
+            defaultMode = overview.defaultMode ?? ""
+        }
     }
 
     private func start() async {
         busy = true
         defer { busy = false }
         do {
-            var body: [String: Any] = ["prompt": prompt, "title": title, "mode": mode]
-            if !modelName.isEmpty { body["model"] = modelName }
+            var body: [String: Any] = ["prompt": prompt, "title": title]
+            if !mode.isEmpty { body["mode"] = mode }
+            if model.gates?.canShip(project) == true && !modelName.isEmpty { body["model"] = modelName }
+            AttachmentDraft.put(&body, files: attachments)
             let result: StartResult = try await model.post(UserAPI.path("projects", project, "sessions"), body: body)
             await model.focusSession(result.sessionId, startedOrContinued: true)
             model.pendingLink = .session(result.sessionId)
@@ -92,6 +221,7 @@ struct SessionDetailView: View {
     let sessionId: String
     @State private var state: LoadState<SessionDetail> = .idle
     @State private var followUp = ""
+    @State private var followAttachments: [AttachmentDraft] = []
     @State private var goal = ""
     @State private var label = ""
     @State private var error: String?
@@ -145,10 +275,15 @@ struct SessionDetailView: View {
                     if let project = detail.project, model.gates?.canContinue(project) == true {
                         Section("Continue") {
                             TextField("Follow-up", text: $followUp, axis: .vertical)
+                            AttachmentPicker(files: $followAttachments)
                             GlassChrome {
-                                Button("Send") { Task { await continueRun() } }
+                                Button("Send") { Task { await continueRun(intent: nil) } }
                                     .buttonStyle(.glass)
                                     .accessibilityLabel("Continue session")
+                            }
+                            if canFixAndShip(detail, project: project) {
+                                Button("Fix & ship") { Task { await continueRun(intent: "fix") } }
+                                    .accessibilityLabel("Fix and ship")
                             }
                         }
                     }
@@ -171,11 +306,27 @@ struct SessionDetailView: View {
                             ConfirmButton(title: "Abandon", message: "Reset and abandon this session?") {
                                 Task { await act("reset") }
                             }
-                            Button("Dequeue last") { Task { await dequeue() } }
                         }
                         NavigationLink("Diff", value: Route.sessionDiff(sessionId))
                         if let key = detail.caseKey, !key.isEmpty {
                             NavigationLink("Case \(key)", value: Route.caseKey(key))
+                        }
+                    }
+                    if canControl(detail), let queue = detail.queue, !queue.isEmpty {
+                        Section("Queue") {
+                            ForEach(queue) { item in
+                                HStack {
+                                    VStack(alignment: .leading) {
+                                        Text(item.authorName ?? item.authorId ?? item.taskId)
+                                        Text("\(item.mode ?? "") \(item.intent ?? "")")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                    Button("Remove") { Task { await dequeue(item.taskId) } }
+                                        .accessibilityLabel("Remove queued item \(item.taskId)")
+                                }
+                            }
                         }
                     }
                     if let questions = detail.openQuestions, !questions.isEmpty {
@@ -275,10 +426,21 @@ struct SessionDetailView: View {
         }
     }
 
-    private func continueRun() async {
+    private func canFixAndShip(_ detail: SessionDetail, project: String) -> Bool {
+        guard model.gates?.canStartFixMode(project) == true else { return false }
+        let mode = (detail.mode ?? "").lowercased()
+        let phase = (detail.phase ?? "").lowercased()
+        return mode == "investigate" || phase == "investigate"
+    }
+
+    private func continueRun(intent: String?) async {
         do {
-            _ = try await model.post(UserAPI.path("sessions", sessionId, "continue"), body: ["prompt": followUp]) as StartResult
+            var body: [String: Any] = ["prompt": followUp]
+            if let intent, !intent.isEmpty { body["intent"] = intent }
+            AttachmentDraft.put(&body, files: followAttachments)
+            _ = try await model.post(UserAPI.path("sessions", sessionId, "continue"), body: body) as StartResult
             followUp = ""
+            followAttachments = []
             await model.focusSession(sessionId, startedOrContinued: true)
             await load()
         } catch {
@@ -308,9 +470,13 @@ struct SessionDetailView: View {
         await load()
     }
 
-    private func dequeue() async {
-        _ = try? await model.post(UserAPI.path("sessions", sessionId, "dequeue"), body: ["index": 0]) as OKResponse
-        await load()
+    private func dequeue(_ taskId: String) async {
+        do {
+            _ = try await model.post(UserAPI.path("sessions", sessionId, "dequeue"), body: QueuePick.dequeueBody(taskId: taskId)) as OKResponse
+            await load()
+        } catch {
+            self.error = error.localizedDescription
+        }
     }
 
     private func download(_ path: String, name: String) async {

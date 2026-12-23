@@ -265,6 +265,8 @@ func userMCPSessionFilters(p userMCPPrincipal, args map[string]any) (f sessionFi
 	f = sessionFilters{State: "all", ViewerID: p.ActorID, Query: strings.TrimSpace(argString(args, "q"))}
 	if mine, _ := opsArgBool(args, "mine"); mine {
 		f.Owner = sessionOwnerMine
+	} else if strings.EqualFold(strings.TrimSpace(argString(args, "owner")), "mine") {
+		f.Owner = sessionOwnerMine
 	}
 	switch state := strings.ToLower(strings.TrimSpace(argString(args, "state"))); state {
 	case "":
@@ -448,6 +450,11 @@ func (s *Server) userMCPSessionJSON(id, project string, ent sessionstore.Entry) 
 		qs = append(qs, row)
 	}
 	live["openQuestions"] = qs
+	queue := []map[string]any{}
+	if s.bot != nil {
+		queue = userMCPQueueJSON(s.bot.QueueItems(id))
+	}
+	live["queue"] = queue
 	return live
 }
 
@@ -545,18 +552,27 @@ func (s *Server) userMCPSessionStart(p userMCPPrincipal, args map[string]any) (m
 	if err != nil {
 		return nil, err
 	}
+	paths, cleanup, stageErr := s.userMCPStageAttachments(args)
+	if stageErr != nil {
+		files.finish(stageErr)
+		s.auditUserP(p, audit.ActionSessionStart, stageErr, map[string]any{
+			"project": project, "origin": "user-mcp",
+		})
+		return nil, stageErr
+	}
+	attach := append(append([]string{}, files.paths...), paths...)
 	res, startErr := s.bot.StartWebTask(bot.StartWebTaskOpts{
-		Project: project,
-		Prompt:  prompt,
-		Title:   title,
-		Mode:    mode,
-		Model:   model,
-		Actor:   bot.Actor{ID: p.ActorID, DisplayName: p.DisplayName},
+		Project:         project,
+		Prompt:          prompt,
+		Title:           title,
+		Mode:            mode,
+		Model:           model,
+		Actor:           bot.Actor{ID: p.ActorID, DisplayName: p.DisplayName},
+		AttachmentPaths: attach,
 		// Discord-prefer: do not set WebNative.
-		AttachmentPaths: files.paths,
 	})
 	files.finish(startErr)
-	detail := map[string]any{"project": project, "mode": mode, "origin": "user-mcp", "attachments": len(files.paths)}
+	detail := map[string]any{"project": project, "mode": mode, "origin": "user-mcp", "attachments": len(attach)}
 	if startErr == nil {
 		detail["threadId"] = res.ThreadID
 		detail["status"] = string(res.Status)
@@ -564,6 +580,7 @@ func (s *Server) userMCPSessionStart(p userMCPPrincipal, args map[string]any) (m
 	}
 	s.auditUserP(p, audit.ActionSessionStart, startErr, detail)
 	if startErr != nil {
+		cleanup()
 		return nil, startErr
 	}
 	return map[string]any{
@@ -596,16 +613,28 @@ func (s *Server) userMCPSessionContinue(p userMCPPrincipal, args map[string]any)
 	if err != nil {
 		return nil, err
 	}
+	paths, cleanup, stageErr := s.userMCPStageAttachments(args)
+	if stageErr != nil {
+		files.finish(stageErr)
+		return nil, stageErr
+	}
+	attach := append(append([]string{}, files.paths...), paths...)
+	kind := userMCPContinueKind(args)
+	auditKind := "continue"
+	if kind == bot.KindStartFix {
+		auditKind = "start_fix"
+	}
 	res, startErr := s.bot.StartContinue(bot.ContinueOpts{
 		ThreadID: sessionID, Project: project, Prompt: prompt,
-		Actor:           bot.Actor{ID: p.ActorID, DisplayName: p.DisplayName},
-		AttachmentPaths: files.paths,
+		Actor: bot.Actor{ID: p.ActorID, DisplayName: p.DisplayName},
+		Kind:  kind, AttachmentPaths: attach,
 	})
 	files.finish(startErr)
 	s.auditUserP(p, audit.ActionSessionStart, startErr, map[string]any{
-		"kind": "continue", "attachments": len(files.paths), "threadId": sessionID, "project": project, "origin": "user-mcp",
+		"kind": auditKind, "attachments": len(attach), "threadId": sessionID, "project": project, "origin": "user-mcp",
 	})
 	if startErr != nil {
+		cleanup()
 		return nil, startErr
 	}
 	return map[string]any{

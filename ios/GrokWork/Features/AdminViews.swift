@@ -550,6 +550,7 @@ struct ConfigProjectView: View {
     let project: String
     @State private var state: LoadState<JSONValue> = .idle
     @State private var memberId = ""
+    @State private var memberTemplate = ""
     @State private var teamKey = ""
     @State private var teamLabel = ""
     @State private var teamLabelLoaded = false
@@ -694,7 +695,10 @@ struct ConfigProjectView: View {
                             }
                             TextField("Actor id", text: $memberId)
                                 .accessibilityLabel("Actor id")
-                            Button("Add member") { Task { await post("project-members-add", ["id": memberId]) } }
+                            TextField("Role template (optional)", text: $memberTemplate)
+                                .textInputAutocapitalization(.never)
+                                .accessibilityLabel("Role template")
+                            Button("Add member") { Task { await post("project-members-add", ConfigFieldSave.addMember(id: memberId, template: memberTemplate)) } }
                                 .accessibilityLabel("Add member")
                             Button("Remove member") { Task { await post("project-members-remove", ["id": memberId]) } }
                                 .accessibilityLabel("Remove member")

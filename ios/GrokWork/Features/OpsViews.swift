@@ -3,18 +3,50 @@ import SwiftUI
 struct DeploysView: View {
     @Environment(AppModel.self) private var model
     let project: String?
-    @State private var state: LoadState<JSONValue> = .idle
+    @State private var projectState: LoadState<DeployList> = .idle
+    @State private var globalState: LoadState<JSONValue> = .idle
     @State private var env = ""
     @State private var ref = ""
     @State private var expectSha = ""
+    @State private var service = ""
+    @State private var owner = ""
+    @State private var repo = ""
     @State private var environments: [String] = []
     @State private var gated: [String: Bool] = [:]
+    @State private var repos: [GitHubRepoRef] = []
+    @State private var rows: [DeployPipelineRow] = []
+    @State private var shownSha = ""
+    @State private var pipelineError: String?
+    @State private var requirements = ""
+    @State private var modelName = ""
     @State private var message: String?
 
     var body: some View {
         VStack {
             if let project {
                 OpaqueCard {
+                    CatalogRepoPicker(repos: repos, owner: $owner, repo: $repo)
+                    if let pipelineError, !pipelineError.isEmpty {
+                        Text(pipelineError).font(.caption).foregroundStyle(.red)
+                    }
+                    if !rows.isEmpty {
+                        ForEach(rows) { row in
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(row.service).font(.headline)
+                                ForEach(row.cells ?? [], id: \.env) { cell in
+                                    Button {
+                                        service = row.service
+                                        env = cell.env ?? env
+                                        if !shownSha.isEmpty { expectSha = shownSha }
+                                    } label: {
+                                        Text("\(cell.env ?? "") · \(cell.deployable == true ? "deployable" : (cell.reason ?? "unavailable"))")
+                                            .font(.caption)
+                                    }
+                                    .disabled(cell.deployable != true)
+                                }
+                            }
+                        }
+                    }
                     if model.gates?.canDeploy() == true {
                         if environments.isEmpty {
                             TextField("Environment", text: $env)
@@ -23,6 +55,8 @@ struct DeploysView: View {
                                 ForEach(environments, id: \.self) { Text($0).tag($0) }
                             }
                         }
+                        TextField("Service", text: $service)
+                            .textInputAutocapitalization(.never)
                         TextField("Ref", text: $ref)
                         TextField(selectedGated ? "expectSha (required)" : "expectSha", text: $expectSha)
                             .textInputAutocapitalization(.never)
@@ -30,29 +64,43 @@ struct DeploysView: View {
                         ConfirmButton(title: "Trigger deploy", message: deployConfirm, role: nil) {
                             Task { await trigger(project) }
                         }
-                        .disabled(selectedGated && expectSha.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .disabled((selectedGated && expectSha.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) || service.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
-                    if model.gates?.canStart(project) == true {
+                    if model.gates?.canGenerateDeploy(project) == true {
+                        TextField("Requirements", text: $requirements, axis: .vertical)
+                        TextField("Model (optional)", text: $modelName)
+                            .textInputAutocapitalization(.never)
                         Button("Generate pipeline") { Task { await generate(project) } }
                     }
                 }
                 .padding()
-            }
-            LoadBox(state: state, retry: { Task { await load() } }) { value in
-                List {
-                    if let runs = value["runs"]?.array {
-                        ForEach(Array(runs.enumerated()), id: \.offset) { _, run in
-                            let id = run["id"]?.string ?? ""
-                            let proj = run["project"]?.string ?? project ?? ""
-                            NavigationLink(value: Route.deploy(proj, id)) {
-                                VStack(alignment: .leading) {
-                                    Text("\(run["env"]?.string ?? "") \(run["status"]?.string ?? "")")
-                                    Text(run["subject"]?.string ?? id).font(.caption).foregroundStyle(.secondary)
-                                }
+                LoadBox(state: projectState, retry: { Task { await load() } }) { list in
+                    List(list.runs) { run in
+                        NavigationLink(value: Route.deploy(project, run.id)) {
+                            VStack(alignment: .leading) {
+                                Text("\(run.env ?? "") \(run.status ?? "")")
+                                Text(run.subject ?? run.id).font(.caption).foregroundStyle(.secondary)
                             }
                         }
-                    } else {
-                        Text(value.display).font(.footnote.monospaced())
+                    }
+                }
+            } else {
+                LoadBox(state: globalState, retry: { Task { await load() } }) { value in
+                    List {
+                        if let runs = value["runs"]?.array {
+                            ForEach(Array(runs.enumerated()), id: \.offset) { _, run in
+                                let id = run["id"]?.string ?? ""
+                                let proj = run["project"]?.string ?? ""
+                                NavigationLink(value: Route.deploy(proj, id)) {
+                                    VStack(alignment: .leading) {
+                                        Text("\(run["env"]?.string ?? "") \(run["status"]?.string ?? "")")
+                                        Text(run["subject"]?.string ?? id).font(.caption).foregroundStyle(.secondary)
+                                    }
+                                }
+                            }
+                        } else {
+                            Text(value.display).font(.footnote.monospaced())
+                        }
                     }
                 }
             }
@@ -61,34 +109,39 @@ struct DeploysView: View {
         .clearsFloatingTabBar()
         .navigationTitle(project.map { "\($0) Deploys" } ?? "Deploys")
         .task { await load() }
+        .onChange(of: repo) { _, _ in Task { await load() } }
         .refreshable { await load() }
     }
 
     private func load() async {
-        state = .loading
         do {
             guard let client = model.client else { throw APIClientError.signedOut }
             if let project {
-                let value: JSONValue = try await client.getJSON(UserAPI.path("projects", project, "deploys"))
-                environments = value["environments"]?.array?.compactMap(\.string) ?? []
-                gated = [:]
-                if let map = value["gated"]?.object {
-                    for (name, flag) in map { gated[name] = flag.bool ?? false }
-                }
-                if let rows = value["environmentGates"]?.array {
-                    for row in rows {
-                        if let name = row["name"]?.string {
-                            gated[name] = row["gated"]?.bool ?? gated[name] ?? false
-                        }
-                    }
-                }
+                projectState = .loading
+                let list: DeployList = try await model.get(UserAPI.path("projects", project, "deploys"), query: RepoQuery.build(owner: owner, repo: repo))
+                environments = list.environments ?? []
+                repos = list.repos ?? []
+                rows = list.rows ?? []
+                shownSha = list.sha ?? ""
+                pipelineError = list.pipelineError
+                if owner.isEmpty { owner = list.owner ?? owner }
+                if repo.isEmpty { repo = list.repo ?? repo }
+                if ref.isEmpty { ref = list.ref ?? ref }
+                if expectSha.isEmpty { expectSha = shownSha }
+                if service.isEmpty { service = rows.first?.service ?? "" }
+                gated = list.gated ?? [:]
                 if env.isEmpty { env = environments.first ?? "" }
-                state = .loaded(value)
+                projectState = .loaded(list)
             } else {
-                state = .loaded(try await client.getJSON(UserAPI.path("deploys")))
+                globalState = .loading
+                globalState = .loaded(try await client.getJSON(UserAPI.path("deploys")))
             }
         } catch {
-            state = .failed(error.localizedDescription)
+            if project != nil {
+                projectState = .failed(error.localizedDescription)
+            } else {
+                globalState = .failed(error.localizedDescription)
+            }
         }
     }
 
@@ -107,13 +160,13 @@ struct DeploysView: View {
 
     private func trigger(_ project: String) async {
         do {
-            var body: [String: Any] = ["env": env, "ref": ref]
-            let sha = expectSha.trimmingCharacters(in: .whitespacesAndNewlines)
-            if selectedGated && sha.isEmpty {
+            guard let body = DeployTriggerBody.build(
+                service: service, env: env, ref: ref, owner: owner, repo: repo,
+                expectSha: expectSha, gated: selectedGated
+            ) else {
                 message = "A gated environment requires expectSha."
                 return
             }
-            if !sha.isEmpty { body["expectSha"] = sha }
             _ = try await model.post(UserAPI.path("projects", project, "deploys"), body: body) as JSONValue
             await load()
         } catch {
@@ -122,7 +175,12 @@ struct DeploysView: View {
     }
 
     private func generate(_ project: String) async {
-        if let result: StartResult = try? await model.post(UserAPI.path("projects", project, "deploys", "generate")) {
+        var body: [String: Any] = [:]
+        let trimmed = requirements.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty { body["requirements"] = trimmed }
+        if !modelName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { body["model"] = modelName }
+        RepoQuery.put(&body, owner: owner, repo: repo)
+        if let result: StartResult = try? await model.post(UserAPI.path("projects", project, "deploys", "generate"), body: body) {
             await model.focusSession(result.sessionId, startedOrContinued: true)
             model.pendingLink = .session(result.sessionId)
         }
@@ -193,13 +251,19 @@ struct ActionsView: View {
     @State private var state: LoadState<ActionsList> = .idle
     @State private var workflow = ""
     @State private var ref = ""
+    @State private var owner = ""
+    @State private var repo = ""
+    @State private var repos: [GitHubRepoRef] = []
 
     var body: some View {
+        VStack {
+            CatalogRepoPicker(repos: repos, owner: $owner, repo: $repo)
+                .padding(.horizontal)
         LoadBox(state: state, retry: { Task { await load() } }) { list in
             List {
                 Section("Runs") {
                     ForEach(list.runs ?? []) { run in
-                        NavigationLink(value: Route.actionRun(project, run.id)) {
+                        NavigationLink(value: Route.actionRun(project, run.id, owner, repo)) {
                             VStack(alignment: .leading) {
                                 Text(run.title ?? run.workflowName ?? "\(run.id)")
                                 Text("\(run.status ?? "") \(run.conclusion ?? "")")
@@ -218,24 +282,36 @@ struct ActionsView: View {
                 }
             }
         }
+        }
         .clearsFloatingTabBar()
         .navigationTitle("Actions")
-        .task { await load() }
+        .task { await loadCatalog(); await load() }
+        .onChange(of: repo) { _, _ in Task { await load() } }
+    }
+
+    private func loadCatalog() async {
+        if let overview: ProjectOverview = try? await model.get(UserAPI.path("projects", project)) {
+            repos = overview.githubRepos ?? []
+            if owner.isEmpty, let first = repos.first {
+                owner = first.owner
+                repo = first.repo
+            }
+        }
     }
 
     private func load() async {
         state = .loading
         do {
-            state = .loaded(try await model.get(UserAPI.path("projects", project, "actions")))
+            state = .loaded(try await model.get(UserAPI.path("projects", project, "actions"), query: RepoQuery.build(owner: owner, repo: repo)))
         } catch {
             state = .failed(error.localizedDescription)
         }
     }
 
     private func dispatch() async {
-        _ = try? await model.post(UserAPI.path("projects", project, "actions", "dispatch"), body: [
-            "workflow": workflow, "ref": ref,
-        ]) as OKResponse
+        var body: [String: Any] = ["workflow": workflow, "ref": ref]
+        RepoQuery.put(&body, owner: owner, repo: repo)
+        _ = try? await model.post(UserAPI.path("projects", project, "actions", "dispatch"), body: body) as OKResponse
         await load()
     }
 }
@@ -244,6 +320,8 @@ struct ActionRunView: View {
     @Environment(AppModel.self) private var model
     let project: String
     let runId: Int
+    let owner: String
+    let repo: String
     @State private var state: LoadState<JSONValue> = .idle
     @State private var selectedJob: Int?
     @State private var jobLog: String?
@@ -303,7 +381,7 @@ struct ActionRunView: View {
         state = .loading
         do {
             guard let client = model.client else { throw APIClientError.signedOut }
-            state = .loaded(try await client.getJSON(UserAPI.path("projects", project, "actions", "runs", String(runId))))
+            state = .loaded(try await client.getJSON(UserAPI.path("projects", project, "actions", "runs", String(runId)), query: RepoQuery.build(owner: owner, repo: repo)))
         } catch {
             state = .failed(error.localizedDescription)
         }
@@ -320,9 +398,11 @@ struct ActionRunView: View {
         jobClipped = false
         do {
             guard let client = model.client else { throw APIClientError.signedOut }
+            var query = ["job": String(jobId)]
+            for (key, value) in RepoQuery.build(owner: owner, repo: repo) { query[key] = value }
             let value: JSONValue = try await client.getJSON(
                 UserAPI.path("projects", project, "actions", "runs", String(runId), "job"),
-                query: ["job": String(jobId)]
+                query: query
             )
             jobLog = value["jobLog"]?.string ?? ""
             jobClipped = value["jobLogClipped"]?.bool ?? false

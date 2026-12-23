@@ -3,12 +3,22 @@ import SwiftUI
 struct IssuesView: View {
     @Environment(AppModel.self) private var model
     let project: String
-    @State private var filter = "open"
+    @State private var filter = IssueListFilter.default
+    @State private var owner = ""
+    @State private var repo = ""
+    @State private var repos: [GitHubRepoRef] = []
+    @State private var selected: Set<Int> = []
+    @State private var extra = ""
+    @State private var modelName = ""
     @State private var state: LoadState<IssueList> = .idle
+    @State private var error: String?
 
     var body: some View {
         VStack {
+            CatalogRepoPicker(repos: repos, owner: $owner, repo: $repo)
+                .padding(.horizontal)
             Picker("State", selection: $filter) {
+                Text("Active").tag("active")
                 Text("Open").tag("open")
                 Text("Fixing").tag("fixing")
                 Text("Closed").tag("closed")
@@ -18,16 +28,37 @@ struct IssuesView: View {
             .padding(.horizontal)
             LoadBox(state: state, retry: { Task { await load() } }) { list in
                 List(list.issues) { issue in
-                    NavigationLink(value: Route.issue(project, issue.number)) {
-                        VStack(alignment: .leading) {
-                            Text("#\(issue.number) \(issue.title ?? "")")
-                            HStack {
-                                if let state = issue.state { StatusChip(text: state) }
-                                if issue.workState == "fixing" { StatusChip(text: "FIXING") }
+                    HStack {
+                        if model.gates?.canStart(project) == true {
+                            Button {
+                                if selected.contains(issue.number) { selected.remove(issue.number) }
+                                else { selected.insert(issue.number) }
+                            } label: {
+                                Image(systemName: selected.contains(issue.number) ? "checkmark.circle.fill" : "circle")
+                            }
+                            .accessibilityLabel(selected.contains(issue.number) ? "Deselect issue" : "Select issue")
+                        }
+                        NavigationLink(value: Route.issue(project, issue.number, owner, repo)) {
+                            VStack(alignment: .leading) {
+                                Text("#\(issue.number) \(issue.title ?? "")")
+                                HStack {
+                                    if let state = issue.state { StatusChip(text: state) }
+                                    if issue.workState == "fixing" { StatusChip(text: "FIXING") }
+                                }
                             }
                         }
                     }
                 }
+            }
+            if model.gates?.canStart(project) == true {
+                VStack(alignment: .leading, spacing: 8) {
+                    DispatchFields(extra: $extra, modelName: $modelName, forceNew: .constant(true), canShip: model.gates?.canShip(project) == true)
+                    Button("Fix selected") { Task { await bulkFix() } }
+                        .disabled(selected.isEmpty)
+                        .accessibilityLabel("Fix selected issues")
+                    if let error { Text(error).foregroundStyle(.red).font(.caption) }
+                }
+                .padding()
             }
         }
         .clearsFloatingTabBar()
@@ -35,21 +66,49 @@ struct IssuesView: View {
         .toolbar {
             if model.gates?.canGitHubWrite(project) == true {
                 ToolbarItem(placement: .topBarTrailing) {
-                    NavigationLink("New", value: Route.newIssue(project))
+                    NavigationLink("New", value: Route.newIssue(project, owner, repo))
                 }
             }
         }
-        .task { await load() }
+        .task { await loadCatalog(); await load() }
         .onChange(of: filter) { _, _ in Task { await load() } }
+        .onChange(of: repo) { _, _ in Task { await load() } }
+    }
+
+    private func loadCatalog() async {
+        if let overview: ProjectOverview = try? await model.get(UserAPI.path("projects", project)) {
+            repos = overview.githubRepos ?? []
+            if owner.isEmpty, let first = repos.first {
+                owner = first.owner
+                repo = first.repo
+            }
+        }
     }
 
     private func load() async {
         state = .loading
         do {
-            let list: IssueList = try await model.get(UserAPI.path("projects", project, "issues"), query: ["state": filter])
+            var query = ["state": filter]
+            for (key, value) in RepoQuery.build(owner: owner, repo: repo) { query[key] = value }
+            let list: IssueList = try await model.get(UserAPI.path("projects", project, "issues"), query: query)
+            if owner.isEmpty { owner = list.owner ?? owner }
+            if repo.isEmpty { repo = list.repo ?? repo }
             state = .loaded(list)
         } catch {
             state = .failed(error.localizedDescription)
+        }
+    }
+
+    private func bulkFix() async {
+        do {
+            var body = DispatchBody.build(extra: extra, model: modelName, forceNew: true, canShip: model.gates?.canShip(project) == true)
+            body["numbers"] = Array(selected).sorted()
+            RepoQuery.put(&body, owner: owner, repo: repo)
+            _ = try await model.post(UserAPI.path("projects", project, "issues", "fix"), body: body) as JSONValue
+            selected = []
+            await load()
+        } catch {
+            self.error = error.localizedDescription
         }
     }
 }
@@ -57,6 +116,8 @@ struct IssuesView: View {
 struct NewIssueView: View {
     @Environment(AppModel.self) private var model
     let project: String
+    let owner: String
+    let repo: String
     @State private var title = ""
     @State private var bodyText = ""
     @State private var kind = "bug"
@@ -79,9 +140,9 @@ struct NewIssueView: View {
 
     private func create() async {
         do {
-            _ = try await model.post(UserAPI.path("projects", project, "issues"), body: [
-                "title": title, "body": bodyText, "kind": kind,
-            ]) as JSONValue
+            var body: [String: Any] = ["title": title, "body": bodyText, "kind": kind]
+            RepoQuery.put(&body, owner: owner, repo: repo)
+            _ = try await model.post(UserAPI.path("projects", project, "issues"), body: body) as JSONValue
         } catch {
             self.error = error.localizedDescription
         }
@@ -92,9 +153,13 @@ struct IssueDetailView: View {
     @Environment(AppModel.self) private var model
     let project: String
     let number: Int
+    let owner: String
+    let repo: String
     @State private var state: LoadState<IssueRow> = .idle
     @State private var comment = ""
     @State private var modelName = ""
+    @State private var extra = ""
+    @State private var forceNew = false
     @State private var item = ""
     @State private var error: String?
 
@@ -116,9 +181,7 @@ struct IssueDetailView: View {
                 }
                 if model.gates?.canStart(project) == true {
                     Section("Start") {
-                        if model.gates?.canShip(project) == true {
-                            TextField("Model", text: $modelName)
-                        }
+                        DispatchFields(extra: $extra, modelName: $modelName, forceNew: $forceNew, canShip: model.gates?.canShip(project) == true)
                         Button("Fix") { Task { await start("fix") } }
                         Button("Implement") { Task { await start("implement") } }
                         Button("Plan") { Task { await start("plan") } }
@@ -146,10 +209,14 @@ struct IssueDetailView: View {
         .task { await load() }
     }
 
+    private func repoQuery() -> [String: String] {
+        RepoQuery.build(owner: owner, repo: repo)
+    }
+
     private func load() async {
         state = .loading
         do {
-            let issue: IssueRow = try await model.get(UserAPI.path("projects", project, "issues", String(number)))
+            let issue: IssueRow = try await model.get(UserAPI.path("projects", project, "issues", String(number)), query: repoQuery())
             state = .loaded(issue)
         } catch {
             state = .failed(error.localizedDescription)
@@ -157,20 +224,24 @@ struct IssueDetailView: View {
     }
 
     private func postComment() async {
-        _ = try? await model.post(UserAPI.path("projects", project, "issues", String(number), "comments"), body: ["body": comment]) as OKResponse
+        var body: [String: Any] = ["body": comment]
+        RepoQuery.put(&body, owner: owner, repo: repo)
+        _ = try? await model.post(UserAPI.path("projects", project, "issues", String(number), "comments"), body: body) as OKResponse
         comment = ""
         await load()
     }
 
     private func close() async {
-        _ = try? await model.post(UserAPI.path("projects", project, "issues", String(number), "close")) as OKResponse
+        var body: [String: Any] = [:]
+        RepoQuery.put(&body, owner: owner, repo: repo)
+        _ = try? await model.post(UserAPI.path("projects", project, "issues", String(number), "close"), body: body) as OKResponse
         await load()
     }
 
     private func start(_ kind: String) async {
         do {
-            var body: [String: Any] = [:]
-            if !modelName.isEmpty { body["model"] = modelName }
+            var body = DispatchBody.build(extra: extra, model: modelName, forceNew: forceNew, canShip: model.gates?.canShip(project) == true)
+            RepoQuery.put(&body, owner: owner, repo: repo)
             let result: StartResult = try await model.post(UserAPI.path("projects", project, "issues", String(number), kind), body: body)
             await model.focusSession(result.sessionId, startedOrContinued: true)
             model.pendingLink = .session(result.sessionId)
@@ -181,9 +252,12 @@ struct IssueDetailView: View {
 
     private func startItem() async {
         do {
+            var body: [String: Any] = ["item": item]
+            RepoQuery.put(&body, owner: owner, repo: repo)
+            if model.gates?.canShip(project) == true && !modelName.isEmpty { body["model"] = modelName }
             let result: StartResult = try await model.post(
                 UserAPI.path("projects", project, "issues", String(number), "items", "start"),
-                body: ["item": item]
+                body: body
             )
             await model.focusSession(result.sessionId, startedOrContinued: true)
             model.pendingLink = .session(result.sessionId)
@@ -230,6 +304,8 @@ struct LinearDetailView: View {
     let identifier: String
     @State private var state: LoadState<LinearIssue> = .idle
     @State private var modelName = ""
+    @State private var extra = ""
+    @State private var forceNew = false
 
     var body: some View {
         LoadBox(state: state, retry: { Task { await load() } }) { issue in
@@ -237,9 +313,7 @@ struct LinearDetailView: View {
                 Text(issue.title ?? identifier).font(.title3)
                 Text(issue.description ?? "")
                 if model.gates?.canStart(project) == true {
-                    if model.gates?.canShip(project) == true {
-                        TextField("Model", text: $modelName)
-                    }
+                    DispatchFields(extra: $extra, modelName: $modelName, forceNew: $forceNew, canShip: model.gates?.canShip(project) == true)
                     Button("Fix") { Task { await fix() } }
                 }
             }
@@ -259,8 +333,7 @@ struct LinearDetailView: View {
     }
 
     private func fix() async {
-        var body: [String: Any] = [:]
-        if !modelName.isEmpty { body["model"] = modelName }
+        let body = DispatchBody.build(extra: extra, model: modelName, forceNew: forceNew, canShip: model.gates?.canShip(project) == true)
         if let result: StartResult = try? await model.post(UserAPI.path("projects", project, "linear", identifier, "fix"), body: body) {
             await model.focusSession(result.sessionId, startedOrContinued: true)
             model.pendingLink = .session(result.sessionId)
@@ -301,6 +374,9 @@ struct ClickUpDetailView: View {
     let project: String
     let taskId: String
     @State private var state: LoadState<ClickUpTask> = .idle
+    @State private var modelName = ""
+    @State private var extra = ""
+    @State private var forceNew = false
 
     var body: some View {
         LoadBox(state: state, retry: { Task { await load() } }) { task in
@@ -308,6 +384,7 @@ struct ClickUpDetailView: View {
                 Text(task.displayTitle).font(.title3)
                 Text(task.status ?? "")
                 if model.gates?.canStart(project) == true {
+                    DispatchFields(extra: $extra, modelName: $modelName, forceNew: $forceNew, canShip: model.gates?.canShip(project) == true)
                     Button("Fix") { Task { await fix() } }
                 }
             }
@@ -327,7 +404,8 @@ struct ClickUpDetailView: View {
     }
 
     private func fix() async {
-        if let result: StartResult = try? await model.post(UserAPI.path("projects", project, "clickup", taskId, "fix")) {
+        let body = DispatchBody.build(extra: extra, model: modelName, forceNew: forceNew, canShip: model.gates?.canShip(project) == true)
+        if let result: StartResult = try? await model.post(UserAPI.path("projects", project, "clickup", taskId, "fix"), body: body) {
             await model.focusSession(result.sessionId, startedOrContinued: true)
             model.pendingLink = .session(result.sessionId)
         }
@@ -375,12 +453,16 @@ struct ErrorDetailView: View {
     let src: String
     let errorId: String
     @State private var state: LoadState<JSONValue> = .idle
+    @State private var modelName = ""
+    @State private var extra = ""
+    @State private var forceNew = false
 
     var body: some View {
         LoadBox(state: state, retry: { Task { await load() } }) { value in
             List {
                 Text(value.display).font(.footnote.monospaced())
                 if model.gates?.canStart(project) == true {
+                    DispatchFields(extra: $extra, modelName: $modelName, forceNew: $forceNew, canShip: model.gates?.canShip(project) == true)
                     Button("Investigate") { Task { await start("investigate") } }
                     Button("Fix") { Task { await start("fix") } }
                     Button("Resolve") { Task { await resolve() } }
@@ -403,7 +485,8 @@ struct ErrorDetailView: View {
     }
 
     private func start(_ kind: String) async {
-        if let result: StartResult = try? await model.post(UserAPI.path("projects", project, "errors", src, errorId, kind)) {
+        let body = DispatchBody.build(extra: extra, model: modelName, forceNew: forceNew, canShip: model.gates?.canShip(project) == true)
+        if let result: StartResult = try? await model.post(UserAPI.path("projects", project, "errors", src, errorId, kind), body: body) {
             await model.focusSession(result.sessionId, startedOrContinued: true)
             model.pendingLink = .session(result.sessionId)
         }

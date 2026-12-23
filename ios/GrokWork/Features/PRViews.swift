@@ -63,6 +63,9 @@ struct PRDetailView: View {
     @State private var reviewBody = ""
     @State private var reviewerId = ""
     @State private var ask = ""
+    @State private var extra = ""
+    @State private var modelName = ""
+    @State private var forceNew = false
     @State private var mergeMethod = ""
     @State private var error: String?
 
@@ -151,6 +154,7 @@ struct PRDetailView: View {
         }
         if model.gates?.canStart(project) == true {
             Section("Sessions") {
+                DispatchFields(extra: $extra, modelName: $modelName, forceNew: $forceNew, canShip: model.gates?.canShip(project) == true)
                 Button("Address CI") { Task { await start("address-ci") } }
                 Button("Address review") { Task { await start("address-review") } }
                 Button("Review in new session") { Task { await start("agent-review") } }
@@ -191,8 +195,14 @@ struct PRDetailView: View {
         }
     }
 
-    private func start(_ suffix: String, _ body: [String: Any] = [:]) async {
+    private func start(_ suffix: String, _ extraBody: [String: Any] = [:]) async {
         do {
+            let project = {
+                if case .loaded(let pr) = state { return pr.project ?? "" }
+                return ""
+            }()
+            var body = DispatchBody.build(extra: extra, model: modelName, forceNew: forceNew, canShip: model.gates?.canShip(project) == true)
+            for (key, value) in extraBody { body[key] = value }
             let result: StartResult = try await model.post(UserAPI.path("prs", owner, repo, String(number), suffix), body: body)
             await model.focusSession(result.sessionId, startedOrContinued: true)
             model.pendingLink = .session(result.sessionId)

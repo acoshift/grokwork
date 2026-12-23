@@ -95,6 +95,25 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertFalse(gates.canEditModelRates())
         XCTAssertFalse(gates.canAdminConfig())
         XCTAssertFalse(gates.canProjectAgent())
+        XCTAssertTrue(gates.canStartFixMode("app"))
+        XCTAssertTrue(gates.canGenerateDeploy("app"))
+    }
+
+    func testInvestigatorCannotShipFixModesOrGenerateDeploy() {
+        let who = WhoAmI(
+            actorId: "u4",
+            displayName: "Investigator",
+            role: "member",
+            projects: ["app"],
+            features: .init(githubWrites: true, merge: false, startSessions: true, prReviews: true, deploy: true, storage: true),
+            capabilities: ["app": .init(investigate: true, startSessions: true, canShip: false)]
+        )
+        let gates = Gates(who: who)
+        XCTAssertTrue(gates.canStart("app"))
+        XCTAssertFalse(gates.canShip("app"))
+        XCTAssertFalse(gates.canStartFixMode("app"))
+        XCTAssertFalse(gates.canGenerateDeploy("app"))
+        XCTAssertEqual(StartMode.visible(canShip: gates.canStartFixMode("app")), ["investigate", "explain"])
     }
 
     func testAdminCanEditModelRates() {
@@ -848,5 +867,90 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertEqual(failed.detail, "origin remote is not available")
         let unset = try JSONDecoder().decode(GrokOriginStatus.self, from: Data(#"{"state":"unconfigured"}"#.utf8))
         XCTAssertEqual(unset.displayLabel, "not configured")
+    }
+
+    func testStartModesHideShipWithoutCanShipAndEmptyUsesDefault() {
+        XCTAssertEqual(StartMode.visible(canShip: true), ["fix", "investigate", "explain", "plan", "operate"])
+        XCTAssertEqual(StartMode.visible(canShip: false), ["investigate", "explain"])
+        XCTAssertEqual(StartMode.label("", defaultMode: "investigate"), "Project default (investigate)")
+        XCTAssertEqual(StartMode.label("fix", defaultMode: ""), "Fix & ship")
+        XCTAssertEqual(IssueListFilter.default, "active")
+        XCTAssertTrue(IssueListFilter.segments.contains("active"))
+    }
+
+    func testSessionListQuerySendsStateMineAndSearch() {
+        XCTAssertEqual(
+            SessionListQuery.build(project: "app", state: "running", mine: true, q: " login "),
+            ["project": "app", "state": "running", "mine": "1", "q": "login"]
+        )
+        XCTAssertEqual(SessionListQuery.build(project: nil, state: "", mine: false, q: ""), [:])
+    }
+
+    func testRepoQueryAndDispatchBodyOmitEmptyAndGateModel() {
+        XCTAssertEqual(RepoQuery.build(owner: "acme", repo: "web"), ["owner": "acme", "repo": "web"])
+        XCTAssertEqual(RepoQuery.build(owner: "", repo: ""), [:])
+        var body: [String: Any] = [:]
+        RepoQuery.put(&body, owner: "acme", repo: "web")
+        XCTAssertEqual(body["owner"] as? String, "acme")
+        XCTAssertEqual(body["repo"] as? String, "web")
+        let shipped = DispatchBody.build(extra: " look ", model: "opus", forceNew: true, canShip: true)
+        XCTAssertEqual(shipped["extra"] as? String, "look")
+        XCTAssertEqual(shipped["model"] as? String, "opus")
+        XCTAssertEqual(shipped["forceNew"] as? Bool, true)
+        let limited = DispatchBody.build(extra: "", model: "opus", forceNew: false, canShip: false)
+        XCTAssertNil(limited["model"])
+        XCTAssertNil(limited["forceNew"])
+    }
+
+    func testQueueDequeueUsesChosenTaskId() {
+        let body = QueuePick.dequeueBody(taskId: "task-last")
+        XCTAssertEqual(body["taskId"] as? String, "task-last")
+        XCTAssertNil(body["index"])
+    }
+
+    func testAttachmentDraftEncodesBase64AndRaisesBodyLimit() {
+        let draft = AttachmentDraft(name: "shot.png", data: Data([0x89, 0x50]))
+        XCTAssertEqual(draft.json["name"] as? String, "shot.png")
+        XCTAssertEqual(draft.json["encoding"] as? String, "base64")
+        XCTAssertEqual(draft.json["content"] as? String, Data([0x89, 0x50]).base64EncodedString())
+        var body: [String: Any] = ["prompt": "hi"]
+        AttachmentDraft.put(&body, files: [draft])
+        XCTAssertEqual((body["attachments"] as? [[String: Any]])?.count, 1)
+        XCTAssertEqual(UserAPILimit.bodyLimit(for: "/api/user/v1/projects/app/sessions"), UserAPILimit.uploadRequestBytes)
+        XCTAssertEqual(UserAPILimit.bodyLimit(for: "/api/user/v1/sessions/w_1/continue"), UserAPILimit.uploadRequestBytes)
+        XCTAssertEqual(UserAPILimit.bodyLimit(for: "/api/user/v1/projects/app/cases"), UserAPILimit.uploadRequestBytes)
+        XCTAssertEqual(UserAPILimit.bodyLimit(for: "/api/user/v1/projects/app/files/upload"), UserAPILimit.uploadRequestBytes)
+        XCTAssertEqual(UserAPILimit.bodyLimit(for: "/api/user/v1/projects/app/issues"), UserAPILimit.requestBytes)
+    }
+
+    func testDeployTriggerRequiresServiceAndShownShaWhenGated() {
+        XCTAssertNil(DeployTriggerBody.build(service: "web", env: "prod", ref: "main", owner: "acme", repo: "app", expectSha: "", gated: true))
+        let body = DeployTriggerBody.build(service: "web", env: "prod", ref: "main", owner: "acme", repo: "app", expectSha: "abc", gated: true)
+        XCTAssertEqual(body?["service"] as? String, "web")
+        XCTAssertEqual(body?["owner"] as? String, "acme")
+        XCTAssertEqual(body?["repo"] as? String, "app")
+        XCTAssertEqual(body?["expectSha"] as? String, "abc")
+    }
+
+    func testAddMemberIncludesTemplateInTheSamePost() {
+        let body = ConfigFieldSave.addMember(id: "google:1", template: " investigator ")
+        XCTAssertEqual(body["id"] as? String, "google:1")
+        XCTAssertEqual(body["template"] as? String, "investigator")
+        XCTAssertNil(ConfigFieldSave.addMember(id: "u1", template: "  ")["template"])
+    }
+
+    func testSignedInJSONDecodesQueueReposAndDeployBoard() throws {
+        let overview = try JSONDecoder().decode(ProjectOverview.self, from: Data(#"{"project":"app","defaultMode":"investigate","githubRepos":[{"owner":"acme","repo":"web"}]}"#.utf8))
+        XCTAssertEqual(overview.defaultMode, "investigate")
+        XCTAssertEqual(overview.githubRepos?.first?.slug, "acme/web")
+        let detail = try JSONDecoder().decode(SessionDetail.self, from: Data(#"{"sessionId":"w_1","queue":[{"taskId":"t2","authorName":"Ada","mode":"investigate","position":2}]}"#.utf8))
+        XCTAssertEqual(detail.queue?.first?.taskId, "t2")
+        XCTAssertEqual(detail.queue?.first?.position, 2)
+        let deploys = try JSONDecoder().decode(DeployList.self, from: Data(#"{"runs":[],"owner":"acme","repo":"web","sha":"abc","ref":"origin/main","canGenerate":true,"gated":{"prod":true},"repos":[{"owner":"acme","repo":"web"}],"rows":[{"service":"api","cells":[{"env":"prod","deployable":true,"steps":2}]}]}"#.utf8))
+        XCTAssertEqual(deploys.sha, "abc")
+        XCTAssertEqual(deploys.gated?["prod"], true)
+        XCTAssertEqual(deploys.rows?.first?.service, "api")
+        XCTAssertEqual(deploys.rows?.first?.cells?.first?.steps, 2)
+        XCTAssertEqual(UserAPI.path("projects", "app", "issues", "fix"), "/api/user/v1/projects/app/issues/fix")
     }
 }

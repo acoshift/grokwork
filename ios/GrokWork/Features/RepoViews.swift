@@ -6,7 +6,9 @@ import UniformTypeIdentifiers
 struct CommitsView: View {
     @Environment(AppModel.self) private var model
     let project: String
+    @State private var owner = ""
     @State private var repo = ""
+    @State private var repos: [GitHubRepoRef] = []
     @State private var state: LoadState<CommitList> = .idle
     @State private var target = ""
     @State private var selected: Set<String> = []
@@ -16,6 +18,8 @@ struct CommitsView: View {
 
     var body: some View {
         VStack {
+            CatalogRepoPicker(repos: repos, owner: $owner, repo: $repo)
+                .padding(.horizontal)
             TextField("Repo (optional)", text: $repo)
                 .textInputAutocapitalization(.never)
                 .padding(.horizontal)
@@ -29,7 +33,7 @@ struct CommitsView: View {
                             Image(systemName: selected.contains(commit.sha) ? "checkmark.circle.fill" : "circle")
                         }
                         .accessibilityLabel(selected.contains(commit.sha) ? "Deselect commit" : "Select commit")
-                        NavigationLink(value: Route.commit(project, commit.sha)) {
+                        NavigationLink(value: Route.commit(project, commit.sha, owner, repo)) {
                             VStack(alignment: .leading) {
                                 Text(commit.subject ?? commit.sha)
                                 Text(commit.shortSha ?? commit.sha).font(.caption.monospaced()).foregroundStyle(.secondary)
@@ -71,13 +75,24 @@ struct CommitsView: View {
         }
         .clearsFloatingTabBar()
         .navigationTitle("Commits")
-        .task { await load() }
+        .task { await loadCatalog(); await load() }
+        .onChange(of: repo) { _, _ in Task { await load() } }
+    }
+
+    private func loadCatalog() async {
+        if let overview: ProjectOverview = try? await model.get(UserAPI.path("projects", project)) {
+            repos = overview.githubRepos ?? []
+            if owner.isEmpty, let first = repos.first, repo.isEmpty {
+                owner = first.owner
+                repo = first.repo
+            }
+        }
     }
 
     private func load() async {
         state = .loading
         do {
-            state = .loaded(try await model.get(UserAPI.path("projects", project, "commits"), query: ["repo": repo]))
+            state = .loaded(try await model.get(UserAPI.path("projects", project, "commits"), query: RepoQuery.build(owner: owner, repo: repo)))
             await loadForcePushSetting()
         } catch {
             state = .failed(error.localizedDescription)
@@ -103,15 +118,17 @@ struct CommitsView: View {
     }
 
     private func fetch() async {
-        _ = try? await model.post(UserAPI.path("projects", project, "commits", "fetch"), body: ["repo": repo]) as OKResponse
+        var body: [String: Any] = [:]
+        RepoQuery.put(&body, owner: owner, repo: repo)
+        _ = try? await model.post(UserAPI.path("projects", project, "commits", "fetch"), body: body) as OKResponse
         await load()
     }
 
     private func cherryPick() async {
         do {
-            let result: CherryPickResult = try await model.post(UserAPI.path("projects", project, "commits", "cherrypick"), body: [
-                "target": target, "shas": Array(selected), "repo": repo,
-            ])
+            var body: [String: Any] = ["target": target, "shas": Array(selected)]
+            RepoQuery.put(&body, owner: owner, repo: repo)
+            let result: CherryPickResult = try await model.post(UserAPI.path("projects", project, "commits", "cherrypick"), body: body)
             if result.conflict == true, let job = result.jobId {
                 message = "Conflict in \(job)"
                 // Navigation is handled by the caller presenting CherryPickView.
@@ -126,9 +143,9 @@ struct CommitsView: View {
 
     private func forcePush() async {
         do {
-            _ = try await model.post(UserAPI.path("projects", project, "commits", "force-push"), body: [
-                "target": target, "shas": Array(selected), "repo": repo,
-            ]) as OKResponse
+            var body: [String: Any] = ["target": target, "shas": Array(selected)]
+            RepoQuery.put(&body, owner: owner, repo: repo)
+            _ = try await model.post(UserAPI.path("projects", project, "commits", "force-push"), body: body) as OKResponse
             message = "Force-push submitted"
         } catch {
             message = error.localizedDescription
@@ -140,17 +157,26 @@ struct CommitDetailView: View {
     @Environment(AppModel.self) private var model
     let project: String
     let sha: String
+    let owner: String
+    let repo: String
     @State private var state: LoadState<CommitRow> = .idle
+    @State private var extra = ""
+    @State private var modelName = ""
 
     var body: some View {
         LoadBox(state: state, retry: { Task { await load() } }) { commit in
             List {
                 Text(commit.subject ?? sha).font(.title3)
                 Text(commit.body ?? "")
-                NavigationLink("Diff", value: Route.projectSection(project, "commit-diff-\(sha)"))
-                DiffReviewView(kind: .commit(project, sha))
+                NavigationLink("Diff", value: Route.commitDiff(project, sha, owner, repo))
+                DiffReviewView(kind: .commit(project, sha, owner, repo))
                     .frame(minHeight: 240)
                 if model.gates?.canStart(project) == true {
+                    TextField("Extra instructions", text: $extra, axis: .vertical)
+                    if model.gates?.canShip(project) == true {
+                        TextField("Model (optional)", text: $modelName)
+                            .textInputAutocapitalization(.never)
+                    }
                     Button("Review commit") { Task { await review() } }
                 }
             }
@@ -163,14 +189,16 @@ struct CommitDetailView: View {
     private func load() async {
         state = .loading
         do {
-            state = .loaded(try await model.get(UserAPI.path("projects", project, "commits", sha)))
+            state = .loaded(try await model.get(UserAPI.path("projects", project, "commits", sha), query: RepoQuery.build(owner: owner, repo: repo)))
         } catch {
             state = .failed(error.localizedDescription)
         }
     }
 
     private func review() async {
-        if let result: StartResult = try? await model.post(UserAPI.path("projects", project, "commits", sha, "review")) {
+        var body = DispatchBody.build(extra: extra, model: modelName, forceNew: false, canShip: model.gates?.canShip(project) == true)
+        RepoQuery.put(&body, owner: owner, repo: repo)
+        if let result: StartResult = try? await model.post(UserAPI.path("projects", project, "commits", sha, "review"), body: body) {
             await model.focusSession(result.sessionId, startedOrContinued: true)
             model.pendingLink = .session(result.sessionId)
         }

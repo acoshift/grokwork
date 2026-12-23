@@ -438,7 +438,9 @@ func (s *Server) userAPICodeFetch(w http.ResponseWriter, r *http.Request, p user
 }
 
 func (s *Server) userAPIDeployList(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
-	s.userAPICall(w, r, p, usermcp.ToolDeployList, map[string]any{"project": r.PathValue("project")})
+	args := userAPIQueryArgs(r)
+	args["project"] = r.PathValue("project")
+	s.userAPICall(w, r, p, usermcp.ToolDeployList, args)
 }
 func (s *Server) userAPIDeployGet(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
 	s.userAPICall(w, r, p, usermcp.ToolDeployGet, map[string]any{"project": r.PathValue("project"), "runId": r.PathValue("runId")})
@@ -456,7 +458,7 @@ func (s *Server) userAPIDeployRedeploy(w http.ResponseWriter, r *http.Request, p
 	s.userAPICall(w, r, p, usermcp.ToolDeployRedeploy, map[string]any{"project": r.PathValue("project"), "runId": r.PathValue("runId")})
 }
 func (s *Server) userAPIDeployGenerate(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
-	s.userAPICall(w, r, p, usermcp.ToolDeployGenerate, map[string]any{"project": r.PathValue("project")})
+	s.userAPIProjectBody(w, r, p, usermcp.ToolDeployGenerate)
 }
 func (s *Server) userAPIActionsList(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
 	args := userAPIQueryArgs(r)

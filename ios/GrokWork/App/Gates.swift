@@ -50,6 +50,14 @@ struct Gates: Equatable, Sendable {
         caps(project).canShip ?? false
     }
 
+    func canStartFixMode(_ project: String) -> Bool {
+        canStart(project) && canShip(project)
+    }
+
+    func canGenerateDeploy(_ project: String) -> Bool {
+        canStart(project) && canShip(project)
+    }
+
     func canGitHubWrite(_ project: String) -> Bool {
         isMember && features.githubWrites && (caps(project).githubWrites ?? false)
     }
