@@ -18,6 +18,7 @@ import (
 	"github.com/moonrhythm/hime"
 
 	"github.com/acoshift/grokwork/internal/apitoken"
+	"github.com/acoshift/grokwork/internal/apns"
 	"github.com/acoshift/grokwork/internal/audit"
 	"github.com/acoshift/grokwork/internal/bot"
 	"github.com/acoshift/grokwork/internal/clickup"
@@ -36,6 +37,7 @@ import (
 	"github.com/acoshift/grokwork/internal/grokrun"
 	"github.com/acoshift/grokwork/internal/history"
 	"github.com/acoshift/grokwork/internal/identity"
+	"github.com/acoshift/grokwork/internal/iosdevice"
 	"github.com/acoshift/grokwork/internal/linear"
 	"github.com/acoshift/grokwork/internal/logintoken"
 	"github.com/acoshift/grokwork/internal/markdown"
@@ -70,9 +72,18 @@ type Server struct {
 	identity  *identity.Store
 	apiTokens *apitoken.Store
 	// loginTokens are browser login credentials. They are not apiTokens.
-	// The only HTTP Authorization: Bearer consumer is POST /mcp/user
-	// (user MCP). Cookie login and /api/v1 never accept a gl_ Bearer.
-	loginTokens *logintoken.Store
+	// HTTP Authorization: Bearer consumers are POST /mcp/user (user MCP)
+	// and /api/user/v1 (signed-in JSON). Cookie login and /api/v1 never
+	// accept a gl_ Bearer.
+	loginTokens     *logintoken.Store
+	iosDevices      *iosdevice.Store
+	userAPILimit    *userAPIAuthLimiter
+	apnsMu          sync.Mutex
+	apnsCli         *apns.Client
+	apnsFingerprint string
+	apnsHTTP        *http.Client
+	apnsHost        string
+	iosPushOnce     sync.Once
 	// Test injectables (nil → production defaults).
 	ghRunner   ghpr.Runner
 	codeRunner codetree.Runner
@@ -179,6 +190,7 @@ func New(cfg *config.Config, sessions *sessionstore.Store, hist *history.Store, 
 	}
 	s := &Server{cfg: cfg, sessions: sessions, history: hist, bot: b, webSessions: webSess, webUsers: webUsers, audit: auditLog, deploys: deployEngine, identity: b.Identity(), apiTokens: tokens, loginTokens: loginTokens}
 	s.wireDeployNotifier()
+	s.startIOSPush()
 	app := hime.New()
 	app.Address(cfg.ListenAddr())
 	// POST forms under hx-boost still use 3xx; non-boosted htmx posts get HX-Redirect.
@@ -432,6 +444,7 @@ func New(cfg *config.Config, sessions *sessionstore.Store, hist *history.Store, 
 	registerPWA(mux)
 	s.registerAPI(mux)
 	s.registerUserMCP(mux)
+	s.registerUserAPI(mux)
 	mux.Handle("GET /login", hime.Handler(s.loginPage))
 	mux.Handle("GET /login/token", hime.Handler(s.loginTokenPage))
 	mux.Handle("POST /login", hime.Handler(s.loginWithToken))

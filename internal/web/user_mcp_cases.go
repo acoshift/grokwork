@@ -321,26 +321,26 @@ func (s *Server) userMCPCaseCreate(p userMCPPrincipal, args map[string]any) (map
 	ref := strings.TrimSpace(cmp.Or(argString(args, "customerRef"), argString(args, "ref")))
 	notes := strings.TrimSpace(argString(args, "notes"))
 	if err := s.userMCPCasesEnsureProject(p, project); err != nil {
-		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionSessionStart, err, map[string]any{
+		s.auditUserP(p, audit.ActionSessionStart, err, map[string]any{
 			"project": project, "origin": "user-mcp",
-		}, p.TokenID)
+		})
 		return nil, err
 	}
 	caps := s.cfg.ResolveCapabilities(project, p.ActorID)
 	if !caps.Investigate && !caps.FileEscalation && !caps.StartSessions {
 		err := errUserMCPForbidden
-		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionSessionStart, err, map[string]any{
+		s.auditUserP(p, audit.ActionSessionStart, err, map[string]any{
 			"project": project, "origin": "user-mcp",
-		}, p.TokenID)
+		})
 		return nil, err
 	}
 	if title == "" {
 		return nil, errors.New("customer-facing title is required")
 	}
 	if err := s.checkStartRateActor(p.ActorID); err != nil {
-		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionSessionStart, err, map[string]any{
+		s.auditUserP(p, audit.ActionSessionStart, err, map[string]any{
 			"project": project, "origin": "user-mcp", "severity": severity,
-		}, p.TokenID)
+		})
 		return nil, err
 	}
 	if s.bot == nil {
@@ -359,7 +359,7 @@ func (s *Server) userMCPCaseCreate(p userMCPPrincipal, args map[string]any) (map
 		detail["status"] = string(res.Status)
 		detail["created"] = res.Created
 	}
-	s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionSessionStart, startErr, detail, p.TokenID)
+	s.auditUserP(p, audit.ActionSessionStart, startErr, detail)
 	if startErr != nil {
 		return nil, startErr
 	}
@@ -389,20 +389,20 @@ func (s *Server) userMCPCaseEscalate(p userMCPPrincipal, args map[string]any) (m
 	}
 	_, canEsc, _ := s.userMCPCaseOpenCaps(p, ent.Project)
 	if !canEsc {
-		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionCaseEscalate, bot.ErrCaseForbidden, map[string]any{
+		s.auditUserP(p, audit.ActionCaseEscalate, bot.ErrCaseForbidden, map[string]any{
 			"threadId": threadID,
-		}, p.TokenID)
+		})
 		return nil, errUserMCPForbidden
 	}
 	takes := s.cfg.ResolveCapabilities(ent.Project, p.ActorID).CanShip()
 	out, escErr := s.bot.EscalateCase(bot.EscalateCaseOpts{
 		ThreadID: threadID, Actor: s.userMCPCasesActor(p), Note: strings.TrimSpace(argString(args, "note")), TakeOwnership: takes,
 	})
-	s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionCaseEscalate, escErr, map[string]any{
+	s.auditUserP(p, audit.ActionCaseEscalate, escErr, map[string]any{
 		"threadId": threadID, "project": ent.Project,
 		"assigned": out.Assigned, "released": out.Released,
 		"engineerId": out.EngineerID, "previousEngineerId": out.PreviousEngineerID,
-	}, p.TokenID)
+	})
 	if escErr != nil {
 		return nil, escErr
 	}
@@ -423,13 +423,13 @@ func (s *Server) userMCPCaseAnswer(p userMCPPrincipal, args map[string]any) (map
 	}
 	_, _, canDraft := s.userMCPCaseOpenCaps(p, ent.Project)
 	if !canDraft {
-		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionCaseAnswer, bot.ErrCaseForbidden, map[string]any{
+		s.auditUserP(p, audit.ActionCaseAnswer, bot.ErrCaseForbidden, map[string]any{
 			"threadId": threadID,
-		}, p.TokenID)
+		})
 		return nil, errUserMCPForbidden
 	}
 	ansErr := s.bot.AnswerCase(threadID, p.ActorID, strings.TrimSpace(argString(args, "note")))
-	s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionCaseAnswer, ansErr, map[string]any{"threadId": threadID}, p.TokenID)
+	s.auditUserP(p, audit.ActionCaseAnswer, ansErr, map[string]any{"threadId": threadID})
 	if ansErr != nil {
 		return nil, ansErr
 	}
@@ -446,17 +446,17 @@ func (s *Server) userMCPCaseClose(p userMCPPrincipal, args map[string]any) (map[
 		return nil, bot.ErrCaseClosed
 	}
 	if !canControlSessionActor(p.ActorID, p.Role, ent) {
-		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionCaseClose, errControlForbidden, map[string]any{
+		s.auditUserP(p, audit.ActionCaseClose, errControlForbidden, map[string]any{
 			"threadId": threadID,
-		}, p.TokenID)
+		})
 		return nil, errControlForbidden
 	}
 	res := strings.TrimSpace(argString(args, "resolution"))
 	note := strings.TrimSpace(argString(args, "note"))
 	closeErr := s.bot.CloseCase(threadID, p.ActorID, res, note)
-	s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionCaseClose, closeErr, map[string]any{
+	s.auditUserP(p, audit.ActionCaseClose, closeErr, map[string]any{
 		"threadId": threadID, "resolution": res,
-	}, p.TokenID)
+	})
 	if closeErr != nil {
 		return nil, closeErr
 	}
@@ -474,16 +474,16 @@ func (s *Server) userMCPCaseReopen(p userMCPPrincipal, args map[string]any) (map
 	}
 	canOpen, _, _ := s.userMCPCaseOpenCaps(p, ent.Project)
 	if !canControlSessionActor(p.ActorID, p.Role, ent) && !canOpen {
-		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionCaseReopen, bot.ErrCaseForbidden, map[string]any{
+		s.auditUserP(p, audit.ActionCaseReopen, bot.ErrCaseForbidden, map[string]any{
 			"threadId": threadID,
-		}, p.TokenID)
+		})
 		return nil, errUserMCPForbidden
 	}
 	phase := strings.TrimSpace(argString(args, "phase"))
 	reopenErr := s.bot.ReopenCase(threadID, p.ActorID, phase)
-	s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionCaseReopen, reopenErr, map[string]any{
+	s.auditUserP(p, audit.ActionCaseReopen, reopenErr, map[string]any{
 		"threadId": threadID, "phase": phase, "project": ent.Project,
-	}, p.TokenID)
+	})
 	if reopenErr != nil {
 		return nil, reopenErr
 	}
@@ -504,9 +504,9 @@ func (s *Server) userMCPCaseCustomerUpdate(p userMCPPrincipal, args map[string]a
 	}
 	_, _, canDraft := s.userMCPCaseOpenCaps(p, ent.Project)
 	if !canDraft {
-		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionCaseCustomerUpdate, bot.ErrCaseForbidden, map[string]any{
+		s.auditUserP(p, audit.ActionCaseCustomerUpdate, bot.ErrCaseForbidden, map[string]any{
 			"threadId": threadID,
-		}, p.TokenID)
+		})
 		return nil, errUserMCPForbidden
 	}
 	text := strings.TrimSpace(cmp.Or(argString(args, "body"), argString(args, "text")))
@@ -514,9 +514,9 @@ func (s *Server) userMCPCaseCustomerUpdate(p userMCPPrincipal, args map[string]a
 		return nil, errors.New("customer update text is required")
 	}
 	clean, hits, setErr := s.bot.SetCaseCustomerUpdate(threadID, text)
-	s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionCaseCustomerUpdate, setErr, map[string]any{
+	s.auditUserP(p, audit.ActionCaseCustomerUpdate, setErr, map[string]any{
 		"threadId": threadID, "redacted": hits, "len": len(clean),
-	}, p.TokenID)
+	})
 	if setErr != nil {
 		return nil, setErr
 	}
@@ -535,7 +535,7 @@ func (s *Server) userMCPCaseLink(p userMCPPrincipal, args map[string]any, unlink
 		action = audit.ActionCaseUnlink
 	}
 	if !canOpen && !canControlSessionActor(p.ActorID, p.Role, ent) {
-		s.auditUserMCP(p.ActorID, string(p.Role), action, errControlForbidden, map[string]any{"threadId": threadID}, p.TokenID)
+		s.auditUserP(p, action, errControlForbidden, map[string]any{"threadId": threadID})
 		return nil, errUserMCPForbidden
 	}
 	key := strings.TrimSpace(argString(args, "key"))
@@ -545,7 +545,7 @@ func (s *Server) userMCPCaseLink(p userMCPPrincipal, args map[string]any, unlink
 	} else {
 		linkErr = s.bot.LinkCase(threadID, key)
 	}
-	s.auditUserMCP(p.ActorID, string(p.Role), action, linkErr, map[string]any{"threadId": threadID, "caseKey": key}, p.TokenID)
+	s.auditUserP(p, action, linkErr, map[string]any{"threadId": threadID, "caseKey": key})
 	if linkErr != nil {
 		return nil, linkErr
 	}
@@ -706,9 +706,9 @@ func (s *Server) userMCPIssueCreate(p userMCPPrincipal, args map[string]any) (ma
 		return nil, errors.New("title is required")
 	}
 	if err := s.userMCPCasesEnsureProject(p, project); err != nil {
-		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionIssueCreate, err, map[string]any{
+		s.auditUserP(p, audit.ActionIssueCreate, err, map[string]any{
 			"project": project, "kind": kind,
-		}, p.TokenID)
+		})
 		return nil, err
 	}
 	project, ref, cwd, err := s.userMCPResolveIssueRepo(p, project, argString(args, "owner"), argString(args, "repo"))
@@ -718,7 +718,7 @@ func (s *Server) userMCPIssueCreate(p userMCPPrincipal, args map[string]any) (ma
 	detail := map[string]any{"project": project, "owner": ref.Owner, "repo": ref.Repo, "kind": kind}
 	if !s.cfg.ResolveCapabilities(project, p.ActorID).GithubWrites {
 		denied := errors.New("not allowed to create GitHub issues for this project")
-		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionIssueCreate, denied, detail, p.TokenID)
+		s.auditUserP(p, audit.ActionIssueCreate, denied, detail)
 		return nil, denied
 	}
 	body := s.userMCPCasesAttributeComment(p, argString(args, "body"))
@@ -726,7 +726,7 @@ func (s *Server) userMCPIssueCreate(p userMCPPrincipal, args map[string]any) (ma
 		Title: title, Body: body, Labels: []string{kind},
 	})
 	detail["number"] = n
-	s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionIssueCreate, createErr, detail, p.TokenID)
+	s.auditUserP(p, audit.ActionIssueCreate, createErr, detail)
 	if createErr != nil {
 		return nil, errors.New(userFacingErr(createErr))
 	}
@@ -750,9 +750,9 @@ func (s *Server) userMCPIssueComment(p userMCPPrincipal, args map[string]any) (m
 	}
 	body = s.userMCPCasesAttributeComment(p, body)
 	cErr := ghpr.CommentIssueWith(context.Background(), s.ghRun(), path, ref.Owner, ref.Repo, n, body)
-	s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionIssueComment, cErr, map[string]any{
+	s.auditUserP(p, audit.ActionIssueComment, cErr, map[string]any{
 		"project": project, "owner": ref.Owner, "repo": ref.Repo, "number": n,
-	}, p.TokenID)
+	})
 	if cErr != nil {
 		return nil, errors.New(userFacingErr(cErr))
 	}
@@ -776,9 +776,9 @@ func (s *Server) userMCPIssueClose(p userMCPPrincipal, args map[string]any) (map
 	}
 	body = s.userMCPCasesAttributeComment(p, body)
 	cErr := ghpr.CloseIssueWith(context.Background(), s.ghRun(), path, ref.Owner, ref.Repo, n, body)
-	s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionIssueClose, cErr, map[string]any{
+	s.auditUserP(p, audit.ActionIssueClose, cErr, map[string]any{
 		"project": project, "owner": ref.Owner, "repo": ref.Repo, "number": n, "withComment": true,
-	}, p.TokenID)
+	})
 	if cErr != nil {
 		return nil, errors.New(userFacingErr(cErr))
 	}
@@ -801,9 +801,9 @@ func (s *Server) userMCPIssueStart(p userMCPPrincipal, args map[string]any, useG
 		kind = "implement_plan"
 	}
 	if err := s.checkStartRateActor(p.ActorID); err != nil {
-		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionSessionStart, err, map[string]any{
+		s.auditUserP(p, audit.ActionSessionStart, err, map[string]any{
 			"project": project, "kind": kind, "owner": ref.Owner, "repo": ref.Repo, "number": n,
-		}, p.TokenID)
+		})
 		return nil, err
 	}
 	info, viewErr := ghpr.ViewIssueWith(context.Background(), s.ghRun(), path, n, ref.Owner, ref.Repo)
@@ -848,9 +848,9 @@ func (s *Server) userMCPIssuePlan(p userMCPPrincipal, args map[string]any) (map[
 		return nil, err
 	}
 	if err := s.checkStartRateActor(p.ActorID); err != nil {
-		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionSessionStart, err, map[string]any{
+		s.auditUserP(p, audit.ActionSessionStart, err, map[string]any{
 			"project": project, "kind": "feature_plan", "owner": ref.Owner, "repo": ref.Repo, "number": n,
-		}, p.TokenID)
+		})
 		return nil, err
 	}
 	info, _ := ghpr.ViewIssueWith(context.Background(), s.ghRun(), cwd, n, ref.Owner, ref.Repo)
@@ -888,16 +888,16 @@ func (s *Server) userMCPIssueItemStart(p userMCPPrincipal, args map[string]any) 
 		return nil, errors.New("missing checklist line")
 	}
 	if err := s.checkStartRateActor(p.ActorID); err != nil {
-		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionSessionStart, err, map[string]any{
+		s.auditUserP(p, audit.ActionSessionStart, err, map[string]any{
 			"project": project, "kind": "checklist_item", "owner": ref.Owner, "repo": ref.Repo, "number": n,
-		}, p.TokenID)
+		})
 		return nil, err
 	}
 	info, viewErr := ghpr.ViewIssueWith(context.Background(), s.ghRun(), cwd, n, ref.Owner, ref.Repo)
 	if viewErr != nil {
-		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionSessionStart, viewErr, map[string]any{
+		s.auditUserP(p, audit.ActionSessionStart, viewErr, map[string]any{
 			"project": project, "kind": "checklist_item", "owner": ref.Owner, "repo": ref.Repo, "number": n,
-		}, p.TokenID)
+		})
 		return nil, errors.New(userFacingErr(viewErr))
 	}
 	items := bot.ParseTasklist(info.Body)
@@ -950,7 +950,7 @@ func (s *Server) userMCPFixResult(p userMCPPrincipal, startErr error, res bot.Fi
 	} else if identifier != "" {
 		detail["identifier"] = identifier
 	}
-	s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionSessionStart, startErr, detail, p.TokenID)
+	s.auditUserP(p, audit.ActionSessionStart, startErr, detail)
 	if startErr != nil {
 		return nil, startErr
 	}
@@ -1040,9 +1040,9 @@ func (s *Server) userMCPLinearFix(p userMCPPrincipal, args map[string]any) (map[
 		return nil, errUserMCPLinearDisabled
 	}
 	if err := s.checkStartRateActor(p.ActorID); err != nil {
-		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionSessionStart, err, map[string]any{
+		s.auditUserP(p, audit.ActionSessionStart, err, map[string]any{
 			"project": project, "kind": "linear", "identifier": identifier,
-		}, p.TokenID)
+		})
 		return nil, err
 	}
 	title, body, issueURL, state, linearID := "", "", "", "", ""
@@ -1149,9 +1149,9 @@ func (s *Server) userMCPClickUpFix(p userMCPPrincipal, args map[string]any) (map
 		return nil, errUserMCPClickUpDisabled
 	}
 	if err := s.checkStartRateActor(p.ActorID); err != nil {
-		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionSessionStart, err, map[string]any{
+		s.auditUserP(p, audit.ActionSessionStart, err, map[string]any{
 			"project": project, "kind": "clickup", "id": id,
-		}, p.TokenID)
+		})
 		return nil, err
 	}
 	title, body, issueURL, state, nativeID, customID := "", "", "", "", "", ""
@@ -1407,9 +1407,9 @@ func (s *Server) userMCPErrorStart(p userMCPPrincipal, args map[string]any, inte
 		return nil, errors.New("bot unavailable")
 	}
 	if err := s.checkStartRateActor(p.ActorID); err != nil {
-		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionSessionStart, err, map[string]any{
+		s.auditUserP(p, audit.ActionSessionStart, err, map[string]any{
 			"project": project, "provider": src, "errorId": id, "intent": string(intent),
-		}, p.TokenID)
+		})
 		return nil, err
 	}
 	opts := bot.ErrorStartOpts{
@@ -1421,9 +1421,9 @@ func (s *Server) userMCPErrorStart(p userMCPPrincipal, args map[string]any, inte
 		opts.Extra = argString(args, "extra")
 	}
 	if err := s.userMCPFillErrorStart(project, src, argString(args, "period"), &opts); err != nil {
-		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionSessionStart, err, map[string]any{
+		s.auditUserP(p, audit.ActionSessionStart, err, map[string]any{
 			"project": project, "provider": src, "errorId": id, "intent": string(intent),
-		}, p.TokenID)
+		})
 		return nil, err
 	}
 	res, startErr := s.bot.StartError(opts)
@@ -1431,7 +1431,7 @@ func (s *Server) userMCPErrorStart(p userMCPPrincipal, args map[string]any, inte
 		"project": project, "provider": src, "errorId": id, "intent": string(intent), "origin": "user-mcp",
 		"threadId": res.ThreadID, "status": string(res.Status), "queuePos": res.QueuePos, "created": res.Created,
 	}
-	s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionSessionStart, startErr, detail, p.TokenID)
+	s.auditUserP(p, audit.ActionSessionStart, startErr, detail)
 	if startErr != nil {
 		return nil, startErr
 	}
@@ -1504,26 +1504,26 @@ func (s *Server) userMCPErrorResolve(p userMCPPrincipal, args map[string]any) (m
 	}
 	detail := map[string]any{"project": project, "provider": src, "errorId": id, "status": status}
 	if id == "" {
-		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionErrorResolve, errUserMCPNotFound, detail, p.TokenID)
+		s.auditUserP(p, audit.ActionErrorResolve, errUserMCPNotFound, detail)
 		return nil, errUserMCPNotFound
 	}
 	if status != "resolved" && status != "open" {
 		err := errors.New("status must be resolved or open")
-		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionErrorResolve, err, detail, p.TokenID)
+		s.auditUserP(p, audit.ActionErrorResolve, err, detail)
 		return nil, err
 	}
 	if src == errsrc.ProviderDeploys && (loc == "" || name == "") {
 		err := errors.New(errorDeploysLocator)
-		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionErrorResolve, err, detail, p.TokenID)
+		s.auditUserP(p, audit.ActionErrorResolve, err, detail)
 		return nil, err
 	}
 	if !s.cfg.ResolveCapabilities(project, p.ActorID).CanShip() {
 		err := errors.New(errorCannotResolve)
-		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionErrorResolve, err, detail, p.TokenID)
+		s.auditUserP(p, audit.ActionErrorResolve, err, detail)
 		return nil, err
 	}
 	resErr := s.userMCPResolveErrorAtProvider(project, src, id, loc, name, status)
-	s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionErrorResolve, resErr, detail, p.TokenID)
+	s.auditUserP(p, audit.ActionErrorResolve, resErr, detail)
 	if resErr != nil {
 		return nil, resErr
 	}

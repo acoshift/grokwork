@@ -56,6 +56,21 @@ type Store struct {
 	dir     string
 	seqs    map[string]int64
 	cursors map[string]Cursor
+	// afterAppend, if set, runs after a successful Append. A failed hook
+	// must not fail the durable write — inbox is the record; push is extra.
+	afterAppend func(actorID string, it Item)
+}
+
+// SetAfterAppend registers a hook invoked after a successful Append.
+// The hook runs outside the store lock. Failures inside the hook are the
+// hook's problem; Append still returns the written item.
+func (s *Store) SetAfterAppend(fn func(actorID string, it Item)) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	s.afterAppend = fn
+	s.mu.Unlock()
 }
 
 func New(dataDir string) (*Store, error) {
@@ -144,10 +159,9 @@ func (s *Store) Append(actorID string, it Item) (Item, error) {
 	}
 
 	s.mu.Lock()
-	defer s.mu.Unlock()
-
 	last, err := s.lastSeqLocked(actorID, p)
 	if err != nil {
+		s.mu.Unlock()
 		return Item{}, err
 	}
 	it.Seq = last + 1
@@ -156,17 +170,30 @@ func (s *Store) Append(actorID string, it Item) (Item, error) {
 	}
 	line, err := json.Marshal(it)
 	if err != nil {
+		s.mu.Unlock()
 		return Item{}, err
 	}
 	f, err := os.OpenFile(p, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
+		s.mu.Unlock()
 		return Item{}, err
 	}
-	defer f.Close()
-	if _, err := f.Write(append(line, '\n')); err != nil {
-		return Item{}, err
+	_, writeErr := f.Write(append(line, '\n'))
+	closeErr := f.Close()
+	if writeErr != nil {
+		s.mu.Unlock()
+		return Item{}, writeErr
+	}
+	if closeErr != nil {
+		s.mu.Unlock()
+		return Item{}, closeErr
 	}
 	s.seqs[actorID] = it.Seq
+	hook := s.afterAppend
+	s.mu.Unlock()
+	if hook != nil {
+		hook(actorID, it)
+	}
 	return it, nil
 }
 

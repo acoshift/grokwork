@@ -321,5 +321,8 @@ func (s *Server) postLoginTokenRevoke(ctx *hime.Context) error {
 		return ctx.Status(http.StatusInternalServerError).Error("could not revoke token")
 	}
 	s.auditAction(ctx, audit.ActionLoginTokenRevoke, nil, map[string]any{"tokenId": id})
+	if store := s.ensureIOSDevices(); store != nil {
+		_ = store.DeleteByTokenID(id)
+	}
 	return ctx.RedirectTo("account.tokens")
 }

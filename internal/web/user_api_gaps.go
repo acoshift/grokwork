@@ -1,0 +1,874 @@
+package web
+
+import (
+	"errors"
+	"fmt"
+	"mime"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/acoshift/grokwork/internal/audit"
+	"github.com/acoshift/grokwork/internal/config"
+	"github.com/acoshift/grokwork/internal/gitworktree"
+	"github.com/acoshift/grokwork/internal/grokrun"
+	"github.com/acoshift/grokwork/internal/history"
+	"github.com/acoshift/grokwork/internal/iosdevice"
+	"github.com/acoshift/grokwork/internal/spend"
+)
+
+func (s *Server) userAPIAccount(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
+	out := s.userMCPWhoami(p)
+	if s.identity != nil {
+		out["aliases"] = s.identity.AliasesOf(p.ActorID)
+		if login, id, ok := s.identity.GitHubFor(p.ActorID); ok {
+			out["githubLogin"] = login
+			out["githubId"] = id
+		}
+	}
+	writeUserAPIJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) userAPIInboxRead(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
+	args, ok := s.userAPIBody(w, r)
+	if !ok {
+		return
+	}
+	if s.bot == nil || s.bot.Inbox() == nil {
+		writeUserAPIError(w, http.StatusNotFound, "not_found", "not found")
+		return
+	}
+	store := s.bot.Inbox()
+	if all, _ := opsArgBool(args, "all"); all {
+		_ = store.MarkAllRead(p.ActorID)
+	} else if seq, ok := opsArgInt64(args, "seq"); ok && seq > 0 {
+		_ = store.MarkRead(p.ActorID, seq)
+	} else {
+		writeUserAPIError(w, http.StatusBadRequest, "invalid_request", "seq or all required")
+		return
+	}
+	s.auditUserMCP(p.ActorID, string(p.Role), "inbox.read", nil, map[string]any{"source": p.auditSource()}, p.TokenID)
+	writeUserAPIJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) userAPIHistoryList(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
+	s.userAPICall(w, r, p, "sessions_list", userAPIQueryArgs(r))
+}
+
+func (s *Server) userAPIHistoryDetail(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
+	sessionID := r.PathValue("sessionId")
+	if _, _, err := s.userMCPLoadVisibleSession(p, sessionID); err != nil {
+		s.writeUserAPIResult(w, err, nil)
+		return
+	}
+	if s.history == nil {
+		writeUserAPIError(w, http.StatusNotFound, "not_found", "not found")
+		return
+	}
+	th, err := s.history.Get(sessionID)
+	if err != nil {
+		writeUserAPIError(w, http.StatusNotFound, "not_found", "not found")
+		return
+	}
+	turns := make([]map[string]any, 0, len(th.Turns))
+	for i, t := range th.Turns {
+		turns = append(turns, map[string]any{
+			"n": i + 1, "at": t.At, "user": t.User, "prompt": t.Prompt,
+			"response": t.Response, "status": t.Status, "error": t.Error, "elapsed": t.Elapsed,
+		})
+	}
+	arts := make([]map[string]any, 0, len(th.Artifacts))
+	for _, a := range th.Artifacts {
+		arts = append(arts, map[string]any{"name": a.Name, "contentType": a.ContentType, "size": a.Size})
+	}
+	writeUserAPIJSON(w, http.StatusOK, map[string]any{
+		"sessionId": sessionID, "project": th.Project, "turns": turns, "artifacts": arts,
+	})
+}
+
+func (s *Server) userAPISpend(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
+	project := strings.TrimSpace(r.URL.Query().Get("project"))
+	actor := strings.TrimSpace(r.URL.Query().Get("actor"))
+	if project != "" {
+		if err := s.userMCPBrowseEnsureProject(p, project); err != nil {
+			s.writeUserAPIResult(w, err, nil)
+			return
+		}
+	}
+	rep, err := s.spendReportFor(p, project, actor)
+	if err != nil {
+		writeUserAPIError(w, http.StatusInternalServerError, "internal", "spend rollup failed")
+		return
+	}
+	writeUserAPIJSON(w, http.StatusOK, spendReportJSON(rep))
+}
+
+func (s *Server) spendReportFor(p userMCPPrincipal, project, actorID string) (spend.Report, error) {
+	if s.history == nil {
+		return spend.Report{}, nil
+	}
+	visible := s.visibleProjectSetFor(p.ActorID, p.Role)
+	var gate func(string) bool
+	if visible != nil {
+		gate = func(name string) bool {
+			_, ok := visible[name]
+			return ok
+		}
+	}
+	return spend.Build(s.history, s.cfg, spend.Query{Project: project, ActorID: actorID, Visible: gate})
+}
+
+func spendReportJSON(rep spend.Report) map[string]any {
+	row := func(r spend.Row) map[string]any {
+		return map[string]any{
+			"key": r.Key, "label": r.Label, "project": r.Project, "turns": r.Turns,
+			"tokens": r.Tokens.Total(), "dollars": r.Dollars, "priced": r.Priced,
+			"unpriced": r.Unpriced, "models": r.Models, "lastAt": r.LastAt,
+		}
+	}
+	rows := func(in []spend.Row) []map[string]any {
+		out := make([]map[string]any, 0, len(in))
+		for _, r := range in {
+			out = append(out, row(r))
+		}
+		return out
+	}
+	return map[string]any{
+		"total": row(rep.Total), "byProject": rows(rep.ByProject), "byActor": rows(rep.ByActor),
+		"bySession": rows(rep.BySession), "byMonth": rows(rep.ByMonth),
+		"unpricedModels": rep.UnpricedModels, "partial": rep.Total.Partial(),
+	}
+}
+
+func (s *Server) userAPISessionTurnFile(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
+	sessionID := r.PathValue("sessionId")
+	if _, _, err := s.userMCPLoadVisibleSession(p, sessionID); err != nil {
+		s.writeUserAPIResult(w, err, nil)
+		return
+	}
+	n, err := strconv.Atoi(r.PathValue("n"))
+	if err != nil || n < 1 || s.history == nil {
+		writeUserAPIError(w, http.StatusNotFound, "not_found", "not found")
+		return
+	}
+	f, meta, err := s.history.OpenFile(sessionID, n, r.PathValue("name"))
+	if err != nil {
+		writeUserAPIError(w, http.StatusNotFound, "not_found", "not found")
+		return
+	}
+	serveUserAPIFile(w, r, f, meta)
+}
+
+func (s *Server) userAPISessionRunFile(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
+	sessionID := r.PathValue("sessionId")
+	if _, _, err := s.userMCPLoadVisibleSession(p, sessionID); err != nil {
+		s.writeUserAPIResult(w, err, nil)
+		return
+	}
+	if s.bot == nil {
+		writeUserAPIError(w, http.StatusNotFound, "not_found", "not found")
+		return
+	}
+	f, meta, err := s.bot.OpenRunAttachment(sessionID, r.PathValue("name"))
+	if err != nil {
+		writeUserAPIError(w, http.StatusNotFound, "not_found", "not found")
+		return
+	}
+	serveUserAPIFile(w, r, f, meta)
+}
+
+func (s *Server) userAPISessionArtifact(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
+	sessionID := r.PathValue("sessionId")
+	if _, _, err := s.userMCPLoadVisibleSession(p, sessionID); err != nil {
+		s.writeUserAPIResult(w, err, nil)
+		return
+	}
+	if s.history == nil {
+		writeUserAPIError(w, http.StatusNotFound, "not_found", "not found")
+		return
+	}
+	f, meta, err := s.history.OpenArtifact(sessionID, r.PathValue("name"))
+	if err != nil {
+		writeUserAPIError(w, http.StatusNotFound, "not_found", "not found")
+		return
+	}
+	serveUserAPIFile(w, r, f, meta)
+}
+
+func serveUserAPIFile(w http.ResponseWriter, r *http.Request, f *os.File, meta history.Attachment) {
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		writeUserAPIError(w, http.StatusInternalServerError, "internal", "read file")
+		return
+	}
+	ctype := mediaTypeOnly(meta.ContentType)
+	if ctype == "" {
+		ctype = mediaTypeOnly(mime.TypeByExtension(filepath.Ext(meta.Name)))
+	}
+	if ctype == "" {
+		ctype = "application/octet-stream"
+	}
+	w.Header().Set("Content-Type", ctype)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	http.ServeContent(w, r, meta.Name, fi.ModTime(), f)
+}
+
+func (s *Server) userAPIForcePush(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
+	if !config.RoleAtLeast(p.Role, config.WebRoleMember) {
+		writeUserAPIError(w, http.StatusForbidden, "forbidden", "forbidden")
+		return
+	}
+	args, ok := s.userAPIBody(w, r)
+	if !ok {
+		return
+	}
+	project := r.PathValue("project")
+	if err := s.userMCPBrowseEnsureProject(p, project); err != nil {
+		s.writeUserAPIResult(w, err, nil)
+		return
+	}
+	if !s.cfg.ResolveCapabilities(project, p.ActorID).CanShip() {
+		writeUserAPIError(w, http.StatusForbidden, "forbidden", "forbidden")
+		return
+	}
+	if !s.cfg.ProjectForcePushTargets(project) {
+		writeUserAPIError(w, http.StatusBadRequest, "invalid_request", "this project cherry-picks onto target branches; use Cherry-pick")
+		return
+	}
+	target := strings.TrimSpace(argString(args, "target"))
+	sha := strings.TrimSpace(argString(args, "sha"))
+	if sha == "" {
+		shas := opsArgStringSlice(args, "shas")
+		if len(shas) == 1 {
+			sha = shas[0]
+		}
+	}
+	if sha == "" {
+		writeUserAPIError(w, http.StatusBadRequest, "invalid_request", "force-push requires exactly one commit")
+		return
+	}
+	active, cwd, err := s.userMCPOpsRepo(p, project, argString(args, "owner"), argString(args, "repo"))
+	if err != nil {
+		s.writeUserAPIResult(w, err, nil)
+		return
+	}
+	allowed := s.userMCPCherryPickTargets(project, cwd)
+	if target == "" || !containsString(allowed, target) {
+		writeUserAPIError(w, http.StatusBadRequest, "invalid_request", "force-push target is not allowlisted")
+		return
+	}
+	res, pushErr := gitworktree.ForcePush(r.Context(), gitworktree.ForcePushOpts{
+		Repo: cwd, Target: target, SHA: sha, PreferredPrimary: s.cfg.ProjectPrimaryBranch(project),
+	})
+	s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionGitForcePush, pushErr, map[string]any{
+		"project": project, "target": target, "owner": active.Owner, "repo": active.Repo, "source": p.auditSource(),
+	}, p.TokenID)
+	if pushErr != nil {
+		s.writeUserAPIResult(w, pushErr, nil)
+		return
+	}
+	writeUserAPIJSON(w, http.StatusOK, map[string]any{
+		"ok": true, "project": project, "target": target, "from": res.FromSHA, "to": res.ToSHA,
+		"noop": res.Noop, "forced": res.Forced, "created": res.Created,
+	})
+}
+
+func containsString(in []string, want string) bool {
+	for _, s := range in {
+		if s == want {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Server) loadUserAPICherryPickJob(p userMCPPrincipal, project, id string) (gitworktree.Job, error) {
+	if err := s.userMCPBrowseEnsureProject(p, project); err != nil {
+		return gitworktree.Job{}, err
+	}
+	j, err := gitworktree.LoadJob(s.cfg.DataDir, id)
+	if err != nil || j.Project != project {
+		return gitworktree.Job{}, errUserMCPNotFound
+	}
+	return j, nil
+}
+
+func (s *Server) userAPICherryPickJob(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
+	j, err := s.loadUserAPICherryPickJob(p, r.PathValue("project"), r.PathValue("id"))
+	if err != nil {
+		s.writeUserAPIResult(w, err, nil)
+		return
+	}
+	files := j.Files
+	if cur, err := gitworktree.ConflictedFiles(r.Context(), j.Checkout); err == nil && len(cur) > 0 {
+		files = cur
+	}
+	views := make([]map[string]any, 0, len(files))
+	for _, path := range files {
+		fv := map[string]any{"path": path}
+		raw, readErr := gitworktree.ReadWorkingFile(j.Checkout, path, 512<<10)
+		if readErr != nil && strings.Contains(readErr.Error(), "too large") {
+			fv["tooBig"] = true
+		} else if readErr == nil {
+			if !utf8.Valid(raw) || strings.Contains(string(raw), "\x00") {
+				fv["binary"] = true
+			} else {
+				fv["content"] = string(raw)
+			}
+		}
+		views = append(views, fv)
+	}
+	writeUserAPIJSON(w, http.StatusOK, map[string]any{
+		"id": j.ID, "project": j.Project, "target": j.Target, "status": j.Status,
+		"files": views, "current": j.Current,
+	})
+}
+
+func (s *Server) userAPICherryPickOpen(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) (gitworktree.Job, bool) {
+	if !config.RoleAtLeast(p.Role, config.WebRoleMember) {
+		writeUserAPIError(w, http.StatusForbidden, "forbidden", "forbidden")
+		return gitworktree.Job{}, false
+	}
+	project := r.PathValue("project")
+	if !s.cfg.ResolveCapabilities(project, p.ActorID).CanShip() {
+		writeUserAPIError(w, http.StatusForbidden, "forbidden", "forbidden")
+		return gitworktree.Job{}, false
+	}
+	j, err := s.loadUserAPICherryPickJob(p, project, r.PathValue("id"))
+	if err != nil {
+		s.writeUserAPIResult(w, err, nil)
+		return gitworktree.Job{}, false
+	}
+	if !j.Open() {
+		writeUserAPIError(w, http.StatusConflict, "conflict", "cherry-pick is no longer in conflict")
+		return gitworktree.Job{}, false
+	}
+	return j, true
+}
+
+func (s *Server) userAPICherryPickFile(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
+	j, ok := s.userAPICherryPickOpen(w, r, p)
+	if !ok {
+		return
+	}
+	args, ok := s.userAPIBody(w, r)
+	if !ok {
+		return
+	}
+	path := strings.TrimSpace(argString(args, "path"))
+	if !jobAllowsPath(r.Context(), j, path) {
+		writeUserAPIError(w, http.StatusBadRequest, "invalid_request", "unknown conflict path")
+		return
+	}
+	if err := gitworktree.WriteWorkingFile(j.Checkout, path, []byte(argString(args, "content"))); err != nil {
+		s.writeUserAPIResult(w, err, nil)
+		return
+	}
+	writeUserAPIJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) userAPICherryPickSide(w http.ResponseWriter, r *http.Request, p userMCPPrincipal, side string) {
+	j, ok := s.userAPICherryPickOpen(w, r, p)
+	if !ok {
+		return
+	}
+	args, ok := s.userAPIBody(w, r)
+	if !ok {
+		return
+	}
+	path := strings.TrimSpace(argString(args, "path"))
+	if !jobAllowsPath(r.Context(), j, path) {
+		writeUserAPIError(w, http.StatusBadRequest, "invalid_request", "unknown conflict path")
+		return
+	}
+	if err := gitworktree.CheckoutConflictSide(r.Context(), j.Checkout, path, side); err != nil {
+		s.writeUserAPIResult(w, err, nil)
+		return
+	}
+	writeUserAPIJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) userAPICherryPickOurs(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
+	s.userAPICherryPickSide(w, r, p, "ours")
+}
+func (s *Server) userAPICherryPickTheirs(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
+	s.userAPICherryPickSide(w, r, p, "theirs")
+}
+
+func (s *Server) userAPICherryPickContinue(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
+	j, ok := s.userAPICherryPickOpen(w, r, p)
+	if !ok {
+		return
+	}
+	after := j.Remaining
+	if len(after) > 0 && strings.TrimSpace(after[0]) == strings.TrimSpace(j.Current) {
+		after = after[1:]
+	}
+	res, err := gitworktree.ContinueCherryPick(r.Context(), gitworktree.ContinueOpts{
+		Repo: j.RepoPath, Checkout: j.Checkout, Target: j.Target, FromSHA: j.FromSHA,
+		Current: j.Current, AfterCurrent: after,
+	})
+	if cerr, ok := errors.AsType[*gitworktree.ConflictError](err); ok {
+		j.Picked = append(j.Picked, res.Picked...)
+		j.Current = cerr.SHA
+		j.Remaining = cerr.Remaining
+		j.Files = cerr.Files
+		j.Status = gitworktree.JobStatusConflict
+		_ = gitworktree.SaveJob(s.cfg.DataDir, j)
+		writeUserAPIJSON(w, http.StatusOK, map[string]any{"ok": false, "conflict": true, "jobId": j.ID, "files": cerr.Files})
+		return
+	}
+	if err != nil {
+		j.Status = gitworktree.JobStatusFailed
+		j.Error = err.Error()
+		_ = gitworktree.SaveJob(s.cfg.DataDir, j)
+		s.writeUserAPIResult(w, err, nil)
+		return
+	}
+	j.Status = gitworktree.JobStatusPushed
+	j.Picked = append(j.Picked, res.Picked...)
+	j.Skipped = append(j.Skipped, res.Skipped...)
+	_ = gitworktree.SaveJob(s.cfg.DataDir, j)
+	writeUserAPIJSON(w, http.StatusOK, map[string]any{"ok": true, "to": res.ToSHA, "noop": res.Noop})
+}
+
+func (s *Server) userAPICherryPickAbort(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
+	j, ok := s.userAPICherryPickOpen(w, r, p)
+	if !ok {
+		return
+	}
+	abortErr := gitworktree.AbortCherryPick(r.Context(), j.RepoPath, j.Checkout)
+	j.Status = gitworktree.JobStatusAborted
+	if abortErr != nil {
+		j.Error = abortErr.Error()
+	}
+	_ = gitworktree.SaveJob(s.cfg.DataDir, j)
+	s.writeUserAPIResult(w, abortErr, map[string]any{"ok": abortErr == nil})
+}
+
+func (s *Server) userAPICherryPickSuggest(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
+	j, ok := s.userAPICherryPickOpen(w, r, p)
+	if !ok {
+		return
+	}
+	suggest := s.suggestConflict
+	if suggest == nil {
+		suggest = grokrun.SuggestConflictResolution
+	}
+	cli := s.cfg.ResolveAgentCLI("").CLI()
+	text, err := suggest(r.Context(), cli, j.Checkout, 3*time.Minute, j.Files, j.Target, j.Current, nil)
+	s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionGitCherryPickSuggest, err, map[string]any{
+		"project": j.Project, "job": j.ID, "source": p.auditSource(),
+	}, p.TokenID)
+	if err != nil {
+		s.writeUserAPIResult(w, err, nil)
+		return
+	}
+	writeUserAPIJSON(w, http.StatusOK, map[string]any{"ok": true, "text": text})
+}
+
+func (s *Server) userAPIDeploysBoard(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
+	if s.deploys == nil {
+		writeUserAPIJSON(w, http.StatusOK, map[string]any{"lanes": []any{}, "truncated": false})
+		return
+	}
+	limit := s.deployScanLimit
+	states, truncated, err := s.deploys.Store().LaneStates(limit)
+	if err != nil {
+		writeUserAPIError(w, http.StatusInternalServerError, "internal", "deploy board failed")
+		return
+	}
+	visible := s.visibleProjectSetFor(p.ActorID, p.Role)
+	rows := make([]map[string]any, 0, len(states))
+	for _, st := range states {
+		if visible != nil {
+			if _, ok := visible[st.Project]; !ok {
+				continue
+			}
+		}
+		row := map[string]any{
+			"project": st.Project, "repo": st.Repo, "service": st.Service, "env": st.Env,
+			"hasCurrent": st.HasCurrent, "latestRunId": st.Latest.ID, "latestStatus": st.Latest.Status,
+		}
+		if st.HasCurrent {
+			row["runId"] = st.Current.ID
+			row["sha"] = st.Current.SHA
+		}
+		rows = append(rows, row)
+	}
+	writeUserAPIJSON(w, http.StatusOK, map[string]any{"lanes": rows, "truncated": truncated})
+}
+
+func (s *Server) userAPIDevicePut(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
+	store := s.ensureIOSDevices()
+	if store == nil {
+		writeUserAPIError(w, http.StatusInternalServerError, "internal", "device store unavailable")
+		return
+	}
+	args, ok := s.userAPIBody(w, r)
+	if !ok {
+		return
+	}
+	deviceID := r.PathValue("deviceId")
+	tok := strings.TrimSpace(argString(args, "apnsToken"))
+	if err := store.Upsert(iosdevice.Device{
+		ActorID: p.ActorID, DeviceID: deviceID, TokenID: p.TokenID, APNsToken: tok,
+	}); err != nil {
+		writeUserAPIError(w, http.StatusBadRequest, "invalid_request", err.Error())
+		return
+	}
+	s.auditUserMCP(p.ActorID, string(p.Role), "ios.device.register", nil, map[string]any{
+		"deviceId": deviceID, "source": p.auditSource(),
+	}, p.TokenID)
+	writeUserAPIJSON(w, http.StatusOK, map[string]any{"ok": true, "deviceId": deviceID})
+}
+
+func (s *Server) userAPIDeviceDelete(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
+	store := s.ensureIOSDevices()
+	if store == nil {
+		writeUserAPIJSON(w, http.StatusOK, map[string]any{"ok": true})
+		return
+	}
+	_ = store.Delete(p.ActorID, r.PathValue("deviceId"))
+	s.auditUserMCP(p.ActorID, string(p.Role), "ios.device.unregister", nil, map[string]any{
+		"deviceId": r.PathValue("deviceId"), "source": p.auditSource(),
+	}, p.TokenID)
+	writeUserAPIJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) userAPILiveActivityPut(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
+	store := s.ensureIOSDevices()
+	if store == nil {
+		writeUserAPIError(w, http.StatusInternalServerError, "internal", "device store unavailable")
+		return
+	}
+	args, ok := s.userAPIBody(w, r)
+	if !ok {
+		return
+	}
+	sessionID := strings.TrimSpace(argString(args, "sessionId"))
+	if sessionID != "" {
+		if _, _, err := s.userMCPLoadVisibleSession(p, sessionID); err != nil {
+			s.writeUserAPIResult(w, err, nil)
+			return
+		}
+	}
+	if err := store.SetFocus(p.ActorID, r.PathValue("deviceId"), argString(args, "liveActivityToken"), sessionID); err != nil {
+		writeUserAPIError(w, http.StatusBadRequest, "invalid_request", err.Error())
+		return
+	}
+	s.pushLiveActivities()
+	writeUserAPIJSON(w, http.StatusOK, map[string]any{"ok": true, "sessionId": sessionID})
+}
+
+func (s *Server) userAPILiveActivityDelete(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
+	store := s.ensureIOSDevices()
+	if store != nil {
+		_ = store.ClearFocus(p.ActorID, r.PathValue("deviceId"))
+	}
+	writeUserAPIJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) userAPIConfigWrite(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
+	if err := s.userMCPRequireAdmin(p); err != nil {
+		writeUserAPIError(w, http.StatusForbidden, "forbidden", "forbidden")
+		return
+	}
+	args, ok := s.userAPIBody(w, r)
+	if !ok {
+		return
+	}
+	action := r.PathValue("action")
+	out, err := s.userAPIApplyConfig(p, action, args)
+	s.writeUserAPIResult(w, err, out)
+}
+
+func (s *Server) userAPIApplyConfig(p userMCPPrincipal, action string, args map[string]any) (map[string]any, error) {
+	project := strings.TrimSpace(cmpOr(argString(args, "project"), argString(args, "name")))
+	switch action {
+	case "project-disabled":
+		return s.userMCPConfigProjectDisabled(p, args)
+	case "project-members-add":
+		return s.userMCPConfigProjectMembersAdd(p, args)
+	case "project-members-remove":
+		return s.userMCPConfigProjectMembersRemove(p, args)
+	case "project-team-set":
+		return s.userMCPConfigProjectTeamSet(p, args)
+	case "project-team-remove":
+		return s.userMCPConfigProjectTeamRemove(p, args)
+	case "project-team-member-add":
+		return s.userMCPConfigProjectTeamMemberAdd(p, args)
+	case "project-team-member-remove":
+		return s.userMCPConfigProjectTeamMemberRemove(p, args)
+	case "project-mode":
+		return s.userMCPConfigProjectMode(p, args)
+	case "project-ship":
+		return s.userMCPConfigProjectShip(p, args)
+	case "project-safe-team":
+		return s.userMCPConfigProjectSafeTeam(p, args)
+	case "channel-add":
+		return s.userMCPConfigChannelAdd(p, args)
+	case "channel-remove":
+		return s.userMCPConfigChannelRemove(p, args)
+	case "run":
+		return s.userMCPConfigRun(p, args)
+	case "user-mcp":
+		return s.userMCPConfigUserMCP(p, args)
+	case "user-api":
+		on, ok := opsArgBool(args, "enabled")
+		if !ok {
+			return nil, errors.New("enabled is required")
+		}
+		err := s.cfg.SetUserAPIEnabled(on)
+		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionConfigSettings, err, map[string]any{"section": "userAPI", "source": p.auditSource()}, p.TokenID)
+		return map[string]any{"ok": err == nil, "userAPIEnabled": s.cfg.UserAPIEnabled()}, err
+	case "apns":
+		in := config.APNsConfig{
+			TeamID: argString(args, "teamId"), KeyID: argString(args, "keyId"),
+			BundleID: argString(args, "bundleId"), KeyFile: argString(args, "keyFile"),
+		}
+		if v, ok := opsArgBool(args, "enabled"); ok {
+			in.Enabled = v
+		}
+		if v, ok := opsArgBool(args, "sandbox"); ok {
+			in.Sandbox = v
+		}
+		err := s.cfg.SetAPNs(in)
+		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionConfigSettings, err, map[string]any{"section": "apns", "source": p.auditSource()}, p.TokenID)
+		if err == nil {
+			s.startIOSPush()
+		}
+		return map[string]any{"ok": err == nil, "apnsEnabled": s.cfg.APNsEnabled()}, err
+	case "project-add":
+		err := s.cfg.AddProject(project, argString(args, "path"))
+		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionConfigAddProject, err, map[string]any{"name": project, "source": p.auditSource()}, p.TokenID)
+		return map[string]any{"ok": err == nil, "project": project}, err
+	case "project-remove":
+		err := s.cfg.RemoveProject(project)
+		return map[string]any{"ok": err == nil}, err
+	case "guild":
+		err := s.cfg.SetDiscordGuildID(argString(args, "discordGuildId"))
+		return map[string]any{"ok": err == nil}, err
+	case "project-case-key":
+		err := s.cfg.SetProjectCaseKey(project, argString(args, "caseKey"))
+		return map[string]any{"ok": err == nil}, err
+	case "project-primary-branch":
+		err := s.cfg.SetProjectPrimaryBranch(project, argString(args, "primaryBranch"))
+		return map[string]any{"ok": err == nil}, err
+	case "project-cherry-pick-targets":
+		targets := opsArgStringSlice(args, "targets")
+		force, _ := opsArgBool(args, "forcePush")
+		err := s.cfg.SetProjectCherryPickConfig(project, targets, force)
+		return map[string]any{"ok": err == nil}, err
+	case "project-capability-user":
+		err := s.cfg.SetProjectCapabilityByUser(project, argString(args, "id"), argString(args, "template"))
+		return map[string]any{"ok": err == nil}, err
+	case "project-capability-user-remove":
+		err := s.cfg.RemoveProjectCapabilityByUser(project, argString(args, "id"))
+		return map[string]any{"ok": err == nil}, err
+	case "project-linear":
+		enabled, _ := opsArgBool(args, "enabled")
+		clear, _ := opsArgBool(args, "clearApiKey")
+		err := s.cfg.SetProjectLinear(project, enabled, argString(args, "teamKey"), argString(args, "apiKey"), clear)
+		return map[string]any{"ok": err == nil}, err
+	case "project-clickup":
+		enabled, _ := opsArgBool(args, "enabled")
+		clear, _ := opsArgBool(args, "clearApiKey")
+		err := s.cfg.SetProjectClickUp(project, enabled, argString(args, "workspaceId"), argString(args, "listId"), argString(args, "customIdPrefix"), argString(args, "apiKey"), clear)
+		return map[string]any{"ok": err == nil}, err
+	case "project-figma":
+		enabled, _ := opsArgBool(args, "enabled")
+		clear, _ := opsArgBool(args, "clearApiKey")
+		err := s.cfg.SetProjectFigma(project, enabled, argString(args, "accountLabel"), argString(args, "apiKey"), clear)
+		return map[string]any{"ok": err == nil}, err
+	case "project-github":
+		repos := githubReposFromArgs(args)
+		err := s.cfg.SetProjectGitHubRepos(project, repos)
+		return map[string]any{"ok": err == nil}, err
+	case "project-fetch":
+		mins, _ := opsArgInt(args, "repoFetchIntervalMinutes")
+		prefer, _ := opsArgBool(args, "preferGrokOrigin")
+		err := s.cfg.SetProjectRepoFetch(project, mins, prefer, argString(args, "grokOriginRepo"))
+		return map[string]any{"ok": err == nil}, err
+	case "project-agent-mcp":
+		on, _ := opsArgBool(args, "enabled")
+		err := s.cfg.SetProjectAgentMCPAlways(project, on)
+		return map[string]any{"ok": err == nil}, err
+	case "project-deploy-enabled":
+		on, _ := opsArgBool(args, "enabled")
+		err := s.cfg.SetProjectDeployEnabled(project, on)
+		return map[string]any{"ok": err == nil}, err
+	case "notify":
+		long, _ := opsArgInt(args, "notifyOnDoneLongMs")
+		err := s.cfg.SetNotifyOnDone(argString(args, "notifyOnDone"), long)
+		return map[string]any{"ok": err == nil}, err
+	case "resume":
+		on, _ := opsArgBool(args, "enabled")
+		err := s.cfg.SetResumeActiveRuns(on)
+		return map[string]any{"ok": err == nil}, err
+	case "ci":
+		on, _ := opsArgBool(args, "autoFixCI")
+		max, _ := opsArgInt(args, "autoFixCIMax")
+		err := s.cfg.SetAutoFixCI(on, max)
+		return map[string]any{"ok": err == nil}, err
+	case "pr-links":
+		err := s.cfg.SetDiscordPRLink(argString(args, "discordPRLink"))
+		return map[string]any{"ok": err == nil}, err
+	case "worktrees":
+		days, _ := opsArgInt(args, "worktreeIdleTTLDays")
+		term, _ := opsArgInt(args, "terminalSessionTTLDays")
+		err := s.cfg.SetWorktreeSettings(days, argString(args, "worktreeDir"), term)
+		return map[string]any{"ok": err == nil}, err
+	case "board":
+		days, _ := opsArgInt(args, "boardStaleDays")
+		err := s.cfg.SetBoardSettings(days, argString(args, "boardDigestChannel"))
+		return map[string]any{"ok": err == nil}, err
+	case "project-sla":
+		err := s.cfg.SetProjectSLA(project, slaTargetsFromArgs(args))
+		return map[string]any{"ok": err == nil}, err
+	case "project-verify":
+		err := s.cfg.SetProjectVerifyCommands(project, verifyCommandsFromArgs(args))
+		return map[string]any{"ok": err == nil}, err
+	case "project-errors-gcp":
+		enabled, _ := opsArgBool(args, "enabled")
+		err := s.cfg.SetProjectErrorsGCP(project, enabled, argString(args, "projectId"), argString(args, "projectNumber"), argString(args, "credentialsFile"), argString(args, "service"))
+		return map[string]any{"ok": err == nil}, err
+	case "project-errors-sentry":
+		enabled, _ := opsArgBool(args, "enabled")
+		clear, _ := opsArgBool(args, "clearToken")
+		err := s.cfg.SetProjectErrorsSentry(project, enabled, argString(args, "org"), argString(args, "sentryProject"), argString(args, "authToken"), argString(args, "baseURL"), clear)
+		return map[string]any{"ok": err == nil}, err
+	case "project-errors-deploys":
+		enabled, _ := opsArgBool(args, "enabled")
+		clear, _ := opsArgBool(args, "clearToken")
+		err := s.cfg.SetProjectErrorsDeploys(project, enabled, argString(args, "deploysProject"), argString(args, "location"), argString(args, "deployment"), argString(args, "apiToken"), clear)
+		return map[string]any{"ok": err == nil}, err
+	case "project-storage":
+		err := s.cfg.SetProjectStorage(project, storageInputFromArgs(args))
+		return map[string]any{"ok": err == nil}, err
+	case "storage":
+		err := s.cfg.SetGlobalStorage(storageInputFromArgs(args))
+		return map[string]any{"ok": err == nil}, err
+	case "project-deploy-env":
+		err := s.cfg.SetProjectDeployEnvPolicy(project, argString(args, "env"), config.DeployEnvPolicy{
+			RequireCapability: argString(args, "requireCapability"),
+			AllowedRefs:       opsArgStringSlice(args, "allowedRefs"),
+		})
+		return map[string]any{"ok": err == nil}, err
+	case "project-deploy-env-remove":
+		err := s.cfg.RemoveProjectDeployEnv(project, argString(args, "env"))
+		return map[string]any{"ok": err == nil}, err
+	case "project-deploy-var":
+		secret, _ := opsArgBool(args, "secret")
+		err := s.cfg.SetProjectDeployEnvVar(project, argString(args, "env"), argString(args, "key"), argString(args, "value"), secret)
+		return map[string]any{"ok": err == nil}, err
+	case "project-deploy-var-remove":
+		err := s.cfg.RemoveProjectDeployEnvVar(project, argString(args, "env"), argString(args, "key"))
+		return map[string]any{"ok": err == nil}, err
+	case "project-actions-rule":
+		err := s.cfg.SetProjectActionsRule(project, config.ActionsDispatchRule{
+			Repo: argString(args, "repo"), Workflow: argString(args, "workflow"), Branches: opsArgStringSlice(args, "branches"),
+		})
+		return map[string]any{"ok": err == nil}, err
+	case "project-actions-rule-remove":
+		err := s.cfg.RemoveProjectActionsRule(project, argString(args, "repo"), argString(args, "workflow"))
+		return map[string]any{"ok": err == nil}, err
+	case "agent":
+		err := s.cfg.SetAgentSettings(config.AgentSettings{
+			Agent: argString(args, "agent"), Model: argString(args, "model"),
+			SummarizeModel: argString(args, "summarizeModel"), ReviewModel: argString(args, "reviewModel"),
+			AskModel: argString(args, "askModel"),
+		})
+		return map[string]any{"ok": err == nil}, err
+	case "models":
+		err := s.cfg.SetDisabledModels(opsArgStringSlice(args, "disabled"))
+		return map[string]any{"ok": err == nil}, err
+	case "risky":
+		useDefault, _ := opsArgBool(args, "useDefault")
+		err := s.cfg.SetRiskyPathGlobsFromText(argString(args, "globs"), useDefault)
+		return map[string]any{"ok": err == nil}, err
+	default:
+		return nil, fmt.Errorf("unknown config action %q", action)
+	}
+}
+
+func cmpOr(a, b string) string {
+	if strings.TrimSpace(a) != "" {
+		return a
+	}
+	return b
+}
+
+func (s *Server) userAPIConfigSkills(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
+	if err := s.userMCPRequireAdmin(p); err != nil {
+		writeUserAPIError(w, http.StatusForbidden, "forbidden", "forbidden")
+		return
+	}
+	rows := make([]map[string]any, 0)
+	for _, sk := range s.listInstalledSkills() {
+		rows = append(rows, map[string]any{
+			"name": sk.Name, "description": sk.Description, "source": sk.Source,
+		})
+	}
+	writeUserAPIJSON(w, http.StatusOK, map[string]any{"skills": rows})
+}
+
+func slaTargetsFromArgs(args map[string]any) map[string]config.SLATarget {
+	raw, _ := args["sla"].(map[string]any)
+	out := map[string]config.SLATarget{}
+	for sev, v := range raw {
+		m, _ := v.(map[string]any)
+		if m == nil {
+			continue
+		}
+		var t config.SLATarget
+		if n, ok := opsArgInt(m, "firstResponseMinutes"); ok {
+			t.FirstResponseMinutes = new(n)
+		}
+		if n, ok := opsArgInt(m, "resolutionMinutes"); ok {
+			t.ResolutionMinutes = new(n)
+		}
+		out[sev] = t
+	}
+	return out
+}
+
+func verifyCommandsFromArgs(args map[string]any) []config.VerifyCommand {
+	raw, _ := args["commands"].([]any)
+	var out []config.VerifyCommand
+	for _, item := range raw {
+		m, _ := item.(map[string]any)
+		if m == nil {
+			continue
+		}
+		timeout, _ := opsArgInt(m, "timeoutMs")
+		out = append(out, config.VerifyCommand{Name: argString(m, "name"), Command: argString(m, "command"), TimeoutMs: timeout})
+	}
+	return out
+}
+
+func storageInputFromArgs(args map[string]any) config.StorageInput {
+	return config.StorageInput{
+		Backend: argString(args, "backend"), GCSBucket: argString(args, "gcsBucket"),
+		Prefix: argString(args, "prefix"), DriveFolderID: argString(args, "driveFolderId"),
+		CredentialsFile: argString(args, "credentialsFile"),
+	}
+}
+
+func githubReposFromArgs(args map[string]any) []config.GitHubRepoRef {
+	raw, _ := args["repos"].([]any)
+	var out []config.GitHubRepoRef
+	for _, item := range raw {
+		m, _ := item.(map[string]any)
+		if m == nil {
+			continue
+		}
+		out = append(out, config.GitHubRepoRef{Owner: argString(m, "owner"), Repo: argString(m, "repo")})
+	}
+	return out
+}

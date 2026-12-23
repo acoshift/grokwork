@@ -23,6 +23,14 @@ type userMCPPrincipal struct {
 	DisplayName string
 	Role        config.WebRole
 	TokenID     string
+	Source      string // audit detail.source; empty means user-mcp
+}
+
+func (p userMCPPrincipal) auditSource() string {
+	if strings.TrimSpace(p.Source) != "" {
+		return p.Source
+	}
+	return "user-mcp"
 }
 
 func (s *Server) userMCPEnabled() bool {
@@ -132,6 +140,14 @@ func (s *Server) auditUserMCPDeny(actor, role, tokenID, reason string) {
 	}, tokenID)
 }
 
+func (s *Server) auditUserP(p userMCPPrincipal, action string, err error, detail map[string]any) {
+	if detail == nil {
+		detail = map[string]any{}
+	}
+	detail["source"] = p.auditSource()
+	s.auditUserMCP(p.ActorID, string(p.Role), action, err, detail, p.TokenID)
+}
+
 func (s *Server) auditUserMCP(actor, role, action string, err error, detail map[string]any, tokenID string) {
 	if s == nil || s.audit == nil {
 		return
@@ -139,7 +155,9 @@ func (s *Server) auditUserMCP(actor, role, action string, err error, detail map[
 	if detail == nil {
 		detail = map[string]any{}
 	}
-	detail["source"] = "user-mcp"
+	if _, ok := detail["source"]; !ok {
+		detail["source"] = "user-mcp"
+	}
 	if id := safeTokenID(tokenID); id != "" {
 		detail["tokenId"] = id
 	}

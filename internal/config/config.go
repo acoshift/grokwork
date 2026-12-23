@@ -159,6 +159,12 @@ type Config struct {
 	// UserMCP is the external-agent MCP on POST /mcp/user. Nil/omitted/disabled = 404.
 	// Independent of api.enabled and agentMCP.
 	UserMCP *UserMCPConfig `json:"userMCP,omitempty"`
+	// UserAPI is the signed-in human JSON API on /api/user/v1. Nil/omitted/disabled = 404.
+	// Independent of userMCP.enabled. Requires webAuth.
+	UserAPI *UserAPIConfig `json:"userAPI,omitempty"`
+	// APNs is token-auth Apple push. Nil/omitted/disabled = no device push.
+	// The operator holds the .p8 at KeyFile; the key bytes never enter config.json.
+	APNs *APNsConfig `json:"apns,omitempty"`
 	// RiskyPathGlobs flags completion-card paths for review (**, * globs).
 	// nil/omitted → built-in defaults. Empty slice → no risk highlighting.
 	RiskyPathGlobs []string `json:"riskyPathGlobs,omitempty"`
@@ -1002,6 +1008,8 @@ func (c *Config) saveLocked() error {
 		WebAuth                   *WebAuthConfig       `json:"webAuth,omitempty"`
 		API                       *APIConfig           `json:"api,omitempty"`
 		UserMCP                   *UserMCPConfig       `json:"userMCP,omitempty"`
+		UserAPI                   *UserAPIConfig       `json:"userAPI,omitempty"`
+		APNs                      *APNsConfig          `json:"apns,omitempty"`
 		RiskyPathGlobs            []string             `json:"riskyPathGlobs,omitempty"`
 		AutoFixCI                 *bool                `json:"autoFixCI,omitempty"`
 		AgentMCP                  *bool                `json:"agentMCP,omitempty"`
@@ -1054,6 +1062,8 @@ func (c *Config) saveLocked() error {
 		WebAuth:                   cloneWebAuth(c.WebAuth),
 		API:                       cloneAPI(c.API),
 		UserMCP:                   cloneUserMCP(c.UserMCP),
+		UserAPI:                   cloneUserAPI(c.UserAPI),
+		APNs:                      cloneAPNs(c.APNs),
 		RiskyPathGlobs:            slices.Clone(c.RiskyPathGlobs),
 		AutoFixCI:                 c.AutoFixCI,
 		AgentMCP:                  cloneBoolPtr(c.AgentMCP),

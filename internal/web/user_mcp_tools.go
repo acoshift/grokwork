@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/acoshift/grokwork/internal/audit"
 	"github.com/acoshift/grokwork/internal/bot"
@@ -28,14 +29,14 @@ func (s *Server) callUserMCPTool(ctx context.Context, p userMCPPrincipal, name s
 			return nil, fmt.Errorf("unknown tool %q", name)
 		}
 		if userMCPFeatureOff(name, gates) {
-			s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionAccessDeny, errUserMCPNotFound, map[string]any{
+			s.auditUserP(p, audit.ActionAccessDeny, errUserMCPNotFound, map[string]any{
 				"tool": name, "reason": "feature_off",
-			}, p.TokenID)
+			})
 			return nil, errUserMCPNotFound
 		}
-		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionAccessDeny, errUserMCPForbidden, map[string]any{
+		s.auditUserP(p, audit.ActionAccessDeny, errUserMCPForbidden, map[string]any{
 			"tool": name, "reason": "forbidden",
-		}, p.TokenID)
+		})
 		return nil, errUserMCPForbidden
 	}
 	switch name {
@@ -264,20 +265,43 @@ func (s *Server) userMCPSessionGet(p userMCPPrincipal, sessionID string) (map[st
 }
 
 func (s *Server) userMCPSessionStatus(p userMCPPrincipal, sessionID string) (map[string]any, error) {
-	if _, _, err := s.userMCPLoadVisibleSession(p, sessionID); err != nil {
+	ent, _, err := s.userMCPLoadVisibleSession(p, sessionID)
+	if err != nil {
 		return nil, err
 	}
 	rt := bot.SessionRuntimeInfo{}
 	if s.bot != nil {
 		rt = s.bot.SessionRuntime(sessionID)
 	}
-	return map[string]any{
-		"sessionId": sessionID,
-		"running":   rt.Running,
-		"queueLen":  rt.QueueLen,
-		"activity":  rt.Activity,
-		"idle":      !rt.Running && rt.QueueLen == 0,
-	}, nil
+	return s.userMCPLiveStatusJSON(sessionID, ent, rt), nil
+}
+
+func (s *Server) userMCPLiveStatusJSON(sessionID string, ent sessionstore.Entry, rt bot.SessionRuntimeInfo) map[string]any {
+	openQ := 0
+	for _, q := range ent.OpenQuestions {
+		if strings.TrimSpace(q.Status) == "" || q.Status == "open" {
+			openQ++
+		}
+	}
+	out := map[string]any{
+		"sessionId":         sessionID,
+		"running":           rt.Running,
+		"queueLen":          rt.QueueLen,
+		"activity":          rt.Activity,
+		"idle":              !rt.Running && rt.QueueLen == 0,
+		"phases":            rt.Phases,
+		"elapsed":           rt.Elapsed,
+		"label":             ent.EffectiveLabel(),
+		"goal":              strings.TrimSpace(ent.Goal),
+		"caseKey":           ent.CaseKey,
+		"casePhase":         ent.CasePhase(),
+		"openQuestionCount": openQ,
+		"project":           ent.Project,
+	}
+	if !rt.StartedAt.IsZero() {
+		out["startedAt"] = rt.StartedAt.UTC().Format(time.RFC3339)
+	}
+	return out
 }
 
 func (s *Server) userMCPSessionJSON(id, project string, ent sessionstore.Entry) map[string]any {
@@ -301,21 +325,18 @@ func (s *Server) userMCPSessionJSON(id, project string, ent sessionstore.Entry) 
 		discordURL = bot.DiscordThreadURL(s.cfg.ProjectDiscordGuildID(project), id)
 	}
 	goal := strings.TrimSpace(ent.Goal)
-	return map[string]any{
-		"sessionId":  id,
-		"project":    project,
-		"goal":       goal,
-		"mode":       ent.Mode,
-		"label":      ent.EffectiveLabel(),
-		"ownerId":    ent.OwnerID,
-		"ownerName":  ent.OwnerName,
-		"running":    rt.Running,
-		"queueLen":   rt.QueueLen,
-		"activity":   rt.Activity,
-		"prs":        prs,
-		"url":        s.sessionPublicURL(id),
-		"discordUrl": discordURL,
-	}
+	live := s.userMCPLiveStatusJSON(id, ent, rt)
+	live["sessionId"] = id
+	live["project"] = project
+	live["goal"] = goal
+	live["mode"] = ent.Mode
+	live["label"] = ent.EffectiveLabel()
+	live["ownerId"] = ent.OwnerID
+	live["ownerName"] = ent.OwnerName
+	live["prs"] = prs
+	live["url"] = s.sessionPublicURL(id)
+	live["discordUrl"] = discordURL
+	return live
 }
 
 func (s *Server) userMCPRecentTurns(sessionID string) []map[string]any {
@@ -351,9 +372,9 @@ func (s *Server) userMCPSessionStart(p userMCPPrincipal, args map[string]any) (m
 	mode := strings.TrimSpace(argString(args, "mode"))
 	model := strings.TrimSpace(argString(args, "model"))
 	if project == "" || !s.cfg.CanAccessProject(project, p.ActorID, p.Role) {
-		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionSessionStart, errUserMCPNotFound, map[string]any{
+		s.auditUserP(p, audit.ActionSessionStart, errUserMCPNotFound, map[string]any{
 			"project": project, "origin": "user-mcp",
-		}, p.TokenID)
+		})
 		return nil, errUserMCPNotFound
 	}
 	if prompt == "" {
@@ -362,15 +383,15 @@ func (s *Server) userMCPSessionStart(p userMCPPrincipal, args map[string]any) (m
 	caps := s.cfg.ResolveCapabilities(project, p.ActorID)
 	if model != "" && !caps.CanShip() {
 		err := errors.New("model selection requires ship-class caps")
-		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionSessionStart, err, map[string]any{
+		s.auditUserP(p, audit.ActionSessionStart, err, map[string]any{
 			"project": project, "origin": "user-mcp",
-		}, p.TokenID)
+		})
 		return nil, err
 	}
 	if err := s.checkStartRateActor(p.ActorID); err != nil {
-		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionSessionStart, err, map[string]any{
+		s.auditUserP(p, audit.ActionSessionStart, err, map[string]any{
 			"project": project, "origin": "user-mcp",
-		}, p.TokenID)
+		})
 		return nil, err
 	}
 	res, startErr := s.bot.StartWebTask(bot.StartWebTaskOpts{
@@ -388,7 +409,7 @@ func (s *Server) userMCPSessionStart(p userMCPPrincipal, args map[string]any) (m
 		detail["status"] = string(res.Status)
 		detail["created"] = res.Created
 	}
-	s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionSessionStart, startErr, detail, p.TokenID)
+	s.auditUserP(p, audit.ActionSessionStart, startErr, detail)
 	if startErr != nil {
 		return nil, startErr
 	}
@@ -422,9 +443,9 @@ func (s *Server) userMCPSessionContinue(p userMCPPrincipal, args map[string]any)
 		ThreadID: sessionID, Project: project, Prompt: prompt,
 		Actor: bot.Actor{ID: p.ActorID, DisplayName: p.DisplayName},
 	})
-	s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionSessionStart, startErr, map[string]any{
+	s.auditUserP(p, audit.ActionSessionStart, startErr, map[string]any{
 		"kind": "continue", "threadId": sessionID, "project": project, "origin": "user-mcp",
-	}, p.TokenID)
+	})
 	if startErr != nil {
 		return nil, startErr
 	}
@@ -442,21 +463,21 @@ func (s *Server) userMCPSessionCancel(p userMCPPrincipal, sessionID string) (map
 		return nil, err
 	}
 	if !canControlSessionActor(p.ActorID, p.Role, ent) {
-		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionSessionCancel, errControlForbidden, map[string]any{
+		s.auditUserP(p, audit.ActionSessionCancel, errControlForbidden, map[string]any{
 			"threadId": sessionID, "origin": "user-mcp",
-		}, p.TokenID)
+		})
 		return nil, errControlForbidden
 	}
 	msg, ok := s.bot.CancelRun(sessionID, p.DisplayName)
 	if !ok {
-		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionSessionCancel, errors.New(msg), map[string]any{
+		s.auditUserP(p, audit.ActionSessionCancel, errors.New(msg), map[string]any{
 			"threadId": sessionID, "origin": "user-mcp",
-		}, p.TokenID)
+		})
 		return nil, errors.New(msg)
 	}
-	s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionSessionCancel, nil, map[string]any{
+	s.auditUserP(p, audit.ActionSessionCancel, nil, map[string]any{
 		"threadId": sessionID, "origin": "user-mcp",
-	}, p.TokenID)
+	})
 	return map[string]any{"ok": true, "message": msg}, nil
 }
 

@@ -307,6 +307,14 @@ func New(cfg *config.Config, sessions *sessionstore.Store, hist *history.Store) 
 	return b
 }
 
+// Background is the bot's process-lifetime context. Cancelled by Stop.
+func (b *Bot) Background() context.Context {
+	if b == nil || b.bgCtx == nil {
+		return context.Background()
+	}
+	return b.bgCtx
+}
+
 // Reviews returns the team PR review store (may be nil if init failed).
 func (b *Bot) Reviews() *reviewstore.Store {
 	if b == nil {
