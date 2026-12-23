@@ -171,6 +171,16 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertEqual(DiffLine.kind(fromUnifiedLine: " context"), "ctx")
     }
 
+    func testDiffFileLoadIgnoresCancellationAndKeepsRealFailures() {
+        XCTAssertTrue(DiffFileLoad.isCancellation(CancellationError()))
+        XCTAssertTrue(DiffFileLoad.isCancellation(URLError(.cancelled)))
+        XCTAssertTrue(DiffFileLoad.isCancellation(APIClientError.transport("cancelled")))
+        XCTAssertTrue(DiffFileLoad.isCancellation(APIClientError.transport("Canceled")))
+        XCTAssertFalse(DiffFileLoad.isCancellation(APIClientError.transport("The request timed out.")))
+        XCTAssertFalse(DiffFileLoad.isCancellation(APIClientError.decoding))
+        XCTAssertFalse(DiffFileLoad.isCancellation(APIClientError.http(500, "boom")))
+    }
+
     func testDiffFileBodyDecodesObjectHunkLines() throws {
         let json = """
         {"path":"main.go","hunks":[{"Header":"@@ -2 +2 @@","Lines":[{"Old":2,"New":2,"Kind":"ctx","Text":" keep"},{"Old":0,"New":3,"Kind":"add","Text":"+added"}]}]}

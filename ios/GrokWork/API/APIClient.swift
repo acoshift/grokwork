@@ -72,6 +72,7 @@ final class APIClient {
         do {
             (data, response) = try await session.data(for: request)
         } catch {
+            if DiffFileLoad.isCancellation(error) { throw error }
             throw APIClientError.transport(error.localizedDescription)
         }
         try throwIfNeeded(response: response, data: data)
