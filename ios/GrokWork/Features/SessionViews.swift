@@ -165,7 +165,11 @@ struct SessionDetailView: View {
                 if let questions = detail.openQuestions, !questions.isEmpty {
                     Section("Open questions") {
                         ForEach(questions) { q in
-                            QuestionRow(sessionId: sessionId, question: q) {
+                            QuestionRow(
+                                sessionId: sessionId,
+                                project: detail.project ?? "",
+                                question: q
+                            ) {
                                 Task { await load() }
                             }
                         }
@@ -302,20 +306,46 @@ struct SessionDetailView: View {
 }
 
 struct QuestionRow: View {
+    @Environment(AppModel.self) private var model
     let sessionId: String
+    let project: String
     let question: OpenQuestion
     var onAnswered: () -> Void
+    @State private var freeAnswer = ""
+    @State private var error: String?
 
     var body: some View {
-        VStack(alignment: .leading) {
+        VStack(alignment: .leading, spacing: 8) {
             Text(question.text ?? question.id)
-            if question.status != "answered" {
-                Text("Answer this on the web session page. The user API has no question-answer route.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            } else if let a = question.answer {
+            if question.status == "answered", let a = question.answer {
                 Text(a).foregroundStyle(.secondary)
+            } else if model.gates?.canAnswerQuestion(project) == true {
+                if let options = question.options, !options.isEmpty {
+                    ForEach(Array(options.enumerated()), id: \.offset) { index, option in
+                        Button(option) {
+                            Task { await answer(["optionIndex": index]) }
+                        }
+                        .buttonStyle(.glass)
+                    }
+                } else {
+                    TextField("Answer", text: $freeAnswer)
+                    Button("Answer") {
+                        Task { await answer(["answer": freeAnswer]) }
+                    }
+                    .disabled(freeAnswer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
             }
+            if let error { Text(error).foregroundStyle(.red).font(.caption) }
+        }
+    }
+
+    private func answer(_ body: [String: Any]) async {
+        do {
+            _ = try await model.post(UserAPI.path("sessions", sessionId, "questions", question.id, "answer"), body: body) as OKResponse
+            await model.focusSession(sessionId, startedOrContinued: true)
+            onAnswered()
+        } catch {
+            self.error = error.localizedDescription
         }
     }
 }

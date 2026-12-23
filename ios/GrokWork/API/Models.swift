@@ -144,6 +144,7 @@ struct OpenQuestion: Decodable, Hashable, Identifiable {
     var text: String?
     var status: String?
     var answer: String?
+    var options: [String]?
 }
 
 struct SessionStatus: Decodable, Hashable {
@@ -709,6 +710,14 @@ struct ConfigSnapshot: Decodable {
     var storage: ConfigStorage?
     var projects: [JSONValue]?
     var channels: [JSONValue]?
+    var modelRates: [String: ModelRate]?
+}
+
+struct ModelRate: Decodable, Hashable {
+    var inputPerMTok: Double?
+    var outputPerMTok: Double?
+    var cacheReadPerMTok: Double?
+    var cacheWritePerMTok: Double?
 }
 
 struct ConfigStorage: Decodable {

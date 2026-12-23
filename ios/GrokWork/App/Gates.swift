@@ -29,6 +29,15 @@ struct Gates: Equatable, Sendable {
         isMember && features.startSessions
     }
 
+    /// Question answers use the same gate as continue: member + startSessions.
+    func canAnswerQuestion(_ project: String) -> Bool {
+        canContinue(project)
+    }
+
+    func canEditModelRates() -> Bool {
+        isAdmin
+    }
+
     func canControl(_ project: String) -> Bool {
         isMember && features.startSessions
     }

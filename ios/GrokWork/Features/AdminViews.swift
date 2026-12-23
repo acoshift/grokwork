@@ -26,6 +26,12 @@ struct ConfigView: View {
     @State private var resume = false
     @State private var storageBackend = ""
     @State private var skills: JSONValue?
+    @State private var rateModel = ""
+    @State private var rateInput = ""
+    @State private var rateOutput = ""
+    @State private var rateCacheRead = ""
+    @State private var rateCacheWrite = ""
+    @State private var draftRates: [String: ModelRate] = [:]
     @State private var message: String?
 
     var body: some View {
@@ -75,6 +81,37 @@ struct ConfigView: View {
                             Button("Save resume") { Task { await postHost("resume", ["enabled": resume]) } }
                             TextField("Global storage backend", text: $storageBackend)
                             Button("Save global storage") { Task { await postHost("storage", ["backend": storageBackend]) } }
+                        }
+                        if model.gates?.canEditModelRates() == true {
+                            Section("Model rates") {
+                                if draftRates.isEmpty {
+                                    Text("No model rates").foregroundStyle(.secondary)
+                                } else {
+                                    ForEach(draftRates.keys.sorted(), id: \.self) { name in
+                                        VStack(alignment: .leading) {
+                                            Text(name).font(.headline)
+                                            Text(rateSummary(draftRates[name]))
+                                                .font(.caption)
+                                                .foregroundStyle(.secondary)
+                                        }
+                                    }
+                                }
+                                TextField("Model", text: $rateModel)
+                                    .textInputAutocapitalization(.never)
+                                TextField("Input per MTok", text: $rateInput)
+                                    .keyboardType(.decimalPad)
+                                TextField("Output per MTok", text: $rateOutput)
+                                    .keyboardType(.decimalPad)
+                                TextField("Cache read per MTok", text: $rateCacheRead)
+                                    .keyboardType(.decimalPad)
+                                TextField("Cache write per MTok", text: $rateCacheWrite)
+                                    .keyboardType(.decimalPad)
+                                Button("Add or replace rate") { addRate() }
+                                Button("Save model rates") { Task { await saveRates() } }
+                                ConfirmButton(title: "Clear model rates", message: "Clear the spend price table?") {
+                                    Task { await clearRates() }
+                                }
+                            }
                         }
                         Section("Skills") {
                             if let skills {
@@ -143,6 +180,7 @@ struct ConfigView: View {
             autoFixCI = snap.autoFixCI ?? false
             prLink = snap.discordPRLink ?? ""
             storageBackend = snap.storage?.backend ?? ""
+            draftRates = snap.modelRates ?? [:]
             state = .loaded(snap)
             tokens = try? await model.get(UserAPI.path("config", "api-tokens"))
             skills = try? await model.client?.getJSON(UserAPI.path("config", "skills"))
@@ -187,6 +225,54 @@ struct ConfigView: View {
     private func deleteProject() async {
         _ = try? await model.post(UserAPI.path("config", "project-remove"), body: ["name": removeProject]) as OKResponse
         await load()
+    }
+
+    private func rateSummary(_ rate: ModelRate?) -> String {
+        guard let rate else { return "—" }
+        func part(_ label: String, _ value: Double?) -> String {
+            guard let value else { return "\(label) unset" }
+            return "\(label) \(value)"
+        }
+        return [
+            part("in", rate.inputPerMTok),
+            part("out", rate.outputPerMTok),
+            part("cache read", rate.cacheReadPerMTok),
+            part("cache write", rate.cacheWritePerMTok),
+        ].joined(separator: " · ")
+    }
+
+    private func addRate() {
+        let name = rateModel.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        draftRates[name] = ModelRate(
+            inputPerMTok: Double(rateInput),
+            outputPerMTok: Double(rateOutput),
+            cacheReadPerMTok: Double(rateCacheRead),
+            cacheWritePerMTok: Double(rateCacheWrite)
+        )
+        rateModel = ""
+        rateInput = ""
+        rateOutput = ""
+        rateCacheRead = ""
+        rateCacheWrite = ""
+    }
+
+    private func saveRates() async {
+        var rates: [String: Any] = [:]
+        for (name, rate) in draftRates {
+            var row: [String: Any] = [:]
+            if let v = rate.inputPerMTok { row["inputPerMTok"] = v }
+            if let v = rate.outputPerMTok { row["outputPerMTok"] = v }
+            if let v = rate.cacheReadPerMTok { row["cacheReadPerMTok"] = v }
+            if let v = rate.cacheWritePerMTok { row["cacheWritePerMTok"] = v }
+            rates[name] = row
+        }
+        await postHost("model-rates", ["rates": rates])
+    }
+
+    private func clearRates() async {
+        draftRates = [:]
+        await postHost("model-rates", ["rates": [String: Any]()])
     }
 
     private func postHost(_ action: String, _ body: [String: Any]) async {

@@ -220,14 +220,53 @@ struct ActionRunView: View {
     let project: String
     let runId: Int
     @State private var state: LoadState<JSONValue> = .idle
+    @State private var selectedJob: Int?
+    @State private var jobLog: String?
+    @State private var jobClipped = false
+    @State private var jobError: String?
 
     var body: some View {
         LoadBox(state: state, retry: { Task { await load() } }) { value in
             List {
-                Text(value.display).font(.footnote.monospaced())
-                Text("Job logs are not on the user API. Open the run on the web for the job log.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                Section {
+                    Text(value["title"]?.string ?? value["workflowName"]?.string ?? "Run \(runId)")
+                        .font(.title3)
+                    Text("\(value["status"]?.string ?? "") \(value["conclusion"]?.string ?? "")")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Section("Jobs") {
+                    ForEach(Array((value["jobs"]?.array ?? []).enumerated()), id: \.offset) { _, job in
+                        let jobId = job["id"]?.int ?? 0
+                        Button {
+                            Task { await loadJob(jobId) }
+                        } label: {
+                            VStack(alignment: .leading) {
+                                Text(job["name"]?.string ?? "Job \(jobId)")
+                                Text("\(job["status"]?.string ?? "") \(job["conclusion"]?.string ?? "")")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .disabled(jobId <= 0)
+                    }
+                }
+                if let selectedJob {
+                    Section("Job \(selectedJob) log") {
+                        if let jobError {
+                            Text(jobError).foregroundStyle(.red)
+                        } else if let jobLog {
+                            Text(jobLog)
+                                .font(.caption.monospaced())
+                                .textSelection(.enabled)
+                            if jobClipped {
+                                Text("Log clipped").font(.caption).foregroundStyle(.secondary)
+                            }
+                        } else {
+                            ProgressView()
+                        }
+                    }
+                }
             }
         }
         .navigationTitle("Run \(runId)")
@@ -241,6 +280,28 @@ struct ActionRunView: View {
             state = .loaded(try await client.getJSON(UserAPI.path("projects", project, "actions", "runs", String(runId))))
         } catch {
             state = .failed(error.localizedDescription)
+        }
+    }
+
+    private func loadJob(_ jobId: Int) async {
+        guard jobId > 0 else {
+            jobError = "invalid job id"
+            return
+        }
+        selectedJob = jobId
+        jobLog = nil
+        jobError = nil
+        jobClipped = false
+        do {
+            guard let client = model.client else { throw APIClientError.signedOut }
+            let value: JSONValue = try await client.getJSON(
+                UserAPI.path("projects", project, "actions", "runs", String(runId), "job"),
+                query: ["job": String(jobId)]
+            )
+            jobLog = value["jobLog"]?.string ?? ""
+            jobClipped = value["jobLogClipped"]?.bool ?? false
+        } catch {
+            jobError = error.localizedDescription
         }
     }
 }

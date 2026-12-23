@@ -11,6 +11,9 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertEqual(UserAPI.prefix, "/api/user/v1")
         XCTAssertEqual(UserAPI.path("devices", "phone-1"), "/api/user/v1/devices/phone-1")
         XCTAssertEqual(UserAPI.path("projects", "app", "code", "file"), "/api/user/v1/projects/app/code/file")
+        XCTAssertEqual(UserAPI.path("sessions", "w_1", "questions", "q1", "answer"), "/api/user/v1/sessions/w_1/questions/q1/answer")
+        XCTAssertEqual(UserAPI.path("projects", "app", "actions", "runs", "9", "job"), "/api/user/v1/projects/app/actions/runs/9/job")
+        XCTAssertEqual(UserAPI.path("config", "model-rates"), "/api/user/v1/config/model-rates")
     }
 
     func testHostURLRequiresHTTPS() throws {
@@ -45,6 +48,8 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertFalse(gates.canMerge("app"))
         XCTAssertFalse(gates.isAdmin)
         XCTAssertFalse(gates.canGitHubWrite("app"))
+        XCTAssertFalse(gates.canAnswerQuestion("app"))
+        XCTAssertFalse(gates.canEditModelRates())
     }
 
     func testMemberGatesFollowFeaturesAndCaps() {
@@ -64,6 +69,22 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertFalse(gates.canDeploy())
         XCTAssertTrue(gates.canTeamReview())
         XCTAssertFalse(gates.isAdmin)
+        XCTAssertTrue(gates.canAnswerQuestion("app"))
+        XCTAssertFalse(gates.canEditModelRates())
+    }
+
+    func testAdminCanEditModelRates() {
+        let who = WhoAmI(
+            actorId: "u3",
+            displayName: "Admin",
+            role: "admin",
+            projects: ["app"],
+            features: .init(githubWrites: true, merge: true, startSessions: false, prReviews: true, deploy: true, storage: true),
+            capabilities: ["app": .init(startSessions: true, canShip: true)]
+        )
+        let gates = Gates(who: who)
+        XCTAssertTrue(gates.canEditModelRates())
+        XCTAssertFalse(gates.canAnswerQuestion("app"))
     }
 
     func testAutoFocusOnlyWhenExactlyOneOwnedOrWatchedRun() {
@@ -138,5 +159,22 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertEqual(who.role, "member")
         XCTAssertEqual(who.capabilities["app"]?.canShip, true)
         XCTAssertFalse(Gates(who: who).canMerge("app"))
+    }
+
+    func testOpenQuestionDecodesOptions() throws {
+        let json = """
+        {"id":"q1","text":"Ship?","status":"open","options":["Yes","No"]}
+        """.data(using: .utf8)!
+        let question = try JSONDecoder().decode(OpenQuestion.self, from: json)
+        XCTAssertEqual(question.options, ["Yes", "No"])
+    }
+
+    func testConfigSnapshotDecodesModelRates() throws {
+        let json = """
+        {"modelRates":{"grok-4.6":{"inputPerMTok":3,"outputPerMTok":15}}}
+        """.data(using: .utf8)!
+        let snap = try JSONDecoder().decode(ConfigSnapshot.self, from: json)
+        XCTAssertEqual(snap.modelRates?["grok-4.6"]?.inputPerMTok, 3)
+        XCTAssertNil(snap.modelRates?["grok-4.6"]?.cacheReadPerMTok)
     }
 }
