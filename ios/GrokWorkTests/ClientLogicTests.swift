@@ -180,6 +180,24 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertNil(absent.forcePushTargets)
     }
 
+    func testInboxDisplayKindMatchesRunOutcome() throws {
+        XCTAssertEqual(InboxKind.display(kind: "run.done", subject: "Run cancelled"), "run.cancelled")
+        XCTAssertEqual(InboxKind.display(kind: "run.done", subject: "Run failed"), "run.failed")
+        XCTAssertEqual(InboxKind.display(kind: "run.done", subject: "Run cancelled · 8m 12s · healthathome"), "run.cancelled")
+        XCTAssertEqual(InboxKind.display(kind: "run.done", subject: "Run failed · 23m 50s · homeconnect"), "run.failed")
+        XCTAssertEqual(InboxKind.display(kind: "run.done", subject: "Run done · 1m 2s · app"), "run.done")
+        XCTAssertEqual(InboxKind.display(kind: "review.requested", subject: "Review requested"), "review.requested")
+        XCTAssertEqual(InboxKind.display(kind: "sla.breached", subject: "SLA breached"), "sla.breached")
+
+        let json = """
+        {"seq":1,"kind":"run.done","subject":"Run cancelled · 8m 12s · healthathome"}
+        """.data(using: .utf8)!
+        let item = try JSONDecoder().decode(InboxItem.self, from: json)
+        XCTAssertEqual(item.kind, "run.done")
+        XCTAssertEqual(item.displayKind, "run.cancelled")
+        XCTAssertGreaterThanOrEqual(TabBarInset.listBottom, 72)
+    }
+
     func testDeepLinks() {
         XCTAssertEqual(DeepLink.parse(URL(string: "grokwork://session/w_abc")!), .session("w_abc"))
         XCTAssertEqual(DeepLink.parse(URL(string: "https://grok.example/sessions/w_abc")!), .session("w_abc"))

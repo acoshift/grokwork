@@ -60,6 +60,21 @@ struct PrimaryButton: View {
     }
 }
 
+enum TabBarInset {
+    /// Extra scroll room so the last list row sits above the floating iOS 26 tab bar.
+    static let listBottom: CGFloat = 88
+}
+
+extension View {
+    func clearsFloatingTabBar() -> some View {
+        safeAreaInset(edge: .bottom, spacing: 0) {
+            Color.clear
+                .frame(height: TabBarInset.listBottom)
+                .accessibilityHidden(true)
+        }
+    }
+}
+
 struct StatusChip: View {
     var text: String
     var body: some View {

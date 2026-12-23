@@ -225,6 +225,22 @@ struct InboxItem: Decodable, Hashable, Identifiable {
     var project: String?
     var unread: Bool?
     var id: Int64 { seq }
+
+    /// Kind shown on the inbox row. The host stores every finished run as
+    /// `run.done`; cancelled and failed runs are distinguished only by subject.
+    var displayKind: String {
+        InboxKind.display(kind: kind, subject: subject)
+    }
+}
+
+enum InboxKind {
+    static func display(kind: String, subject: String?) -> String {
+        let title = (subject ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if title.hasPrefix("Run cancelled") { return "run.cancelled" }
+        if title.hasPrefix("Run failed") { return "run.failed" }
+        if title.hasPrefix("Run done") { return "run.done" }
+        return kind
+    }
 }
 
 struct TodayBoard: Decodable {

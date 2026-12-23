@@ -74,10 +74,11 @@ struct InboxView: View {
                                 .padding(8)
                                 .background(Theme.card, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                         }
-                        Text(item.kind).font(.caption).foregroundStyle(.secondary)
+                        Text(item.displayKind).font(.caption).foregroundStyle(.secondary)
                     }
                 }
             }
+            .clearsFloatingTabBar()
         }
         .navigationTitle("Inbox")
         .toolbar {

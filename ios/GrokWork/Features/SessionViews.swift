@@ -12,6 +12,7 @@ struct SessionsView: View {
                     SessionRowLabel(row: row)
                 }
             }
+            .clearsFloatingTabBar()
         }
         .navigationTitle(project.map { "\($0) Sessions" } ?? "Sessions")
         .task { await load() }
