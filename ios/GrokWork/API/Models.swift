@@ -1340,6 +1340,13 @@ enum ConfigFieldSave {
         }
         return match["secret"]?.bool ?? false
     }
+
+    static func addMember(id: String, template: String) -> [String: Any] {
+        var body: [String: Any] = ["id": id]
+        let trimmed = template.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty { body["template"] = trimmed }
+        return body
+    }
 }
 
 enum ClickUpConfigSave {
@@ -1447,13 +1454,6 @@ enum SecretConfigSave {
             let id = row["channelId"]?.string ?? ""
             return id.isEmpty ? nil : id
         }
-    }
-
-    static func addMember(id: String, template: String) -> [String: Any] {
-        var body: [String: Any] = ["id": id]
-        let trimmed = template.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmed.isEmpty { body["template"] = trimmed }
-        return body
     }
 }
 
