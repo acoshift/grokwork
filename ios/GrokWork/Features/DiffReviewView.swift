@@ -47,6 +47,7 @@ struct DiffReviewView: View {
                 }
             }
         }
+        .clearsFloatingTabBar()
         .navigationTitle("Diff")
         .task { await load() }
     }

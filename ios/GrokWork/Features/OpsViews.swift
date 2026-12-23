@@ -58,6 +58,7 @@ struct DeploysView: View {
             }
             if let message { Text(message).font(.caption) }
         }
+        .clearsFloatingTabBar()
         .navigationTitle(project.map { "\($0) Deploys" } ?? "Deploys")
         .task { await load() }
         .refreshable { await load() }
@@ -160,6 +161,7 @@ struct DeployDetailView: View {
             }
             if let error { Text(error).foregroundStyle(.red) }
         }
+        .clearsFloatingTabBar()
         .navigationTitle("Deploy")
         .task { await load() }
         .refreshable { await load() }
@@ -216,6 +218,7 @@ struct ActionsView: View {
                 }
             }
         }
+        .clearsFloatingTabBar()
         .navigationTitle("Actions")
         .task { await load() }
     }
@@ -291,6 +294,7 @@ struct ActionRunView: View {
                 }
             }
         }
+        .clearsFloatingTabBar()
         .navigationTitle("Run \(runId)")
         .task { await load() }
     }
@@ -349,6 +353,7 @@ struct WorktreesView: View {
                 }
             }
         }
+        .clearsFloatingTabBar()
         .navigationTitle("Worktrees")
         .toolbar {
             if model.gates?.isAdmin == true {

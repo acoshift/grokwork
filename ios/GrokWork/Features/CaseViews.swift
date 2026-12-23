@@ -36,6 +36,7 @@ struct CasesView: View {
                 }
             }
         }
+        .clearsFloatingTabBar()
         .navigationTitle(project.map { "\($0) Cases" } ?? "Cases")
         .toolbar {
             if let project, model.gates?.canCaseOpen(project) == true {
@@ -95,6 +96,7 @@ struct NewCaseView: View {
             if let error { Text(error).foregroundStyle(.red) }
             Button("File case") { Task { await create() } }
         }
+        .clearsFloatingTabBar()
         .navigationTitle("New case")
     }
 
@@ -168,6 +170,7 @@ struct CaseDetailView: View {
                 if let error { Text(error).foregroundStyle(.red) }
             }
         }
+        .clearsFloatingTabBar()
         .navigationTitle(key ?? "Case")
         .task { await load() }
     }

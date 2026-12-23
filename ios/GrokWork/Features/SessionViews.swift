@@ -12,8 +12,8 @@ struct SessionsView: View {
                     SessionRowLabel(row: row)
                 }
             }
-            .clearsFloatingTabBar()
         }
+        .clearsFloatingTabBar()
         .navigationTitle(project.map { "\($0) Sessions" } ?? "Sessions")
         .task { await load() }
         .refreshable { await load() }
@@ -68,6 +68,7 @@ struct StartSessionView: View {
                 .accessibilityLabel("Start session")
             }
         }
+        .clearsFloatingTabBar()
         .navigationTitle("Start")
     }
 
@@ -104,7 +105,7 @@ struct SessionDetailView: View {
                 Section {
                     OpaqueCard {
                         VStack(alignment: .leading, spacing: 8) {
-                            Text(detail.goal?.isEmpty == false ? detail.goal! : sessionId)
+                            Text(SessionTitle.display(detail.goal, fallback: sessionId))
                                 .font(.title3.weight(.semibold))
                             HStack {
                                 if let label = detail.label { StatusChip(text: label) }
@@ -242,6 +243,7 @@ struct SessionDetailView: View {
                 if let error { Text(error).foregroundStyle(.red) }
             }
         }
+        .clearsFloatingTabBar()
         .navigationTitle("Session")
         .task { await load() }
         .refreshable { await load() }

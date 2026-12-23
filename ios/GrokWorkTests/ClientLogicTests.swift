@@ -198,6 +198,36 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(TabBarInset.listBottom, 72)
     }
 
+    func testSessionTitleHidesRawTaskPrompt() {
+        let linear = """
+        ## Task (started from web by ACS)
+        Fix Linear issue MDS-237: HAH Landing
+        Blog Page
+        URL: https://linear.app/healthathome/issue/MDS-237/hah-landing-blog-page
+        State: Review
+
+        ### Description
+        ## สถานะ 9 ธ.
+        """
+        XCTAssertEqual(
+            SessionTitle.display(linear),
+            "Fix Linear issue MDS-237: HAH Landing Blog Page"
+        )
+        let github = """
+        ## Task (started from web by ACS)
+        Fix GitHub issue healthathome/platform#3264: [HAH][medium] Worker uses time.Local instead of Asia/Bangkok for
+        URL: https://github.com/healthathome/platform/issues/3264
+        """
+        XCTAssertEqual(
+            SessionTitle.display(github),
+            "Fix GitHub issue healthathome/platform#3264: [HAH][medium] Worker uses time.Local instead of…"
+        )
+        XCTAssertEqual(SessionTitle.display("Map LineApp flows across platform and hah-lineapp"), "Map LineApp flows across platform and hah-lineapp")
+        XCTAssertEqual(SessionTitle.display("  ", fallback: "w_1"), "w_1")
+        XCTAssertFalse(SessionTitle.display(linear).contains("## Task"))
+        XCTAssertFalse(SessionTitle.display(linear).contains("https://"))
+    }
+
     func testDeepLinks() {
         XCTAssertEqual(DeepLink.parse(URL(string: "grokwork://session/w_abc")!), .session("w_abc"))
         XCTAssertEqual(DeepLink.parse(URL(string: "https://grok.example/sessions/w_abc")!), .session("w_abc"))

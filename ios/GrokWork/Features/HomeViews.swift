@@ -20,6 +20,7 @@ struct HomeView: View {
                 }
             }
         }
+        .clearsFloatingTabBar()
         .navigationTitle("Projects")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -98,6 +99,7 @@ struct ProjectHomeView: View {
                 }
             }
         }
+        .clearsFloatingTabBar()
         .navigationTitle(project)
         .task { await load() }
         .refreshable { await load() }
@@ -140,8 +142,9 @@ struct SessionRowLabel: View {
     let row: SessionRow
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(row.goal?.isEmpty == false ? row.goal! : row.sessionId)
+            Text(row.displayTitle)
                 .font(.body)
+                .lineLimit(2)
             HStack {
                 if let project = row.project { Text(project) }
                 if let label = row.label { StatusChip(text: label) }

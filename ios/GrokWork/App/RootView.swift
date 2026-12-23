@@ -228,6 +228,7 @@ struct MoreView: View {
                 NavigationLink("Config", value: Route.config)
             }
         }
+        .clearsFloatingTabBar()
         .navigationTitle("More")
     }
 }

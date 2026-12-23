@@ -30,6 +30,7 @@ struct IssuesView: View {
                 }
             }
         }
+        .clearsFloatingTabBar()
         .navigationTitle("Issues")
         .toolbar {
             if model.gates?.canGitHubWrite(project) == true {
@@ -72,6 +73,7 @@ struct NewIssueView: View {
             if let error { Text(error).foregroundStyle(.red) }
             Button("Create") { Task { await create() } }
         }
+        .clearsFloatingTabBar()
         .navigationTitle("New issue")
     }
 
@@ -137,6 +139,7 @@ struct IssueDetailView: View {
                 if let error { Text(error).foregroundStyle(.red) }
             }
         }
+        .clearsFloatingTabBar()
         .navigationTitle("#\(number)")
         .task { await load() }
     }
@@ -204,6 +207,7 @@ struct LinearView: View {
                 }
             }
         }
+        .clearsFloatingTabBar()
         .navigationTitle("Linear")
         .task { await load() }
     }
@@ -238,6 +242,7 @@ struct LinearDetailView: View {
                 }
             }
         }
+        .clearsFloatingTabBar()
         .navigationTitle(identifier)
         .task { await load() }
     }
@@ -274,6 +279,7 @@ struct ClickUpView: View {
                 }
             }
         }
+        .clearsFloatingTabBar()
         .navigationTitle("ClickUp")
         .task { await load() }
     }
@@ -304,6 +310,7 @@ struct ClickUpDetailView: View {
                 }
             }
         }
+        .clearsFloatingTabBar()
         .navigationTitle(taskId)
         .task { await load() }
     }
@@ -345,6 +352,7 @@ struct ErrorsView: View {
                 }
             }
         }
+        .clearsFloatingTabBar()
         .navigationTitle("Errors")
         .task { await load() }
     }
@@ -377,6 +385,7 @@ struct ErrorDetailView: View {
                 }
             }
         }
+        .clearsFloatingTabBar()
         .navigationTitle("Error")
         .task { await load() }
     }

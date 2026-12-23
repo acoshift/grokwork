@@ -69,6 +69,7 @@ struct CommitsView: View {
                     .padding(.horizontal)
             }
         }
+        .clearsFloatingTabBar()
         .navigationTitle("Commits")
         .task { await load() }
     }
@@ -154,6 +155,7 @@ struct CommitDetailView: View {
                 }
             }
         }
+        .clearsFloatingTabBar()
         .navigationTitle(String(sha.prefix(8)))
         .task { await load() }
     }
@@ -201,6 +203,7 @@ struct CherryPickView: View {
                 }
             }
         }
+        .clearsFloatingTabBar()
         .navigationTitle("Cherry-pick")
         .task { await load() }
     }
@@ -274,6 +277,7 @@ struct CodeView: View {
                 }
             }
         }
+        .clearsFloatingTabBar()
         .navigationTitle("Code")
         .task { await load() }
     }
@@ -369,6 +373,7 @@ struct FilesView: View {
                 Text(previewNote).font(.caption).foregroundStyle(.secondary)
             }
         }
+        .clearsFloatingTabBar()
         .navigationTitle("Files")
         .fileImporter(isPresented: $importing, allowedContentTypes: [.item]) { result in
             Task { await upload(result) }

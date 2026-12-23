@@ -276,6 +276,7 @@ struct ConfigView: View {
                 }
             }
         }
+        .clearsFloatingTabBar()
         .navigationTitle("Config")
         .task { await load() }
     }
@@ -1008,6 +1009,7 @@ struct ConfigProjectView: View {
                 }
             }
         }
+        .clearsFloatingTabBar()
         .navigationTitle(project)
         .task { await load() }
     }

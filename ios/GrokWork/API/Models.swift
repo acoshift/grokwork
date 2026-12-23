@@ -81,6 +81,67 @@ struct SessionRow: Decodable, Hashable, Identifiable {
     var watching: Bool?
     var caseKey: String?
     var id: String { sessionId }
+
+    var displayTitle: String {
+        SessionTitle.display(goal, fallback: sessionId)
+    }
+}
+
+enum SessionTitle {
+    /// Short row title. A stored goal that is still the raw task prompt is
+    /// reduced to the first readable task line, matching a clamped web goal.
+    static func display(_ raw: String?, fallback: String = "") -> String {
+        let text = (raw ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.isEmpty { return fallback }
+        guard looksLikeRawPrompt(text) else { return text }
+        if let line = readableLine(from: text) {
+            return shorten(line)
+        }
+        return shorten(text.replacingOccurrences(of: "\n", with: " "))
+    }
+
+    static func looksLikeRawPrompt(_ text: String) -> Bool {
+        text.contains("## Task") || text.contains("\n") || text.hasPrefix("#")
+    }
+
+    private static func readableLine(from text: String) -> String? {
+        var collected: [String] = []
+        for raw in text.split(separator: "\n", omittingEmptySubsequences: false) {
+            let line = raw.trimmingCharacters(in: .whitespaces)
+            if line.isEmpty {
+                if !collected.isEmpty { break }
+                continue
+            }
+            if line.hasPrefix("#") {
+                if !collected.isEmpty { break }
+                continue
+            }
+            let lower = line.lowercased()
+            if lower.hasPrefix("url:") || lower.hasPrefix("state:") || lower.hasPrefix("status:") {
+                if !collected.isEmpty { break }
+                continue
+            }
+            if line.hasPrefix("http://") || line.hasPrefix("https://") {
+                if !collected.isEmpty { break }
+                continue
+            }
+            collected.append(line)
+        }
+        let joined = collected.joined(separator: " ")
+        return joined.isEmpty ? nil : joined
+    }
+
+    private static func shorten(_ text: String) -> String {
+        let summary = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        let max = 100
+        if summary.count <= max { return summary }
+        let idx = summary.index(summary.startIndex, offsetBy: max - 1)
+        let cut = summary[..<idx]
+        if let space = cut.lastIndex(of: " "), cut.distance(from: cut.startIndex, to: space) >= max / 3 {
+            return String(cut[..<space]) + "…"
+        }
+        return String(cut) + "…"
+    }
 }
 
 struct SessionList: Decodable {
@@ -260,6 +321,10 @@ struct TodayItem: Decodable, Hashable, Identifiable {
     var prNumber: Int?
     var prUrl: String?
     var id: String { "\(kind ?? "")-\(sessionId ?? "")-\(title ?? "")-\(prNumber ?? 0)" }
+
+    var displayTitle: String {
+        SessionTitle.display(title, fallback: caseKey ?? sessionId ?? "Item")
+    }
 }
 
 struct SearchResponse: Decodable {
@@ -292,6 +357,10 @@ struct SearchHit: Decodable, Hashable, Identifiable {
     var badge: String?
     var href: String?
     var id: String { "\(kind ?? "")-\(title ?? "")-\(href ?? "")" }
+
+    var displayTitle: String {
+        SessionTitle.display(title, fallback: "Hit")
+    }
 }
 
 struct CaseList: Decodable {

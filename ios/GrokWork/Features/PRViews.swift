@@ -35,6 +35,7 @@ struct ShipView: View {
                 }
             }
         }
+        .clearsFloatingTabBar()
         .navigationTitle(project.map { "\($0) Ship" } ?? "Ship")
         .task { await load() }
         .onChange(of: boardState) { _, _ in Task { await load() } }
@@ -110,6 +111,7 @@ struct PRDetailView: View {
                 if let error { Text(error).foregroundStyle(.red) }
             }
         }
+        .clearsFloatingTabBar()
         .navigationTitle("#\(number)")
         .task { await load() }
     }

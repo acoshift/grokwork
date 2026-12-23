@@ -13,14 +13,15 @@ struct TodayView: View {
                         if let id = item.sessionId {
                             NavigationLink(value: Route.session(id)) {
                                 VStack(alignment: .leading) {
-                                    Text(item.title ?? item.caseKey ?? id)
+                                    Text(item.displayTitle)
+                                        .lineLimit(2)
                                     Text((item.reasons ?? []).joined(separator: " · "))
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                 }
                             }
                         } else {
-                            Text(item.title ?? "Item")
+                            Text(item.displayTitle)
                         }
                     }
                 }
@@ -33,6 +34,7 @@ struct TodayView: View {
                 }
             }
         }
+        .clearsFloatingTabBar()
         .navigationTitle(project.map { "\($0) Today" } ?? "Today")
         .task { await load() }
         .refreshable { await load() }
@@ -78,8 +80,8 @@ struct InboxView: View {
                     }
                 }
             }
-            .clearsFloatingTabBar()
         }
+        .clearsFloatingTabBar()
         .navigationTitle("Inbox")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -155,7 +157,8 @@ struct SearchView: View {
                                 open(hit)
                             } label: {
                                 VStack(alignment: .leading) {
-                                    Text(hit.title ?? "Hit")
+                                    Text(hit.displayTitle)
+                                        .lineLimit(2)
                                     Text(hit.detail ?? hit.project ?? "")
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
@@ -166,6 +169,7 @@ struct SearchView: View {
                 }
             }
         }
+        .clearsFloatingTabBar()
         .navigationTitle("Search")
     }
 
@@ -217,6 +221,7 @@ struct ReviewsView: View {
                 }
             }
         }
+        .clearsFloatingTabBar()
         .navigationTitle("Reviews")
         .task { await load() }
     }
@@ -253,6 +258,7 @@ struct AccountView: View {
                 Task { await model.signOut() }
             }
         }
+        .clearsFloatingTabBar()
         .navigationTitle("Account")
         .task {
             guard let client = model.client else { return }
@@ -273,6 +279,7 @@ struct HistoryView: View {
                 }
             }
         }
+        .clearsFloatingTabBar()
         .navigationTitle("History")
         .task { await load() }
     }
@@ -297,6 +304,7 @@ struct HistoryDetailView: View {
         LoadBox(state: state, retry: { Task { await load() } }) { detail in
             SessionTranscript(detail: detail)
         }
+        .clearsFloatingTabBar()
         .navigationTitle("History")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -333,6 +341,7 @@ struct SpendView: View {
                 .padding()
             }
         }
+        .clearsFloatingTabBar()
         .navigationTitle(project.map { "\($0) Spend" } ?? "Spend")
         .task { await load() }
     }
