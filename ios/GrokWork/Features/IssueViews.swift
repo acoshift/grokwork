@@ -137,9 +137,11 @@ struct IssueDetailView: View {
                     }
                 }
                 if let error { Text(error).foregroundStyle(.red) }
+                Color.clear
+                    .frame(height: TabBarInset.bottom(focused: model.focusedSessionId != nil))
+                    .accessibilityHidden(true)
             }
         }
-        .clearsFloatingTabBar()
         .navigationTitle("#\(number)")
         .task { await load() }
     }

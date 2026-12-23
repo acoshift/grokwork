@@ -188,6 +188,42 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertFalse(GitHubBody.isAttachmentURL("https://github.com/acme/app/raw/main/secret.png"))
     }
 
+    func testGitHubBodyReplacesImgTagWithImage() {
+        let text = """
+        server error.
+
+        <img width="1468" height="884"
+        alt="image" src="https://github.com/user-attachments/assets/38ff5734-053d-4494-ac53-484dae7be495" />
+
+        link: https://fuse.games/game/create
+        """
+        let parts = GitHubBody.parts(in: text)
+        let visible = parts.compactMap { part -> String? in
+            if case .text(let chunk) = part { return chunk }
+            return nil
+        }.joined()
+        XCTAssertFalse(visible.contains("<img"))
+        XCTAssertFalse(visible.contains("user-attachments"))
+        XCTAssertTrue(visible.contains("server error."))
+        XCTAssertTrue(visible.contains("https://fuse.games/game/create"))
+        XCTAssertEqual(parts.compactMap { part -> String? in
+            if case .image(let url) = part { return url }
+            return nil
+        }, ["https://github.com/user-attachments/assets/38ff5734-053d-4494-ac53-484dae7be495"])
+        XCTAssertEqual(GitHubBody.imageURLs(in: text), [
+            "https://github.com/user-attachments/assets/38ff5734-053d-4494-ac53-484dae7be495",
+        ])
+        let markdown = "![shot](https://github.com/user-attachments/assets/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee)"
+        let markdownVisible = GitHubBody.parts(in: markdown).compactMap { part -> String? in
+            if case .text(let chunk) = part { return chunk }
+            return nil
+        }.joined()
+        XCTAssertFalse(markdownVisible.contains("!["))
+        XCTAssertEqual(GitHubBody.imageURLs(in: markdown), [
+            "https://github.com/user-attachments/assets/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+        ])
+    }
+
     func testPRDiffGoSumWithoutGeneratedFlagIsNotGated() throws {
         let json = """
         {"path":"go.sum","adds":2,"dels":0}

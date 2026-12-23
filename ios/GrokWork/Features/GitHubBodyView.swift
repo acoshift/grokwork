@@ -1,32 +1,105 @@
 import SwiftUI
 import UIKit
 
+enum GitHubBodyPart: Equatable {
+    case text(String)
+    case image(String)
+}
+
 enum GitHubBody {
     static func imageURLs(in text: String) -> [String] {
-        var found: [String] = []
-        var seen = Set<String>()
-        func add(_ raw: String) {
-            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard isAttachmentURL(trimmed), seen.insert(trimmed).inserted else { return }
-            found.append(trimmed)
+        parts(in: text).compactMap { part in
+            if case .image(let url) = part { return url }
+            return nil
         }
+    }
+
+    /// Splits issue/PR body text so attachment images replace the markup that
+    /// named them. Raw `<img>` tags and markdown image syntax stay out of the
+    /// visible text.
+    static func parts(in text: String) -> [GitHubBodyPart] {
         let ns = text as NSString
-        guard let regex = try? NSRegularExpression(pattern: #"https://[^\s)>"']+"#, options: [.caseInsensitive]) else {
-            return found
-        }
-        let range = NSRange(location: 0, length: ns.length)
-        regex.enumerateMatches(in: text, options: [], range: range) { match, _, _ in
-            guard let match else { return }
-            var raw = ns.substring(with: match.range)
-            while let last = raw.last, ".,;]".contains(last) {
-                raw.removeLast()
+        let full = NSRange(location: 0, length: ns.length)
+        var hits: [(range: NSRange, url: String?)] = []
+        func collect(_ pattern: String, urlGroup: Int) {
+            guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive, .dotMatchesLineSeparators]) else { return }
+            regex.enumerateMatches(in: text, options: [], range: full) { match, _, _ in
+                guard let match else { return }
+                var url: String?
+                if urlGroup < match.numberOfRanges, match.range(at: urlGroup).location != NSNotFound {
+                    url = ns.substring(with: match.range(at: urlGroup))
+                } else if urlGroup == 0 {
+                    url = ns.substring(with: match.range)
+                }
+                if var raw = url {
+                    raw = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                    while let last = raw.last, ".,;]".contains(last) {
+                        raw.removeLast()
+                    }
+                    url = raw
+                }
+                hits.append((match.range, url))
             }
-            add(raw)
         }
-        if found.count > 10 {
-            return Array(found.prefix(10))
+        if let img = try? NSRegularExpression(pattern: #"<img\b[^>]*>"#, options: [.caseInsensitive, .dotMatchesLineSeparators]) {
+            img.enumerateMatches(in: text, options: [], range: full) { match, _, _ in
+                guard let match else { return }
+                hits.append((match.range, src(in: ns.substring(with: match.range))?.trimmingCharacters(in: .whitespacesAndNewlines)))
+            }
         }
-        return found
+        collect(#"!\[[^\]]*\]\((https://[^)\s]+)(?:\s+"[^"]*")?\)"#, urlGroup: 1)
+        collect(#"https://[^\s)>"']+"#, urlGroup: 0)
+
+        hits.sort { lhs, rhs in
+            if lhs.range.location != rhs.range.location {
+                return lhs.range.location < rhs.range.location
+            }
+            return lhs.range.length > rhs.range.length
+        }
+
+        var parts: [GitHubBodyPart] = []
+        var cursor = 0
+        var images = 0
+        var seen = Set<String>()
+        func emitText(_ range: NSRange) {
+            guard range.length > 0 else { return }
+            let chunk = ns.substring(with: range)
+            if chunk.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return }
+            parts.append(.text(chunk))
+        }
+        for hit in hits {
+            if hit.range.location < cursor { continue }
+            emitText(NSRange(location: cursor, length: hit.range.location - cursor))
+            let raw = hit.url ?? ""
+            if isAttachmentURL(raw), images < 10, seen.insert(raw).inserted {
+                parts.append(.image(raw))
+                images += 1
+            } else if isAttachmentURL(raw) {
+                // Duplicate or over the cap: drop the markup, keep no extra image.
+            } else {
+                emitText(hit.range)
+            }
+            cursor = hit.range.location + hit.range.length
+        }
+        emitText(NSRange(location: cursor, length: ns.length - cursor))
+        return parts
+    }
+
+    private static func src(in tag: String) -> String? {
+        let ns = tag as NSString
+        guard let regex = try? NSRegularExpression(pattern: #"\bsrc\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))"#, options: [.caseInsensitive]) else {
+            return nil
+        }
+        guard let match = regex.firstMatch(in: tag, options: [], range: NSRange(location: 0, length: ns.length)) else {
+            return nil
+        }
+        for i in 1..<match.numberOfRanges {
+            let range = match.range(at: i)
+            if range.location != NSNotFound {
+                return ns.substring(with: range)
+            }
+        }
+        return nil
     }
 
     static func isAttachmentURL(_ raw: String) -> Bool {
@@ -84,11 +157,13 @@ struct GitHubBodyView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if !text.isEmpty {
-                Text(text)
-            }
-            ForEach(GitHubBody.imageURLs(in: text), id: \.self) { url in
-                GitHubAttachmentImage(project: project, source: url)
+            ForEach(Array(GitHubBody.parts(in: text).enumerated()), id: \.offset) { _, part in
+                switch part {
+                case .text(let chunk):
+                    Text(chunk)
+                case .image(let url):
+                    GitHubAttachmentImage(project: project, source: url)
+                }
             }
         }
     }
