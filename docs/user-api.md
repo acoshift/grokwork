@@ -32,9 +32,13 @@ Discord DMs and thread pings are unchanged.
 
 Every path is prefixed with `/api/user/v1`. Hidden and missing resources both return 404.
 
+Projects: `GET /projects`, `GET /projects/{project}`. The project GET is member-visible and includes `forcePushTargets`.
+
 Sessions: `GET /sessions`, `GET /sessions/{sessionId}` (includes `openQuestions`), `GET /sessions/{sessionId}/status`, `POST /projects/{project}/sessions`, `POST /sessions/{sessionId}/continue|cancel|reset|dequeue|claim|label|goal|watch|unwatch`, `POST /sessions/{sessionId}/questions/{qid}/answer`, `GET /sessions/{sessionId}/diff`, turn/run/artifact file downloads.
 
 `GET /sessions` rows include `watcherIds` and `watching`. `GET /sessions/{sessionId}` includes `coOwnerIds`, `watcherIds`, `watching`, `runFiles`, and `artifacts`. Each turn includes `n` and `files` (`name`, `contentType`, `size`). Diff index files include `generated`, the same flag the web diff review uses.
+
+`GET /projects/{project}` is member-visible and includes `forcePushTargets`. When that flag is true, the commits UI force-pushes one SHA onto the cherry-pick targets instead of cherry-picking, same as the web commit view. The field is a boolean and never carries a secret.
 
 `POST /projects/{project}/sessions` prefers a Discord thread when the gateway is up and a channel is mapped, same as the web composer. Otherwise it allocates a web-native `w_*` unit.
 

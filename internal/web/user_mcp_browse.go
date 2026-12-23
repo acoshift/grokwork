@@ -151,21 +151,22 @@ func (s *Server) userMCPProjectGet(p userMCPPrincipal, project string) (map[stri
 		})
 	}
 	return map[string]any{
-		"project":       project,
-		"running":       status.ActiveCount,
-		"queued":        status.QueuedTotal,
-		"openPRs":       ship.Open,
-		"checksFailing": ship.ChecksFailing,
-		"casesOpen":     cases.OpenTotal,
-		"investigate":   cases.Investigate,
-		"engineering":   cases.Fixing + cases.Shipping,
-		"draft":         ship.Draft,
-		"closed":        cases.Closed,
-		"intake":        cases.Intake,
-		"answered":      cases.Answered,
-		"fixing":        cases.Fixing,
-		"shipping":      cases.Shipping,
-		"recent":        recent,
+		"project":          project,
+		"running":          status.ActiveCount,
+		"queued":           status.QueuedTotal,
+		"openPRs":          ship.Open,
+		"checksFailing":    ship.ChecksFailing,
+		"casesOpen":        cases.OpenTotal,
+		"investigate":      cases.Investigate,
+		"engineering":      cases.Fixing + cases.Shipping,
+		"draft":            ship.Draft,
+		"closed":           cases.Closed,
+		"intake":           cases.Intake,
+		"answered":         cases.Answered,
+		"fixing":           cases.Fixing,
+		"shipping":         cases.Shipping,
+		"recent":           recent,
+		"forcePushTargets": s.cfg.ProjectForcePushTargets(project),
 	}, nil
 }
 

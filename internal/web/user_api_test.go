@@ -626,3 +626,46 @@ func TestUserAPIIndependentOfUserMCP(t *testing.T) {
 		t.Fatalf("MCP should stay 404, status=%d", mcp.Code)
 	}
 }
+
+func TestUserAPIProjectGetForcePushTargets(t *testing.T) {
+	f := newAuthFixture(t, nil)
+	enableUserAPI(t, f.cfg)
+	secret := mintMemberLoginToken(t, f.srv)
+
+	w := userAPIReq(t, f.srv, http.MethodGet, "/api/user/v1/projects/proj", secret, "", "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("project get status=%d body=%s", w.Code, w.Body.String())
+	}
+	var out map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out["forcePushTargets"] != false {
+		t.Fatalf("default forcePushTargets=%v", out["forcePushTargets"])
+	}
+
+	if err := f.cfg.SetProjectCherryPickConfig("proj", []string{"staging"}, true); err != nil {
+		t.Fatal(err)
+	}
+	w = userAPIReq(t, f.srv, http.MethodGet, "/api/user/v1/projects/proj", secret, "", "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("project get after enable status=%d body=%s", w.Code, w.Body.String())
+	}
+	body := w.Body.String()
+	for _, leak := range []string{"tok", "client-secret", "DiscordToken", "apns", "keyFile"} {
+		if strings.Contains(body, leak) {
+			t.Fatalf("project GET leaked %q: %s", leak, body)
+		}
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out["forcePushTargets"] != true {
+		t.Fatalf("forcePushTargets=%v", out["forcePushTargets"])
+	}
+
+	denied := userAPIReq(t, f.srv, http.MethodGet, "/api/user/v1/config", secret, "", "")
+	if denied.Code != http.StatusForbidden {
+		t.Fatalf("member config GET status=%d body=%s", denied.Code, denied.Body.String())
+	}
+}
