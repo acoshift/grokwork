@@ -863,8 +863,11 @@ func TestUserAPIConfigGetIntegrationCatalog(t *testing.T) {
 		t.Fatalf("projects=%v", out["projects"])
 	}
 	proj, _ := projects[0].(map[string]any)
-	if proj["clickUpWorkspaceId"] != "ws-1" || proj["clickUpListId"] != "list-9" {
-		t.Fatalf("clickup ids=%v %v", proj["clickUpWorkspaceId"], proj["clickUpListId"])
+	if proj["clickUpWorkspaceId"] != "ws-1" || proj["clickUpListId"] != "list-9" || proj["clickUpCustomIdPrefix"] != "DEV" {
+		t.Fatalf("clickup ids=%v %v prefix=%v", proj["clickUpWorkspaceId"], proj["clickUpListId"], proj["clickUpCustomIdPrefix"])
+	}
+	if _, ok := proj["clickUpAPIKey"]; ok {
+		t.Fatal("config GET must not return the ClickUp API key")
 	}
 	if proj["figmaAccountLabel"] != "Acme org" {
 		t.Fatalf("figmaAccountLabel=%v", proj["figmaAccountLabel"])

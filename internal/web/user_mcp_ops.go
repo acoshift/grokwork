@@ -1269,6 +1269,7 @@ func userMCPProjectConfigJSON(item config.ProjectItem) map[string]any {
 		"clickUpEnabled":           item.ClickUpEnabled,
 		"clickUpWorkspaceId":       item.ClickUpWorkspaceID,
 		"clickUpListId":            item.ClickUpListID,
+		"clickUpCustomIdPrefix":    item.ClickUpCustomIdPrefix,
 		"clickUpAPIKeySet":         item.ClickUpAPIKeySet,
 		"figmaEnabled":             item.FigmaEnabled,
 		"figmaAccountLabel":        item.FigmaAccountLabel,
