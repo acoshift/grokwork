@@ -18,6 +18,8 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertEqual(UserAPI.path("sessions", "w_1", "questions", "q1", "answer"), "/api/user/v1/sessions/w_1/questions/q1/answer")
         XCTAssertEqual(UserAPI.path("projects", "app", "actions", "runs", "9", "job"), "/api/user/v1/projects/app/actions/runs/9/job")
         XCTAssertEqual(UserAPI.path("config", "model-rates"), "/api/user/v1/config/model-rates")
+        XCTAssertEqual(UserAPI.path("config", "project-verify-generate"), "/api/user/v1/config/project-verify-generate")
+        XCTAssertEqual(UserAPI.path("config", "project-errors-deploys-generate-token"), "/api/user/v1/config/project-errors-deploys-generate-token")
     }
 
     func testHostURLRequiresHTTPS() throws {
@@ -54,6 +56,7 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertFalse(gates.canGitHubWrite("app"))
         XCTAssertFalse(gates.canAnswerQuestion("app"))
         XCTAssertFalse(gates.canEditModelRates())
+        XCTAssertFalse(gates.canAdminConfig())
     }
 
     func testMemberGatesFollowFeaturesAndCaps() {
@@ -75,6 +78,7 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertFalse(gates.isAdmin)
         XCTAssertTrue(gates.canAnswerQuestion("app"))
         XCTAssertFalse(gates.canEditModelRates())
+        XCTAssertFalse(gates.canAdminConfig())
     }
 
     func testAdminCanEditModelRates() {
@@ -88,6 +92,7 @@ final class ClientLogicTests: XCTestCase {
         )
         let gates = Gates(who: who)
         XCTAssertTrue(gates.canEditModelRates())
+        XCTAssertTrue(gates.canAdminConfig())
         XCTAssertFalse(gates.canAnswerQuestion("app"))
     }
 

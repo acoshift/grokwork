@@ -38,6 +38,10 @@ struct Gates: Equatable, Sendable {
         isAdmin
     }
 
+    func canAdminConfig() -> Bool {
+        isAdmin
+    }
+
     func canControl(_ project: String) -> Bool {
         isMember && features.startSessions
     }

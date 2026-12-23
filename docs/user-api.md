@@ -1,6 +1,6 @@
 # User JSON API (`/api/user/v1`)
 
-This is the contract the iOS client on this branch calls. The handlers live on `cursor/ios-backend-abe9` at `e6baeddea8abb4ef009147b0b560ce86a67c1e0c` (`internal/web/user_api.go`, PR #3). They are not on `main` yet.
+This is the contract the iOS client on this branch calls. The handlers live on `cursor/ios-backend-abe9` at `0d3828d7ec438ad5af918ce93b272107112d3929` (`internal/web/user_api.go`, PR #3). They are not on `main` yet.
 
 Signed-in human REST API. Distinct from `/mcp/user` and `/api/v1` (`gw_` machine tokens).
 
@@ -48,6 +48,10 @@ Admin: `GET /config`, `GET /config/skills`, `POST /config/{action}`, API token l
 
 `POST /config/model-rates` is web-admin only. Body: `{ "rates": { "<model>": { "inputPerMTok", "outputPerMTok", "cacheReadPerMTok", "cacheWritePerMTok" } } }`. An empty `rates` object clears the table. Unset pointer fields stay unset.
 
+`POST /config/project-verify-generate` is web-admin only. Body includes `project`. It returns suggested verify commands in `text` and does not save them. Save with `project-verify`.
+
+`POST /config/project-errors-deploys-generate-token` is web-admin only. Body includes `project`, `enabled`, `deploysProject`, `location`, and `deployment`. It stores the token and never returns the secret. The response may include `expiresAt`.
+
 Devices: `PUT|DELETE /devices/{deviceId}` with body `{ "apnsToken" }`. Live Activity: `PUT|DELETE /devices/{deviceId}/live-activity` with `{ "sessionId", "liveActivityToken" }`. Live Activity content-state includes `startedAt` when the run has started. Payloads omit LiveText, prompts, diffs, and filesystem paths.
 
 Every path above is prefixed with `/api/user/v1`.
@@ -57,5 +61,3 @@ Every path above is prefixed with `/api/user/v1`.
 - `GET /sessions/{sessionId}/case` (use `GET /cases/{sessionId}`)
 - `POST /devices` and unscoped `/devices/live-activity`
 - Nested `/config/projects/{project}/...` writes (use `POST /config/{action}`)
-
-The backend may still add verify/generate and errors-deploys generate-token. Those are not on `e6baedd`.

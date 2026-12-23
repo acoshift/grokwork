@@ -341,6 +341,12 @@ struct ConfigProjectView: View {
     @State private var sentryOrg = ""
     @State private var sentryProject = ""
     @State private var deploysErrors = false
+    @State private var deploysProject = ""
+    @State private var deploysLocation = ""
+    @State private var deploysDeployment = ""
+    @State private var deploysTokenSet = false
+    @State private var verifySuggestion = ""
+    @State private var generateMessage: String?
     @State private var storageBackend = ""
     @State private var deployEnv = ""
     @State private var deployVarKey = ""
@@ -472,15 +478,29 @@ struct ConfigProjectView: View {
                                 }
                             }
                             Button("Save verify") {
-                                Task {
-                                    await post("project-verify", ["commands": [["name": verifyName, "command": verifyCommand]]])
-                                }
+                                Task { await saveVerify() }
                             }
                             if !verifyText.isEmpty {
                                 Text(verifyText).font(.caption.monospaced())
                             }
                             TextField("Verify name", text: $verifyName)
                             TextField("Verify command", text: $verifyCommand)
+                            if model.gates?.canAdminConfig() == true {
+                                Button("Generate verify commands") {
+                                    Task { await generateVerify() }
+                                }
+                                if !verifySuggestion.isEmpty {
+                                    Text(verifySuggestion)
+                                        .font(.caption.monospaced())
+                                        .textSelection(.enabled)
+                                    Text("Suggestion is not saved until you tap Save verify.")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                                if let generateMessage {
+                                    Text(generateMessage).font(.caption)
+                                }
+                            }
                         }
                         Section("Errors and storage") {
                             Toggle("GCP errors", isOn: $gcpEnabled)
@@ -491,7 +511,35 @@ struct ConfigProjectView: View {
                             TextField("Sentry project", text: $sentryProject)
                             Button("Save Sentry") { Task { await post("project-errors-sentry", ["enabled": sentryEnabled, "org": sentryOrg, "sentryProject": sentryProject]) } }
                             Toggle("Deploy errors", isOn: $deploysErrors)
-                            Button("Save deploy errors") { Task { await post("project-errors-deploys", ["enabled": deploysErrors]) } }
+                            TextField("Deploys project", text: $deploysProject)
+                                .textInputAutocapitalization(.never)
+                            TextField("Location", text: $deploysLocation)
+                                .textInputAutocapitalization(.never)
+                            TextField("Deployment", text: $deploysDeployment)
+                                .textInputAutocapitalization(.never)
+                            if deploysTokenSet {
+                                Text("A deploys.app token is stored.")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Button("Save deploy errors") {
+                                Task {
+                                    await post("project-errors-deploys", [
+                                        "enabled": deploysErrors,
+                                        "deploysProject": deploysProject,
+                                        "location": deploysLocation,
+                                        "deployment": deploysDeployment,
+                                    ])
+                                }
+                            }
+                            if model.gates?.canAdminConfig() == true {
+                                Button("Generate deploys token") {
+                                    Task { await generateDeploysToken() }
+                                }
+                            }
+                            if let generateMessage {
+                                Text(generateMessage).font(.caption)
+                            }
                             TextField("Storage backend", text: $storageBackend)
                             Button("Save project storage") { Task { await post("project-storage", ["backend": storageBackend]) } }
                         }
@@ -540,6 +588,7 @@ struct ConfigProjectView: View {
                 gcpEnabled = item["gcpErrorsEnabled"]?.bool ?? false
                 sentryEnabled = item["sentryEnabled"]?.bool ?? false
                 deploysErrors = item["deploysErrorsEnabled"]?.bool ?? false
+                deploysTokenSet = item["deploysAPITokenSet"]?.bool ?? false
                 storageBackend = item["storageBackend"]?.string ?? ""
                 channelId = item["discordChannelID"]?.string ?? ""
                 slaRows = item["sla"]?.array ?? []
@@ -555,6 +604,65 @@ struct ConfigProjectView: View {
             state = .loaded(snap)
         } catch {
             state = .failed(error.localizedDescription)
+        }
+    }
+
+    private func saveVerify() async {
+        let commands = verifyCommands(from: verifySuggestion.isEmpty ? verifyText : verifySuggestion)
+        if commands.isEmpty {
+            await post("project-verify", ["commands": [["name": verifyName, "command": verifyCommand]]])
+        } else {
+            await post("project-verify", ["commands": commands])
+        }
+        verifySuggestion = ""
+    }
+
+    private func verifyCommands(from text: String) -> [[String: Any]] {
+        text.split(whereSeparator: \.isNewline).compactMap { line in
+            let parts = line.split(separator: "|", maxSplits: 2).map { $0.trimmingCharacters(in: .whitespaces) }
+            guard parts.count >= 2, !parts[0].isEmpty, !parts[1].isEmpty else { return nil }
+            var row: [String: Any] = ["name": parts[0], "command": parts[1]]
+            if parts.count == 3, let timeout = Int(parts[2]) { row["timeoutMs"] = timeout }
+            return row
+        }
+    }
+
+    private func generateVerify() async {
+        guard model.gates?.canAdminConfig() == true else { return }
+        do {
+            let result: JSONValue = try await model.post(UserAPI.path("config", "project-verify-generate"), body: [
+                "project": project,
+            ])
+            verifySuggestion = result["text"]?.string ?? ""
+            if verifySuggestion.isEmpty {
+                generateMessage = "No verify commands were suggested."
+            } else {
+                generateMessage = "Suggested verify commands are ready to save."
+            }
+        } catch {
+            generateMessage = error.localizedDescription
+        }
+    }
+
+    private func generateDeploysToken() async {
+        guard model.gates?.canAdminConfig() == true else { return }
+        do {
+            let result: JSONValue = try await model.post(UserAPI.path("config", "project-errors-deploys-generate-token"), body: [
+                "project": project,
+                "enabled": deploysErrors,
+                "deploysProject": deploysProject,
+                "location": deploysLocation,
+                "deployment": deploysDeployment,
+            ])
+            deploysTokenSet = result["deploysAPITokenSet"]?.bool ?? true
+            if let expiry = result["expiresAt"]?.string, !expiry.isEmpty {
+                generateMessage = "Deploys token stored. Expires \(expiry)."
+            } else {
+                generateMessage = "Deploys token stored."
+            }
+            await load()
+        } catch {
+            generateMessage = error.localizedDescription
         }
     }
 
