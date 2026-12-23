@@ -29,7 +29,16 @@
   {{if .PR.HeadRef}}<span class="mono">{{.PR.HeadRef}} → {{.PR.BaseRef}}</span>{{end}}
   {{if .PR.ChangedFiles}}<span class="mono"><span class="diff-add">+{{.PR.Additions}}</span> <span class="diff-del">−{{.PR.Deletions}}</span> · {{.PR.ChangedFiles}} files</span>{{end}}
 </div>
-{{if .Flash}}<div class="flash">{{.Flash}}</div>{{end}}
+<div class="live-region"
+     id="live-pr-flash"
+     hx-get="/partials/prs/{{.ActiveOwner}}/{{.ActiveRepo}}/{{.PRNumber}}/flash?{{if .Project}}project={{urlquery .Project}}&amp;{{end}}ok={{urlquery .Flash}}"
+     hx-trigger="sse:ship"
+     hx-target="this"
+     hx-select="unset"
+     hx-swap="innerHTML"
+     hx-sync="this:queue last">
+  {{template "pr_flash" .}}
+</div>
 {{if .Error}}<div class="flash err"{{if .ErrorAlertTitle}} data-app-alert data-app-alert-title="{{.ErrorAlertTitle}}"{{end}}>{{.Error}}</div>{{end}}
 
 {{/* Checks / review / mergeable strip. sse:ship repaints it from the poller
@@ -437,6 +446,10 @@
 
 </aside>
 </div>{{/* /pr-cols */}}
+{{end}}
+
+{{define "pr_flash"}}
+{{if .Flash}}<div class="flash" id="pr-merge-flash">{{.Flash}}</div>{{end}}
 {{end}}
 
 {{define "pr_state_badge"}}

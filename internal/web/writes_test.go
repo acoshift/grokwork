@@ -433,6 +433,44 @@ func TestMemberCanMerge(t *testing.T) {
 	}
 }
 
+func TestMergeFlashClosesOnSuccess(t *testing.T) {
+	srv, _, _ := writeEnabledServer(t)
+	sid, csrf, err := srv.LoginAs("admin-1", "A", config.WebRoleAdmin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	form := url.Values{"project": {"proj"}, "csrf": {csrf}, "method": {"squash"}}
+	req := httptest.NewRequest(http.MethodPost, "/prs/acme/app/9/merge", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: sid})
+	w := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(w, req)
+	loc := w.Header().Get("Location")
+	if !strings.Contains(loc, "Merging") {
+		t.Fatalf("Location=%q want Merging flash", loc)
+	}
+	job := waitMergeJob(t, srv)
+	if job.Status != bot.MergeJobMerged {
+		t.Fatalf("job=%+v", job)
+	}
+	flashURL := "/prs/acme/app/9?project=proj&ok=" + url.QueryEscape("Merging — Waiting for checks")
+	req = httptest.NewRequest(http.MethodGet, flashURL, nil)
+	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: sid})
+	w = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(w, req)
+	body := w.Body.String()
+	if strings.Contains(body, "Merging — Waiting for checks") {
+		t.Fatal("success still shows the merging flash")
+	}
+	req = httptest.NewRequest(http.MethodGet, "/partials/prs/acme/app/9/flash?project=proj&ok="+url.QueryEscape("Merging — Waiting for checks"), nil)
+	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: sid})
+	w = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(w, req)
+	if strings.Contains(w.Body.String(), "Merging") {
+		t.Fatalf("flash partial still shows merging: %s", w.Body.String())
+	}
+}
+
 func TestViewerCannotMerge(t *testing.T) {
 	srv, _, _ := writeEnabledServer(t)
 	sid, csrf, err := srv.LoginAs("viewer-1", "V", config.WebRoleViewer)
@@ -614,6 +652,13 @@ func TestMergeConflictShowsMergingState(t *testing.T) {
 	}
 	if !strings.Contains(body, "Resolving conflicts") {
 		t.Fatalf("missing conflict phase: %s", body)
+	}
+	req = httptest.NewRequest(http.MethodGet, "/prs/acme/app/9?project=proj&ok="+url.QueryEscape("Merging — Waiting for checks"), nil)
+	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: sid})
+	w = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(w, req)
+	if !strings.Contains(w.Body.String(), `id="pr-merge-flash"`) || !strings.Contains(w.Body.String(), "Merging — Waiting for checks") {
+		t.Fatal("in-progress merge should keep the merging flash")
 	}
 }
 

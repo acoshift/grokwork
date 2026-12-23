@@ -555,6 +555,17 @@ func (s *Server) partialPRState(ctx *hime.Context) error {
 	return s.viewFragment(ctx, "pr_detail", "pr_state_badge", d)
 }
 
+// partialPRFlash re-renders the merge flash so "Merging — Waiting for checks"
+// can disappear on the sse:ship tick that reports the merge finished.
+func (s *Server) partialPRFlash(ctx *hime.Context) error {
+	d, err := s.prDetailPageData(ctx, false)
+	if err != nil {
+		return err
+	}
+	d.Flash = visiblePRFlash(strings.TrimSpace(ctx.FormValue("ok")), d.PRMerging)
+	return s.viewFragment(ctx, "pr_detail", "pr_flash", d)
+}
+
 // prDetailPageData loads PR detail for the full page or the gates partial.
 // full=true attaches flash/error query params, fix picker, team review table,
 // and reviewer options; the gates partial only needs the strip fields.
@@ -680,7 +691,22 @@ func (s *Server) prDetailPageData(ctx *hime.Context, full bool) (pageData, error
 			d.PRMerging = job.Active()
 		}
 	}
+	d.Flash = visiblePRFlash(d.Flash, d.PRMerging)
 	return d, nil
+}
+
+// visiblePRFlash hides the in-progress merge banner once that merge is no
+// longer running. The redirect query still says "Merging — Waiting for checks"
+// after success, and a full reload must not keep that banner up.
+func visiblePRFlash(flash string, merging bool) string {
+	flash = strings.TrimSpace(flash)
+	if flash == "" || merging {
+		return flash
+	}
+	if strings.HasPrefix(flash, "Merging") {
+		return ""
+	}
+	return flash
 }
 
 // mergeStatusCalculating is a page-only stand-in, not a GitHub mergeStateStatus.

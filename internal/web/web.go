@@ -716,6 +716,7 @@ func New(cfg *config.Config, sessions *sessionstore.Store, hist *history.Store, 
 	mux.Handle("GET /partials/prs/{owner}/{repo}/{n}/branch", s.requireAuth(hime.Handler(s.partialPRBranch)))
 	mux.Handle("GET /partials/prs/{owner}/{repo}/{n}/merge", s.requireAuth(hime.Handler(s.partialPRMerge)))
 	mux.Handle("GET /partials/prs/{owner}/{repo}/{n}/state", s.requireAuth(hime.Handler(s.partialPRState)))
+	mux.Handle("GET /partials/prs/{owner}/{repo}/{n}/flash", s.requireAuth(hime.Handler(s.partialPRFlash)))
 	mux.Handle("GET /partials/prs/{owner}/{repo}/{n}/ask", s.requireAuth(hime.Handler(s.partialPRAsk)))
 	mux.Handle("GET /partials/prs/{owner}/{repo}/{n}/ask/run", s.requireAuth(hime.Handler(s.partialPRAskRun)))
 	mux.Handle("GET /partials/config/lists", s.requireAdmin(hime.Handler(s.partialConfigLists)))
