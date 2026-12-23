@@ -1,6 +1,6 @@
 # User JSON API (`/api/user/v1`)
 
-This is the contract the iOS client on this branch calls. The handlers live on `cursor/ios-backend-abe9` at `72a35445a89d62f3f7185f84e812895ee4fe2c4a` (`internal/web/user_api.go`, PR #3). They are not on `main` yet.
+This is the contract the iOS client on this branch calls. The handlers live on `cursor/ios-backend-abe9` at `f11d1cd054e28f7b45ac413676b75ab9c151c767` (`internal/web/user_api.go`, PR #3). They are not on `main` yet.
 
 Signed-in human REST API. Distinct from `/mcp/user` and `/api/v1` (`gw_` machine tokens).
 
@@ -48,7 +48,7 @@ Actions job log: `GET /projects/{project}/actions/runs/{runId}/job?job={jobId}` 
 
 Admin: `GET /config`, `GET /config/skills`, `POST /config/{action}`, API token list/mint/revoke.
 
-`GET /config` returns `modelRates`, `disabledModels`, `resumeActiveRuns`, `riskyPathGlobs`, `riskyPathUseDefault`, `maxConcurrentRuns`, `maxConcurrentRunsUser`, `summarizeModel`, `reviewModel`, and `askModel`. Non-secret `apns` includes `enabled`, `teamId`, `keyId`, `bundleId`, `sandbox`, and `keyFileSet`. It never returns the key path or key bytes. Each project includes `sla`, `verifyCommands`, `teams`, `capabilityByUser`, `memberIds`, `allowedUserIds`, `forcePushTargets`, `githubRepos` (`owner`, `repo`), `clickUpWorkspaceId`, `clickUpListId`, and `figmaAccountLabel`. Error integrations return the non-secret identifiers `gcpProjectId`, `gcpProjectNumber`, `gcpService`, `sentryOrg`, `sentryProject`, `sentryBaseURL`, `deploysErrorsProject`, `deploysErrorsLocation`, and `deploysErrorsDeployment`. The existing `*Set` booleans stay. Secrets stay absent. `GET /config` is web-admin only.
+`GET /config` returns `modelRates`, `disabledModels`, `resumeActiveRuns`, `riskyPathGlobs`, `riskyPathUseDefault`, `maxConcurrentRuns`, `maxConcurrentRunsUser`, `summarizeModel`, `reviewModel`, `askModel`, `worktreeIdleTTLDays`, `terminalSessionTTLDays`, `autoFixCI`, `autoFixCIMax`, `boardStaleDays`, and `notifyOnDone`. Non-secret `apns` includes `enabled`, `teamId`, `keyId`, `bundleId`, `sandbox`, and `keyFileSet`. It never returns the key path or key bytes. Each project includes `sla`, `verifyCommands`, `teams`, `capabilityByUser`, `memberIds`, `allowedUserIds`, `forcePushTargets`, `githubRepos` (`owner`, `repo`), `clickUpWorkspaceId`, `clickUpListId`, `clickUpCustomIdPrefix`, `figmaAccountLabel`, `preferGrokOrigin`, and `grokOriginRepo`. Error integrations return the non-secret identifiers `gcpProjectId`, `gcpProjectNumber`, `gcpService`, `sentryOrg`, `sentryProject`, `sentryBaseURL`, `deploysErrorsProject`, `deploysErrorsLocation`, and `deploysErrorsDeployment`. The existing `*Set` booleans stay. Secrets stay absent. `GET /config` is web-admin only.
 
 `POST /config/run` accepts `maxConcurrentRuns` and `maxConcurrentRunsUser`. `0` means unlimited.
 

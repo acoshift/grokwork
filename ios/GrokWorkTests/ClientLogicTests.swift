@@ -314,6 +314,40 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertNil(projects.first?["customIdPrefix"])
     }
 
+    func testConfigFieldSaveOmitsUnloadedBlanksAndSendsLoadedValues() {
+        let worktrees = ConfigFieldSave.worktrees(idleDays: 30, terminalDays: 7, worktreeDir: "", dirLoaded: false)
+        XCTAssertEqual(worktrees["worktreeIdleTTLDays"] as? Int, 30)
+        XCTAssertEqual(worktrees["terminalSessionTTLDays"] as? Int, 7)
+        XCTAssertNil(worktrees["worktreeDir"])
+        let loadedDir = ConfigFieldSave.worktrees(idleDays: 30, terminalDays: 7, worktreeDir: "", dirLoaded: true)
+        XCTAssertEqual(loadedDir["worktreeDir"] as? String, "")
+
+        let board = ConfigFieldSave.board(staleDays: 3, digestChannel: "", channelLoaded: false)
+        XCTAssertEqual(board["boardStaleDays"] as? Int, 3)
+        XCTAssertNil(board["boardDigestChannel"])
+        let typedBoard = ConfigFieldSave.board(staleDays: 3, digestChannel: "123", channelLoaded: false)
+        XCTAssertEqual(typedBoard["boardDigestChannel"] as? String, "123")
+
+        let notify = ConfigFieldSave.notify(mode: "errors", longMs: "", longLoaded: false)
+        XCTAssertEqual(notify["notifyOnDone"] as? String, "errors")
+        XCTAssertNil(notify["notifyOnDoneLongMs"])
+        let loadedNotify = ConfigFieldSave.notify(mode: "long_only", longMs: "300000", longLoaded: true)
+        XCTAssertEqual(loadedNotify["notifyOnDoneLongMs"] as? Int, 300000)
+    }
+
+    func testConfigSnapshotDecodesWorktreeBoardAndCIFields() throws {
+        let json = """
+        {"worktreeIdleTTLDays":30,"terminalSessionTTLDays":14,"autoFixCIMax":4,"storage":{"backend":"gcs","bucket":"b","prefix":"p","folderId":"f"}}
+        """.data(using: .utf8)!
+        let snap = try JSONDecoder().decode(ConfigSnapshot.self, from: json)
+        XCTAssertEqual(snap.terminalSessionTTLDays, 14)
+        XCTAssertEqual(snap.autoFixCIMax, 4)
+        XCTAssertEqual(snap.storage?.bucket, "b")
+        XCTAssertNil(snap.worktreeDir)
+        XCTAssertNil(snap.boardDigestChannel)
+        XCTAssertNil(snap.notifyOnDoneLongMs)
+    }
+
     func testConfigProjectMembersAndForcePushDecode() throws {
         let json = """
         {"projects":[{"memberIds":["111"],"allowedUserIds":["222"],"forcePushTargets":true}]}

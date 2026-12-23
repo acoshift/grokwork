@@ -31,8 +31,27 @@ struct ConfigView: View {
     @State private var userAPI = false
     @State private var disabledModels = ""
     @State private var worktreeDays = ""
+    @State private var terminalDays = ""
+    @State private var worktreeDir = ""
+    @State private var worktreeDirLoaded = false
     @State private var boardDays = ""
+    @State private var boardDigestChannel = ""
+    @State private var boardDigestLoaded = false
+    @State private var notifyLongMs = ""
+    @State private var notifyLongLoaded = false
     @State private var autoFixCI = false
+    @State private var autoFixCIMax = ""
+    @State private var grokBin = ""
+    @State private var grokBinLoaded = false
+    @State private var claudeBin = ""
+    @State private var claudeBinLoaded = false
+    @State private var claudeIncludeAnthropicEnv = false
+    @State private var claudeEnvLoaded = false
+    @State private var storageBucket = ""
+    @State private var storagePrefix = ""
+    @State private var storageFolder = ""
+    @State private var storageCredentials = ""
+    @State private var storageCredentialsLoaded = false
     @State private var prLink = ""
     @State private var riskyGlobs = ""
     @State private var riskyUseDefault = false
@@ -80,9 +99,15 @@ struct ConfigView: View {
                                 .textInputAutocapitalization(.never)
                             TextField("Ask model", text: $askModel)
                                 .textInputAutocapitalization(.never)
+                            TextField("Grok binary", text: $grokBin)
+                                .textInputAutocapitalization(.never)
+                            TextField("Claude binary", text: $claudeBin)
+                                .textInputAutocapitalization(.never)
+                            Toggle("Claude include Anthropic env", isOn: $claudeIncludeAnthropicEnv)
                             Button("Save agent") { Task { await saveAgent() } }
                                 .accessibilityLabel("Save agent and models")
                             TextField("Notify on done", text: $notify)
+                            TextField("Notify long threshold ms", text: $notifyLongMs)
                             Button("Save notify") { Task { await saveNotify() } }
                             TextField("Discord guild id", text: $guild)
                             Button("Save guild") { Task { await saveGuild() } }
@@ -96,11 +121,36 @@ struct ConfigView: View {
                                 }
                             }
                             TextField("Worktree idle TTL days", text: $worktreeDays)
-                            Button("Save worktrees") { Task { await postHost("worktrees", ["worktreeIdleTTLDays": Int(worktreeDays) ?? 0]) } }
+                            TextField("Terminal session TTL days", text: $terminalDays)
+                            TextField("Worktree folder", text: $worktreeDir)
+                                .textInputAutocapitalization(.never)
+                            Button("Save worktrees") {
+                                Task {
+                                    await postHost("worktrees", ConfigFieldSave.worktrees(
+                                        idleDays: Int(worktreeDays) ?? 0,
+                                        terminalDays: Int(terminalDays) ?? 0,
+                                        worktreeDir: worktreeDir,
+                                        dirLoaded: worktreeDirLoaded
+                                    ))
+                                }
+                            }
                             TextField("Board stale days", text: $boardDays)
-                            Button("Save board") { Task { await postHost("board", ["boardStaleDays": Int(boardDays) ?? 0]) } }
+                            TextField("Board digest channel", text: $boardDigestChannel)
+                                .textInputAutocapitalization(.never)
+                            Button("Save board") {
+                                Task {
+                                    await postHost("board", ConfigFieldSave.board(
+                                        staleDays: Int(boardDays) ?? 0,
+                                        digestChannel: boardDigestChannel,
+                                        channelLoaded: boardDigestLoaded
+                                    ))
+                                }
+                            }
                             Toggle("Auto-fix CI", isOn: $autoFixCI)
-                            Button("Save CI triage") { Task { await postHost("ci", ["autoFixCI": autoFixCI]) } }
+                            TextField("Auto-fix CI max", text: $autoFixCIMax)
+                            Button("Save CI triage") {
+                                Task { await postHost("ci", ["autoFixCI": autoFixCI, "autoFixCIMax": Int(autoFixCIMax) ?? 1]) }
+                            }
                             TextField("Discord PR link", text: $prLink)
                             Button("Save PR links") { Task { await postHost("pr-links", ["discordPRLink": prLink]) } }
                             TextField("Risky path globs", text: $riskyGlobs)
@@ -109,7 +159,11 @@ struct ConfigView: View {
                             Toggle("Resume active runs", isOn: $resume)
                             Button("Save resume") { Task { await postHost("resume", ["enabled": resume]) } }
                             TextField("Global storage backend", text: $storageBackend)
-                            Button("Save global storage") { Task { await postHost("storage", ["backend": storageBackend]) } }
+                            TextField("Global storage bucket", text: $storageBucket)
+                            TextField("Global storage prefix", text: $storagePrefix)
+                            TextField("Global storage folder id", text: $storageFolder)
+                            SecureField("Global storage credentials file", text: $storageCredentials)
+                            Button("Save global storage") { Task { await saveGlobalStorage() } }
                         }
                         Section("APNs") {
                             Toggle("APNs enabled", isOn: $apnsEnabled)
@@ -238,10 +292,63 @@ struct ConfigView: View {
             reviewModel = snap.reviewModel ?? ""
             askModel = snap.askModel ?? ""
             if let n = snap.worktreeIdleTTLDays { worktreeDays = String(n) }
+            if let n = snap.terminalSessionTTLDays { terminalDays = String(n) }
+            if let dir = snap.worktreeDir {
+                worktreeDirLoaded = true
+                worktreeDir = dir
+            } else {
+                worktreeDirLoaded = false
+                worktreeDir = ""
+            }
             if let n = snap.boardStaleDays { boardDays = String(n) }
+            if let channel = snap.boardDigestChannel {
+                boardDigestLoaded = true
+                boardDigestChannel = channel
+            } else {
+                boardDigestLoaded = false
+                boardDigestChannel = ""
+            }
+            if let n = snap.notifyOnDoneLongMs {
+                notifyLongLoaded = true
+                notifyLongMs = String(n)
+            } else {
+                notifyLongLoaded = false
+                notifyLongMs = ""
+            }
             autoFixCI = snap.autoFixCI ?? false
+            if let n = snap.autoFixCIMax { autoFixCIMax = String(n) }
+            if let bin = snap.grokBin {
+                grokBinLoaded = true
+                grokBin = bin
+            } else {
+                grokBinLoaded = false
+                grokBin = ""
+            }
+            if let bin = snap.claudeBin {
+                claudeBinLoaded = true
+                claudeBin = bin
+            } else {
+                claudeBinLoaded = false
+                claudeBin = ""
+            }
+            if let flag = snap.claudeIncludeAnthropicEnv {
+                claudeEnvLoaded = true
+                claudeIncludeAnthropicEnv = flag
+            } else {
+                claudeEnvLoaded = false
+            }
             prLink = snap.discordPRLink ?? ""
             storageBackend = snap.storage?.backend ?? ""
+            storageBucket = snap.storage?.bucket ?? ""
+            storagePrefix = snap.storage?.prefix ?? ""
+            storageFolder = snap.storage?.folderId ?? ""
+            if let creds = snap.storage?.credentialsFile {
+                storageCredentialsLoaded = true
+                storageCredentials = creds
+            } else {
+                storageCredentialsLoaded = false
+                storageCredentials = ""
+            }
             draftRates = snap.modelRates ?? [:]
             disabledModels = (snap.disabledModels ?? []).joined(separator: ", ")
             resume = snap.resumeActiveRuns ?? false
@@ -291,18 +398,24 @@ struct ConfigView: View {
     }
 
     private func saveAgent() async {
-        _ = try? await model.post(UserAPI.path("config", "agent"), body: [
+        var body: [String: Any] = [
             "agent": agent,
             "model": modelName,
             "summarizeModel": summarizeModel,
             "reviewModel": reviewModel,
             "askModel": askModel,
-        ]) as OKResponse
+        ]
+        ConfigFieldSave.put(&body, key: "grokBin", value: grokBin, loaded: grokBinLoaded)
+        ConfigFieldSave.put(&body, key: "claudeBin", value: claudeBin, loaded: claudeBinLoaded)
+        if claudeEnvLoaded { body["claudeIncludeAnthropicEnv"] = claudeIncludeAnthropicEnv }
+        _ = try? await model.post(UserAPI.path("config", "agent"), body: body) as OKResponse
         await load()
     }
 
     private func saveNotify() async {
-        _ = try? await model.post(UserAPI.path("config", "notify"), body: ["notifyOnDone": notify]) as OKResponse
+        _ = try? await model.post(UserAPI.path("config", "notify"), body: ConfigFieldSave.notify(
+            mode: notify, longMs: notifyLongMs, longLoaded: notifyLongLoaded
+        )) as OKResponse
         await load()
     }
 
@@ -374,6 +487,18 @@ struct ConfigView: View {
         await load()
     }
 
+    private func saveGlobalStorage() async {
+        var body: [String: Any] = [
+            "backend": storageBackend,
+            "gcsBucket": storageBucket,
+            "prefix": storagePrefix,
+            "driveFolderId": storageFolder,
+        ]
+        ConfigFieldSave.put(&body, key: "credentialsFile", value: storageCredentials, loaded: storageCredentialsLoaded)
+        await postHost("storage", body)
+        storageCredentials = ""
+    }
+
     private func postHost(_ action: String, _ body: [String: Any]) async {
         _ = try? await model.post(UserAPI.path("config", action), body: body) as OKResponse
         await load()
@@ -411,6 +536,23 @@ struct ConfigProjectView: View {
     @State private var memberIds: [String] = []
     @State private var allowedUserIds: [String] = []
     @State private var forcePushTargets = false
+    @State private var safeTeamDefaultTemplate = ""
+    @State private var safeTeamTemplateLoaded = false
+    @State private var preferGrokOrigin = false
+    @State private var grokOriginRepo = ""
+    @State private var projectStorageBucket = ""
+    @State private var projectStoragePrefix = ""
+    @State private var projectStorageFolder = ""
+    @State private var projectStorageCredentials = ""
+    @State private var projectStorageCredentialsLoaded = false
+    @State private var gcpCredentials = ""
+    @State private var gcpCredentialsLoaded = false
+    @State private var deployEnvRows: [JSONValue] = []
+    @State private var deployRequireCapability = ""
+    @State private var deployAllowedRefs = ""
+    @State private var deployStepTimeout = ""
+    @State private var actionsBranches = ""
+    @State private var deployVarSecret = true
     @State private var disabled = false
     @State private var direct = false
     @State private var safeTeam = false
@@ -537,7 +679,14 @@ struct ConfigProjectView: View {
                             Toggle("Direct to primary", isOn: $direct)
                             Button("Save ship mode") { Task { await post("project-ship", ["directToPrimary": direct]) } }
                             Toggle("Safe team", isOn: $safeTeam)
-                            Button("Save safe team") { Task { await post("project-safe-team", ["safeTeamMode": safeTeam]) } }
+                            TextField("Safe team default template", text: $safeTeamDefaultTemplate)
+                            Button("Save safe team") {
+                                Task {
+                                    var body: [String: Any] = ["safeTeamMode": safeTeam]
+                                    ConfigFieldSave.put(&body, key: "safeTeamDefaultTemplate", value: safeTeamDefaultTemplate, loaded: safeTeamTemplateLoaded)
+                                    await post("project-safe-team", body)
+                                }
+                            }
                             TextField("Default mode", text: $defaultMode)
                             Button("Save mode") { Task { await post("project-mode", ["defaultMode": defaultMode]) } }
                             TextField("Case key prefix", text: $caseKey)
@@ -548,10 +697,10 @@ struct ConfigProjectView: View {
                             Button("Save cherry-pick targets") {
                                 Task {
                                     let targets = cherryTargets.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-                                    await post("project-cherry-pick-targets", ["targets": targets])
+                                    await post("project-cherry-pick-targets", ["targets": targets, "forcePush": forcePushTargets])
                                 }
                             }
-                            LabeledContent("Force-push targets", value: forcePushTargets ? "on" : "off")
+                            Toggle("Force-push targets", isOn: $forcePushTargets)
                         }
                         Section("Channel") {
                             TextField("Discord channel id", text: $channelId)
@@ -620,7 +769,18 @@ struct ConfigProjectView: View {
                                 }
                             }
                             TextField("Fetch interval minutes", text: $fetchMinutes)
-                            Button("Save fetch") { Task { await post("project-fetch", ["repoFetchIntervalMinutes": Int(fetchMinutes) ?? 0]) } }
+                            Toggle("Prefer Grok origin", isOn: $preferGrokOrigin)
+                            TextField("Grok origin repo", text: $grokOriginRepo)
+                                .textInputAutocapitalization(.never)
+                            Button("Save fetch") {
+                                Task {
+                                    await post("project-fetch", [
+                                        "repoFetchIntervalMinutes": Int(fetchMinutes) ?? 0,
+                                        "preferGrokOrigin": preferGrokOrigin,
+                                        "grokOriginRepo": grokOriginRepo,
+                                    ])
+                                }
+                            }
                             Toggle("Agent MCP always", isOn: $agentMCP)
                             Button("Save agent MCP") { Task { await post("project-agent-mcp", ["enabled": agentMCP]) } }
                             Toggle("Deploy enabled", isOn: $deployEnabled)
@@ -633,12 +793,7 @@ struct ConfigProjectView: View {
                             TextField("First response minutes", text: $slaFirst)
                             TextField("Resolution minutes", text: $slaResolve)
                             Button("Save SLA") {
-                                Task {
-                                    await post("project-sla", ["sla": [slaSeverity: [
-                                        "firstResponseMinutes": Int(slaFirst) ?? 0,
-                                        "resolutionMinutes": Int(slaResolve) ?? 0,
-                                    ]]])
-                                }
+                                Task { await saveSLA() }
                             }
                             Button("Save verify") {
                                 Task { await saveVerify() }
@@ -670,14 +825,18 @@ struct ConfigProjectView: View {
                             TextField("GCP project id", text: $gcpProject)
                             TextField("GCP project number", text: $gcpProjectNumber)
                             TextField("GCP service", text: $gcpService)
+                            SecureField("GCP credentials file", text: $gcpCredentials)
                             Button("Save GCP errors") {
                                 Task {
-                                    await post("project-errors-gcp", [
+                                    var body: [String: Any] = [
                                         "enabled": gcpEnabled,
                                         "projectId": gcpProject,
                                         "projectNumber": gcpProjectNumber,
                                         "service": gcpService,
-                                    ])
+                                    ]
+                                    ConfigFieldSave.put(&body, key: "credentialsFile", value: gcpCredentials, loaded: gcpCredentialsLoaded)
+                                    await post("project-errors-gcp", body)
+                                    gcpCredentials = ""
                                 }
                             }
                             Toggle("Sentry", isOn: $sentryEnabled)
@@ -726,19 +885,35 @@ struct ConfigProjectView: View {
                                 Text(generateMessage).font(.caption)
                             }
                             TextField("Storage backend", text: $storageBackend)
-                            Button("Save project storage") { Task { await post("project-storage", ["backend": storageBackend]) } }
+                            TextField("Storage bucket", text: $projectStorageBucket)
+                            TextField("Storage prefix", text: $projectStoragePrefix)
+                            TextField("Storage folder id", text: $projectStorageFolder)
+                            SecureField("Storage credentials file", text: $projectStorageCredentials)
+                            Button("Save project storage") { Task { await saveProjectStorage() } }
                         }
                         Section("Deploy policy and Actions") {
                             TextField("Environment", text: $deployEnv)
-                            Button("Save environment") { Task { await post("project-deploy-env", ["env": deployEnv]) } }
+                            TextField("Require capability", text: $deployRequireCapability)
+                            TextField("Allowed refs", text: $deployAllowedRefs)
+                            TextField("Step timeout max ms", text: $deployStepTimeout)
+                            Button("Save environment") { Task { await saveDeployEnv() } }
                             Button("Remove environment") { Task { await post("project-deploy-env-remove", ["env": deployEnv]) } }
                             TextField("Var key", text: $deployVarKey)
                             SecureField("Var value", text: $deployVarValue)
-                            Button("Save var") { Task { await post("project-deploy-var", ["env": deployEnv, "key": deployVarKey, "value": deployVarValue]) } }
+                            Toggle("Redact var", isOn: $deployVarSecret)
+                            Button("Save var") { Task { await post("project-deploy-var", ["env": deployEnv, "key": deployVarKey, "value": deployVarValue, "secret": deployVarSecret]) } }
                             Button("Remove var") { Task { await post("project-deploy-var-remove", ["env": deployEnv, "key": deployVarKey]) } }
                             TextField("Actions repo", text: $actionsRepo)
                             TextField("Actions workflow", text: $actionsWorkflow)
-                            Button("Save Actions rule") { Task { await post("project-actions-rule", ["repo": actionsRepo, "workflow": actionsWorkflow]) } }
+                            TextField("Actions branches", text: $actionsBranches)
+                            Button("Save Actions rule") {
+                                Task {
+                                    var body: [String: Any] = ["repo": actionsRepo, "workflow": actionsWorkflow]
+                                    let branches = actionsBranches.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+                                    if !branches.isEmpty { body["branches"] = branches }
+                                    await post("project-actions-rule", body)
+                                }
+                            }
                             Button("Remove Actions rule") { Task { await post("project-actions-rule-remove", ["repo": actionsRepo, "workflow": actionsWorkflow]) } }
                         }
                         if let message { Text(message) }
@@ -767,6 +942,34 @@ struct ConfigProjectView: View {
                 memberIds = (item["memberIds"]?.array ?? []).compactMap(\.string)
                 allowedUserIds = (item["allowedUserIds"]?.array ?? []).compactMap(\.string)
                 forcePushTargets = item["forcePushTargets"]?.bool ?? false
+                if let tpl = item["safeTeamDefaultTemplate"] {
+                    safeTeamTemplateLoaded = true
+                    safeTeamDefaultTemplate = tpl.string ?? ""
+                } else {
+                    safeTeamTemplateLoaded = false
+                    safeTeamDefaultTemplate = ""
+                }
+                preferGrokOrigin = item["preferGrokOrigin"]?.bool ?? false
+                grokOriginRepo = item["grokOriginRepo"]?.string ?? ""
+                agentMCP = item["agentMCPAlways"]?.bool ?? false
+                projectStorageBucket = item["storageBucket"]?.string ?? ""
+                projectStoragePrefix = item["storagePrefix"]?.string ?? ""
+                projectStorageFolder = item["storageDriveFolderId"]?.string ?? ""
+                if let creds = item["storageCredentialsFile"] ?? item["credentialsFile"] {
+                    projectStorageCredentialsLoaded = true
+                    projectStorageCredentials = creds.string ?? ""
+                } else {
+                    projectStorageCredentialsLoaded = false
+                    projectStorageCredentials = ""
+                }
+                if let creds = item["gcpCredentialsFile"] {
+                    gcpCredentialsLoaded = true
+                    gcpCredentials = creds.string ?? ""
+                } else {
+                    gcpCredentialsLoaded = false
+                    gcpCredentials = ""
+                }
+                deployEnvRows = item["deployEnvs"]?.array ?? []
                 linearEnabled = item["linearEnabled"]?.bool ?? false
                 linearTeam = item["linearTeamKey"]?.string ?? ""
                 clickUpEnabled = item["clickUpEnabled"]?.bool ?? false
@@ -819,6 +1022,57 @@ struct ConfigProjectView: View {
         } catch {
             state = .failed(error.localizedDescription)
         }
+    }
+
+    private func saveSLA() async {
+        var sla: [String: Any] = [:]
+        for row in slaRows {
+            let severity = row["severity"]?.string ?? ""
+            guard !severity.isEmpty else { continue }
+            var target: [String: Any] = [:]
+            if severity == slaSeverity {
+                if let n = Int(slaFirst) { target["firstResponseMinutes"] = n }
+                if let n = Int(slaResolve) { target["resolutionMinutes"] = n }
+            } else {
+                if let n = row["firstResponse"]?.int ?? Int(row["firstResponse"]?.string ?? "") { target["firstResponseMinutes"] = n }
+                if let n = row["resolution"]?.int ?? Int(row["resolution"]?.string ?? "") { target["resolutionMinutes"] = n }
+            }
+            sla[severity] = target
+        }
+        if sla[slaSeverity] == nil {
+            sla[slaSeverity] = [
+                "firstResponseMinutes": Int(slaFirst) ?? 0,
+                "resolutionMinutes": Int(slaResolve) ?? 0,
+            ]
+        }
+        await post("project-sla", ["sla": sla])
+    }
+
+    private func saveProjectStorage() async {
+        var body: [String: Any] = [
+            "backend": storageBackend,
+            "gcsBucket": projectStorageBucket,
+            "prefix": projectStoragePrefix,
+            "driveFolderId": projectStorageFolder,
+        ]
+        ConfigFieldSave.put(&body, key: "credentialsFile", value: projectStorageCredentials, loaded: projectStorageCredentialsLoaded)
+        await post("project-storage", body)
+        projectStorageCredentials = ""
+    }
+
+    private func saveDeployEnv() async {
+        if let row = deployEnvRows.first(where: { ($0["name"]?.string ?? "") == deployEnv }) {
+            if deployRequireCapability.isEmpty { deployRequireCapability = row["requireCapability"]?.string ?? "" }
+            if deployAllowedRefs.isEmpty { deployAllowedRefs = row["allowedRefs"]?.string ?? "" }
+            if deployStepTimeout.isEmpty, let n = row["stepTimeoutMaxMs"]?.int { deployStepTimeout = String(n) }
+        }
+        let refs = deployAllowedRefs.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        await post("project-deploy-env", [
+            "env": deployEnv,
+            "requireCapability": deployRequireCapability,
+            "allowedRefs": refs,
+            "stepTimeoutMaxMs": Int(deployStepTimeout) ?? 0,
+        ])
     }
 
     private func saveVerify() async {

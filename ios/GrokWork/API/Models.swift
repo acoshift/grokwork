@@ -756,8 +756,16 @@ struct ConfigSnapshot: Decodable {
     var reviewModel: String?
     var askModel: String?
     var worktreeIdleTTLDays: Int?
+    var terminalSessionTTLDays: Int?
+    var worktreeDir: String?
     var boardStaleDays: Int?
+    var boardDigestChannel: String?
+    var notifyOnDoneLongMs: Int?
     var autoFixCI: Bool?
+    var autoFixCIMax: Int?
+    var grokBin: String?
+    var claudeBin: String?
+    var claudeIncludeAnthropicEnv: Bool?
     var features: WhoAmI.Features?
     var storage: ConfigStorage?
     var projects: [JSONValue]?
@@ -788,6 +796,10 @@ struct ModelRate: Decodable, Hashable {
 
 struct ConfigStorage: Decodable {
     var backend: String?
+    var bucket: String?
+    var prefix: String?
+    var folderId: String?
+    var credentialsFile: String?
 }
 
 struct APITokenList: Decodable {
@@ -815,6 +827,40 @@ struct CherryPickResult: Decodable {
 struct OKResponse: Decodable {
     var ok: Bool?
     var message: String?
+}
+
+enum ConfigFieldSave {
+    /// Send a field the web form writes. Omit a blank value that config GET never returned.
+    static func put(_ body: inout [String: Any], key: String, value: String, loaded: Bool) {
+        let typed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        if loaded || !typed.isEmpty {
+            body[key] = value
+        }
+    }
+
+    static func worktrees(idleDays: Int, terminalDays: Int, worktreeDir: String, dirLoaded: Bool) -> [String: Any] {
+        var body: [String: Any] = [
+            "worktreeIdleTTLDays": idleDays,
+            "terminalSessionTTLDays": terminalDays,
+        ]
+        put(&body, key: "worktreeDir", value: worktreeDir, loaded: dirLoaded)
+        return body
+    }
+
+    static func board(staleDays: Int, digestChannel: String, channelLoaded: Bool) -> [String: Any] {
+        var body: [String: Any] = ["boardStaleDays": staleDays]
+        put(&body, key: "boardDigestChannel", value: digestChannel, loaded: channelLoaded)
+        return body
+    }
+
+    static func notify(mode: String, longMs: String, longLoaded: Bool) -> [String: Any] {
+        var body: [String: Any] = ["notifyOnDone": mode]
+        let typed = longMs.trimmingCharacters(in: .whitespacesAndNewlines)
+        if longLoaded || !typed.isEmpty {
+            body["notifyOnDoneLongMs"] = Int(typed) ?? 0
+        }
+        return body
+    }
 }
 
 enum ClickUpConfigSave {
