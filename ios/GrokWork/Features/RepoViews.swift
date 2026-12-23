@@ -1,3 +1,4 @@
+import PDFKit
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
@@ -212,7 +213,9 @@ struct CodeView: View {
             if let file {
                 ScrollView {
                     OpaqueCard {
-                        Text(file.content ?? (file.tooMany == true ? "File too large" : ""))
+                        Text("Raw")
+                            .font(.caption.weight(.semibold))
+                        Text(rawCode(file))
                             .font(.footnote.monospaced())
                             .textSelection(.enabled)
                     }
@@ -246,6 +249,13 @@ struct CodeView: View {
         _ = try? await model.post(UserAPI.path("projects", project, "code", "fetch"), body: ["repo": repo]) as OKResponse
         await load()
     }
+
+    private func rawCode(_ file: CodeRead) -> String {
+        if file.tooBig == true || file.tooMany == true { return "File too large to show" }
+        if file.binary == true { return "Binary file" }
+        if let link = file.linkText { return link }
+        return file.content ?? ""
+    }
 }
 
 struct FilesView: View {
@@ -255,8 +265,9 @@ struct FilesView: View {
     @State private var state: LoadState<FileList> = .idle
     @State private var importing = false
     @State private var message: String?
-    @State private var previewText: String?
     @State private var previewImage: UIImage?
+    @State private var previewPDF: Data?
+    @State private var previewNote: String?
 
     var body: some View {
         VStack {
@@ -281,15 +292,18 @@ struct FilesView: View {
             if model.gates?.canStorageWrite(project) == true {
                 Button("Upload") { importing = true }
                     .padding()
+                Text("Upload uses POST /api/user/v1/projects/{project}/files/upload. The user API rejects a JSON body over 1 MiB, so the base64 payload must fit in that body. A decoded file over 50 MiB is also refused.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal)
             }
             if let message { Text(message).font(.caption) }
             if let previewImage {
                 Image(uiImage: previewImage).resizable().scaledToFit().frame(maxHeight: 240)
-            } else if let previewText {
-                ScrollView {
-                    Text(previewText).font(.footnote.monospaced()).textSelection(.enabled)
-                }
-                .frame(maxHeight: 240)
+            } else if let previewPDF {
+                PDFPreview(data: previewPDF).frame(maxHeight: 320)
+            } else if let previewNote {
+                Text(previewNote).font(.caption).foregroundStyle(.secondary)
             }
         }
         .navigationTitle("Files")
@@ -316,15 +330,40 @@ struct FilesView: View {
         }
         guard let key = file.key, let client = model.client else { return }
         do {
-            let data = try await client.download(UserAPI.path("projects", project, "files", "download"), query: ["key": key])
-            let url = FileManager.default.temporaryDirectory.appendingPathComponent(file.name ?? "download")
+            let payload: FileDownload = try await client.get(UserAPI.path("projects", project, "files", "download"), query: ["key": key])
+            guard let encoded = payload.content, let data = Data(base64Encoded: encoded) else {
+                throw APIClientError.decoding
+            }
+            let name = payload.name ?? file.name ?? "download"
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)
             try data.write(to: url)
-            previewImage = UIImage(data: data)
-            previewText = previewImage == nil ? String(data: data, encoding: .utf8) : nil
-            message = "Saved \(url.lastPathComponent)"
+            previewImage = nil
+            previewPDF = nil
+            previewNote = nil
+            switch previewKind(name: name, contentType: payload.contentType ?? file.contentType) {
+            case "image":
+                previewImage = UIImage(data: data)
+            case "pdf":
+                previewPDF = data
+            default:
+                previewNote = "No preview for this file. Saved \(name)."
+            }
+            message = "Saved \(name)"
         } catch {
             message = error.localizedDescription
         }
+    }
+
+    private func previewKind(name: String, contentType: String?) -> String {
+        let ct = (contentType ?? "").split(separator: ";").first.map { $0.trimmingCharacters(in: .whitespaces).lowercased() } ?? ""
+        if ["image/jpeg", "image/png", "image/gif", "image/webp"].contains(ct) { return "image" }
+        if ct == "application/pdf" { return "pdf" }
+        if ct.isEmpty || ct == "application/octet-stream" {
+            let ext = (name as NSString).pathExtension.lowercased()
+            if ["jpg", "jpeg", "png", "gif", "webp"].contains(ext) { return "image" }
+            if ext == "pdf" { return "pdf" }
+        }
+        return ""
     }
 
     private func delete(_ key: String) async {
@@ -338,15 +377,41 @@ struct FilesView: View {
         defer { if accessed { url.stopAccessingSecurityScopedResource() } }
         do {
             let data = try Data(contentsOf: url)
+            if data.count > UserAPILimit.decodedUploadBytes {
+                message = "File exceeds the 50 MiB upload limit."
+                return
+            }
+            let encoded = data.base64EncodedString()
             let key = [prefix, url.lastPathComponent].filter { !$0.isEmpty }.joined(separator: "/")
-            _ = try await model.post(UserAPI.path("projects", project, "files", "upload"), body: [
+            let body: [String: Any] = [
                 "key": key,
-                "content": data.base64EncodedString(),
+                "content": encoded,
                 "encoding": "base64",
-            ]) as OKResponse
+            ]
+            let bodyBytes = (try? JSONSerialization.data(withJSONObject: body).count) ?? Int.max
+            if bodyBytes > UserAPILimit.requestBytes {
+                message = "Upload body is \(bodyBytes) bytes. The user API rejects a JSON body over 1 MiB."
+                return
+            }
+            _ = try await model.post(UserAPI.path("projects", project, "files", "upload"), body: body) as OKResponse
             await load()
         } catch {
             message = error.localizedDescription
         }
+    }
+}
+
+struct PDFPreview: UIViewRepresentable {
+    let data: Data
+
+    func makeUIView(context: Context) -> PDFView {
+        let view = PDFView()
+        view.autoScales = true
+        view.document = PDFDocument(data: data)
+        return view
+    }
+
+    func updateUIView(_ uiView: PDFView, context: Context) {
+        uiView.document = PDFDocument(data: data)
     }
 }

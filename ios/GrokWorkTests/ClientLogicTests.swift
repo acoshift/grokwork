@@ -2,6 +2,11 @@ import XCTest
 @testable import GrokWork
 
 final class ClientLogicTests: XCTestCase {
+    func testUploadLimitsMatchUserAPI() {
+        XCTAssertEqual(UserAPILimit.requestBytes, 1 << 20)
+        XCTAssertEqual(UserAPILimit.decodedUploadBytes, 50 << 20)
+    }
+
     func testUserAPIPrefixMatchesBackend() {
         XCTAssertEqual(UserAPI.prefix, "/api/user/v1")
         XCTAssertEqual(UserAPI.path("devices", "phone-1"), "/api/user/v1/devices/phone-1")

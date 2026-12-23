@@ -131,9 +131,18 @@ struct ConfigView: View {
         do {
             let snap: ConfigSnapshot = try await model.get(UserAPI.path("config"))
             userMCP = snap.userMCPEnabled ?? false
+            userAPI = snap.userAPIEnabled ?? false
             agent = snap.agent ?? ""
             modelName = snap.model ?? ""
             notify = snap.notifyOnDone ?? "errors"
+            guild = snap.discordGuildID ?? ""
+            if let n = snap.maxTurns { maxTurns = String(n) }
+            if let n = snap.timeoutMs { timeoutMs = String(n) }
+            if let n = snap.worktreeIdleTTLDays { worktreeDays = String(n) }
+            if let n = snap.boardStaleDays { boardDays = String(n) }
+            autoFixCI = snap.autoFixCI ?? false
+            prLink = snap.discordPRLink ?? ""
+            storageBackend = snap.storage?.backend ?? ""
             state = .loaded(snap)
             tokens = try? await model.get(UserAPI.path("config", "api-tokens"))
             skills = try? await model.client?.getJSON(UserAPI.path("config", "skills"))
@@ -400,6 +409,18 @@ struct ConfigProjectView: View {
                 defaultMode = item["defaultMode"]?.string ?? ""
                 caseKey = item["caseKey"]?.string ?? ""
                 primaryBranch = item["primaryBranch"]?.string ?? ""
+                cherryTargets = item["cherryPickTargets"]?.display ?? ""
+                linearEnabled = item["linearEnabled"]?.bool ?? false
+                linearTeam = item["linearTeamKey"]?.string ?? ""
+                clickUpEnabled = item["clickUpEnabled"]?.bool ?? false
+                figmaEnabled = item["figmaEnabled"]?.bool ?? false
+                if let n = item["repoFetchIntervalMinutes"]?.int { fetchMinutes = String(n) }
+                deployEnabled = item["deployEnabled"]?.bool ?? false
+                gcpEnabled = item["gcpErrorsEnabled"]?.bool ?? false
+                sentryEnabled = item["sentryEnabled"]?.bool ?? false
+                deploysErrors = item["deploysErrorsEnabled"]?.bool ?? false
+                storageBackend = item["storageBackend"]?.string ?? ""
+                channelId = item["discordChannelID"]?.string ?? ""
             }
             state = .loaded(snap)
         } catch {

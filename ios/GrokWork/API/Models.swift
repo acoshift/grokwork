@@ -570,6 +570,24 @@ struct CodeRead: Decodable {
     var path: String?
     var content: String?
     var tooMany: Bool?
+    var tooBig: Bool?
+    var binary: Bool?
+    var linkText: String?
+}
+
+struct FileDownload: Decodable {
+    var name: String?
+    var contentType: String?
+    var encoding: String?
+    var content: String?
+    var size: Int?
+}
+
+enum UserAPILimit {
+    /// `userAPIJSONLimit` on the user API. The JSON body, including base64, must fit.
+    static let requestBytes = 1 << 20
+    /// `maxFileUploadBytes` after the upload body is decoded.
+    static let decodedUploadBytes = 50 << 20
 }
 
 struct DeployList: Decodable {
@@ -639,6 +657,7 @@ struct StorageFile: Decodable, Hashable, Identifiable {
     var key: String?
     var isDir: Bool?
     var size: Int?
+    var contentType: String?
     var id: String { key ?? path ?? name ?? UUID().uuidString }
 }
 
@@ -675,10 +694,23 @@ struct ConfigSnapshot: Decodable {
     var agent: String?
     var notifyOnDone: String?
     var userMCPEnabled: Bool?
+    var userAPIEnabled: Bool?
     var webPublicBaseURL: String?
+    var discordGuildID: String?
+    var discordPRLink: String?
+    var maxTurns: Int?
+    var timeoutMs: Int?
+    var worktreeIdleTTLDays: Int?
+    var boardStaleDays: Int?
+    var autoFixCI: Bool?
     var features: WhoAmI.Features?
+    var storage: ConfigStorage?
     var projects: [JSONValue]?
     var channels: [JSONValue]?
+}
+
+struct ConfigStorage: Decodable {
+    var backend: String?
 }
 
 struct APITokenList: Decodable {
