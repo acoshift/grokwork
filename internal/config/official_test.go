@@ -32,13 +32,17 @@ const anthropicFixture = `## Model pricing
 
 | Model | Base Input Tokens | 5m Cache Writes | 1h Cache Writes | Cache Hits & Refreshes | Output Tokens |
 | --- | --- | --- | --- | --- | --- |
+| Claude Fable 5.2 | $8 / MTok | $10 / MTok | $16 / MTok | $0.20 / MTok | $40 / MTok |
+| Claude Mythos 5.2 (limited availability) | $8 / MTok | $10 / MTok | $16 / MTok | $0.20 / MTok | $40 / MTok |
 | Claude Fable 5.1 | $10 / MTok | $12.50 / MTok | $20 / MTok | $0.25 / MTok | $50 / MTok |
 | Claude Mythos 5.1 (limited availability) | $10 / MTok | $12.50 / MTok | $20 / MTok | $0.25 / MTok | $50 / MTok |
 | Claude Fable 5 | $10 / MTok | $12.50 / MTok | $20 / MTok | $1 / MTok | $50 / MTok |
 | Claude Mythos 5 (limited availability) | $10 / MTok | $12.50 / MTok | $20 / MTok | $1 / MTok | $50 / MTok |
+| Claude Opus 5.6 | $4 / MTok | $5 / MTok | $8 / MTok | $0.20 / MTok | $20 / MTok |
 | Claude Opus 5.5 | $4 / MTok | $5 / MTok | $8 / MTok | $0.20 / MTok | $20 / MTok |
 | Claude Opus 5 | $5 / MTok | $6.25 / MTok | $10 / MTok | $0.50 / MTok | $25 / MTok |
 | Claude Opus 4.8 | $5 / MTok | $6.25 / MTok | $10 / MTok | $0.50 / MTok | $25 / MTok |
+| Claude Sonnet 5.6 | $2 / MTok | $2.50 / MTok | $4 / MTok | $0.10 / MTok | $10 / MTok |
 | Claude Sonnet 5.5 | $2 / MTok | $2.50 / MTok | $4 / MTok | $0.10 / MTok | $10 / MTok |
 | Claude Sonnet 5 | $2 / MTok | $2.50 / MTok | $4 / MTok | $0.20 / MTok | $10 / MTok |
 | Claude Haiku 5.5 (for prompts up to 100,000 tokens) | $0.10 / MTok | $0.125 / MTok | $0.20 / MTok | $0.01 / MTok | $0.50 / MTok |
@@ -101,18 +105,30 @@ func TestParseXAIRatesUsesStandardContextNotLong(t *testing.T) {
 
 func TestParseAnthropicRates(t *testing.T) {
 	got := parseAnthropicRates([]byte(anthropicFixture))
+	assertRate(t, got["claude-opus-5-6"], 4, 20, 0.2, 5)
 	assertRate(t, got["claude-opus-5-5"], 4, 20, 0.2, 5)
 	assertRate(t, got["claude-opus-5"], 5, 25, 0.5, 6.25)
 	assertRate(t, got["claude-opus-4-8"], 5, 25, 0.5, 6.25)
+	assertRate(t, got["claude-sonnet-5-6"], 2, 10, 0.1, 2.5)
 	assertRate(t, got["claude-sonnet-5-5"], 2, 10, 0.1, 2.5)
 	assertRate(t, got["claude-sonnet-5"], 2, 10, 0.2, 2.5)
 	// The over-100k Haiku row must not replace the standard tier.
 	assertRate(t, got["claude-haiku-5-5"], 0.1, 0.5, 0.01, 0.125)
 	assertRate(t, got["claude-haiku-4-5"], 1, 5, 0.1, 1.25)
+	if r, ok := (OfficialRateCatalog{rates: got}).RateFor("claude-opus-5-6-xhigh"); !ok {
+		t.Fatal("RateFor must peel claude-opus-5-6-xhigh to claude-opus-5-6")
+	} else {
+		assertRate(t, r, 4, 20, 0.2, 5)
+	}
 	if r, ok := (OfficialRateCatalog{rates: got}).RateFor("claude-opus-5-5-xhigh"); !ok {
 		t.Fatal("RateFor must peel claude-opus-5-5-xhigh to claude-opus-5-5")
 	} else {
 		assertRate(t, r, 4, 20, 0.2, 5)
+	}
+	if r, ok := (OfficialRateCatalog{rates: got}).RateFor("claude-sonnet-5-6-high"); !ok {
+		t.Fatal("RateFor must peel claude-sonnet-5-6-high to claude-sonnet-5-6")
+	} else {
+		assertRate(t, r, 2, 10, 0.1, 2.5)
 	}
 	if r, ok := (OfficialRateCatalog{rates: got}).RateFor("claude-sonnet-5-5-high"); !ok {
 		t.Fatal("RateFor must peel claude-sonnet-5-5-high to claude-sonnet-5-5")
@@ -123,6 +139,15 @@ func TestParseAnthropicRates(t *testing.T) {
 		t.Fatal("RateFor must peel claude-haiku-5-5-high to claude-haiku-5-5")
 	} else {
 		assertRate(t, r, 0.1, 0.5, 0.01, 0.125)
+	}
+	assertRate(t, got["claude-fable-5-2"], 8, 40, 0.2, 10)
+	if r, ok := (OfficialRateCatalog{rates: got}).RateFor("claude-fable-5-2-xhigh"); !ok {
+		t.Fatal("RateFor must peel claude-fable-5-2-xhigh to claude-fable-5-2")
+	} else {
+		assertRate(t, r, 8, 40, 0.2, 10)
+	}
+	if _, ok := got["claude-fable-5-2-xhigh"]; ok {
+		t.Fatal("effort aliases must not be stored; lookup peels the suffix")
 	}
 	assertRate(t, got["claude-fable-5-1"], 10, 50, 0.25, 12.5)
 	if r, ok := (OfficialRateCatalog{rates: got}).RateFor("claude-fable-5-1-xhigh"); !ok {
@@ -139,6 +164,9 @@ func TestParseAnthropicRates(t *testing.T) {
 	}
 	if _, ok := got["claude-mythos-5-1"]; ok {
 		t.Fatal("mythos 5.1 must be skipped")
+	}
+	if _, ok := got["claude-mythos-5-2"]; ok {
+		t.Fatal("mythos 5.2 must be skipped")
 	}
 	if _, ok := got["claude-opus-4-1"]; ok {
 		t.Fatal("retired opus 4.1 must be skipped")

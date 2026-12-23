@@ -165,14 +165,20 @@ func ModelOptions() []ModelOption {
 		// claude (Claude Code CLI). Every name carries -high / -xhigh:
 		// claudeCLIModel passes --model <base> --effort <level>. Rates key
 		// on the unsuffixed base.
+		{Value: "claude-fable-5-2-xhigh", Label: "claude-fable-5-2-xhigh", Agent: AgentClaude},
+		{Value: "claude-fable-5-2-high", Label: "claude-fable-5-2-high", Agent: AgentClaude},
 		{Value: "claude-fable-5-1-xhigh", Label: "claude-fable-5-1-xhigh", Agent: AgentClaude},
 		{Value: "claude-fable-5-1-high", Label: "claude-fable-5-1-high", Agent: AgentClaude},
+		{Value: "claude-opus-5-6-xhigh", Label: "claude-opus-5-6-xhigh", Agent: AgentClaude},
+		{Value: "claude-opus-5-6-high", Label: "claude-opus-5-6-high", Agent: AgentClaude},
 		{Value: "claude-opus-5-5-xhigh", Label: "claude-opus-5-5-xhigh", Agent: AgentClaude},
 		{Value: "claude-opus-5-5-high", Label: "claude-opus-5-5-high", Agent: AgentClaude},
 		{Value: "claude-opus-5-xhigh", Label: "claude-opus-5-xhigh", Agent: AgentClaude},
 		{Value: "claude-opus-5-high", Label: "claude-opus-5-high", Agent: AgentClaude},
 		{Value: "claude-opus-4-8-xhigh", Label: "claude-opus-4-8-xhigh", Agent: AgentClaude},
 		{Value: "claude-opus-4-8-high", Label: "claude-opus-4-8-high", Agent: AgentClaude},
+		{Value: "claude-sonnet-5-6-xhigh", Label: "claude-sonnet-5-6-xhigh", Agent: AgentClaude},
+		{Value: "claude-sonnet-5-6-high", Label: "claude-sonnet-5-6-high", Agent: AgentClaude},
 		{Value: "claude-sonnet-5-5-xhigh", Label: "claude-sonnet-5-5-xhigh", Agent: AgentClaude},
 		{Value: "claude-sonnet-5-5-high", Label: "claude-sonnet-5-5-high", Agent: AgentClaude},
 		{Value: "claude-sonnet-5-xhigh", Label: "claude-sonnet-5-xhigh", Agent: AgentClaude},
