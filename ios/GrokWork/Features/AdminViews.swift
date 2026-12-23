@@ -128,7 +128,7 @@ struct ConfigView: View {
                             Button("Save notify") { Task { await saveNotify() } }
                             ConfigLabeledField(title: "Discord guild id", text: $guild)
                             Button("Save guild") { Task { await saveGuild() } }
-                            if let invite = DiscordInvite.authorizeURL(snap.inviteURL) {
+                            if let invite = DiscordInvite.resolve(inviteURL: snap.inviteURL, clientId: snap.clientId, permissions: snap.invitePermissions) {
                                 Text(invite.absoluteString)
                                     .font(.footnote.monospaced())
                                     .textSelection(.enabled)
@@ -138,7 +138,7 @@ struct ConfigView: View {
                                 Link("Open / re-authorize", destination: invite)
                                     .accessibilityLabel("Open Discord bot invite or re-authorize")
                             } else {
-                                Text(snap.inviteError?.isEmpty == false ? snap.inviteError! : "Could not build the Discord install URL.")
+                                Text(snap.inviteError?.isEmpty == false ? snap.inviteError! : "Config GET did not return a Discord invite URL.")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }

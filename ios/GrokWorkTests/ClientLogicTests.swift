@@ -529,6 +529,16 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertNil(DiscordInvite.authorizeURL("https://example.com/oauth2/authorize"))
         XCTAssertNil(DiscordInvite.authorizeURL("http://discord.com/oauth2/authorize"))
         XCTAssertNil(snap.inviteURL.flatMap { $0.contains("discordToken") ? $0 : nil })
+        let built = DiscordInvite.resolve(inviteURL: nil, clientId: "424242424242424242", permissions: 1)
+        XCTAssertEqual(built?.host, "discord.com")
+        XCTAssertEqual(built?.path, "/oauth2/authorize")
+        XCTAssertTrue(built?.absoluteString.contains("client_id=424242424242424242") == true)
+        XCTAssertTrue(built?.absoluteString.contains("scope=bot") == true)
+        XCTAssertNil(DiscordInvite.resolve(inviteURL: nil, clientId: nil, permissions: nil))
+        XCTAssertEqual(
+            DiscordInvite.resolve(inviteURL: snap.inviteURL, clientId: nil, permissions: nil)?.absoluteString,
+            snap.inviteURL
+        )
     }
 
     func testConfigReadbackDecodesAgentStorageActionsAndDeployVarSecret() throws {

@@ -999,12 +999,37 @@ struct OKResponse: Decodable {
 }
 
 enum DiscordInvite {
+    /// Same permission bits and scope the web bot page uses.
+    static let defaultPermissions = 2_252_109_051_440_128
+    static let scope = "bot"
+
     /// The web hub opens this same Discord authorize URL to invite or re-authorize the bot.
     static func authorizeURL(_ raw: String?) -> URL? {
         guard let raw, let url = URL(string: raw), url.scheme == "https" else { return nil }
         let host = url.host?.lowercased() ?? ""
         guard host == "discord.com" || host == "discordapp.com" else { return nil }
         return url
+    }
+
+    /// Prefer the API invite URL. If GET omitted it, build the same link from clientId.
+    static func resolve(inviteURL: String?, clientId: String?, permissions: Int?) -> URL? {
+        if let url = authorizeURL(inviteURL) { return url }
+        return authorizeURL(build(clientId: clientId, permissions: permissions))
+    }
+
+    static func build(clientId: String?, permissions: Int?) -> String? {
+        let id = (clientId ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !id.isEmpty, id.allSatisfy(\.isNumber) else { return nil }
+        var parts = URLComponents()
+        parts.scheme = "https"
+        parts.host = "discord.com"
+        parts.path = "/oauth2/authorize"
+        parts.queryItems = [
+            URLQueryItem(name: "client_id", value: id),
+            URLQueryItem(name: "permissions", value: String(permissions ?? defaultPermissions)),
+            URLQueryItem(name: "scope", value: scope),
+        ]
+        return parts.string
     }
 }
 
