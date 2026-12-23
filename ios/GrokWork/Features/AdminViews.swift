@@ -111,6 +111,20 @@ struct ConfigView: View {
                             Button("Save notify") { Task { await saveNotify() } }
                             TextField("Discord guild id", text: $guild)
                             Button("Save guild") { Task { await saveGuild() } }
+                            if let invite = DiscordInvite.authorizeURL(snap.inviteURL) {
+                                Text(invite.absoluteString)
+                                    .font(.footnote.monospaced())
+                                    .textSelection(.enabled)
+                                if let clientId = snap.clientId, !clientId.isEmpty {
+                                    LabeledContent("Client ID", value: clientId)
+                                }
+                                Link("Open / re-authorize", destination: invite)
+                                    .accessibilityLabel("Open Discord bot invite or re-authorize")
+                            } else {
+                                Text(snap.inviteError?.isEmpty == false ? snap.inviteError! : "Could not build the Discord install URL.")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
                             Toggle("User API", isOn: $userAPI)
                             Button("Save user API") { Task { await postHost("user-api", ["enabled": userAPI]) } }
                             TextField("Disabled models", text: $disabledModels)

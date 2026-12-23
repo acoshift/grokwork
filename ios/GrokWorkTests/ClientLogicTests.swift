@@ -436,6 +436,19 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertEqual(ConfigFieldSave.slaRow(item["sla"]?.array ?? [], severity: "sev1")?["firstResponse"]?.string, "15")
     }
 
+    func testConfigSnapshotDecodesDiscordInviteURL() throws {
+        let json = """
+        {"clientId":"424242424242424242","inviteURL":"https://discord.com/oauth2/authorize?client_id=424242424242424242&permissions=1&scope=bot","inviteError":"","invitePermissions":1}
+        """.data(using: .utf8)!
+        let snap = try JSONDecoder().decode(ConfigSnapshot.self, from: json)
+        XCTAssertEqual(snap.clientId, "424242424242424242")
+        XCTAssertEqual(snap.invitePermissions, 1)
+        XCTAssertEqual(DiscordInvite.authorizeURL(snap.inviteURL)?.host, "discord.com")
+        XCTAssertNil(DiscordInvite.authorizeURL("https://example.com/oauth2/authorize"))
+        XCTAssertNil(DiscordInvite.authorizeURL("http://discord.com/oauth2/authorize"))
+        XCTAssertNil(snap.inviteURL.flatMap { $0.contains("discordToken") ? $0 : nil })
+    }
+
     func testConfigReadbackDecodesAgentStorageActionsAndDeployVarSecret() throws {
         let json = """
         {"grokBin":"/opt/grok","claudeBin":"/opt/claude","claudeIncludeAnthropicEnv":true,"storage":{"backend":"gcs","credentialsFile":"/etc/sa.json"},"projects":[{"storageCredentialsFile":"/etc/proj.json","gcpCredentialsFile":"/etc/gcp.json","actionsRules":[{"repo":"acme/app","workflow":"deploy.yml","branches":["production","release"]}],"deployEnvs":[{"name":"prod","stepTimeoutMaxMs":3600000,"keys":[{"key":"TOKEN","secret":false},{"key":"PUBLIC","secret":true}]}]}]}

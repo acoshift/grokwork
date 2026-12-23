@@ -747,6 +747,10 @@ struct ConfigSnapshot: Decodable {
     var userAPIEnabled: Bool?
     var webPublicBaseURL: String?
     var discordGuildID: String?
+    var clientId: String?
+    var inviteURL: String?
+    var inviteError: String?
+    var invitePermissions: Int?
     var discordPRLink: String?
     var maxTurns: Int?
     var timeoutMs: Int?
@@ -841,6 +845,16 @@ struct CherryPickResult: Decodable {
 struct OKResponse: Decodable {
     var ok: Bool?
     var message: String?
+}
+
+enum DiscordInvite {
+    /// The web hub opens this same Discord authorize URL to invite or re-authorize the bot.
+    static func authorizeURL(_ raw: String?) -> URL? {
+        guard let raw, let url = URL(string: raw), url.scheme == "https" else { return nil }
+        let host = url.host?.lowercased() ?? ""
+        guard host == "discord.com" || host == "discordapp.com" else { return nil }
+        return url
+    }
 }
 
 enum ConfigFieldSave {
