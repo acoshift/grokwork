@@ -35,8 +35,14 @@ struct HomeView: View {
                     ForEach(list.projects) { project in
                         NavigationLink(value: Route.project(project.name)) {
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(project.name).font(.headline)
+                                HStack {
+                                    Text(project.name).font(.headline)
+                                    if project.inactive == true { StatusChip(text: "inactive") }
+                                }
                                 Text("running \(project.running ?? 0) · queued \(project.queued ?? 0) · open PRs \(project.openPRs ?? 0) · CI failing \(project.checksFailing ?? 0)")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                Text("\(project.sessions ?? 0) session\((project.sessions ?? 0) == 1 ? "" : "s") · \((project.lastActivity?.isEmpty == false) ? (project.lastActivity ?? "no activity yet") : "no activity yet")")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
@@ -230,7 +236,7 @@ struct SessionRowLabel: View {
             if let prs = row.prs, !prs.isEmpty {
                 HStack {
                     ForEach(prs) { pr in
-                        StatusChip(text: "#\(pr.number ?? 0) \(pr.state ?? "")")
+                        StatusChip(text: pr.failing == true ? "#\(pr.number ?? 0) CI failing" : "#\(pr.number ?? 0) \(pr.state ?? "")")
                     }
                 }
             }

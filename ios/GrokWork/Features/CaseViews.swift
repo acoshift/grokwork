@@ -32,13 +32,25 @@ struct CasesView: View {
                             Text(row.caseKey ?? row.sessionId).font(.headline)
                             Text(row.title ?? "").font(.subheadline)
                             HStack {
+                                if project == nil, let proj = row.project, !proj.isEmpty { Text(proj) }
                                 if let phase = row.phase { StatusChip(text: phase) }
                                 if let severity = row.severity, !severity.isEmpty { StatusChip(text: severity) }
-                                if row.slaBreached == true { StatusChip(text: row.slaBadge ?? "SLA") }
+                                if let badge = row.slaBadge, !badge.isEmpty {
+                                    StatusChip(text: badge)
+                                } else if row.slaBreached == true {
+                                    StatusChip(text: "SLA")
+                                }
+                                if row.slaHeld == true { StatusChip(text: "held") }
                                 if row.needsEngineer == true { StatusChip(text: "needs engineer") }
                                 if row.running == true { StatusChip(text: "running") }
                                 if let queue = row.queue, queue > 0 { StatusChip(text: "\(queue) queued") }
                                 if let resolution = row.resolution, !resolution.isEmpty { StatusChip(text: resolution) }
+                            }
+                            if let detail = row.slaDetail, !detail.isEmpty {
+                                Text(detail).font(.caption).foregroundStyle(.secondary)
+                            }
+                            if let n = row.prNumber, n > 0 {
+                                StatusChip(text: row.prChecksFailing == true ? "PR #\(n) · CI failing" : "PR #\(n) · \(row.prState ?? "")")
                             }
                             if let update = row.customerUpdate, !update.isEmpty {
                                 Text(update).font(.caption).lineLimit(2)

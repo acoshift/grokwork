@@ -15,6 +15,7 @@ import (
 	"github.com/acoshift/grokwork/internal/history"
 	"github.com/acoshift/grokwork/internal/sessionstore"
 	"github.com/acoshift/grokwork/internal/spend"
+	"github.com/acoshift/grokwork/internal/timeline"
 	"github.com/acoshift/grokwork/internal/usermcp"
 )
 
@@ -190,12 +191,16 @@ func (s *Server) userMCPProjectsList(p userMCPPrincipal) map[string]any {
 	type card struct {
 		label                                   string
 		running, queued, openPRs, checksFailing int
+		sessions                                int
+		lastActivity                            string
+		inactive                                bool
 	}
 	idx := make(map[string]int, len(names))
 	cards := make([]card, len(names))
 	for i, n := range names {
 		idx[n] = i
 		cards[i].label = n
+		cards[i].inactive = s.cfg.ProjectDisabled(n)
 	}
 	runs := []map[string]any{}
 	if s.bot != nil {
@@ -225,11 +230,34 @@ func (s *Server) userMCPProjectsList(p userMCPPrincipal) map[string]any {
 			}
 		}
 	}
+	if s.history != nil {
+		if threads, err := s.history.List(); err == nil {
+			if s.sessions != nil {
+				threads = mergeSessionRows(threads, s.sessions.List())
+			}
+			threads = dropOwnerOnlyRows(threads)
+			lastAt := make([]string, len(names))
+			for _, t := range threads {
+				i, ok := idx[t.Project]
+				if !ok {
+					continue
+				}
+				cards[i].sessions++
+				if t.UpdatedAt > lastAt[i] {
+					lastAt[i] = t.UpdatedAt
+				}
+			}
+			for i := range cards {
+				cards[i].lastActivity = relativeAge(lastAt[i])
+			}
+		}
+	}
 	list := make([]map[string]any, 0, len(cards))
 	for _, c := range cards {
 		list = append(list, map[string]any{
 			"name": c.label, "running": c.running, "queued": c.queued,
 			"openPRs": c.openPRs, "checksFailing": c.checksFailing,
+			"sessions": c.sessions, "lastActivity": c.lastActivity, "inactive": c.inactive,
 		})
 	}
 	return map[string]any{"projects": list, "runs": runs}
@@ -580,7 +608,48 @@ func (s *Server) userMCPSessionJSON(id, project string, ent sessionstore.Entry) 
 			"logTail":  ent.LastVerify.LogTail,
 		}
 	}
+	if completion := s.userMCPCompletionJSON(id); completion != nil {
+		live["completion"] = completion
+	}
 	return live
+}
+
+// userMCPCompletionJSON is the session-page Last completion card without cwd,
+// branch, or live text. Status, file counts, uncommitted, and risky paths only.
+func (s *Server) userMCPCompletionJSON(sessionID string) map[string]any {
+	if s.bot == nil {
+		return nil
+	}
+	events := s.bot.Events()
+	if events == nil {
+		return nil
+	}
+	evs, err := events.Read(sessionID)
+	if err != nil {
+		return nil
+	}
+	for i := len(evs) - 1; i >= 0; i-- {
+		if evs[i].Kind != timeline.KindCompletion {
+			continue
+		}
+		var c bot.CompletionCardInput
+		if err := evs[i].DecodeData(&c); err != nil {
+			return nil
+		}
+		risky := slices.Clone(c.Diff.Risky)
+		if risky == nil {
+			risky = []string{}
+		}
+		return map[string]any{
+			"status":      c.Status,
+			"fileCount":   c.Diff.FileCount,
+			"insertions":  c.Diff.Insertions,
+			"deletions":   c.Diff.Deletions,
+			"uncommitted": c.ShowUncommitted(),
+			"risky":       risky,
+		}
+	}
+	return nil
 }
 
 func (s *Server) userMCPRecentTurns(sessionID string) []map[string]any {

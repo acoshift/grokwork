@@ -124,7 +124,7 @@ struct SessionsView: View {
     @Environment(AppModel.self) private var model
     let project: String?
     @State private var filterState = SessionListFilter.default
-    @State private var mine = false
+    @State private var mine = SessionListQuery.signedInDefaultMine
     @State private var query = ""
     @State private var state: LoadState<SessionList> = .idle
 
@@ -136,16 +136,27 @@ struct SessionsView: View {
                 }
             }
             .padding(.horizontal)
-            Toggle("Mine", isOn: $mine)
-                .padding(.horizontal)
+            Picker("Owner", selection: $mine) {
+                Text("Mine").tag(true)
+                Text("Anyone").tag(false)
+            }
+            .pickerStyle(.segmented)
+            .padding(.horizontal)
             TextField("Search", text: $query)
                 .textInputAutocapitalization(.never)
                 .padding(.horizontal)
                 .onSubmit { Task { await load() } }
             LoadBox(state: state, retry: { Task { await load() } }) { list in
-                List(list.sessions) { row in
-                    NavigationLink(value: Route.session(row.sessionId)) {
-                        SessionRowLabel(row: row)
+                List {
+                    if let total = list.total {
+                        Text("\(list.sessions.count) of \(total)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    ForEach(list.sessions) { row in
+                        NavigationLink(value: Route.session(row.sessionId)) {
+                            SessionRowLabel(row: row)
+                        }
                     }
                 }
             }
@@ -300,6 +311,28 @@ struct SessionDetailView: View {
                                 }
                                 if let owners = detail.coOwnerIds, !owners.isEmpty {
                                     Text("\(owners.count) co-owners").font(.caption).foregroundStyle(.secondary)
+                                }
+                                if let completion = detail.completion {
+                                    Text("Last completion").font(.caption.weight(.semibold))
+                                    if let status = completion.status, !status.isEmpty {
+                                        StatusChip(text: status)
+                                    }
+                                    if let files = completion.fileCount, files > 0 {
+                                        Text("\(files) file\(files == 1 ? "" : "s")").font(.caption)
+                                    }
+                                    if let ins = completion.insertions, ins > 0 {
+                                        Text("+\(ins)").font(.caption.monospaced())
+                                    }
+                                    if let del = completion.deletions, del > 0 {
+                                        Text("-\(del)").font(.caption.monospaced())
+                                    }
+                                    if completion.uncommitted == true {
+                                        StatusChip(text: "uncommitted")
+                                    }
+                                    if let risky = completion.risky, !risky.isEmpty {
+                                        Text("Risky paths: \(risky.joined(separator: ", "))")
+                                            .font(.caption.monospaced())
+                                    }
                                 }
                                 if let verify = detail.lastVerify {
                                     Text(verify.summary ?? verify.name ?? "Last verify")

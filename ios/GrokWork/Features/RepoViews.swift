@@ -441,9 +441,21 @@ struct CodeView: View {
                         if let commit = file.commit, !commit.isEmpty {
                             NavigationLink("View commit", value: Route.commit(project, commit, owner, repo))
                         }
-                        Text(rawCode(file))
-                            .font(.footnote.monospaced())
-                            .textSelection(.enabled)
+                        if file.submodule == true {
+                            Text("Submodule \(file.blobShort). This view does not open it.")
+                        } else if file.symlink == true {
+                            Text("Symlink to \((file.linkText?.isEmpty == false) ? (file.linkText ?? "(not text)") : "(not text)")")
+                                .font(.footnote.monospaced())
+                        } else if file.empty == true {
+                            Text("Empty file.").foregroundStyle(.secondary)
+                        } else {
+                            if file.lfs == true {
+                                Text("Git LFS pointer. The object is not in this view.")
+                            }
+                            Text(rawCode(file))
+                                .font(.footnote.monospaced())
+                                .textSelection(.enabled)
+                        }
                         Button("Show raw blob") {
                             Task { await loadRaw(file.path ?? path) }
                         }

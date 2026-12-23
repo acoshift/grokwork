@@ -47,7 +47,9 @@ struct TodayView: View {
                 } header: {
                     HStack {
                         Text("Waiting on you")
-                        if let matched = board.waitingMatched {
+                        if let shown = board.waitingShown, let matched = board.waitingMatched {
+                            Text("\(shown) of \(matched)").foregroundStyle(.secondary)
+                        } else if let matched = board.waitingMatched {
                             Text("\(matched)").foregroundStyle(.secondary)
                         }
                     }
@@ -464,6 +466,7 @@ struct HistoryDetailView: View {
     @Environment(AppModel.self) private var model
     let threadId: String
     @State private var state: LoadState<SessionDetail> = .idle
+    @State private var message: String?
 
     var body: some View {
         LoadBox(state: state, retry: { Task { await load() } }) { detail in
@@ -475,7 +478,24 @@ struct HistoryDetailView: View {
                     LabeledContent("Thread", value: detail.sessionId)
                     LabeledContent("Turns", value: "\(detail.turnCount ?? detail.turns?.count ?? 0)")
                 }
-                SessionTranscript(detail: detail)
+                SessionTranscript(detail: detail, sessionId: threadId) { path, name in
+                    Task { await download(path, name: name) }
+                }
+                Section("Artifacts") {
+                    if let artifacts = detail.artifacts, !artifacts.isEmpty {
+                        ForEach(artifacts) { file in
+                            Button(file.summary) {
+                                Task { await download(UserAPI.path("sessions", threadId, "artifacts", file.name), name: file.name) }
+                            }
+                            .accessibilityLabel("Download artifact \(file.name)")
+                        }
+                    } else {
+                        Text("No artifacts").foregroundStyle(.secondary)
+                    }
+                }
+                if let message {
+                    Text(message).font(.caption).foregroundStyle(.secondary)
+                }
             }
         }
         .clearsFloatingTabBar()
@@ -495,6 +515,18 @@ struct HistoryDetailView: View {
             state = .loaded(detail)
         } catch {
             state = .failed(error.localizedDescription)
+        }
+    }
+
+    private func download(_ path: String, name: String) async {
+        guard let client = model.client, !name.isEmpty else { return }
+        do {
+            let data = try await client.download(path)
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)
+            try data.write(to: url)
+            message = "Saved \(name)"
+        } catch {
+            message = error.localizedDescription
         }
     }
 }

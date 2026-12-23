@@ -40,9 +40,15 @@ struct ShipView: View {
                                         if let project = row.project { Text(project) }
                                         if let state = row.state, !state.isEmpty { StatusChip(text: state) }
                                         if row.isDraft == true { StatusChip(text: "draft") }
-                                        if row.checksFailing == true { StatusChip(text: "checks failing") }
+                                        if row.checksFailing == true {
+                                            StatusChip(text: (row.checks?.isEmpty == false) ? (row.checks ?? "failing") : "failing")
+                                        } else if let checks = row.checks, !checks.isEmpty {
+                                            Text(checks)
+                                        }
                                         if let review = row.review { StatusChip(text: review) }
+                                        if let label = row.label, !label.isEmpty { StatusChip(text: label) }
                                         if row.running == true { StatusChip(text: "running") }
+                                        if let queue = row.queue, queue > 0 { StatusChip(text: "queue \(queue)") }
                                         if let count = row.sessionCount, count > 1 {
                                             StatusChip(text: "\(count) sessions")
                                         }
@@ -54,7 +60,15 @@ struct ShipView: View {
                                         if let created = row.createdAt, !created.isEmpty { Text(created) }
                                         if let merge = row.mergeState, !merge.isEmpty { Text(merge) }
                                         if let team = row.teamRollup, !team.isEmpty { Text(team) }
-                                        if row.fromCase == true { StatusChip(text: "from case") }
+                                        if let summary = row.teamReviewSummary, !summary.isEmpty, summary != "—" {
+                                            Text(summary)
+                                        }
+                                        if row.fromCase == true {
+                                            StatusChip(text: (row.casePhase?.isEmpty == false) ? "from case · \(row.casePhase ?? "")" : "from case")
+                                        }
+                                        if let title = row.caseTitle, !title.isEmpty {
+                                            Text(title)
+                                        }
                                         if row.imported == true { StatusChip(text: "imported") }
                                     }
                                     .font(.caption)

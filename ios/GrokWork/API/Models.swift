@@ -50,6 +50,9 @@ struct ProjectList: Decodable {
         var queued: Int?
         var openPRs: Int?
         var checksFailing: Int?
+        var sessions: Int?
+        var lastActivity: String?
+        var inactive: Bool?
         var id: String { name }
     }
 }
@@ -207,6 +210,7 @@ enum SessionTitle {
 
 struct SessionList: Decodable {
     var sessions: [SessionRow]
+    var total: Int?
 }
 
 struct SessionSpend: Decodable, Hashable {
@@ -277,6 +281,7 @@ struct SessionDetail: Decodable, Hashable {
     var agent: String?
     var model: String?
     var lastVerify: LastVerify?
+    var completion: SessionCompletion?
     var turnCount: Int?
 
     /// Files the session GET already lists. Empty means this session has none.
@@ -349,6 +354,15 @@ struct TrackedPR: Decodable, Hashable, Identifiable {
     var repo: String?
     var failing: Bool?
     var id: String { "\(owner ?? "")/\(repo ?? "")#\(number ?? 0)" }
+}
+
+struct SessionCompletion: Decodable, Hashable {
+    var status: String?
+    var fileCount: Int?
+    var insertions: Int?
+    var deletions: Int?
+    var uncommitted: Bool?
+    var risky: [String]?
 }
 
 struct LastVerify: Decodable, Hashable {
@@ -485,6 +499,7 @@ struct TodayBoard: Decodable {
     var waiting: [TodayItem]?
     var sessions: [SessionRow]?
     var waitingMatched: Int?
+    var waitingShown: Int?
     var sessionMatched: Int?
     var sessionShown: Int?
 }
@@ -600,7 +615,12 @@ struct CaseRow: Decodable, Hashable, Identifiable {
     var updatedAt: String?
     var needsEngineer: Bool?
     var slaBreached: Bool?
+    var slaHeld: Bool?
     var slaBadge: String?
+    var slaDetail: String?
+    var prNumber: Int?
+    var prState: String?
+    var prChecksFailing: Bool?
     var running: Bool?
     var queue: Int?
     var customerUpdate: String?
@@ -850,6 +870,11 @@ struct ShipRow: Decodable, Hashable, Identifiable {
     var imported: Bool?
     var sessionCount: Int?
     var running: Bool?
+    var label: String?
+    var queue: Int?
+    var teamReviewSummary: String?
+    var caseTitle: String?
+    var casePhase: String?
     var id: String { "\(ghOwner ?? "")/\(ghRepo ?? "")#\(number ?? 0)-\(sessionId ?? "")" }
 }
 
@@ -1116,6 +1141,10 @@ struct CodeRead: Decodable {
     var size: Int?
     var commit: String?
     var blob: String?
+    var symlink: Bool?
+    var submodule: Bool?
+    var lfs: Bool?
+    var empty: Bool?
 
     var blobShort: String {
         let oid = blob ?? ""
@@ -2011,6 +2040,9 @@ enum SessionListFilter {
 }
 
 enum SessionListQuery {
+    /// Web `/sessions` defaults Owner to Mine when a viewer is signed in.
+    static let signedInDefaultMine = true
+
     static func build(project: String?, state: String, mine: Bool, q: String) -> [String: String] {
         var query: [String: String] = [:]
         if let project, !project.isEmpty { query["project"] = project }

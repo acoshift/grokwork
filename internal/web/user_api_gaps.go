@@ -264,6 +264,7 @@ func (s *Server) userAPIHistoryDetail(w http.ResponseWriter, r *http.Request, p 
 			"n": i + 1, "at": t.At, "user": t.User, "prompt": t.Prompt,
 			"response": t.Response, "status": t.Status, "error": t.Error, "elapsed": t.Elapsed,
 			"exitCode": t.ExitCode, "sessionId": t.SessionID,
+			"files": userMCPAttachmentJSON(t.Attachments),
 		})
 	}
 	arts := make([]map[string]any, 0, len(th.Artifacts))
