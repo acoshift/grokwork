@@ -14,40 +14,44 @@ struct DiffReviewView: View {
 
     var body: some View {
         LoadBox(state: state, retry: { Task { await load() } }) { index in
-            List(index.files) { file in
-                VStack(alignment: .leading, spacing: 8) {
-                    Button {
-                        if opened.contains(file.path) {
-                            opened.remove(file.path)
-                        } else {
-                            opened.insert(file.path)
-                        }
-                    } label: {
-                        HStack {
-                            Text(file.path).font(.subheadline.monospaced())
-                            if file.generated == true {
-                                Text("generated")
-                                    .font(.caption2)
+            List {
+                ForEach(index.files) { file in
+                    VStack(alignment: .leading, spacing: 8) {
+                        Button {
+                            if opened.contains(file.path) {
+                                opened.remove(file.path)
+                            } else {
+                                opened.insert(file.path)
+                            }
+                        } label: {
+                            HStack {
+                                Text(file.path).font(.subheadline.monospaced())
+                                if file.generated == true {
+                                    Text("generated")
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Text("+\(file.adds ?? 0) −\(file.dels ?? 0)")
+                                    .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
-                            Spacer()
-                            Text("+\(file.adds ?? 0) −\(file.dels ?? 0)")
+                        }
+                        if file.gated && !opened.contains(file.path) {
+                            Text(gateReason(file))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
-                    }
-                    if file.gated && !opened.contains(file.path) {
-                        Text(gateReason(file))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    if opened.contains(file.path) {
-                        DiffFilePane(kind: kind, path: file.path, oldPath: file.oldPath)
+                        if opened.contains(file.path) {
+                            DiffFilePane(kind: kind, path: file.path, oldPath: file.oldPath)
+                        }
                     }
                 }
+                Color.clear
+                    .frame(height: TabBarInset.bottom(focused: model.focusedSessionId != nil))
+                    .accessibilityHidden(true)
             }
         }
-        .clearsFloatingTabBar()
         .navigationTitle("Diff")
         .task { await load() }
     }
