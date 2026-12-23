@@ -464,6 +464,75 @@ func TestUserAPIStartPrefersDiscordWhenGatewayAvailable(t *testing.T) {
 	}
 }
 
+func TestUserAPIAdminConfigGetErrorIntegrationsRoundTrip(t *testing.T) {
+	f := newAuthFixture(t, nil)
+	enableUserAPI(t, f.cfg)
+	admin := mintUserAPIAdminToken(t, f.srv)
+
+	gcp := userAPIReq(t, f.srv, http.MethodPost, "/api/user/v1/config/project-errors-gcp", admin, "", `{
+		"name":"proj","enabled":true,"projectId":"acme-prod","projectNumber":"123456",
+		"service":"api","credentialsFile":"/secret/gcp-errors.json"
+	}`)
+	if gcp.Code != http.StatusOK {
+		t.Fatalf("gcp write status=%d body=%s", gcp.Code, gcp.Body.String())
+	}
+	sentry := userAPIReq(t, f.srv, http.MethodPost, "/api/user/v1/config/project-errors-sentry", admin, "", `{
+		"name":"proj","enabled":true,"org":"acme","sentryProject":"app",
+		"baseURL":"https://sentry.example","authToken":"sentry-secret-token"
+	}`)
+	if sentry.Code != http.StatusOK {
+		t.Fatalf("sentry write status=%d body=%s", sentry.Code, sentry.Body.String())
+	}
+	deploys := userAPIReq(t, f.srv, http.MethodPost, "/api/user/v1/config/project-errors-deploys", admin, "", `{
+		"name":"proj","enabled":true,"deploysProject":"acme","location":"gke.cluster",
+		"deployment":"api","apiToken":"deploys-secret-token"
+	}`)
+	if deploys.Code != http.StatusOK {
+		t.Fatalf("deploys write status=%d body=%s", deploys.Code, deploys.Body.String())
+	}
+
+	w := userAPIReq(t, f.srv, http.MethodGet, "/api/user/v1/config?project=proj", admin, "", "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("config status=%d body=%s", w.Code, w.Body.String())
+	}
+	body := w.Body.String()
+	for _, leak := range []string{"/secret/gcp-errors.json", "sentry-secret-token", "deploys-secret-token", "gcpCredentialsFile"} {
+		if strings.Contains(body, leak) {
+			t.Fatalf("config GET leaked %q: %s", leak, body)
+		}
+	}
+	var out map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	projects, _ := out["projects"].([]any)
+	if len(projects) != 1 {
+		t.Fatalf("projects=%v", out["projects"])
+	}
+	proj, _ := projects[0].(map[string]any)
+	want := map[string]any{
+		"gcpErrorsEnabled":        true,
+		"gcpProjectId":            "acme-prod",
+		"gcpProjectNumber":        "123456",
+		"gcpService":              "api",
+		"sentryEnabled":           true,
+		"sentryOrg":               "acme",
+		"sentryProject":           "app",
+		"sentryBaseURL":           "https://sentry.example",
+		"sentryAuthTokenSet":      true,
+		"deploysErrorsEnabled":    true,
+		"deploysErrorsProject":    "acme",
+		"deploysErrorsLocation":   "gke.cluster",
+		"deploysErrorsDeployment": "api",
+		"deploysAPITokenSet":      true,
+	}
+	for key, val := range want {
+		if proj[key] != val {
+			t.Fatalf("%s=%v want %v in %v", key, proj[key], val, proj)
+		}
+	}
+}
+
 func TestUserAPIAdminVerifyGenerateAndDeploysToken(t *testing.T) {
 	f := newAuthFixture(t, nil)
 	enableUserAPI(t, f.cfg)
