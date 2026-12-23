@@ -1291,24 +1291,107 @@ enum ConfigFieldSave {
 enum ClickUpConfigSave {
     /// Omit `customIdPrefix` until config GET returned it, or the admin typed one.
     /// A blank field that was never loaded must not send an empty string, because that clears the stored prefix.
+    /// An empty `apiKey` keeps the stored key. `clearApiKey` is the only way to drop it.
     static func body(
         enabled: Bool,
         workspaceId: String,
         listId: String,
         customIdPrefix: String,
         prefixLoaded: Bool,
-        apiKey: String
+        apiKey: String,
+        clearApiKey: Bool = false
     ) -> [String: Any] {
         var body: [String: Any] = [
             "enabled": enabled,
             "workspaceId": workspaceId,
             "listId": listId,
-            "apiKey": apiKey,
         ]
+        SecretConfigSave.putSecret(&body, key: "apiKey", value: apiKey)
+        if clearApiKey {
+            body["clearApiKey"] = true
+        }
         let typed = customIdPrefix.trimmingCharacters(in: .whitespacesAndNewlines)
         if prefixLoaded || !typed.isEmpty {
             body["customIdPrefix"] = customIdPrefix
         }
         return body
+    }
+}
+
+enum SecretConfigSave {
+    /// Send a typed secret. Omit a blank field so an empty save keeps the stored value.
+    static func putSecret(_ body: inout [String: Any], key: String, value: String) {
+        let typed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !typed.isEmpty {
+            body[key] = typed
+        }
+    }
+
+    static func linear(enabled: Bool, teamKey: String, apiKey: String, clearApiKey: Bool = false) -> [String: Any] {
+        var body: [String: Any] = ["enabled": enabled, "teamKey": teamKey]
+        putSecret(&body, key: "apiKey", value: apiKey)
+        if clearApiKey { body["clearApiKey"] = true }
+        return body
+    }
+
+    static func figma(enabled: Bool, accountLabel: String, apiKey: String, clearApiKey: Bool = false) -> [String: Any] {
+        var body: [String: Any] = ["enabled": enabled, "accountLabel": accountLabel]
+        putSecret(&body, key: "apiKey", value: apiKey)
+        if clearApiKey { body["clearApiKey"] = true }
+        return body
+    }
+
+    static func sentry(
+        enabled: Bool,
+        org: String,
+        sentryProject: String,
+        baseURL: String,
+        authToken: String,
+        clearToken: Bool = false
+    ) -> [String: Any] {
+        var body: [String: Any] = [
+            "enabled": enabled,
+            "org": org,
+            "sentryProject": sentryProject,
+            "baseURL": baseURL,
+        ]
+        putSecret(&body, key: "authToken", value: authToken)
+        if clearToken { body["clearToken"] = true }
+        return body
+    }
+
+    static func deploys(
+        enabled: Bool,
+        deploysProject: String,
+        location: String,
+        deployment: String,
+        apiToken: String,
+        clearToken: Bool = false
+    ) -> [String: Any] {
+        var body: [String: Any] = [
+            "enabled": enabled,
+            "deploysProject": deploysProject,
+            "location": location,
+            "deployment": deployment,
+        ]
+        putSecret(&body, key: "apiToken", value: apiToken)
+        if clearToken { body["clearToken"] = true }
+        return body
+    }
+
+    static func storageAction(_ action: String) -> [String: Any] {
+        ["action": action]
+    }
+
+    static func discord(channelId: String, guildId: String) -> [String: Any] {
+        ["channelId": channelId, "guildId": guildId]
+    }
+
+    static func mappedChannels(_ channels: [JSONValue], project: String) -> [String] {
+        channels.compactMap { row in
+            guard (row["project"]?.string ?? "") == project else { return nil }
+            let id = row["channelId"]?.string ?? ""
+            return id.isEmpty ? nil : id
+        }
     }
 }

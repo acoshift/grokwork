@@ -556,6 +556,9 @@ struct ConfigProjectView: View {
     @State private var teamCaps = "builder"
     @State private var teamCapsLoaded = false
     @State private var channelId = ""
+    @State private var preferredChannelId = ""
+    @State private var projectGuildId = ""
+    @State private var mappedChannels: [String] = []
     @State private var defaultMode = ""
     @State private var caseKey = ""
     @State private var primaryBranch = ""
@@ -599,10 +602,13 @@ struct ConfigProjectView: View {
     @State private var linearEnabled = false
     @State private var linearTeam = ""
     @State private var linearKey = ""
+    @State private var linearKeySet = false
     @State private var clickUpEnabled = false
     @State private var clickUpKey = ""
+    @State private var clickUpKeySet = false
     @State private var figmaEnabled = false
     @State private var figmaKey = ""
+    @State private var figmaKeySet = false
     @State private var fetchMinutes = ""
     @State private var agentMCP = false
     @State private var deployEnabled = false
@@ -620,11 +626,16 @@ struct ConfigProjectView: View {
     @State private var sentryOrg = ""
     @State private var sentryProject = ""
     @State private var sentryBaseURL = ""
+    @State private var sentryToken = ""
+    @State private var sentryTokenSet = false
     @State private var deploysErrors = false
     @State private var deploysProject = ""
     @State private var deploysLocation = ""
     @State private var deploysDeployment = ""
+    @State private var deploysToken = ""
     @State private var deploysTokenSet = false
+    @State private var storageSource = ""
+    @State private var globalStorageConfigured = false
     @State private var verifySuggestion = ""
     @State private var generateMessage: String?
     @State private var storageBackend = ""
@@ -768,10 +779,33 @@ struct ConfigProjectView: View {
                             Toggle("Force-push targets", isOn: $forcePushTargets)
                         }
                         Section("Channel") {
+                            if mappedChannels.isEmpty {
+                                Text("No channels mapped").foregroundStyle(.secondary)
+                            }
+                            ForEach(mappedChannels, id: \.self) { id in
+                                Button(id) { preferredChannelId = id }
+                                    .font(.footnote.monospaced())
+                                    .accessibilityLabel("Use mapped channel \(id) as preferred")
+                            }
                             TextField("Discord channel id", text: $channelId)
                                 .accessibilityLabel("Discord channel id")
                             Button("Map channel") { Task { await postGlobal("channel-add", ["channelId": channelId, "project": project]) } }
                             Button("Remove channel") { Task { await postGlobal("channel-remove", ["channelId": channelId]) } }
+                            TextField("Preferred channel", text: $preferredChannelId)
+                                .accessibilityLabel("Preferred channel")
+                                .textInputAutocapitalization(.never)
+                            TextField("Discord guild ID", text: $projectGuildId)
+                                .accessibilityLabel("Discord guild ID")
+                                .textInputAutocapitalization(.never)
+                            Button("Save Discord") {
+                                Task {
+                                    await post("project-discord", SecretConfigSave.discord(
+                                        channelId: preferredChannelId,
+                                        guildId: projectGuildId
+                                    ))
+                                }
+                            }
+                            .accessibilityLabel("Save Discord")
                         }
                         Section("Integrations") {
                             Text("Secrets never round-trip. Leave a secret field empty to keep the current value.")
@@ -797,9 +831,31 @@ struct ConfigProjectView: View {
                             Toggle("Linear enabled", isOn: $linearEnabled)
                             TextField("Linear team key", text: $linearTeam)
                                 .accessibilityLabel("Linear team key")
+                            if linearKeySet {
+                                Text("A Linear API key is stored.")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
                             SecureField("Linear API key", text: $linearKey)
                                 .accessibilityLabel("Linear API key")
-                            Button("Save Linear") { Task { await post("project-linear", ["enabled": linearEnabled, "teamKey": linearTeam, "apiKey": linearKey]) } }
+                            Button("Save Linear") {
+                                Task {
+                                    await post("project-linear", SecretConfigSave.linear(
+                                        enabled: linearEnabled, teamKey: linearTeam, apiKey: linearKey
+                                    ))
+                                    linearKey = ""
+                                }
+                            }
+                            if linearKeySet {
+                                ConfirmButton(title: "Clear stored Linear key", message: "Clear the stored Linear API key?") {
+                                    Task {
+                                        await post("project-linear", SecretConfigSave.linear(
+                                            enabled: linearEnabled, teamKey: linearTeam, apiKey: "", clearApiKey: true
+                                        ))
+                                        linearKey = ""
+                                    }
+                                }
+                            }
                             Toggle("ClickUp enabled", isOn: $clickUpEnabled)
                             TextField("ClickUp workspace id", text: $clickUpWorkspaceId)
                                 .accessibilityLabel("ClickUp workspace id")
@@ -815,6 +871,11 @@ struct ConfigProjectView: View {
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
+                            if clickUpKeySet {
+                                Text("A ClickUp API key is stored.")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
                             SecureField("ClickUp API key", text: $clickUpKey)
                                 .accessibilityLabel("ClickUp API key")
                             Button("Save ClickUp") {
@@ -827,20 +888,51 @@ struct ConfigProjectView: View {
                                         prefixLoaded: clickUpPrefixLoaded,
                                         apiKey: clickUpKey
                                     ))
+                                    clickUpKey = ""
+                                }
+                            }
+                            if clickUpKeySet {
+                                ConfirmButton(title: "Clear stored ClickUp key", message: "Clear the stored ClickUp API key?") {
+                                    Task {
+                                        await post("project-clickup", ClickUpConfigSave.body(
+                                            enabled: clickUpEnabled,
+                                            workspaceId: clickUpWorkspaceId,
+                                            listId: clickUpListId,
+                                            customIdPrefix: clickUpCustomIdPrefix,
+                                            prefixLoaded: clickUpPrefixLoaded,
+                                            apiKey: "",
+                                            clearApiKey: true
+                                        ))
+                                        clickUpKey = ""
+                                    }
                                 }
                             }
                             Toggle("Figma enabled", isOn: $figmaEnabled)
                             TextField("Figma account label", text: $figmaAccountLabel)
                                 .accessibilityLabel("Figma account label")
+                            if figmaKeySet {
+                                Text("A Figma token is stored.")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
                             SecureField("Figma API key", text: $figmaKey)
                                 .accessibilityLabel("Figma API key")
                             Button("Save Figma") {
                                 Task {
-                                    await post("project-figma", [
-                                        "enabled": figmaEnabled,
-                                        "accountLabel": figmaAccountLabel,
-                                        "apiKey": figmaKey,
-                                    ])
+                                    await post("project-figma", SecretConfigSave.figma(
+                                        enabled: figmaEnabled, accountLabel: figmaAccountLabel, apiKey: figmaKey
+                                    ))
+                                    figmaKey = ""
+                                }
+                            }
+                            if figmaKeySet {
+                                ConfirmButton(title: "Clear stored Figma token", message: "Clear the stored Figma token?") {
+                                    Task {
+                                        await post("project-figma", SecretConfigSave.figma(
+                                            enabled: figmaEnabled, accountLabel: figmaAccountLabel, apiKey: "", clearApiKey: true
+                                        ))
+                                        figmaKey = ""
+                                    }
                                 }
                             }
                             TextField("Fetch interval minutes", text: $fetchMinutes)
@@ -934,14 +1026,38 @@ struct ConfigProjectView: View {
                             TextField("Sentry base URL", text: $sentryBaseURL)
                                 .accessibilityLabel("Sentry base URL")
                                 .textInputAutocapitalization(.never)
+                            if sentryTokenSet {
+                                Text("A Sentry auth token is stored.")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            SecureField("Sentry auth token", text: $sentryToken)
+                                .accessibilityLabel("Sentry auth token")
                             Button("Save Sentry") {
                                 Task {
-                                    await post("project-errors-sentry", [
-                                        "enabled": sentryEnabled,
-                                        "org": sentryOrg,
-                                        "sentryProject": sentryProject,
-                                        "baseURL": sentryBaseURL,
-                                    ])
+                                    await post("project-errors-sentry", SecretConfigSave.sentry(
+                                        enabled: sentryEnabled,
+                                        org: sentryOrg,
+                                        sentryProject: sentryProject,
+                                        baseURL: sentryBaseURL,
+                                        authToken: sentryToken
+                                    ))
+                                    sentryToken = ""
+                                }
+                            }
+                            if sentryTokenSet {
+                                ConfirmButton(title: "Clear stored Sentry token", message: "Clear the stored Sentry auth token?") {
+                                    Task {
+                                        await post("project-errors-sentry", SecretConfigSave.sentry(
+                                            enabled: sentryEnabled,
+                                            org: sentryOrg,
+                                            sentryProject: sentryProject,
+                                            baseURL: sentryBaseURL,
+                                            authToken: "",
+                                            clearToken: true
+                                        ))
+                                        sentryToken = ""
+                                    }
                                 }
                             }
                             Toggle("Deploy errors", isOn: $deploysErrors)
@@ -959,14 +1075,33 @@ struct ConfigProjectView: View {
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
+                            SecureField("Deploys API token", text: $deploysToken)
+                                .accessibilityLabel("Deploys API token")
                             Button("Save deploy errors") {
                                 Task {
-                                    await post("project-errors-deploys", [
-                                        "enabled": deploysErrors,
-                                        "deploysProject": deploysProject,
-                                        "location": deploysLocation,
-                                        "deployment": deploysDeployment,
-                                    ])
+                                    await post("project-errors-deploys", SecretConfigSave.deploys(
+                                        enabled: deploysErrors,
+                                        deploysProject: deploysProject,
+                                        location: deploysLocation,
+                                        deployment: deploysDeployment,
+                                        apiToken: deploysToken
+                                    ))
+                                    deploysToken = ""
+                                }
+                            }
+                            if deploysTokenSet {
+                                ConfirmButton(title: "Clear stored deploys token", message: "Clear the stored deploys.app API token?") {
+                                    Task {
+                                        await post("project-errors-deploys", SecretConfigSave.deploys(
+                                            enabled: deploysErrors,
+                                            deploysProject: deploysProject,
+                                            location: deploysLocation,
+                                            deployment: deploysDeployment,
+                                            apiToken: "",
+                                            clearToken: true
+                                        ))
+                                        deploysToken = ""
+                                    }
                                 }
                             }
                             if model.gates?.canAdminConfig() == true {
@@ -976,6 +1111,11 @@ struct ConfigProjectView: View {
                             }
                             if let generateMessage {
                                 Text(generateMessage).font(.caption)
+                            }
+                            if !storageSource.isEmpty {
+                                Text("Storage: \(storageSource)")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
                             }
                             TextField("Storage backend", text: $storageBackend)
                                 .accessibilityLabel("Storage backend")
@@ -988,6 +1128,26 @@ struct ConfigProjectView: View {
                             SecureField("Storage credentials file", text: $projectStorageCredentials)
                                 .accessibilityLabel("Storage credentials file")
                             Button("Save project storage") { Task { await saveProjectStorage() } }
+                            if storageSource == "disabled" {
+                                Button(globalStorageConfigured ? "Re-enable inheritance" : "Clear disable") {
+                                    Task { await post("project-storage", SecretConfigSave.storageAction("clear")) }
+                                }
+                                .accessibilityLabel(globalStorageConfigured ? "Re-enable inheritance" : "Clear disable")
+                            } else if storageSource == "global" {
+                                ConfirmButton(title: "Disable for this project", message: "Turn Files off for this project even if a global default is set?") {
+                                    Task { await post("project-storage", SecretConfigSave.storageAction("disable")) }
+                                }
+                            }
+                            if storageSource == "override" {
+                                ConfirmButton(
+                                    title: globalStorageConfigured ? "Clear override (use global)" : "Unlink storage",
+                                    message: globalStorageConfigured
+                                        ? "Clear this override and re-inherit the global default under an isolated path?"
+                                        : "Unlink storage for this project? The Files page will turn off."
+                                ) {
+                                    Task { await post("project-storage", SecretConfigSave.storageAction("clear")) }
+                                }
+                            }
                         }
                         Section("Deploy policy and Actions") {
                             ForEach(Array(deployEnvRows.enumerated()), id: \.offset) { _, row in
@@ -1088,6 +1248,8 @@ struct ConfigProjectView: View {
         do {
             guard let client = model.client else { throw APIClientError.signedOut }
             let snap = try await client.getJSON(UserAPI.path("config"), query: ["project": project])
+            mappedChannels = SecretConfigSave.mappedChannels(snap["channels"]?.array ?? [], project: project)
+            globalStorageConfigured = snap["storage"]?["configured"]?.bool ?? false
             if let item = snap["projects"]?.array?.first {
                 disabled = item["disabled"]?.bool ?? false
                 direct = item["directToPrimary"]?.bool ?? false
@@ -1141,7 +1303,9 @@ struct ConfigProjectView: View {
                 }
                 linearEnabled = item["linearEnabled"]?.bool ?? false
                 linearTeam = item["linearTeamKey"]?.string ?? ""
+                linearKeySet = item["linearAPIKeySet"]?.bool ?? false
                 clickUpEnabled = item["clickUpEnabled"]?.bool ?? false
+                clickUpKeySet = item["clickUpAPIKeySet"]?.bool ?? false
                 clickUpWorkspaceId = item["clickUpWorkspaceId"]?.string ?? ""
                 clickUpListId = item["clickUpListId"]?.string ?? ""
                 if let loaded = item["clickUpCustomIdPrefix"] ?? item["customIdPrefix"] {
@@ -1153,6 +1317,7 @@ struct ConfigProjectView: View {
                 }
                 figmaEnabled = item["figmaEnabled"]?.bool ?? false
                 figmaAccountLabel = item["figmaAccountLabel"]?.string ?? ""
+                figmaKeySet = item["figmaAPIKeySet"]?.bool ?? false
                 githubRepos = (item["githubRepos"]?.array ?? []).compactMap { repo in
                     let owner = repo["owner"]?.string ?? ""
                     let name = repo["repo"]?.string ?? ""
@@ -1170,13 +1335,16 @@ struct ConfigProjectView: View {
                 sentryOrg = item["sentryOrg"]?.string ?? ""
                 sentryProject = item["sentryProject"]?.string ?? ""
                 sentryBaseURL = item["sentryBaseURL"]?.string ?? ""
+                sentryTokenSet = item["sentryAuthTokenSet"]?.bool ?? false
                 deploysErrors = item["deploysErrorsEnabled"]?.bool ?? false
                 deploysProject = item["deploysErrorsProject"]?.string ?? ""
                 deploysLocation = item["deploysErrorsLocation"]?.string ?? ""
                 deploysDeployment = item["deploysErrorsDeployment"]?.string ?? ""
                 deploysTokenSet = item["deploysAPITokenSet"]?.bool ?? false
                 storageBackend = item["storageBackend"]?.string ?? ""
-                channelId = item["discordChannelID"]?.string ?? ""
+                storageSource = item["storageSource"]?.string ?? ""
+                preferredChannelId = item["discordChannelID"]?.string ?? ""
+                projectGuildId = item["discordGuildID"]?.string ?? ""
                 slaRows = item["sla"]?.array ?? []
                 if let first = slaRows.first(where: { ($0["firstResponse"]?.string ?? "").isEmpty == false || ($0["resolution"]?.string ?? "").isEmpty == false }) ?? slaRows.first {
                     slaSeverity = first["severity"]?.string ?? slaSeverity
