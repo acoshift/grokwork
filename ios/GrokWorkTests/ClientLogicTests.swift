@@ -1429,4 +1429,22 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertEqual(detail.queue?.first?.position, 2)
         XCTAssertEqual(detail.issues?.first?.identifier, "ENG-9")
     }
+
+    func testPR11kFilesStorageSourceNoticesRowsAndOverwrite() throws {
+        let drive = try JSONDecoder().decode(FileList.self, from: Data(#"{"files":[{"name":"notes.txt","key":"notes.txt","kindLabel":"TXT","openURL":"https://drive.google.com/file/d/fileNotes/view"},{"name":"Intake","key":"Intake","kindLabel":"Google file","cannotDownload":true,"openURL":"https://docs.google.com/forms/d/fileIntake/edit"}],"configured":true,"storageBackend":"gdrive","storageDriveFolderId":"0ABcdEfghIjKlMnOp","storageIsolation":"proj","storageInherited":true}"#.utf8))
+        XCTAssertEqual(drive.sourceLine, "Drive · folder 0ABcdEfghIjKlMnOp · prefix proj · via global default")
+        XCTAssertNil(drive.notice)
+        XCTAssertEqual(FilesRowMeta.subtitle(file: drive.files[0]), "TXT")
+        XCTAssertEqual(DriveFolderOpen.url(drive.files[0].openURL)?.absoluteString, "https://drive.google.com/file/d/fileNotes/view")
+        XCTAssertEqual(FilesRowMeta.subtitle(file: drive.files[1]), "Cannot download")
+        let gcs = try JSONDecoder().decode(FileList.self, from: Data(#"{"files":[],"configured":true,"storageBackend":"gcs","storageBucket":"company-bucket","storagePrefix":"gw","storageInherited":true}"#.utf8))
+        XCTAssertEqual(gcs.sourceLine, "GCS · Bucket company-bucket · prefix gw · via global default")
+        let disabled = try JSONDecoder().decode(FileList.self, from: Data(#"{"files":[],"configured":false,"storageDisabled":true,"storageNotConfigured":false}"#.utf8))
+        XCTAssertEqual(disabled.notice, "Storage disabled for this project")
+        let missing = try JSONDecoder().decode(FileList.self, from: Data(#"{"files":[],"configured":false,"storageDisabled":false,"storageNotConfigured":true}"#.utf8))
+        XCTAssertEqual(missing.notice, "No file storage linked")
+        let body = FilesUpload.body(key: "notes.txt", content: "YQ==", overwrite: true)
+        XCTAssertEqual(body["overwrite"] as? Bool, true)
+        XCTAssertEqual(FilesUpload.body(key: "notes.txt", content: "YQ==", overwrite: false)["overwrite"] as? Bool, false)
+    }
 }

@@ -612,6 +612,7 @@ struct FilesView: View {
     @State private var prefix = ""
     @State private var state: LoadState<FileList> = .idle
     @State private var importing = false
+    @State private var overwrite = false
     @State private var message: String?
     @State private var previewImage: UIImage?
     @State private var previewPDF: Data?
@@ -619,46 +620,70 @@ struct FilesView: View {
 
     var body: some View {
         VStack {
-            TextField("Prefix", text: $prefix)
-                .textInputAutocapitalization(.never)
-                .padding(.horizontal)
-                .onSubmit { Task { await load() } }
-            if case .loaded(let list) = state, let url = DriveFolderOpen.url(list.folderOpenURL) {
+            if case .loaded(let list) = state {
+                if let source = list.sourceLine {
+                    Text(source)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal)
+                }
+                if let notice = list.notice {
+                    Text(notice)
+                        .font(.headline)
+                        .padding(.horizontal)
+                }
+            }
+            if filesReady {
+                TextField("Prefix", text: $prefix)
+                    .textInputAutocapitalization(.never)
+                    .padding(.horizontal)
+                    .onSubmit { Task { await load() } }
+            }
+            if case .loaded(let list) = state, filesReady, let url = DriveFolderOpen.url(list.folderOpenURL) {
                 Link("Open in Drive", destination: url)
                     .padding(.horizontal)
             }
             LoadBox(state: state, retry: { Task { await load() } }) { list in
-                List {
-                    if list.clipped == true {
-                        Text("Showing \(list.files.count) of \(list.total ?? list.files.count)")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    ForEach(list.files) { file in
-                        Button {
-                            Task { await open(file) }
-                        } label: {
-                            VStack(alignment: .leading) {
-                                Text(file.name ?? file.key ?? "")
-                                HStack {
-                                    if let size = file.size { Text("\(size)") }
-                                    if let updated = file.updated, !updated.isEmpty { Text(updated) }
-                                }
+                if list.notice != nil {
+                    Spacer()
+                } else {
+                    List {
+                        if list.clipped == true {
+                            Text("Showing \(list.files.count) of \(list.total ?? list.files.count)")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
-                            }
                         }
-                        .swipeActions {
-                            if model.gates?.canStorageWrite(project) == true, let key = file.key {
-                                Button("Delete", role: .destructive) {
-                                    Task { await delete(key) }
+                        ForEach(list.files) { file in
+                            HStack {
+                                Button {
+                                    Task { await open(file) }
+                                } label: {
+                                    VStack(alignment: .leading) {
+                                        Text(file.name ?? file.key ?? "")
+                                        Text(FilesRowMeta.subtitle(file: file))
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                                if let url = DriveFolderOpen.url(file.openURL) {
+                                    Link("Open in Drive", destination: url)
+                                        .font(.caption)
+                                }
+                            }
+                            .swipeActions {
+                                if model.gates?.canStorageWrite(project) == true, let key = file.key {
+                                    Button("Delete", role: .destructive) {
+                                        Task { await delete(key) }
+                                    }
                                 }
                             }
                         }
                     }
                 }
             }
-            if model.gates?.canStorageWrite(project) == true {
+            if filesReady, model.gates?.canStorageWrite(project) == true {
+                Toggle("Overwrite if exists", isOn: $overwrite)
+                    .padding(.horizontal)
                 Button("Upload") { importing = true }
                     .padding()
                 Text("Upload uses POST /api/user/v1/projects/{project}/files/upload. The upload body may hold a 50 MiB file, including base64. Ordinary JSON writes stay at 1 MiB.")
@@ -683,6 +708,11 @@ struct FilesView: View {
         .task { await load() }
     }
 
+    private var filesReady: Bool {
+        if case .loaded(let list) = state { return list.notice == nil }
+        return true
+    }
+
     private func load() async {
         state = .loading
         do {
@@ -696,6 +726,13 @@ struct FilesView: View {
         if file.isDir == true {
             prefix = file.path ?? prefix
             await load()
+            return
+        }
+        if file.cannotDownload == true {
+            previewImage = nil
+            previewPDF = nil
+            previewNote = "Cannot download"
+            message = "Cannot download"
             return
         }
         guard let key = file.key, let client = model.client else { return }
@@ -753,11 +790,7 @@ struct FilesView: View {
             }
             let encoded = data.base64EncodedString()
             let key = [prefix, url.lastPathComponent].filter { !$0.isEmpty }.joined(separator: "/")
-            let body: [String: Any] = [
-                "key": key,
-                "content": encoded,
-                "encoding": "base64",
-            ]
+            let body = FilesUpload.body(key: key, content: encoded, overwrite: overwrite)
             let bodyBytes = (try? JSONSerialization.data(withJSONObject: body).count) ?? Int.max
             if bodyBytes > UserAPILimit.uploadRequestBytes {
                 message = "Upload body is \(bodyBytes) bytes. The user API rejects an upload body larger than a 50 MiB file."

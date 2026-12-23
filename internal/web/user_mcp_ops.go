@@ -1004,9 +1004,17 @@ func (s *Server) userMCPFilesList(p userMCPPrincipal, args map[string]any) (map[
 			return nil, fmt.Errorf("invalid path: %w", err)
 		}
 	}
+	raw := s.cfg.ProjectStorage(project)
+	global := s.cfg.GlobalStorage()
 	st := s.cfg.EffectiveStorage(project)
+	disabled := raw != nil && raw.Disabled
+	inherited := raw == nil && global != nil && !disabled
+	notConfigured := st == nil && !disabled
 	if st == nil {
-		return map[string]any{"project": project, "configured": false, "files": []map[string]any{}}, nil
+		return map[string]any{
+			"project": project, "configured": false, "files": []map[string]any{},
+			"storageDisabled": disabled, "storageNotConfigured": notConfigured,
+		}, nil
 	}
 	be, err := s.filesBackend(storageTarget(st))
 	if err != nil {
@@ -1025,8 +1033,21 @@ func (s *Server) userMCPFilesList(p userMCPPrincipal, args map[string]any) (map[
 	}
 	rows := make([]map[string]any, 0, len(entries))
 	for _, e := range entries {
+		native := isGoogleNativeMIME(e.ContentType)
+		downloadable := false
+		if !e.IsDir {
+			downloadable = !native || driveExportsPDF(st.Backend, e.ContentType)
+		}
+		_, kind := fileIconKind(e.Name, e.ContentType, e.IsDir)
 		row := map[string]any{
 			"name": e.Name, "isDir": e.IsDir, "size": e.Size, "contentType": e.ContentType,
+			"kindLabel": kind, "nativeGoogle": native, "downloadable": downloadable,
+		}
+		if native && !downloadable {
+			row["cannotDownload"] = true
+		}
+		if e.OpenURL != "" {
+			row["openURL"] = e.OpenURL
 		}
 		if e.IsDir {
 			row["path"] = filestore.AppendName(prefix, e.Name)
@@ -1041,6 +1062,20 @@ func (s *Server) userMCPFilesList(p userMCPPrincipal, args map[string]any) (map[
 	out := map[string]any{
 		"project": project, "configured": true, "prefix": prefix,
 		"files": rows, "total": total, "clipped": clipped,
+		"storageBackend": st.Backend, "storageInherited": inherited,
+		"storageDisabled": false, "storageNotConfigured": false,
+	}
+	if st.GCSBucket != "" {
+		out["storageBucket"] = st.GCSBucket
+	}
+	if st.Prefix != "" {
+		out["storagePrefix"] = st.Prefix
+	}
+	if st.DriveFolderID != "" {
+		out["storageDriveFolderId"] = st.DriveFolderID
+	}
+	if st.IsolationSegment != "" {
+		out["storageIsolation"] = st.IsolationSegment
 	}
 	if listing.FolderOpenURL != "" {
 		out["folderOpenURL"] = listing.FolderOpenURL

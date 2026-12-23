@@ -1567,6 +1567,76 @@ struct FileList: Decodable {
     var folderOpenURL: String?
     var total: Int?
     var clipped: Bool?
+    var storageBackend: String?
+    var storageBucket: String?
+    var storagePrefix: String?
+    var storageDriveFolderId: String?
+    var storageIsolation: String?
+    var storageInherited: Bool?
+    var storageDisabled: Bool?
+    var storageNotConfigured: Bool?
+
+    var sourceLine: String? {
+        FilesStorageSource.line(
+            backend: storageBackend,
+            bucket: storageBucket,
+            prefix: storagePrefix,
+            driveFolderId: storageDriveFolderId,
+            isolation: storageIsolation,
+            inherited: storageInherited == true
+        )
+    }
+
+    var notice: String? {
+        if storageDisabled == true { return "Storage disabled for this project" }
+        if storageNotConfigured == true || configured == false { return "No file storage linked" }
+        return nil
+    }
+}
+
+enum FilesStorageSource {
+    /// Same chrome as web files.tmpl: Drive folder or GCS bucket, prefix, inherited.
+    static func line(backend: String?, bucket: String?, prefix: String?, driveFolderId: String?, isolation: String?, inherited: Bool) -> String? {
+        let backend = (backend ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if backend == "gdrive", let folder = driveFolderId?.trimmingCharacters(in: .whitespacesAndNewlines), !folder.isEmpty {
+            var parts = ["Drive", "folder \(folder)"]
+            if let isolation, !isolation.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                parts.append("prefix \(isolation)")
+            }
+            if inherited { parts.append("via global default") }
+            return parts.joined(separator: " · ")
+        }
+        if let bucket, !bucket.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            var parts = ["GCS", "Bucket \(bucket)"]
+            if let prefix, !prefix.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                parts.append("prefix \(prefix)")
+            }
+            if inherited { parts.append("via global default") }
+            return parts.joined(separator: " · ")
+        }
+        return nil
+    }
+}
+
+enum FilesUpload {
+    static func body(key: String, content: String, overwrite: Bool) -> [String: Any] {
+        ["key": key, "content": content, "encoding": "base64", "overwrite": overwrite]
+    }
+}
+
+enum FilesRowMeta {
+    static func subtitle(file: StorageFile) -> String {
+        if file.cannotDownload == true { return "Cannot download" }
+        var parts: [String] = []
+        if file.isDir == true {
+            parts.append("Folder")
+        } else if let kind = file.kindLabel, !kind.isEmpty {
+            parts.append(kind)
+        }
+        if let size = file.size, file.isDir != true { parts.append("\(size)") }
+        if let updated = file.updated, !updated.isEmpty { parts.append(updated) }
+        return parts.joined(separator: " · ")
+    }
 }
 
 enum DriveFolderOpen {
@@ -1610,6 +1680,11 @@ struct StorageFile: Decodable, Hashable, Identifiable {
     var size: Int?
     var contentType: String?
     var updated: String?
+    var openURL: String?
+    var kindLabel: String?
+    var nativeGoogle: Bool?
+    var downloadable: Bool?
+    var cannotDownload: Bool?
     var id: String { key ?? path ?? name ?? UUID().uuidString }
 }
 
