@@ -32,6 +32,14 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertEqual(implied.host, "grok.example.com")
         XCTAssertThrowsError(try HostURL.normalize("http://grok.example.com"))
         XCTAssertThrowsError(try HostURL.normalize(""))
+        do {
+            _ = try HostURL.normalize("http://example.invalid")
+            XCTFail("HTTP host must be refused")
+        } catch {
+            XCTAssertEqual(error as? HostURL.Failure, .notHTTPS)
+            XCTAssertEqual(error.localizedDescription, "The host must be an HTTPS URL.")
+            XCTAssertFalse(error.localizedDescription.contains("GrokWork.HostURL.Failure"))
+        }
     }
 
     func testLoginTokenRequiresGLPrefix() {

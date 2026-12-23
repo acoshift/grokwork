@@ -1,10 +1,21 @@
 import Foundation
 
 enum HostURL {
-    enum Failure: Error, Equatable {
+    enum Failure: Error, Equatable, LocalizedError {
         case empty
         case notHTTPS
         case invalid
+
+        var errorDescription: String? {
+            switch self {
+            case .empty:
+                return "Enter the host's public HTTPS URL."
+            case .notHTTPS:
+                return "The host must be an HTTPS URL."
+            case .invalid:
+                return "Enter a valid HTTPS URL."
+            }
+        }
     }
 
     static func normalize(_ raw: String) throws -> URL {
