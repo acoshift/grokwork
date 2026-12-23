@@ -261,6 +261,23 @@ func (c *Config) cliLocked(a grokrun.Agent, model string) AgentCLI {
 	return out
 }
 
+// ProjectAgentCLI is the invocation for a chat with a project's agent. The chat
+// always runs on claude: grok cannot attach one named MCP server without also
+// attaching every server in the operator's own config. The task model applies
+// only when it is a claude model; otherwise the CLI picks its default.
+func (c *Config) ProjectAgentCLI() AgentCLI {
+	if c == nil {
+		return AgentCLI{Agent: grokrun.AgentClaude, Bin: grokrun.AgentClaude.DefaultBin()}
+	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	model := c.Model
+	if owner, ok := grokrun.AgentForModel(model); !ok || owner != grokrun.AgentClaude || !c.modelAllowedLocked(model) {
+		model = ""
+	}
+	return c.cliLocked(grokrun.AgentClaude, model)
+}
+
 // ResolveSummarizeCLI is the invocation for thread-title summarization.
 //
 // Naming a thread is a single tools-off turn returning a few words, so it can run

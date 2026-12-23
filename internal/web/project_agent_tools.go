@@ -1,0 +1,249 @@
+package web
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+
+	"github.com/acoshift/grokwork/internal/agentauth"
+	"github.com/acoshift/grokwork/internal/agentmcp"
+	"github.com/acoshift/grokwork/internal/audit"
+	"github.com/acoshift/grokwork/internal/config"
+	"github.com/acoshift/grokwork/internal/sessionstore"
+	"github.com/acoshift/grokwork/internal/usermcp"
+)
+
+// The project agent's tools are the user MCP's, called as the person in the
+// chat. This file is the boundary around them: which tools exist, which project
+// they may touch, and the capabilities the shared handlers leave to the caller.
+
+// projectAgentSource is audit detail.source for calls made from a chat.
+const projectAgentSource = "project-agent"
+
+// projectAgentNeed is a project capability a tool needs on top of the web role
+// and feature flag. Merging, closing, and commenting check only those two in the
+// shared handlers; an agent that acts without a confirm step checks the
+// project's own grant as well.
+type projectAgentNeed uint8
+
+const (
+	needsNothingMore projectAgentNeed = iota
+	needsGitHubWrites
+	needsMerge
+)
+
+// projectAgentTools is every tool the agent may call. A tool added to the user
+// MCP is not offered here until it is listed. Left out on purpose: GitHub and
+// team review verdicts, which are a person's to give; cherry-pick and workflow
+// dispatch; abandoning or claiming a session; files; config, members, and tokens.
+var projectAgentTools = map[string]projectAgentNeed{
+	usermcp.ToolProjectGet:    needsNothingMore,
+	usermcp.ToolSessionsList:  needsNothingMore,
+	usermcp.ToolSessionGet:    needsNothingMore,
+	usermcp.ToolSessionStatus: needsNothingMore,
+	usermcp.ToolSessionDiff:   needsNothingMore,
+	usermcp.ToolSearch:        needsNothingMore,
+	usermcp.ToolCasesList:     needsNothingMore,
+	usermcp.ToolCaseGet:       needsNothingMore,
+	usermcp.ToolIssuesList:    needsNothingMore,
+	usermcp.ToolIssueGet:      needsNothingMore,
+	usermcp.ToolLinearList:    needsNothingMore,
+	usermcp.ToolLinearGet:     needsNothingMore,
+	usermcp.ToolClickUpList:   needsNothingMore,
+	usermcp.ToolClickUpGet:    needsNothingMore,
+	usermcp.ToolErrorsList:    needsNothingMore,
+	usermcp.ToolErrorGet:      needsNothingMore,
+	usermcp.ToolPRGet:         needsNothingMore,
+	usermcp.ToolPRDiff:        needsNothingMore,
+	usermcp.ToolCommitsList:   needsNothingMore,
+	usermcp.ToolCommitGet:     needsNothingMore,
+	usermcp.ToolCommitDiff:    needsNothingMore,
+	usermcp.ToolCodeList:      needsNothingMore,
+	usermcp.ToolCodeRead:      needsNothingMore,
+	usermcp.ToolTodayList:     needsNothingMore,
+	usermcp.ToolShipList:      needsNothingMore,
+	usermcp.ToolReviewsList:   needsNothingMore,
+	usermcp.ToolDeployList:    needsNothingMore,
+	usermcp.ToolDeployGet:     needsNothingMore,
+	usermcp.ToolDeployLog:     needsNothingMore,
+	usermcp.ToolActionsList:   needsNothingMore,
+	usermcp.ToolActionsRun:    needsNothingMore,
+
+	// These start or steer work. Their handlers check who may do so.
+	usermcp.ToolSessionStart:       needsNothingMore,
+	usermcp.ToolSessionContinue:    needsNothingMore,
+	usermcp.ToolSessionCancel:      needsNothingMore,
+	usermcp.ToolSessionLabel:       needsNothingMore,
+	usermcp.ToolSessionGoal:        needsNothingMore,
+	usermcp.ToolCaseCreate:         needsNothingMore,
+	usermcp.ToolCaseEscalate:       needsNothingMore,
+	usermcp.ToolCaseAnswer:         needsNothingMore,
+	usermcp.ToolCaseClose:          needsNothingMore,
+	usermcp.ToolCaseReopen:         needsNothingMore,
+	usermcp.ToolCaseCustomerUpdate: needsNothingMore,
+	usermcp.ToolCaseLink:           needsNothingMore,
+	usermcp.ToolIssueFix:           needsNothingMore,
+	usermcp.ToolIssueImplement:     needsNothingMore,
+	usermcp.ToolIssuePlan:          needsNothingMore,
+	usermcp.ToolIssueItemStart:     needsNothingMore,
+	usermcp.ToolLinearFix:          needsNothingMore,
+	usermcp.ToolClickUpFix:         needsNothingMore,
+	usermcp.ToolErrorInvestigate:   needsNothingMore,
+	usermcp.ToolErrorFix:           needsNothingMore,
+	usermcp.ToolPRAddressCI:        needsNothingMore,
+	usermcp.ToolPRAddressReview:    needsNothingMore,
+	usermcp.ToolPRAgentReview:      needsNothingMore,
+	usermcp.ToolPRResolveConflicts: needsNothingMore,
+	usermcp.ToolPRReviewRequest:    needsNothingMore,
+	usermcp.ToolCommitReview:       needsNothingMore,
+	usermcp.ToolDeployTrigger:      needsNothingMore,
+	usermcp.ToolDeployCancel:       needsNothingMore,
+	usermcp.ToolDeployRedeploy:     needsNothingMore,
+
+	usermcp.ToolIssueCreate:    needsGitHubWrites,
+	usermcp.ToolIssueComment:   needsGitHubWrites,
+	usermcp.ToolIssueClose:     needsGitHubWrites,
+	usermcp.ToolPRComment:      needsGitHubWrites,
+	usermcp.ToolPRClose:        needsGitHubWrites,
+	usermcp.ToolPRUpdateBranch: needsGitHubWrites,
+	usermcp.ToolPRMerge:        needsMerge,
+}
+
+// errFor returns why caps do not cover the need, or nil. It names the grant so
+// the person can ask for it.
+func (n projectAgentNeed) errFor(caps config.Capabilities) error {
+	switch {
+	case n == needsMerge && !caps.Merge:
+		return errors.New("your role on this project does not include the merge capability")
+	case n == needsGitHubWrites && !caps.GithubWrites:
+		return errors.New("your role on this project does not include GitHub writes")
+	}
+	return nil
+}
+
+// projectAgentPrincipal is the person in the chat, with the role and access they
+// hold now rather than when the turn started. The principal it returns names the
+// actor even on refusal, so the refusal can be audited.
+func (s *Server) projectAgentPrincipal(cred agentauth.Cred) (userMCPPrincipal, error) {
+	p := userMCPPrincipal{ActorID: strings.TrimSpace(cred.ActorID), Source: projectAgentSource}
+	if !cred.Caps.ProjectAgent || p.ActorID == "" {
+		return p, errUserMCPForbidden
+	}
+	if !s.cfg.FeatureProjectAgent() {
+		return p, errors.New("the project agent is not enabled")
+	}
+	role, ok := s.cfg.ResolveWebRoleForConfig(p.ActorID)
+	if !ok || !s.cfg.CanAccessProject(cred.Project, p.ActorID, role) {
+		return p, errUserMCPForbidden
+	}
+	p.Role = role
+	p.DisplayName, _ = s.loginTokenProfile(p.ActorID)
+	return p, nil
+}
+
+// ProjectAgentTools lists what the person in the chat may do now. Hiding a tool
+// is not authorization: ProjectAgentCall checks everything again.
+func (s *Server) ProjectAgentTools(cred agentauth.Cred) ([]agentmcp.ToolDef, error) {
+	p, err := s.projectAgentPrincipal(cred)
+	if err != nil {
+		return nil, err
+	}
+	caps := s.cfg.ResolveCapabilities(cred.Project, p.ActorID)
+	var out []agentmcp.ToolDef
+	for _, d := range usermcp.ToolsFor(s.userMCPGates(p)) {
+		need, ok := projectAgentTools[d.Name]
+		if !ok || need.errFor(caps) != nil {
+			continue
+		}
+		out = append(out, agentmcp.ToolDef{
+			Name:        d.Name,
+			Description: d.Description,
+			InputSchema: withoutProjectArg(d.InputSchema),
+		})
+	}
+	return out, nil
+}
+
+// withoutProjectArg drops the project argument: a chat has exactly one.
+func withoutProjectArg(schema map[string]any) map[string]any {
+	out := maps.Clone(schema)
+	if props, ok := out["properties"].(map[string]any); ok {
+		props = maps.Clone(props)
+		delete(props, "project")
+		out["properties"] = props
+	}
+	if req, ok := out["required"].([]string); ok {
+		out["required"] = slices.DeleteFunc(slices.Clone(req), func(k string) bool { return k == "project" })
+	}
+	return out
+}
+
+// ProjectAgentCall runs one tool as the person in the chat, on the chat's project.
+func (s *Server) ProjectAgentCall(ctx context.Context, cred agentauth.Cred, name string, args map[string]any) (any, error) {
+	p, err := s.projectAgentPrincipal(cred)
+	deny := func(reason string, err error) (any, error) {
+		s.auditUserP(p, audit.ActionAccessDeny, err, map[string]any{
+			"tool": name, "project": cred.Project, "reason": reason,
+		})
+		return nil, err
+	}
+	if err != nil {
+		return deny("forbidden", err)
+	}
+	need, ok := projectAgentTools[name]
+	if !ok {
+		return deny("not_offered", fmt.Errorf("the project agent has no tool %q", name))
+	}
+	if err := need.errFor(s.cfg.ResolveCapabilities(cred.Project, p.ActorID)); err != nil {
+		return deny("capability", err)
+	}
+	// Refused rather than replaced: acting on this project when another one was
+	// named would be the wrong issue, pull request, or deploy.
+	if other := strings.TrimSpace(argString(args, "project")); other != "" && !strings.EqualFold(other, cred.Project) {
+		return deny("other_project", fmt.Errorf("this agent works on project %q only", cred.Project))
+	}
+	if args = maps.Clone(args); args == nil {
+		args = map[string]any{}
+	}
+	args["project"] = cred.Project
+	if err := s.projectAgentScope(p, cred.Project, name, args); err != nil {
+		return deny("scope", err)
+	}
+	return s.callUserMCPTool(ctx, p, name, args)
+}
+
+// projectAgentScope keeps references that do not carry a project — session ids
+// and case keys — inside the chat's project. The person may see more than that,
+// but this chat may not. Private units are refused even when they are the
+// person's own: the agent must not drive its own chat.
+func (s *Server) projectAgentScope(p userMCPPrincipal, project, name string, args map[string]any) error {
+	for _, key := range []string{"sessionId", "threadId"} {
+		id := strings.TrimSpace(argString(args, key))
+		if id == "" {
+			continue
+		}
+		ent, owner, err := s.userMCPLoadVisibleSession(p, id)
+		if err != nil {
+			return err
+		}
+		if !strings.EqualFold(owner, project) || ent.OwnerOnly() {
+			return errUserMCPNotFound
+		}
+	}
+	ref := ""
+	switch name {
+	case usermcp.ToolCaseGet:
+		ref = argString(args, "key")
+	case usermcp.ToolSearch:
+		ref = argString(args, "q") // an exact case key opens that case
+	}
+	if key := sessionstore.NormalizeCaseKey(ref); key != "" {
+		if _, ent, ok := s.bot.FindCaseByKey(key); ok && !strings.EqualFold(ent.Project, project) {
+			return errUserMCPNotFound
+		}
+	}
+	return nil
+}

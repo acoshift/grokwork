@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -13,15 +14,60 @@ import (
 	"time"
 
 	"github.com/acoshift/grokwork/internal/agentapi"
+	"github.com/acoshift/grokwork/internal/agentauth"
 )
+
+var errNoProjectAgent = errors.New("project agent tools are unavailable")
 
 // maxUnixPath is below Darwin's sockaddr_un sun_path (104) with margin.
 const maxUnixPath = 96
 
+// ProjectAgentHost serves tools for credentials with Caps.ProjectAgent. Those
+// chats act as the person talking, through the same handlers as the user MCP, so
+// the host decides both the catalog and each call.
+type ProjectAgentHost interface {
+	ProjectAgentTools(cred agentauth.Cred) ([]ToolDef, error)
+	ProjectAgentCall(ctx context.Context, cred agentauth.Cred, name string, args map[string]any) (any, error)
+}
+
 // Bridge is an HTTP-over-UDS tool bridge for the host process.
 type Bridge struct {
 	Service *agentapi.Service
-	srv     *http.Server
+	// ProjectAgent is set by the web server. Nil refuses project-agent chats.
+	ProjectAgent ProjectAgentHost
+	srv          *http.Server
+}
+
+// projectAgentCred verifies token and reports whether it is a project-agent
+// chat. Any other token, valid or not, is left to the ordinary path.
+func (b *Bridge) projectAgentCred(token string) (agentauth.Cred, bool) {
+	if b.Service == nil || b.Service.Auth == nil {
+		return agentauth.Cred{}, false
+	}
+	cred, err := b.Service.Auth.Verify(token)
+	return cred, err == nil && cred.Caps.ProjectAgent
+}
+
+func (b *Bridge) call(ctx context.Context, req toolReq) (any, error) {
+	cred, ok := b.projectAgentCred(req.Token)
+	if !ok {
+		return Call(ctx, b.Service, req.Token, req.Name, req.Args)
+	}
+	if b.ProjectAgent == nil {
+		return nil, errNoProjectAgent
+	}
+	return b.ProjectAgent.ProjectAgentCall(ctx, cred, req.Name, req.Args)
+}
+
+func (b *Bridge) tools(token string) ([]ToolDef, error) {
+	cred, ok := b.projectAgentCred(token)
+	if !ok {
+		return CatalogForToken(b.Service, token)
+	}
+	if b.ProjectAgent == nil {
+		return nil, errNoProjectAgent
+	}
+	return b.ProjectAgent.ProjectAgentTools(cred)
 }
 
 // ListenAndServeUnix serves POST /v1/tool on a Unix socket path.
@@ -87,7 +133,7 @@ func (b *Bridge) handleTool(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad json", http.StatusBadRequest)
 		return
 	}
-	out, err := Call(r.Context(), b.Service, req.Token, req.Name, req.Args)
+	out, err := b.call(r.Context(), req)
 	w.Header().Set("Content-Type", "application/json")
 	if err != nil {
 		_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": err.Error()})
@@ -102,7 +148,7 @@ func (b *Bridge) handleTools(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad json", http.StatusBadRequest)
 		return
 	}
-	defs, err := CatalogForToken(b.Service, req.Token)
+	defs, err := b.tools(req.Token)
 	w.Header().Set("Content-Type", "application/json")
 	if err != nil {
 		_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": err.Error()})

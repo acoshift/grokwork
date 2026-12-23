@@ -32,6 +32,10 @@ type Caps struct {
 	// Operate is deploy, Actions dispatch, and cherry-pick for this session.
 	// It is not on the ship or investigate defaults: a fix run must not deploy.
 	Operate bool
+	// ProjectAgent marks a chat with a project's agent. Its tools are served by
+	// the host's ProjectAgentHost as the person in the chat, so it is never
+	// combined with the caps above.
+	ProjectAgent bool
 }
 
 // DefaultShipCaps is the unrestricted ship/fix tool set (rev 3).

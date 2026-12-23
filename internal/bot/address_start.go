@@ -143,6 +143,9 @@ func (b *Bot) StartContinue(opts ContinueOpts) (FixStartResult, error) {
 	if e.IsPRAsk() {
 		return FixStartResult{}, fmt.Errorf("this is a throwaway PR ask — continue from the pull request page")
 	}
+	if e.IsProjectAgent() {
+		return FixStartResult{}, fmt.Errorf("this is a project agent chat — continue from the project's agent page")
+	}
 	// Soft prefix so model keeps contract on follow-ups from web. Plan and
 	// direct-to-primary sessions never open a PR — do not tell the continue
 	// prompt otherwise (a "push to main" follow-up plus "do not merge" is

@@ -20,13 +20,18 @@ const (
 	// It is not a workflow unit: excluded from /sessions, search, Address
 	// reuse, and the PR Sessions table. Lookup is Entry.AskPRKey, not PRs[].
 	SessionKindPRAsk = "pr_ask"
+
+	// SessionKindProjectAgent is one person's lasting chat with a project's
+	// agent. It starts and steers other sessions through tools and never works
+	// itself: no worktree, no branch, no PRs[]. Lookup is Project + OwnerID.
+	SessionKindProjectAgent = "project_agent"
 )
 
 // OwnerOnlyKind reports whether units of this kind are one person's private
 // conversation rather than shared team work. Lists, search, and boards leave
 // them out, and only the owner may open one by id.
 func OwnerOnlyKind(kind string) bool {
-	return kind == SessionKindPRAsk
+	return kind == SessionKindPRAsk || kind == SessionKindProjectAgent
 }
 
 // OwnerOnly reports whether e is one person's private conversation.
@@ -50,6 +55,11 @@ func (e Entry) IsPRReview() bool {
 // IsImportedPR reports whether e is an import shell that has not yet run.
 func (e Entry) IsImportedPR() bool {
 	return e.SessionKind == SessionKindImportedPR
+}
+
+// IsProjectAgent reports whether e is a chat with a project's agent.
+func (e Entry) IsProjectAgent() bool {
+	return e.SessionKind == SessionKindProjectAgent
 }
 
 // IsPRAsk reports whether e is a throwaway in-page PR ask.

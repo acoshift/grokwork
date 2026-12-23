@@ -18,7 +18,7 @@ import (
 // Used for imported-PR shells (no worktree yet) and for later turns after
 // SessionKindImportedPR is cleared — WorktreeBranch is the adopted head.
 func trackedPRToAdopt(e sessionstore.Entry, primary string) (pr sessionstore.TrackedPR, branch string, ok bool) {
-	if e.IsPRReview() || e.IsPRAsk() || e.IsDirectShip() {
+	if e.IsPRReview() || e.OwnerOnly() || e.IsDirectShip() {
 		return sessionstore.TrackedPR{}, "", false
 	}
 	if gitworktree.IsManagedBranch(e.WorktreeBranch) {
@@ -149,7 +149,7 @@ func (b *Bot) stampAdoptedWorktree(threadID, path, branch, mainCwd string) {
 // openPRsForPrompt is every open pull request a ship run may update.
 // Review and ask units do not ship, so they have none.
 func openPRsForPrompt(e sessionstore.Entry) []sessionstore.TrackedPR {
-	if e.IsPRReview() || e.IsPRAsk() {
+	if e.IsPRReview() || e.OwnerOnly() {
 		return nil
 	}
 	return e.OpenPRs()

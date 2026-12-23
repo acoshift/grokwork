@@ -126,6 +126,7 @@ While the process runs it also serves a small server-rendered admin UI (hime + `
 | `webAuth.features.githubWrites` | Members can comment / close issues & PRs, and submit a **real GitHub review** (`gh pr review --approve\|--request-changes\|--comment`) from the PR page. The GitHub review additionally needs the per-project `githubWrites` capability, checked in the handler and not merely hidden in the rail — it is the only one of grokwork's three "review" actions branch protection counts, and it files under the host `gh` account |
 | `webAuth.features.merge` | Members can merge (default `webMergeMethod`: `squash`). Never passes `--admin` |
 | `webAuth.features.startSessions` | Members can **Fix** from a GitHub/Linear issue, **Address CI / Address review** from a PR, and **Review** a PR or commit (a PR review posts one PR comment; a commit review files issues) |
+| `webAuth.features.projectAgent` | Each person gets one private chat per project with an agent that starts and continues sessions and works with PRs, issues, and deploys **as that person**. Every call is checked against their role, the flags above, and their project capabilities, and there is no confirm step: merging needs the `merge` capability, closing and commenting need `githubWrites`. Needs `agentMCP` on and the `claude` CLI |
 
 Bind for Tailscale or LAN with `"httpListen": "0.0.0.0:8787"` (or a Tailscale IP).
 
@@ -156,7 +157,7 @@ By default the UI stays **open on the private network** (no login) so existing c
 | `webAuth.adminDiscordIds` | Actors who may change config / prune worktrees. Namespaced actor ids (`discord:123`, `google:<sub>`, `github:<numeric id>`); a bare snowflake still means Discord. The JSON key keeps its historical name |
 | `webAuth.memberDiscordIds` / `viewerDiscordIds` | Optional explicit lists, same namespaced-actor-id form |
 | `webAuth.providers.google` / `.github` | `{ clientId, clientSecret }` per provider — see **Login providers** below |
-| `webAuth.features.*` | `githubWrites`, `merge`, `startSessions` (see table above; all default false) |
+| `webAuth.features.*` | `githubWrites`, `merge`, `startSessions`, `projectAgent` (see table above; all default false) |
 | Project membership | Actors on any project (`allowedUserIds` **or** a `teams.<key>.members` list) get **member** if not in the lists above |
 | `GROK_WORK_BOOTSTRAP_ADMIN_DISCORD_ID` | If `adminDiscordIds` is empty, merged on boot as the first admin |
 

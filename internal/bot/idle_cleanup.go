@@ -106,6 +106,10 @@ func (b *Bot) pruneTerminalSessions(now time.Time, ttl time.Duration) (removed, 
 		if !sessionstore.IsTerminalLabel(e.EffectiveLabel()) {
 			continue
 		}
+		// A project-agent chat lasts; no board label ends it.
+		if e.IsProjectAgent() {
+			continue
+		}
 		// Open cases keep their store row until /close even if mislabeled.
 		if e.IsCase() && !e.IsCaseClosed() {
 			continue

@@ -26,6 +26,9 @@ type WebAuthFeatures struct {
 	PRReviews     bool `json:"prReviews,omitempty"` // team PR review (local SOT + optional GH comment)
 	Deploy        bool `json:"deploy,omitempty"`    // trigger deploys from the web UI
 	Storage       bool `json:"storage,omitempty"`   // upload/delete on the project Files page
+	// ProjectAgent is the per-user chat with a project's agent. Its tools are
+	// still gated by the flags above.
+	ProjectAgent bool `json:"projectAgent,omitempty"`
 }
 
 // WebAuthConfig is optional private-web authentication (Discord OAuth).
@@ -150,6 +153,12 @@ func (c *Config) FeatureDeploy() bool {
 // trail, so the flag is false whenever webAuth is disabled.
 func (c *Config) FeatureStorage() bool {
 	return c.featureFlag(func(f WebAuthFeatures) bool { return f.Storage })
+}
+
+// FeatureProjectAgent gates the chat with a project's agent. The agent acts as
+// the person talking to it, so the flag is false whenever webAuth is disabled.
+func (c *Config) FeatureProjectAgent() bool {
+	return c.featureFlag(func(f WebAuthFeatures) bool { return f.ProjectAgent })
 }
 
 func (c *Config) featureFlag(fn func(WebAuthFeatures) bool) bool {

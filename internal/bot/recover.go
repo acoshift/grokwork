@@ -147,6 +147,11 @@ func (b *Bot) recoverOne(ctx context.Context, j runjournal.Journal) {
 		return
 	}
 
+	if b.isProjectAgentUnit(threadID) {
+		b.dropInterruptedChat(threadID, j)
+		return
+	}
+
 	// User cancel intent: drop active, keep queue.
 	if j.Active != nil && j.Active.Status == runjournal.StatusCancelling {
 		if j.Active.ID != "" {

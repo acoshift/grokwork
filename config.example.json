@@ -184,7 +184,8 @@
       "merge": false,
       "startSessions": false,
       "prReviews": false,
-      "storage": false
+      "storage": false,
+      "projectAgent": false
     }
   },
   "autoFixCI": false,

@@ -145,6 +145,10 @@ func (s *Server) auditUserP(p userMCPPrincipal, action string, err error, detail
 		detail = map[string]any{}
 	}
 	detail["source"] = p.auditSource()
+	if detail["origin"] == "user-mcp" {
+		// Handlers shared with the user API and the project agent name the MCP.
+		detail["origin"] = p.auditSource()
+	}
 	s.auditUserMCP(p.ActorID, string(p.Role), action, err, detail, p.TokenID)
 }
 

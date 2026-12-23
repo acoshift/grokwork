@@ -154,6 +154,9 @@ type Bot struct {
 	catchupFetch    func(channelID, afterID string) ([]*discordgo.Message, error) // tests inject
 	catchupDispatch func(s *discordgo.Session, m *discordgo.MessageCreate)        // tests inject
 
+	// projectAgentMu makes find-or-create of a project-agent chat atomic.
+	projectAgentMu sync.Mutex
+
 	// Per main-checkout path locks for direct-to-primary ship (abs+symlink key).
 	shipMu    sync.Mutex
 	shipLocks map[string]*sync.Mutex
@@ -560,7 +563,11 @@ func (b *Bot) claimOrEnqueueInternal(threadID string, job *runJob, item taskItem
 	// and the claim below, which at worst mis-charges one item in a race — the
 	// same looseness "light cap" already implied, and strictly better than the
 	// previous behaviour of charging every follow-up.
-	if b.cfg != nil && !b.threadBusy(threadID) {
+	//
+	// A project-agent chat neither uses nor is refused by a cap: with a limit of
+	// one, the chat's own turn would block every session it tries to start. One
+	// person has one chat per project, and it runs one turn at a time.
+	if b.cfg != nil && !b.threadBusy(threadID) && !b.isProjectAgentUnit(threadID) {
 		if max := b.cfg.MaxConcurrentRunsValue(); max > 0 && b.countActiveRuns() >= max {
 			return false, 0, fmt.Errorf("host concurrent run limit reached (%d)", max)
 		}
@@ -745,7 +752,8 @@ func (b *Bot) threadBusy(threadID string) bool {
 	return st.job != nil
 }
 
-// countActiveRuns counts threads with an active run, host-wide.
+// countActiveRuns counts threads with an active run, host-wide. Project-agent
+// chats are left out: they only start other runs.
 //
 // It locks each thread in turn, so no caller may hold any threadState.mu while
 // calling it.
@@ -754,16 +762,17 @@ func (b *Bot) countActiveRuns() int {
 		return 0
 	}
 	n := 0
-	b.states.Range(func(_, v any) bool {
+	b.states.Range(func(k, v any) bool {
 		st, _ := v.(*threadState)
 		if st == nil {
 			return true
 		}
 		st.mu.Lock()
-		if st.job != nil {
+		busy := st.job != nil
+		st.mu.Unlock()
+		if id, _ := k.(string); busy && !b.isProjectAgentUnit(id) {
 			n++
 		}
-		st.mu.Unlock()
 		return true
 	})
 	return n
@@ -772,6 +781,7 @@ func (b *Bot) countActiveRuns() int {
 // countActiveRunsByUser counts active runs started by userID. The id is
 // normalized on both sides (here and where runJob.actorID is stamped) so a bare
 // snowflake and its "discord:"-namespaced spelling are one actor, not two.
+// Project-agent chats are left out, as in countActiveRuns.
 //
 // Same locking rule as countActiveRuns: no threadState.mu may be held.
 func (b *Bot) countActiveRunsByUser(userID string) int {
@@ -783,7 +793,7 @@ func (b *Bot) countActiveRunsByUser(userID string) int {
 		return 0
 	}
 	n := 0
-	b.states.Range(func(_, v any) bool {
+	b.states.Range(func(k, v any) bool {
 		st, _ := v.(*threadState)
 		if st == nil {
 			return true
@@ -791,7 +801,7 @@ func (b *Bot) countActiveRunsByUser(userID string) int {
 		st.mu.Lock()
 		job := st.job
 		st.mu.Unlock()
-		if job != nil && job.actorID == target {
+		if id, _ := k.(string); job != nil && job.actorID == target && !b.isProjectAgentUnit(id) {
 			n++
 		}
 		return true
@@ -1251,6 +1261,10 @@ func (b *Bot) resetThreadCore(threadID string) (msg string, err error) {
 }
 
 func (b *Bot) resolveRunCwd(ctx context.Context, proj projectRef, threadID string) (cwd, branch string, err error) {
+	if b.isProjectAgentUnit(threadID) {
+		cwd, err = b.projectAgentCwd(threadID)
+		return cwd, "", err
+	}
 	if !b.cfg.WorktreeIsolationEnabled() {
 		return requireProjectCheckout(proj)
 	}
@@ -2224,6 +2238,9 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) {
 		log.Printf("task: skip closed case thread=%s", threadID)
 		return
 	}
+	// A project-agent chat dispatches work and ships nothing itself, so the
+	// steps below that bind issues, read markers, and collect output skip it.
+	chat := pol.PrefixKind == "chat"
 	// Stamp session Mode from policy when empty or investigate/start set it.
 	b.ensureSessionMode(threadID, pol.Mode)
 	// open → in_progress on first real work (manual labels stay sticky).
@@ -2437,7 +2454,9 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) {
 	// Auto-bind GitHub (+ Linear when project-enabled) issues from the user prompt.
 	var issueLines []sessionstore.TrackedIssue
 	projName := proj.Name
-	if e, ok := b.sessions.Get(threadID); ok {
+	if chat {
+		// Naming an issue in chat does not make the chat a session working on it.
+	} else if e, ok := b.sessions.Get(threadID); ok {
 		owner, repo := defaultIssueRepo(e)
 		b.bindIssuesFromText(threadID, parsed.Prompt, owner, repo)
 		b.bindLinearIssuesFromText(threadID, projName, parsed.Prompt)
@@ -2477,6 +2496,8 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) {
 		prefix = planPromptPrefix(wtBranch)
 	case "operate":
 		prefix = operatePromptPrefix(wtBranch)
+	case "chat":
+		prefix = projectAgentPromptPrefix(proj.Name, actor)
 	case "none":
 		// Should not reach here (bail above); refuse remote prefix.
 		prefix = investigatePromptPrefix(wtBranch, pol.InvestigateShell)
@@ -2521,7 +2542,7 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) {
 	default:
 		prefix = investigatePromptPrefix(wtBranch, pol.InvestigateShell)
 	}
-	if b.borrowedPRCheckout(proj, threadID, runCwd, wtBranch) {
+	if !chat && b.borrowedPRCheckout(proj, threadID, runCwd, wtBranch) {
 		prefix += borrowedCheckoutNote()
 	}
 	prompt = assembleRunPrompt(prefix, prompt)
@@ -2644,6 +2665,10 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) {
 			CreatedByName:  item.createdByName,
 			DiscordURL:     item.discordURL,
 		}
+		if chat {
+			// The scratch directory is not a checkout; nothing may browse it as one.
+			entry.Cwd, entry.MainCwd = "", ""
+		}
 		// Agent turn complete: this is the turn clock (not Set/Patch metadata).
 		entry.StampTurn(lastUser)
 		if entry.Origin == "" && item.source != "" {
@@ -2691,7 +2716,9 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) {
 		}
 	}
 	var markerKind sessionMarker
-	if pol.PrefixKind == "plan" {
+	if chat {
+		// The chat has no lifecycle; a quoted marker belongs to another session.
+	} else if pol.PrefixKind == "plan" {
 		if kind, _ := parseSessionLifecycleMarker(markerSrc); kind == sessionMarkerAbandon {
 			markerKind, _ = b.applySessionLifecycleMarkers(threadID, markerSrc, actor.String())
 		}
@@ -2804,7 +2831,7 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) {
 				decisionText = rem
 			}
 		}
-		if specs := parseDecisionBlocks(decisionText); len(specs) > 0 {
+		if specs := parseDecisionBlocks(decisionText); len(specs) > 0 && !chat {
 			for _, sp := range specs {
 				text := sp.Prompt
 				if len(sp.Options) > 0 {
@@ -2914,7 +2941,7 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) {
 	// but Discord was refusing writes.)
 	skipNotify := false
 	if b.sessions != nil {
-		if e, ok := b.sessions.Get(threadID); ok && e.IsPRAsk() {
+		if e, ok := b.sessions.Get(threadID); ok && e.OwnerOnly() {
 			skipNotify = true
 		}
 	}
@@ -2937,6 +2964,9 @@ func (b *Bot) recordTurnActorPolicy(threadID string, actor Actor, m *discordgo.M
 	case result.Cancelled:
 		status = "cancelled"
 		errMsg = "Cancelled"
+		if pol.RunKind == RunKindChat && b.stopping.Load() {
+			errMsg = chatInterruptedMsg
+		}
 	case result.MaxTurnsReached:
 		status = "error"
 		errMsg = "Reached max turns before a final reply"
@@ -3006,6 +3036,9 @@ func (b *Bot) resolveRunPolicy(threadID, project string, item taskItem, shipMode
 	isAsk := false
 	if b != nil && b.sessions != nil {
 		if e, ok := b.sessions.Get(threadID); ok {
+			if e.IsProjectAgent() {
+				return projectAgentRunPolicy()
+			}
 			sessionMode = e.Mode
 			if sessionPhase == "" {
 				sessionPhase = e.Phase

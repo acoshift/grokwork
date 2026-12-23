@@ -137,6 +137,7 @@ func (s *Server) userMCPWhoami(p userMCPPrincipal) map[string]any {
 			"prReviews":     s.cfg.FeaturePRReviews(),
 			"deploy":        s.cfg.FeatureDeploy(),
 			"storage":       s.cfg.FeatureStorage(),
+			"projectAgent":  s.cfg.FeatureProjectAgent(),
 		},
 		"capabilities": caps,
 	}

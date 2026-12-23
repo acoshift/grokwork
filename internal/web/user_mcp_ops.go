@@ -1239,6 +1239,7 @@ func (s *Server) userMCPConfigGet(p userMCPPrincipal, args map[string]any) (map[
 			"prReviews":     s.cfg.FeaturePRReviews(),
 			"deploy":        s.cfg.FeatureDeploy(),
 			"storage":       s.cfg.FeatureStorage(),
+			"projectAgent":  s.cfg.FeatureProjectAgent(),
 		},
 		"storage": map[string]any{
 			"configured":      snap.StorageConfigured,

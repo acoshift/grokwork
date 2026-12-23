@@ -191,6 +191,7 @@ func New(cfg *config.Config, sessions *sessionstore.Store, hist *history.Store, 
 		panic("web: login tokens: " + err.Error())
 	}
 	s := &Server{cfg: cfg, sessions: sessions, history: hist, bot: b, webSessions: webSess, webUsers: webUsers, audit: auditLog, deploys: deployEngine, identity: b.Identity(), apiTokens: tokens, loginTokens: loginTokens}
+	b.SetProjectAgentHost(s)
 	s.wireDeployNotifier()
 	s.startIOSPush()
 	app := cloneWebApp()

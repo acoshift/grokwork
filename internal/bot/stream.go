@@ -591,7 +591,7 @@ func phaseLaneFor(prefixKind string, direct bool) phaseLane {
 		return phaseLane{kind: lanePlan, labels: []string{"read", "draft", "file"}}
 	case "operate":
 		return phaseLane{kind: laneOperate, labels: []string{"read", "check", "run"}}
-	case "none":
+	case "none", "chat":
 		return phaseLane{kind: laneNone, labels: nil}
 	default:
 		last := "PR"

@@ -167,7 +167,7 @@ func (b *Bot) auditPRImport(unitID, project, owner, repo string, number int, err
 // that opened a PR. Imported shells and agent-review units bind a PR without
 // being that session.
 func sessionCreatesPR(e sessionstore.Entry) bool {
-	return !e.IsImportedPR() && !e.IsPRReview() && !e.IsPRAsk()
+	return !e.IsImportedPR() && !e.IsPRReview() && !e.OwnerOnly()
 }
 
 // importedShellUntouched reports whether e is still the importer's empty
