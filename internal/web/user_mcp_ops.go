@@ -413,7 +413,33 @@ func (s *Server) userMCPDeployGet(p userMCPPrincipal, args map[string]any) (map[
 	if err != nil {
 		return nil, err
 	}
+	s.fillDeployRunDisplay(p, &run)
 	return userMCPDeployRunJSON(run), nil
+}
+
+// fillDeployRunDisplay copies the commit subject and actor display name onto a
+// run the engine stored without them. Trigger records the SHA and actor id;
+// the phone title row is blank when subject is the empty string.
+func (s *Server) fillDeployRunDisplay(p userMCPPrincipal, run *deploy.Run) {
+	if run == nil {
+		return
+	}
+	if strings.TrimSpace(run.Subject) == "" && strings.TrimSpace(run.SHA) != "" {
+		owner, repo := "", ""
+		if o, r, ok := strings.Cut(run.Repo, "/"); ok {
+			owner, repo = o, r
+		}
+		if path, _, err := s.userMCPDeployRepo(p, run.Project, owner, repo); err == nil {
+			if detail, showErr := ghpr.ShowCommitMetaWith(userMCPCtx(), s.ghRun(), path, run.SHA); showErr == nil {
+				run.Subject = strings.TrimSpace(detail.Subject)
+			}
+		}
+	}
+	if strings.TrimSpace(run.ActorName) == "" && strings.TrimSpace(run.ActorID) != "" {
+		if name := s.displayNameFor(run.ActorID); name != "" {
+			run.ActorName = name
+		}
+	}
 }
 
 func (s *Server) userMCPDeployLog(p userMCPPrincipal, args map[string]any) (map[string]any, error) {
@@ -429,9 +455,17 @@ func (s *Server) userMCPDeployLog(p userMCPPrincipal, args map[string]any) (map[
 	if idx >= 0 && idx < len(run.Steps) {
 		name = run.Steps[idx].Name
 	}
-	chunk, clipped, err := s.deploys.Store().ReadStepLogTail(run.ID, idx, name, deploy.LiveLogTailBytes)
-	if err != nil {
-		return nil, err
+	full, _ := opsArgBool(args, "full")
+	var chunk []byte
+	clipped := false
+	var logErr error
+	if full {
+		chunk, _, logErr = s.deploys.Store().ReadStepLog(run.ID, idx, name, 0)
+	} else {
+		chunk, clipped, logErr = s.deploys.Store().ReadStepLogTail(run.ID, idx, name, deploy.LiveLogTailBytes)
+	}
+	if logErr != nil {
+		return nil, logErr
 	}
 	return map[string]any{
 		"runId":   run.ID,
@@ -440,6 +474,7 @@ func (s *Server) userMCPDeployLog(p userMCPPrincipal, args map[string]any) (map[
 		"name":    name,
 		"log":     string(chunk),
 		"clipped": clipped,
+		"full":    full,
 	}, nil
 }
 
@@ -673,12 +708,7 @@ func (s *Server) userMCPActionsRun(p userMCPPrincipal, args map[string]any) (map
 	if err != nil {
 		return nil, err
 	}
-	jobs := make([]map[string]any, 0, len(detail.Jobs))
-	for _, j := range detail.Jobs {
-		jobs = append(jobs, map[string]any{
-			"id": j.ID, "name": j.Name, "status": j.Status, "conclusion": j.Conclusion, "url": j.URL,
-		})
-	}
+	jobs := userMCPActionJobsJSON(detail.Jobs)
 	out := map[string]any{
 		"project": project, "owner": active.Owner, "repo": active.Repo,
 		"id": detail.ID, "attempt": detail.Attempt, "title": detail.Title,
@@ -697,6 +727,23 @@ func (s *Server) userMCPActionsRun(p userMCPPrincipal, args map[string]any) (map
 		out["jobLogClipped"] = len([]rune(logText)) >= actionsJobLogMaxRunes
 	}
 	return out, nil
+}
+
+func userMCPActionJobsJSON(jobs []ghpr.RunJob) []map[string]any {
+	out := make([]map[string]any, 0, len(jobs))
+	for _, j := range jobs {
+		steps := make([]map[string]any, 0, len(j.Steps))
+		for _, st := range j.Steps {
+			steps = append(steps, map[string]any{
+				"name": st.Name, "status": st.Status, "conclusion": st.Conclusion, "number": st.Number,
+			})
+		}
+		out = append(out, map[string]any{
+			"id": j.ID, "name": j.Name, "status": j.Status, "conclusion": j.Conclusion, "url": j.URL,
+			"steps": steps,
+		})
+	}
+	return out
 }
 
 func (s *Server) userMCPActionsDispatch(p userMCPPrincipal, args map[string]any) (map[string]any, error) {

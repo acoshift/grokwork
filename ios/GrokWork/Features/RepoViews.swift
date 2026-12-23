@@ -228,6 +228,7 @@ struct CommitDetailView: View {
                 }
                 Text(commit.body ?? "")
                 NavigationLink("Diff", value: Route.commitDiff(project, sha, owner, repo))
+                NavigationLink("Browse code", value: Route.codeAt(project, sha, owner, repo))
                 DiffReviewView(kind: .commit(project, sha, owner, repo))
                     .frame(minHeight: 240)
                 if model.gates?.canStart(project) == true {
@@ -349,6 +350,13 @@ struct CodeView: View {
     @State private var repos: [GitHubRepoRef] = []
     @State private var ref = ""
     @State private var commit = ""
+
+    init(project: String, owner: String = "", repo: String = "", commit: String = "") {
+        self.project = project
+        _owner = State(initialValue: owner)
+        _repo = State(initialValue: repo)
+        _commit = State(initialValue: commit)
+    }
     @State private var branches: [String] = []
     @State private var tags: [CodeTag] = []
     @State private var commits: [CodeCommitChoice] = []
@@ -402,6 +410,9 @@ struct CodeView: View {
                     OpaqueCard {
                         Text("File")
                             .font(.caption.weight(.semibold))
+                        if let mode = file.mode, !mode.isEmpty {
+                            Text("mode \(mode)").font(.caption.monospaced()).foregroundStyle(.secondary)
+                        }
                         Text(rawCode(file))
                             .font(.footnote.monospaced())
                             .textSelection(.enabled)

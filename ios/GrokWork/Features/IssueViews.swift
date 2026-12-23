@@ -44,6 +44,15 @@ struct IssuesView: View {
                                 HStack {
                                     if let state = issue.state { StatusChip(text: state) }
                                     if WorkState.isFixing(issue.workState) { StatusChip(text: "FIXING") }
+                                    if let author = issue.author, !author.isEmpty {
+                                        Text(author).font(.caption).foregroundStyle(.secondary)
+                                    }
+                                    if let date = issue.updatedAt ?? issue.createdAt, !date.isEmpty {
+                                        Text(date).font(.caption).foregroundStyle(.secondary)
+                                    }
+                                    if let prs = issue.linkedPRs, !prs.isEmpty {
+                                        StatusChip(text: "PR \(prs.count)")
+                                    }
                                 }
                             }
                         }
@@ -202,6 +211,9 @@ struct IssueDetailView: View {
                                             .foregroundStyle(.secondary)
                                     }
                                 }
+                                if let url = pr.url, let link = URL(string: url) {
+                                    Link("GitHub", destination: link)
+                                }
                             } else {
                                 Text("#\(pr.number) \(pr.title ?? "")")
                             }
@@ -343,7 +355,11 @@ struct LinearView: View {
 
     var body: some View {
         LoadBox(state: state, retry: { Task { await load() } }) { list in
-            List(list.issues) { issue in
+            List {
+                if let team = list.team, !team.isEmpty {
+                    Text("Team \(team)").font(.caption).foregroundStyle(.secondary)
+                }
+                ForEach(list.issues) { issue in
                 NavigationLink(value: Route.linearIssue(project, issue.identifier)) {
                     VStack(alignment: .leading) {
                         Text("\(issue.identifier) \(issue.title ?? "")")
@@ -352,6 +368,7 @@ struct LinearView: View {
                             if WorkState.isFixing(issue.workState) { StatusChip(text: "FIXING") }
                         }
                     }
+                }
                 }
             }
         }
@@ -444,7 +461,11 @@ struct ClickUpView: View {
 
     var body: some View {
         LoadBox(state: state, retry: { Task { await load() } }) { list in
-            List(list.items) { task in
+            List {
+                if let listId = list.listId, !listId.isEmpty {
+                    Text("List \(listId)").font(.caption.monospaced()).foregroundStyle(.secondary)
+                }
+                ForEach(list.items) { task in
                 NavigationLink(value: Route.clickupTask(project, task.id)) {
                     VStack(alignment: .leading) {
                         Text(task.displayTitle)
@@ -457,6 +478,7 @@ struct ClickUpView: View {
                             }
                         }
                     }
+                }
                 }
             }
         }
@@ -581,6 +603,15 @@ struct ErrorsView: View {
                                     if let status = row.status { StatusChip(text: status) }
                                     if let count = row.count { Text("\(count)×").font(.caption) }
                                     if let last = row.lastSeen { Text(last).font(.caption).foregroundStyle(.secondary) }
+                                }
+                                let whereText = [row.location, row.resource]
+                                    .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+                                    .filter { !$0.isEmpty }
+                                    .joined(separator: " / ")
+                                if !whereText.isEmpty {
+                                    Text(whereText)
+                                        .font(.caption.monospaced())
+                                        .foregroundStyle(.secondary)
                                 }
                             }
                         }

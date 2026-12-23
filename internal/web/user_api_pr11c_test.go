@@ -27,9 +27,10 @@ func TestUserAPIIssueJSONIncludesLinkedPRs(t *testing.T) {
 	if len(linked) != 1 || linked[0]["number"] != 9 || linked[0]["owner"] != "acme" || linked[0]["repo"] != "app" {
 		t.Fatalf("linkedPRs=%v", out["linkedPRs"])
 	}
-	list := userMCPIssueJSON(ghpr.IssueInfo{Number: 4, LinkedPRs: []ghpr.IssueLinkedPR{{Number: 9}}}, false)
-	if _, ok := list["linkedPRs"]; ok {
-		t.Fatalf("list json should omit linkedPRs: %v", list)
+	list := userMCPIssueJSON(ghpr.IssueInfo{Number: 4, LinkedPRs: []ghpr.IssueLinkedPR{{Number: 9, Owner: "acme", Repo: "app"}}}, false)
+	linkedList, _ := list["linkedPRs"].([]map[string]any)
+	if len(linkedList) != 1 || linkedList[0]["number"] != 9 {
+		t.Fatalf("list linkedPRs=%v", list["linkedPRs"])
 	}
 }
 

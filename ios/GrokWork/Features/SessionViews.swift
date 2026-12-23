@@ -288,6 +288,27 @@ struct SessionDetailView: View {
                                 if let started = detail.startedAt, !started.isEmpty {
                                     Text("Started \(started)").font(.caption).foregroundStyle(.secondary)
                                 }
+                                if let agent = detail.agent, !agent.isEmpty {
+                                    Text(detail.model.map { "\(agent) · \($0)" } ?? agent)
+                                        .font(.caption.monospaced())
+                                } else if let modelName = detail.model, !modelName.isEmpty {
+                                    Text(modelName).font(.caption.monospaced())
+                                }
+                                if let owners = detail.coOwnerIds, !owners.isEmpty {
+                                    Text("\(owners.count) co-owners").font(.caption).foregroundStyle(.secondary)
+                                }
+                                if let verify = detail.lastVerify {
+                                    Text(verify.summary ?? verify.name ?? "Last verify")
+                                        .font(.caption)
+                                    if let at = verify.at, !at.isEmpty {
+                                        Text(at).font(.caption).foregroundStyle(.secondary)
+                                    }
+                                    if verify.ok == true {
+                                        StatusChip(text: "verify pass")
+                                    } else if verify.ok == false {
+                                        StatusChip(text: "verify fail")
+                                    }
+                                }
                                 if let discord = detail.discordUrl, let link = URL(string: discord) {
                                     Link("Discord", destination: link)
                                 }

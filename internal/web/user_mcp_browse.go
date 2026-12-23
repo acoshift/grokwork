@@ -141,14 +141,18 @@ func (s *Server) userMCPProjectGet(p userMCPPrincipal, project string) (map[stri
 	recent := make([]map[string]any, 0, len(threads))
 	for _, t := range threads {
 		recent = append(recent, map[string]any{
-			"sessionId": t.ThreadID,
-			"project":   t.Project,
-			"goal":      t.Goal,
-			"label":     t.Label,
-			"mode":      t.Mode,
-			"running":   t.Running,
-			"updatedAt": t.UpdatedAt,
-			"url":       s.sessionPublicURL(t.ThreadID),
+			"sessionId":  t.ThreadID,
+			"project":    t.Project,
+			"goal":       t.Goal,
+			"label":      t.Label,
+			"mode":       t.Mode,
+			"running":    t.Running,
+			"updatedAt":  t.UpdatedAt,
+			"url":        s.sessionPublicURL(t.ThreadID),
+			"turnCount":  t.TurnCount,
+			"lastUser":   t.LastUser,
+			"lastPrompt": t.LastPrompt,
+			"prs":        userMCPSessionListPRs(t.PRs),
 		})
 	}
 	out := map[string]any{
@@ -1203,29 +1207,34 @@ func (s *Server) userMCPTodayList(p userMCPPrincipal, project string) (map[strin
 			reasons = append(reasons, string(reason))
 		}
 		waitRows = append(waitRows, map[string]any{
-			"kind":      r.Kind,
-			"sessionId": r.ThreadID,
-			"project":   r.Project,
-			"title":     r.Title,
-			"caseKey":   r.CaseKey,
-			"url":       r.URL,
-			"reasons":   reasons,
-			"updatedAt": r.UpdatedAt,
-			"prNumber":  r.PRNumber,
-			"prUrl":     r.PRURL,
+			"kind":         r.Kind,
+			"sessionId":    r.ThreadID,
+			"project":      r.Project,
+			"title":        r.Title,
+			"caseKey":      r.CaseKey,
+			"url":          r.URL,
+			"reasons":      reasons,
+			"updatedAt":    r.UpdatedAt,
+			"decisionText": r.DecisionText,
+			"prNumber":     r.PRNumber,
+			"prUrl":        r.PRURL,
 		})
 	}
 	sessions, matched := s.userMCPTodaySessions(p, waiting.Project)
 	sessRows := make([]map[string]any, 0, len(sessions))
 	for _, t := range sessions {
 		sessRows = append(sessRows, map[string]any{
-			"sessionId": t.ThreadID,
-			"project":   t.Project,
-			"goal":      t.Goal,
-			"label":     t.Label,
-			"running":   t.Running,
-			"updatedAt": t.UpdatedAt,
-			"url":       s.sessionPublicURL(t.ThreadID),
+			"sessionId":  t.ThreadID,
+			"project":    t.Project,
+			"goal":       t.Goal,
+			"label":      t.Label,
+			"running":    t.Running,
+			"updatedAt":  t.UpdatedAt,
+			"url":        s.sessionPublicURL(t.ThreadID),
+			"turnCount":  t.TurnCount,
+			"lastUser":   t.LastUser,
+			"lastPrompt": t.LastPrompt,
+			"prs":        userMCPSessionListPRs(t.PRs),
 		})
 	}
 	return map[string]any{
@@ -1300,6 +1309,10 @@ func (s *Server) userMCPShipList(p userMCPPrincipal, project, state string) (map
 			"checksFailing": r.ChecksFailing,
 			"fromCase":      r.FromCase,
 			"sessionCount":  r.SessionCount,
+			"createdAt":     userMCPTimeJSON(r.CreatedAt),
+			"mergeState":    r.MergeState,
+			"teamRollup":    r.TeamRollup,
+			"imported":      r.Imported,
 		})
 	}
 	return map[string]any{
@@ -1338,21 +1351,23 @@ func (s *Server) userMCPReviewsList(p userMCPPrincipal, project, status string) 
 			bucket := store.ListForPR(req.Owner, req.Repo, req.Number)
 			head := bucket.LastHeadSHA
 			rows = append(rows, map[string]any{
-				"id":          req.ID,
-				"owner":       req.Owner,
-				"repo":        req.Repo,
-				"number":      req.Number,
-				"project":     req.Project,
-				"sessionId":   req.ThreadID,
-				"status":      req.Status,
-				"requesterId": req.RequesterID,
-				"reviewerId":  req.ReviewerID,
-				"note":        req.Note,
-				"headSha":     req.HeadSHA,
-				"headNow":     head,
-				"state":       bucket.LastState,
-				"stale":       req.HeadSHA != "" && head != "" && !strings.EqualFold(req.HeadSHA, head),
-				"prUrl":       fmt.Sprintf("https://github.com/%s/%s/pull/%d", req.Owner, req.Repo, req.Number),
+				"id":            req.ID,
+				"owner":         req.Owner,
+				"repo":          req.Repo,
+				"number":        req.Number,
+				"project":       req.Project,
+				"sessionId":     req.ThreadID,
+				"status":        req.Status,
+				"requesterId":   req.RequesterID,
+				"requesterName": req.RequesterName,
+				"reviewerId":    req.ReviewerID,
+				"note":          req.Note,
+				"headSha":       req.HeadSHA,
+				"headNow":       head,
+				"state":         bucket.LastState,
+				"stale":         req.HeadSHA != "" && head != "" && !strings.EqualFold(req.HeadSHA, head),
+				"createdAt":     userMCPTimeJSON(req.CreatedAt),
+				"prUrl":         fmt.Sprintf("https://github.com/%s/%s/pull/%d", req.Owner, req.Repo, req.Number),
 			})
 		}
 		for _, req := range store.ListForReviewerAny(s.reviewerLookupIDs(p.ActorID), project, reviewstore.StatusPending) {

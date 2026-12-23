@@ -10,7 +10,9 @@ struct HomeView: View {
                 NavigationLink(value: Route.project(project.name)) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(project.name).font(.headline)
-                        Text("Open workspace").font(.caption).foregroundStyle(.secondary)
+                        Text("running \(project.running ?? 0) · queued \(project.queued ?? 0) · open PRs \(project.openPRs ?? 0) · CI failing \(project.checksFailing ?? 0)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                     }
                 }
             }
@@ -149,12 +151,33 @@ struct SessionRowLabel: View {
                 .font(.body)
                 .lineLimit(2)
             HStack {
+                Text(row.sessionId).font(.caption.monospaced())
                 if let project = row.project { Text(project) }
                 if let label = row.label { StatusChip(text: label) }
                 if row.running == true { StatusChip(text: "running") }
             }
             .font(.caption)
             .foregroundStyle(.secondary)
+            HStack {
+                if let turns = row.turnCount { Text("\(turns) turns") }
+                if let user = row.lastUser, !user.isEmpty { Text(user) }
+                if let updated = row.updatedAt, !updated.isEmpty { Text(updated) }
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            if let prompt = row.lastPrompt, !prompt.isEmpty {
+                Text(prompt)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            }
+            if let prs = row.prs, !prs.isEmpty {
+                HStack {
+                    ForEach(prs) { pr in
+                        StatusChip(text: "#\(pr.number ?? 0) \(pr.state ?? "")")
+                    }
+                }
+            }
         }
     }
 }

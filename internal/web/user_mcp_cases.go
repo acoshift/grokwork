@@ -272,6 +272,7 @@ func (s *Server) userMCPCaseJSON(threadID string, ent sessionstore.Entry) map[st
 	out["engineerId"] = ent.EngineerID
 	out["engineerName"] = ent.EngineerName
 	out["closed"] = ent.IsCaseClosed()
+	out["intakeSource"] = ent.IntakeSource
 	if ent.Dossier != nil {
 		out["dossier"] = map[string]any{
 			"summary":      ent.Dossier.Summary,
@@ -667,6 +668,16 @@ func userMCPIssueJSON(iss ghpr.IssueInfo, detail bool) map[string]any {
 	if iss.Labels == nil {
 		out["labels"] = []string{}
 	}
+	out["createdAt"] = userMCPTimeJSON(iss.CreatedAt)
+	out["updatedAt"] = userMCPTimeJSON(iss.UpdatedAt)
+	linked := make([]map[string]any, 0, len(iss.LinkedPRs))
+	for _, pr := range iss.LinkedPRs {
+		linked = append(linked, map[string]any{
+			"number": pr.Number, "url": pr.URL, "title": pr.Title,
+			"state": pr.State, "isDraft": pr.IsDraft, "owner": pr.Owner, "repo": pr.Repo,
+		})
+	}
+	out["linkedPRs"] = linked
 	if detail {
 		out["body"] = iss.Body
 		out["truncated"] = iss.Truncated
@@ -677,14 +688,6 @@ func userMCPIssueJSON(iss ghpr.IssueInfo, detail bool) map[string]any {
 			})
 		}
 		out["comments"] = comments
-		linked := make([]map[string]any, 0, len(iss.LinkedPRs))
-		for _, pr := range iss.LinkedPRs {
-			linked = append(linked, map[string]any{
-				"number": pr.Number, "url": pr.URL, "title": pr.Title,
-				"state": pr.State, "isDraft": pr.IsDraft, "owner": pr.Owner, "repo": pr.Repo,
-			})
-		}
-		out["linkedPRs"] = linked
 	}
 	return out
 }

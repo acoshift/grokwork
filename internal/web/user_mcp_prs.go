@@ -239,6 +239,7 @@ func userMCPPRJSON(ref userMCPPRRef, d ghpr.PRDetail) map[string]any {
 		"changedFiles":     d.ChangedFiles,
 		"comments":         comments,
 		"commentsOmitted":  d.CommentsOmitted,
+		"truncated":        d.Truncated,
 	}
 }
 

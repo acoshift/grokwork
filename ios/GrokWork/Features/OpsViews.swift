@@ -22,28 +22,26 @@ struct DeploysView: View {
     @State private var message: String?
 
     var body: some View {
-        VStack {
+        List {
             if let project {
-                OpaqueCard {
+                Section {
                     CatalogRepoPicker(repos: repos, owner: $owner, repo: $repo)
                     if let pipelineError, !pipelineError.isEmpty {
                         Text(pipelineError).font(.caption).foregroundStyle(.red)
                     }
-                    if !rows.isEmpty {
-                        ForEach(rows) { row in
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(row.service).font(.headline)
-                                ForEach(row.cells ?? [], id: \.env) { cell in
-                                    Button {
-                                        service = row.service
-                                        env = cell.env ?? env
-                                        if !shownSha.isEmpty { expectSha = shownSha }
-                                    } label: {
-                                        Text("\(cell.env ?? "") · \(cell.deployable == true ? "deployable" : (cell.reason ?? "unavailable"))")
-                                            .font(.caption)
-                                    }
-                                    .disabled(cell.deployable != true)
+                    ForEach(rows) { row in
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(row.service).font(.headline)
+                            ForEach(row.cells ?? [], id: \.env) { cell in
+                                Button {
+                                    service = row.service
+                                    env = cell.env ?? env
+                                    if !shownSha.isEmpty { expectSha = shownSha }
+                                } label: {
+                                    Text("\(cell.env ?? "") · \(cell.deployable == true ? "deployable" : (cell.reason ?? "unavailable"))")
+                                        .font(.caption)
                                 }
+                                .disabled(cell.deployable != true)
                             }
                         }
                     }
@@ -72,21 +70,33 @@ struct DeploysView: View {
                             .textInputAutocapitalization(.never)
                         Button("Generate pipeline") { Task { await generate(project) } }
                     }
+                    if let message { Text(message).font(.caption) }
                 }
-                .padding()
-                LoadBox(state: projectState, retry: { Task { await load() } }) { list in
-                    List(list.runs) { run in
+                switch projectState {
+                case .idle, .loading:
+                    ProgressView()
+                case .failed(let message):
+                    Text(message).foregroundStyle(.red)
+                    Button("Retry") { Task { await load() } }
+                case .loaded(let list):
+                    ForEach(list.runs) { run in
                         NavigationLink(value: Route.deploy(project, run.id)) {
                             VStack(alignment: .leading) {
                                 Text("\(run.env ?? "") \(run.status ?? "")")
-                                Text(run.subject ?? run.id).font(.caption).foregroundStyle(.secondary)
+                                Text(run.displayTitle).font(.caption).foregroundStyle(.secondary)
                             }
                         }
                     }
                 }
             } else {
-                LoadBox(state: globalState, retry: { Task { await load() } }) { board in
-                    List(board.lanes) { lane in
+                switch globalState {
+                case .idle, .loading:
+                    ProgressView()
+                case .failed(let message):
+                    Text(message).foregroundStyle(.red)
+                    Button("Retry") { Task { await load() } }
+                case .loaded(let board):
+                    ForEach(board.lanes) { lane in
                         if !lane.openRunId.isEmpty {
                             NavigationLink(value: Route.deploy(lane.project, lane.openRunId)) {
                                 deployLaneRow(lane)
@@ -99,11 +109,9 @@ struct DeploysView: View {
                         Text("Showing the most recently updated lanes.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
-                            .padding(.horizontal)
                     }
                 }
             }
-            if let message { Text(message).font(.caption) }
         }
         .clearsFloatingTabBar()
         .navigationTitle(project.map { "\($0) Deploys" } ?? "Deploys")
@@ -206,20 +214,29 @@ struct DeployDetailView: View {
     var body: some View {
         List {
             if let run {
-                Text(run.subject ?? run.id).font(.title3)
+                Text(run.displayTitle).font(.title3)
                 Text("\(run.service ?? "") → \(run.env ?? "") · \(run.status ?? "")")
                 if let ref = run.ref, !ref.isEmpty {
                     Text("ref \(ref)").font(.caption.monospaced())
                 }
-                if let actor = run.actorName ?? run.actorId, !actor.isEmpty {
+                if let actor = run.displayActor {
                     Text("by \(actor)").font(.caption)
                 }
                 Text(run.sha ?? "").font(.caption.monospaced())
+                if let redeploy = run.redeployOf, !redeploy.isEmpty {
+                    Text("redeploy").font(.caption)
+                }
+                if run.refCheck == "waived_redeploy" {
+                    Text("ref check waived").font(.caption).foregroundStyle(.secondary)
+                }
                 if let steps = run.steps, !steps.isEmpty {
                     Section("Steps") {
                         ForEach(steps) { step in
                             VStack(alignment: .leading) {
                                 Text("\(step.name ?? "") · \(step.status ?? "")")
+                                if let exit = step.exitCode {
+                                    Text("exit \(exit)").font(.caption.monospaced()).foregroundStyle(.secondary)
+                                }
                                 if let err = step.error, !err.isEmpty {
                                     Text(err).font(.caption).foregroundStyle(.secondary)
                                 }
@@ -227,6 +244,7 @@ struct DeployDetailView: View {
                         }
                     }
                 }
+                Button("Full log") { Task { await loadFullLog() } }
                 if DeployRunGate.showCancel(canDeploy: model.gates?.canDeploy() == true, status: run.status) {
                     ConfirmButton(title: "Cancel deploy", message: "Cancel this deploy run?") {
                         Task { await cancel() }
@@ -257,6 +275,14 @@ struct DeployDetailView: View {
         do {
             run = try await model.get(UserAPI.path("projects", project, "deploys", runId))
             log = try await model.get(UserAPI.path("projects", project, "deploys", runId, "log"))
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    private func loadFullLog() async {
+        do {
+            log = try await model.get(UserAPI.path("projects", project, "deploys", runId, "log"), query: ["full": "1"])
         } catch {
             self.error = error.localizedDescription
         }
@@ -329,6 +355,13 @@ struct ActionsView: View {
                                 Text("\(run.status ?? "") \(run.conclusion ?? "") \(run.branch ?? "")")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
+                                HStack {
+                                    if let workflow = run.workflowName, !workflow.isEmpty { Text(workflow) }
+                                    if let event = run.event, !event.isEmpty { Text(event) }
+                                    if let created = run.createdAt, !created.isEmpty { Text(created) }
+                                }
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
                             }
                         }
                     }
@@ -514,6 +547,14 @@ struct ActionRunView: View {
                                 Text("\(job.status ?? "") \(job.conclusion ?? "")")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
+                                if let url = job.url, let link = URL(string: url) {
+                                    Link("GitHub", destination: link).font(.caption)
+                                }
+                                ForEach(job.steps ?? []) { step in
+                                    Text("\(step.number ?? 0) \(step.name ?? "") · \(step.status ?? "") \(step.conclusion ?? "")")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
                             }
                         }
                         .disabled(job.id <= 0)
@@ -589,6 +630,17 @@ struct WorktreesView: View {
                     Text(row.project ?? "")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                    if let branch = row.branch, !branch.isEmpty {
+                        Text(branch).font(.caption.monospaced())
+                    }
+                    HStack {
+                        if let idle = row.idleFor, !idle.isEmpty { Text("idle \(idle)") }
+                        if row.busy == true { StatusChip(text: "busy") }
+                        if row.idlePastTTL == true { StatusChip(text: "past TTL") }
+                        if row.onDisk == false { StatusChip(text: "missing path") }
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                     if model.gates?.isAdmin == true {
                         ConfirmButton(title: "Prune", message: "Prune this worktree?") {
                             Task { await prune(row) }

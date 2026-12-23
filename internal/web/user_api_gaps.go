@@ -195,7 +195,26 @@ func (s *Server) userAPIAccount(w http.ResponseWriter, r *http.Request, p userMC
 			out["githubId"] = id
 		}
 	}
+	out["logins"] = s.userAPIAccountLogins(p)
 	writeUserAPIJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) userAPIAccountLogins(p userMCPPrincipal) []map[string]any {
+	rows := s.accountIdentities(p.ActorID, p.DisplayName)
+	out := make([]map[string]any, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, map[string]any{
+			"actorId":          row.ActorID,
+			"provider":         row.Provider,
+			"label":            row.Label,
+			"subject":          row.Subject,
+			"name":             row.Name,
+			"linkedAt":         row.LinkedAt,
+			"handleUnverified": row.HandleStale,
+			"canonical":        row.Canonical,
+		})
+	}
+	return out
 }
 
 func (s *Server) userAPIInboxRead(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
@@ -252,6 +271,7 @@ func (s *Server) userAPIHistoryDetail(w http.ResponseWriter, r *http.Request, p 
 	}
 	writeUserAPIJSON(w, http.StatusOK, map[string]any{
 		"sessionId": sessionID, "project": th.Project, "turns": turns, "artifacts": arts,
+		"turnCount": len(th.Turns),
 	})
 }
 

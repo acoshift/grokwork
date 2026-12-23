@@ -13,8 +13,13 @@ struct ShipView: View {
                 Text("Draft").tag("draft")
                 Text("Merged").tag("merged")
                 Text("Closed").tag("closed")
+                Text("Failing").tag("failing")
+                Text("Team changes").tag("team_changes")
+                Text("Needs team review").tag("needs_team_review")
+                Text("Team approved").tag("team_approved")
+                Text("All").tag("all")
             }
-            .pickerStyle(.segmented)
+            .pickerStyle(.menu)
             .padding(.horizontal)
             LoadBox(state: state, retry: { Task { await load() } }) { board in
                 List(board.rows) { row in
@@ -24,8 +29,20 @@ struct ShipView: View {
                                 Text("#\(number) \(row.title ?? "")")
                                 HStack {
                                     if let project = row.project { Text(project) }
+                                    if let state = row.state, !state.isEmpty { StatusChip(text: state) }
+                                    if row.isDraft == true { StatusChip(text: "draft") }
                                     if row.checksFailing == true { StatusChip(text: "checks failing") }
                                     if let review = row.review { StatusChip(text: review) }
+                                }
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                HStack {
+                                    if let owner = row.ownerName, !owner.isEmpty { Text(owner) }
+                                    if let created = row.createdAt, !created.isEmpty { Text(created) }
+                                    if let merge = row.mergeState, !merge.isEmpty { Text(merge) }
+                                    if let team = row.teamRollup, !team.isEmpty { Text(team) }
+                                    if row.fromCase == true { StatusChip(text: "from case") }
+                                    if row.imported == true { StatusChip(text: "imported") }
                                 }
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
@@ -99,6 +116,16 @@ struct PRDetailView: View {
                     if let body = pr.body {
                         GitHubBodyView(project: pr.project ?? "", text: body)
                     }
+                    if pr.truncated == true {
+                        Text("Body truncated.").font(.caption).foregroundStyle(.secondary)
+                    }
+                    if let pending = pr.pendingReviewRequests, !pending.isEmpty {
+                        ForEach(pending) { req in
+                            Text("review requested \(req.reviewerName ?? req.id)")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
                     if let job = pr.mergeJob {
                         Text("Merge \(job.status ?? "") \(job.phase ?? "") \(job.error ?? "")")
                             .font(.caption)
@@ -128,7 +155,15 @@ struct PRDetailView: View {
                         }
                         ForEach(comments) { c in
                             VStack(alignment: .leading) {
-                                Text(c.author ?? "").font(.caption)
+                                HStack {
+                                    Text(c.author ?? "").font(.caption)
+                                    if let at = c.createdAt, !at.isEmpty {
+                                        Text(at).font(.caption).foregroundStyle(.secondary)
+                                    }
+                                    if let url = c.url, let link = URL(string: url) {
+                                        Link("GitHub", destination: link).font(.caption)
+                                    }
+                                }
                                 GitHubBodyView(project: pr.project ?? "", text: c.body ?? "")
                             }
                         }

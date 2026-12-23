@@ -15,6 +15,17 @@ struct TodayView: View {
                                 VStack(alignment: .leading) {
                                     Text(item.displayTitle)
                                         .lineLimit(2)
+                                    HStack {
+                                        if let key = item.caseKey, !key.isEmpty {
+                                            Text(key).font(.caption.monospaced())
+                                        }
+                                        if let updated = item.updatedAt, !updated.isEmpty {
+                                            Text(updated).font(.caption).foregroundStyle(.secondary)
+                                        }
+                                    }
+                                    if let decision = item.decisionText, !decision.isEmpty {
+                                        Text(decision).font(.caption)
+                                    }
                                     Text((item.reasons ?? []).joined(separator: " · "))
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
@@ -76,7 +87,13 @@ struct InboxView: View {
                                 .padding(8)
                                 .background(Theme.card, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                         }
-                        Text(item.displayKind).font(.caption).foregroundStyle(.secondary)
+                        HStack {
+                            Text(item.displayKind)
+                            if let project = item.project, !project.isEmpty { Text(project) }
+                            if let at = item.at, !at.isEmpty { Text(at) }
+                        }
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                     }
                 }
             }
@@ -133,25 +150,41 @@ struct SearchView: View {
     @State private var state: LoadState<SearchResponse> = .idle
 
     var body: some View {
-        VStack {
-            OpaqueCard {
+        List {
+            Section {
                 TextField("Search", text: $query)
                     .textInputAutocapitalization(.never)
+                    .submitLabel(.search)
                     .onSubmit { Task { await load() } }
                 TextField("Project (optional)", text: $project)
                     .textInputAutocapitalization(.never)
+                    .submitLabel(.search)
+                    .onSubmit { Task { await load() } }
+                Button("Search") { Task { await load() } }
+                    .disabled(query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
-            .padding()
-            LoadBox(state: state, retry: { Task { await load() } }) { result in
+            switch state {
+            case .idle:
+                Text("Enter a case key, session, or phrase.")
+                    .foregroundStyle(.secondary)
+            case .loading:
+                ProgressView()
+            case .failed(let message):
+                Text(message).foregroundStyle(.red)
+                Button("Retry") { Task { await load() } }
+            case .loaded(let result):
                 if let redirect = result.redirect, let key = redirect.caseKey, !key.isEmpty {
                     NavigationLink("Open \(key)", value: Route.caseKey(key))
-                        .padding()
                 } else if let redirect = result.redirect, let id = redirect.sessionId {
                     NavigationLink("Open \(id)", value: Route.session(id))
-                        .padding()
                 }
-                List(result.groups ?? []) { group in
-                    Section(group.label ?? group.kind ?? "Results") {
+                if result.shown != nil || result.total != nil {
+                    Text("\(result.shown ?? 0) of \(result.total ?? 0)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                ForEach(result.groups ?? []) { group in
+                    Section {
                         ForEach(group.hits ?? []) { hit in
                             Button {
                                 open(hit)
@@ -159,11 +192,27 @@ struct SearchView: View {
                                 VStack(alignment: .leading) {
                                     Text(hit.displayTitle)
                                         .lineLimit(2)
-                                    Text(hit.detail ?? hit.project ?? "")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
+                                    if let mono = hit.mono, !mono.isEmpty {
+                                        Text(mono).font(.caption.monospaced())
+                                    }
+                                    HStack {
+                                        if let project = hit.project, !project.isEmpty { Text(project) }
+                                        if let detail = hit.detail, !detail.isEmpty { Text(detail) }
+                                        if let badge = hit.badge, !badge.isEmpty { StatusChip(text: badge) }
+                                    }
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
                                 }
                             }
+                        }
+                    } header: {
+                        HStack {
+                            Text(group.label ?? group.kind ?? "Results")
+                            if let total = group.total { Text("\(total)") }
+                        }
+                    } footer: {
+                        if group.capped == true {
+                            Text("Showing \(group.hits?.count ?? 0) of \(group.total ?? 0)")
                         }
                     }
                 }
@@ -174,17 +223,22 @@ struct SearchView: View {
     }
 
     private func load() async {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if q.isEmpty {
+            state = .idle
+            return
+        }
         state = .loading
         do {
             let result: SearchResponse = try await model.get(UserAPI.path("search"), query: [
-                "q": query, "project": project,
+                "q": q, "project": project,
             ])
+            state = .loaded(result)
             if let key = result.redirect?.caseKey, !key.isEmpty {
                 model.pendingLink = .caseKey(key)
             } else if let id = result.redirect?.sessionId {
                 model.pendingLink = .session(id)
             }
-            state = .loaded(result)
         } catch {
             state = .failed(error.localizedDescription)
         }
@@ -204,18 +258,40 @@ struct SearchView: View {
 
 struct ReviewsView: View {
     @Environment(AppModel.self) private var model
+    @State private var status = "pending"
     @State private var state: LoadState<ReviewList> = .idle
 
     var body: some View {
-        LoadBox(state: state, retry: { Task { await load() } }) { list in
-            List(list.rows) { row in
-                if let owner = row.owner, let repo = row.repo, let number = row.number {
-                    NavigationLink(value: Route.pr(owner, repo, number)) {
-                        VStack(alignment: .leading) {
-                            Text("\(owner)/\(repo)#\(number)")
-                            Text(row.note ?? row.status ?? "")
+        VStack {
+            Picker("Status", selection: $status) {
+                Text("Pending").tag("pending")
+                Text("Completed").tag("completed")
+                Text("Cancelled").tag("cancelled")
+                Text("Obsolete").tag("obsolete")
+                Text("All").tag("all")
+            }
+            .pickerStyle(.menu)
+            .padding(.horizontal)
+            LoadBox(state: state, retry: { Task { await load() } }) { list in
+                List(list.rows) { row in
+                    if let owner = row.owner, let repo = row.repo, let number = row.number {
+                        NavigationLink(value: Route.pr(owner, repo, number)) {
+                            VStack(alignment: .leading) {
+                                Text("\(owner)/\(repo)#\(number)")
+                                HStack {
+                                    if let project = row.project, !project.isEmpty { Text(project) }
+                                    if let requester = row.requesterName ?? row.requesterId, !requester.isEmpty {
+                                        Text(requester)
+                                    }
+                                    if let created = row.createdAt, !created.isEmpty { Text(created) }
+                                    if row.stale == true { StatusChip(text: "head moved") }
+                                }
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
+                                Text(row.note ?? row.status ?? "")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
                         }
                     }
                 }
@@ -224,12 +300,13 @@ struct ReviewsView: View {
         .clearsFloatingTabBar()
         .navigationTitle("Reviews")
         .task { await load() }
+        .onChange(of: status) { _, _ in Task { await load() } }
     }
 
     private func load() async {
         state = .loading
         do {
-            let list: ReviewList = try await model.get(UserAPI.path("reviews"))
+            let list: ReviewList = try await model.get(UserAPI.path("reviews"), query: ["status": status])
             state = .loaded(list)
         } catch {
             state = .failed(error.localizedDescription)
@@ -251,7 +328,27 @@ struct AccountView: View {
             if let login = account?.githubLogin, !login.isEmpty {
                 LabeledContent("GitHub", value: login)
             }
-            if let aliases = account?.aliases, !aliases.isEmpty {
+            if let logins = account?.logins, !logins.isEmpty {
+                Section("Logins") {
+                    ForEach(logins) { login in
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(login.label ?? login.provider ?? "")
+                            if let subject = login.subject, !subject.isEmpty {
+                                Text(subject).font(.caption.monospaced())
+                            }
+                            if let name = login.name, !name.isEmpty {
+                                Text(name).font(.caption)
+                            }
+                            if let linked = login.linkedAt, !linked.isEmpty {
+                                Text("linked \(linked)").font(.caption).foregroundStyle(.secondary)
+                            }
+                            if login.handleUnverified == true {
+                                Text("handle unverified").font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+            } else if let aliases = account?.aliases, !aliases.isEmpty {
                 Section("Linked logins") {
                     ForEach(aliases, id: \.self) { alias in
                         Text(alias)
@@ -309,7 +406,16 @@ struct HistoryDetailView: View {
 
     var body: some View {
         LoadBox(state: state, retry: { Task { await load() } }) { detail in
-            SessionTranscript(detail: detail)
+            List {
+                Section {
+                    if let project = detail.project, !project.isEmpty {
+                        LabeledContent("Project", value: project)
+                    }
+                    LabeledContent("Thread", value: detail.sessionId)
+                    LabeledContent("Turns", value: "\(detail.turnCount ?? detail.turns?.count ?? 0)")
+                }
+                SessionTranscript(detail: detail)
+            }
         }
         .clearsFloatingTabBar()
         .navigationTitle("History")
@@ -406,6 +512,16 @@ struct SpendView: View {
             Text("\(row.costText) · \(row.tokens ?? 0) tokens · \(row.turns ?? 0) turns")
                 .font(.caption)
                 .foregroundStyle(.secondary)
+            if let models = row.models, !models.isEmpty {
+                Text(models.joined(separator: " · "))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            if let last = row.lastAt, !last.isEmpty {
+                Text("last run \(last)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
     }
 

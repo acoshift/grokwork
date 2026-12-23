@@ -45,6 +45,10 @@ struct ProjectList: Decodable {
     var projects: [ProjectName]
     struct ProjectName: Decodable, Hashable, Identifiable {
         var name: String
+        var running: Int?
+        var queued: Int?
+        var openPRs: Int?
+        var checksFailing: Int?
         var id: String { name }
     }
 }
@@ -108,6 +112,10 @@ struct SessionRow: Decodable, Hashable, Identifiable {
     var watcherIds: [String]?
     var watching: Bool?
     var caseKey: String?
+    var turnCount: Int?
+    var lastUser: String?
+    var lastPrompt: String?
+    var prs: [TrackedPR]?
     var id: String { sessionId }
 
     var displayTitle: String {
@@ -252,6 +260,10 @@ struct SessionDetail: Decodable, Hashable {
     var artifacts: [SessionFile]?
     var queue: [QueueItem]?
     var spend: SessionSpend?
+    var agent: String?
+    var model: String?
+    var lastVerify: LastVerify?
+    var turnCount: Int?
 
     /// Files the session GET already lists. Empty means this session has none.
     var isClosedCase: Bool {
@@ -321,7 +333,17 @@ struct TrackedPR: Decodable, Hashable, Identifiable {
     var state: String?
     var owner: String?
     var repo: String?
+    var failing: Bool?
     var id: String { "\(owner ?? "")/\(repo ?? "")#\(number ?? 0)" }
+}
+
+struct LastVerify: Decodable, Hashable {
+    var name: String?
+    var ok: Bool?
+    var exitCode: Int?
+    var at: String?
+    var summary: String?
+    var logTail: String?
 }
 
 struct Turn: Decodable, Hashable, Identifiable {
@@ -455,6 +477,8 @@ struct TodayItem: Decodable, Hashable, Identifiable {
     var caseKey: String?
     var url: String?
     var reasons: [String]?
+    var updatedAt: String?
+    var decisionText: String?
     var prNumber: Int?
     var prUrl: String?
     var id: String { "\(kind ?? "")-\(sessionId ?? "")-\(title ?? "")-\(prNumber ?? 0)" }
@@ -468,6 +492,8 @@ struct SearchResponse: Decodable {
     var query: String?
     var redirect: SearchRedirect?
     var groups: [SearchGroup]?
+    var shown: Int?
+    var total: Int?
 }
 
 struct SearchRedirect: Decodable {
@@ -517,6 +543,10 @@ struct CaseRow: Decodable, Hashable, Identifiable {
     var customerRef: String?
     var ownerName: String?
     var engineerName: String?
+    var reporterName: String?
+    var origin: String?
+    var discordUrl: String?
+    var updatedAt: String?
     var needsEngineer: Bool?
     var slaBreached: Bool?
     var slaBadge: String?
@@ -544,6 +574,7 @@ struct CaseDetail: Decodable, Hashable {
     var sla: CaseSLA?
     var resolutionNote: String?
     var dossier: CaseDossier?
+    var intakeSource: String?
 
     var isClosed: Bool {
         ClosedCaseGate.isClosed(closed: closed, phase: phase)
@@ -605,6 +636,8 @@ struct IssueRow: Decodable, Hashable, Identifiable {
     var plan: Bool?
     var linkedPRs: [IssueLinkedPR]?
     var truncated: Bool?
+    var createdAt: String?
+    var updatedAt: String?
     var id: Int { number }
 }
 
@@ -645,6 +678,7 @@ struct CommentRow: Decodable, Hashable, Identifiable {
 
 struct LinearList: Decodable {
     var issues: [LinearIssue]
+    var team: String?
 }
 
 struct LinearIssue: Decodable, Hashable, Identifiable {
@@ -663,6 +697,7 @@ struct LinearIssue: Decodable, Hashable, Identifiable {
 struct ClickUpList: Decodable {
     var tasks: [ClickUpTask]?
     var issues: [ClickUpTask]?
+    var listId: String?
     var items: [ClickUpTask] { tasks ?? issues ?? [] }
 }
 
@@ -746,6 +781,13 @@ struct ShipRow: Decodable, Hashable, Identifiable {
     var ghRepo: String?
     var checksFailing: Bool?
     var isDraft: Bool?
+    var ownerName: String?
+    var createdAt: String?
+    var mergeState: String?
+    var teamRollup: String?
+    var fromCase: Bool?
+    var imported: Bool?
+    var sessionCount: Int?
     var id: String { "\(ghOwner ?? "")/\(ghRepo ?? "")#\(number ?? 0)-\(sessionId ?? "")" }
 }
 
@@ -772,6 +814,7 @@ struct PRDetail: Decodable, Hashable {
     var deletions: Int?
     var changedFiles: Int?
     var commentsOmitted: Int?
+    var truncated: Bool?
     var comments: [CommentRow]?
     var teamRollup: String?
     var teamReviews: [TeamReview]?
@@ -815,6 +858,9 @@ struct ReviewRow: Decodable, Hashable, Identifiable {
     var status: String?
     var note: String?
     var stale: Bool?
+    var requesterId: String?
+    var requesterName: String?
+    var createdAt: String?
 }
 
 struct DiffIndex: Decodable {
@@ -977,6 +1023,7 @@ struct CodeRead: Decodable {
     var tooBig: Bool?
     var binary: Bool?
     var linkText: String?
+    var mode: String?
 }
 
 struct FileDownload: Decodable {
@@ -1129,6 +1176,20 @@ struct DeployRun: Decodable, Hashable, Identifiable {
     var actorName: String?
     var actorId: String?
     var steps: [DeployStep]?
+    var redeployOf: String?
+    var refCheck: String?
+
+    var displayTitle: String {
+        let trimmed = (subject ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? id : trimmed
+    }
+
+    var displayActor: String? {
+        let name = (actorName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !name.isEmpty { return name }
+        let id = (actorId ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return id.isEmpty ? nil : id
+    }
 }
 
 struct DeployStep: Decodable, Hashable, Identifiable {
@@ -1187,6 +1248,15 @@ struct ActionRun: Decodable, Hashable, Identifiable {
     var event: String?
     var attempt: Int?
     var url: String?
+    var createdAt: String?
+}
+
+struct ActionJobStep: Decodable, Hashable, Identifiable {
+    var name: String?
+    var status: String?
+    var conclusion: String?
+    var number: Int?
+    var id: String { "\(number ?? 0)-\(name ?? "")" }
 }
 
 struct ActionJob: Decodable, Hashable, Identifiable {
@@ -1195,6 +1265,7 @@ struct ActionJob: Decodable, Hashable, Identifiable {
     var status: String?
     var conclusion: String?
     var url: String?
+    var steps: [ActionJobStep]?
 }
 
 struct ActionRunDetail: Decodable, Hashable {
@@ -1217,6 +1288,19 @@ struct AccountPage: Decodable, Hashable {
     var role: String?
     var githubLogin: String?
     var aliases: [String]?
+    var logins: [AccountLogin]?
+}
+
+struct AccountLogin: Decodable, Hashable, Identifiable {
+    var actorId: String?
+    var provider: String?
+    var label: String?
+    var subject: String?
+    var name: String?
+    var linkedAt: String?
+    var handleUnverified: Bool?
+    var canonical: Bool?
+    var id: String { actorId ?? subject ?? provider ?? "login" }
 }
 
 struct SkillList: Decodable {
@@ -1290,7 +1374,9 @@ struct WorktreeRow: Decodable, Hashable, Identifiable {
     var threadId: String
     var project: String?
     var branch: String?
+    var idleFor: String?
     var busy: Bool?
+    var onDisk: Bool?
     var idlePastTTL: Bool?
     var id: String { threadId }
 }

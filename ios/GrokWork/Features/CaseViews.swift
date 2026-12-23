@@ -7,30 +7,50 @@ struct CasesView: View {
     @State private var owner = ""
     @State private var severity = ""
     @State private var sla = ""
+    @State private var scope = "all"
     @State private var state: LoadState<CaseList> = .idle
 
     var body: some View {
-        VStack {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack {
+        LoadBox(state: state, retry: { Task { await load() } }) { list in
+            List {
+                Section {
+                    filter("Show", $scope, ["all", "open"])
                     filter("Phase", $phase, ["", "intake", "investigate", "answered", "fixing", "shipping", "closed"])
                     filter("Owner", $owner, ["", "mine", "unassigned"])
                     filter("Severity", $severity, ["", "critical", "high", "medium", "low"])
                     filter("SLA", $sla, ["", "breached"])
                 }
-                .padding(.horizontal)
-            }
-            LoadBox(state: state, retry: { Task { await load() } }) { list in
-                List(list.cases) { row in
+                if list.cases.isEmpty {
+                    Text("No cases").foregroundStyle(.secondary)
+                }
+                ForEach(list.cases) { row in
                     NavigationLink(value: row.caseKey.map(Route.caseKey) ?? Route.session(row.sessionId)) {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(row.caseKey ?? row.sessionId).font(.headline)
                             Text(row.title ?? "").font(.subheadline)
                             HStack {
                                 if let phase = row.phase { StatusChip(text: phase) }
+                                if let severity = row.severity, !severity.isEmpty { StatusChip(text: severity) }
                                 if row.slaBreached == true { StatusChip(text: row.slaBadge ?? "SLA") }
                                 if row.needsEngineer == true { StatusChip(text: "needs engineer") }
                             }
+                            HStack {
+                                if let ref = row.customerRef, !ref.isEmpty { Text(ref).font(.caption.monospaced()) }
+                                if let owner = row.ownerName, !owner.isEmpty { Text(owner) }
+                                if let engineer = row.engineerName, !engineer.isEmpty { Text(engineer) }
+                                if let reporter = row.reporterName, !reporter.isEmpty { Text(reporter) }
+                            }
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            HStack {
+                                if let origin = row.origin, !origin.isEmpty { Text(origin) }
+                                if let updated = row.updatedAt, !updated.isEmpty { Text(updated) }
+                                if let discord = row.discordUrl, let link = URL(string: discord) {
+                                    Link("Discord", destination: link)
+                                }
+                            }
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                         }
                     }
                 }
@@ -50,22 +70,37 @@ struct CasesView: View {
         .onChange(of: owner) { _, _ in Task { await load() } }
         .onChange(of: sla) { _, _ in Task { await load() } }
         .onChange(of: severity) { _, _ in Task { await load() } }
+        .onChange(of: scope) { _, _ in Task { await load() } }
         .refreshable { await load() }
     }
 
     private func filter(_ title: String, _ value: Binding<String>, _ options: [String]) -> some View {
         Picker(title, selection: value) {
-            ForEach(options, id: \.self) { Text($0.isEmpty ? title : $0).tag($0) }
+            ForEach(options, id: \.self) { option in
+                Text(scopeLabel(title, option)).tag(option)
+            }
         }
         .pickerStyle(.menu)
+    }
+
+    private func scopeLabel(_ title: String, _ option: String) -> String {
+        if title == "Show" {
+            return option == "all" ? "All incl. closed" : "Open cases"
+        }
+        return option.isEmpty ? title : option
     }
 
     private func load() async {
         state = .loading
         do {
-            var query = ["phase": phase, "owner": owner, "severity": severity, "sla": sla]
-            if let project { query["project"] = project }
-            let list: CaseList = try await model.get(UserAPI.path("cases"), query: query)
+            var query = ["phase": phase, "owner": owner, "severity": severity, "sla": sla, "scope": scope]
+            let path: String
+            if let project {
+                path = UserAPI.path("projects", project, "cases")
+            } else {
+                path = UserAPI.path("cases")
+            }
+            let list: CaseList = try await model.get(path, query: query)
             state = .loaded(list)
         } catch {
             state = .failed(error.localizedDescription)
@@ -146,6 +181,9 @@ struct CaseDetailView: View {
                     }
                     if let engineer = detail.engineerName, !engineer.isEmpty {
                         Text("engineer \(engineer)").font(.caption)
+                    }
+                    if let source = detail.intakeSource, !source.isEmpty {
+                        Text("via \(source)").font(.caption).foregroundStyle(.secondary)
                     }
                     if let sla = detail.sla?.badge { Text(sla).font(.caption) }
                     if let slaDetail = detail.sla?.detail, !slaDetail.isEmpty {

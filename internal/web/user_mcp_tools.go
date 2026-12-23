@@ -187,14 +187,65 @@ func (s *Server) userMCPWhoami(p userMCPPrincipal) map[string]any {
 
 func (s *Server) userMCPProjectsList(p userMCPPrincipal) map[string]any {
 	names := s.cfg.ProjectsVisibleTo(p.ActorID, p.Role)
-	type row struct {
-		Name string `json:"name"`
+	type card struct {
+		label                                   string
+		running, queued, openPRs, checksFailing int
 	}
-	list := make([]row, 0, len(names))
-	for _, n := range names {
-		list = append(list, row{Name: n})
+	idx := make(map[string]int, len(names))
+	cards := make([]card, len(names))
+	for i, n := range names {
+		idx[n] = i
+		cards[i].label = n
+	}
+	if s.bot != nil {
+		for _, r := range s.dropPrivateRuns(s.bot.StatusSnapshot(), p.ActorID).ActiveRuns {
+			i, ok := idx[r.Project]
+			if !ok {
+				continue
+			}
+			cards[i].running++
+			cards[i].queued += r.QueueLen
+		}
+		for _, r := range s.bot.ListShipBoard("", "all").Rows {
+			i, ok := idx[r.Project]
+			if !ok {
+				continue
+			}
+			switch r.State {
+			case "OPEN", "DRAFT":
+				cards[i].openPRs++
+				if r.ChecksFailing {
+					cards[i].checksFailing++
+				}
+			}
+		}
+	}
+	list := make([]map[string]any, 0, len(cards))
+	for _, c := range cards {
+		list = append(list, map[string]any{
+			"name": c.label, "running": c.running, "queued": c.queued,
+			"openPRs": c.openPRs, "checksFailing": c.checksFailing,
+		})
 	}
 	return map[string]any{"projects": list}
+}
+
+func userMCPSessionListPRs(prs []history.SummaryPR) []map[string]any {
+	out := make([]map[string]any, 0, len(prs))
+	for _, pr := range prs {
+		out = append(out, map[string]any{
+			"number": pr.Number, "url": pr.URL, "state": pr.State,
+			"owner": pr.Owner, "repo": pr.Repo, "failing": pr.Failing,
+		})
+	}
+	return out
+}
+
+func userMCPTimeJSON(t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	return t.UTC().Format(time.RFC3339)
 }
 
 func (s *Server) userMCPSessionsList(p userMCPPrincipal, args map[string]any) (map[string]any, error) {
@@ -252,6 +303,10 @@ func (s *Server) userMCPSessionsList(p userMCPPrincipal, args map[string]any) (m
 			"url":        s.sessionPublicURL(t.ThreadID),
 			"watcherIds": watchers,
 			"watching":   watching,
+			"turnCount":  t.TurnCount,
+			"lastUser":   t.LastUser,
+			"lastPrompt": t.LastPrompt,
+			"prs":        userMCPSessionListPRs(t.PRs),
 		})
 	}
 	// total is the match count before limit, so a cut list does not read as all
@@ -486,6 +541,18 @@ func (s *Server) userMCPSessionJSON(id, project string, ent sessionstore.Entry) 
 	live["queue"] = queue
 	live["phase"] = ent.CasePhase()
 	live["closed"] = ent.IsCaseClosed()
+	live["agent"] = ent.Agent
+	live["model"] = ent.Model
+	if ent.LastVerify != nil {
+		live["lastVerify"] = map[string]any{
+			"name":     ent.LastVerify.Name,
+			"ok":       ent.LastVerify.OK,
+			"exitCode": ent.LastVerify.ExitCode,
+			"at":       ent.LastVerify.At,
+			"summary":  ent.LastVerify.Summary,
+			"logTail":  ent.LastVerify.LogTail,
+		}
+	}
 	return live
 }
 

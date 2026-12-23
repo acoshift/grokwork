@@ -448,7 +448,10 @@ func (s *Server) userAPIDeployGet(w http.ResponseWriter, r *http.Request, p user
 	s.userAPICall(w, r, p, usermcp.ToolDeployGet, map[string]any{"project": r.PathValue("project"), "runId": r.PathValue("runId")})
 }
 func (s *Server) userAPIDeployLog(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
-	s.userAPICall(w, r, p, usermcp.ToolDeployLog, map[string]any{"project": r.PathValue("project"), "runId": r.PathValue("runId")})
+	args := userAPIQueryArgs(r)
+	args["project"] = r.PathValue("project")
+	args["runId"] = r.PathValue("runId")
+	s.userAPICall(w, r, p, usermcp.ToolDeployLog, args)
 }
 func (s *Server) userAPIDeployTrigger(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
 	s.userAPIProjectBody(w, r, p, usermcp.ToolDeployTrigger)
