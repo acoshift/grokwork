@@ -202,6 +202,7 @@ func TestClaudeCLIModel(t *testing.T) {
 		{"claude-opus-5-6-medium", "claude-opus-5-6", "medium"},
 		{"claude-opus-5-5-high", "claude-opus-5-5", "high"},
 		{"claude-sonnet-5-6-xhigh", "claude-sonnet-5-6", "xhigh"},
+		{"claude-sonnet-5-6-medium", "claude-sonnet-5-6", "medium"},
 		{"claude-sonnet-5-5-xhigh", "claude-sonnet-5-5", "xhigh"},
 		{"claude-haiku-5-5-high", "claude-haiku-5-5", "high"},
 		{"claude-haiku-5-5-thinking-high", "claude-haiku-5-5-thinking-high", ""},

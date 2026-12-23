@@ -150,9 +150,9 @@ func TestModelOptionsMatchInference(t *testing.T) {
 		t.Fatalf("grok options=\n%v\nwant\n%v", gotGrok, wantGrok)
 	}
 	// Anthropic's current Claude Code ids, newest first per family, each with
-	// the -xhigh/-high effort aliases the picker stamps (the latest Opus also
-	// has -medium). Older still-listed ids stay so a stored config value remains
-	// selectable.
+	// the -xhigh/-high effort aliases the picker stamps (the latest Opus
+	// and Sonnet also have -medium). Older still-listed ids stay so a stored
+	// config value remains selectable.
 	wantClaude := []string{
 		"claude-fable-5-2-xhigh", "claude-fable-5-2-high",
 		"claude-fable-5-1-xhigh", "claude-fable-5-1-high",
@@ -160,7 +160,7 @@ func TestModelOptionsMatchInference(t *testing.T) {
 		"claude-opus-5-5-xhigh", "claude-opus-5-5-high",
 		"claude-opus-5-xhigh", "claude-opus-5-high",
 		"claude-opus-4-8-xhigh", "claude-opus-4-8-high",
-		"claude-sonnet-5-6-xhigh", "claude-sonnet-5-6-high",
+		"claude-sonnet-5-6-xhigh", "claude-sonnet-5-6-high", "claude-sonnet-5-6-medium",
 		"claude-sonnet-5-5-xhigh", "claude-sonnet-5-5-high",
 		"claude-sonnet-5-xhigh", "claude-sonnet-5-high",
 		"claude-haiku-5-5-xhigh", "claude-haiku-5-5-high",
@@ -243,6 +243,7 @@ func TestAgentForModel(t *testing.T) {
 		{"claude-opus-5-high", AgentClaude, true},
 		{"claude-opus-5", AgentClaude, true},
 		{"claude-sonnet-5-6-high", AgentClaude, true},
+		{"claude-sonnet-5-6-medium", AgentClaude, true},
 		{"claude-sonnet-5-6", AgentClaude, true},
 		{"claude-sonnet-5-5-high", AgentClaude, true},
 		{"claude-sonnet-5-5", AgentClaude, true},
@@ -253,7 +254,6 @@ func TestAgentForModel(t *testing.T) {
 		{"us.anthropic.claude-sonnet-4-5-20250929-v1:0", AgentClaude, true},
 		// An unlisted Claude effort still belongs to Claude Code.
 		{"claude-opus-5-5-medium", AgentClaude, true},
-		{"claude-sonnet-5-6-medium", AgentClaude, true},
 		{"claude-sonnet-5-5-medium", AgentClaude, true},
 		{"claude-haiku-5-5-medium", AgentClaude, true},
 		{"claude-opus-5-medium", AgentClaude, true},

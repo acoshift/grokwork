@@ -163,7 +163,7 @@ func ModelOptions() []ModelOption {
 		{Value: "grok-4.5-low", Label: "grok-4.5-low", Agent: AgentGrok},
 
 		// claude (Claude Code CLI). Every name carries -high / -xhigh,
-		// and the latest Opus also -medium:
+		// and the latest Opus and Sonnet also -medium:
 		// claudeCLIModel passes --model <base> --effort <level>. Rates key
 		// on the unsuffixed base.
 		{Value: "claude-fable-5-2-xhigh", Label: "claude-fable-5-2-xhigh", Agent: AgentClaude},
@@ -181,6 +181,7 @@ func ModelOptions() []ModelOption {
 		{Value: "claude-opus-4-8-high", Label: "claude-opus-4-8-high", Agent: AgentClaude},
 		{Value: "claude-sonnet-5-6-xhigh", Label: "claude-sonnet-5-6-xhigh", Agent: AgentClaude},
 		{Value: "claude-sonnet-5-6-high", Label: "claude-sonnet-5-6-high", Agent: AgentClaude},
+		{Value: "claude-sonnet-5-6-medium", Label: "claude-sonnet-5-6-medium", Agent: AgentClaude},
 		{Value: "claude-sonnet-5-5-xhigh", Label: "claude-sonnet-5-5-xhigh", Agent: AgentClaude},
 		{Value: "claude-sonnet-5-5-high", Label: "claude-sonnet-5-5-high", Agent: AgentClaude},
 		{Value: "claude-sonnet-5-xhigh", Label: "claude-sonnet-5-xhigh", Agent: AgentClaude},
