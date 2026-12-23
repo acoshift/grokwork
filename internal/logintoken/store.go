@@ -15,6 +15,7 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -34,6 +35,10 @@ const (
 	publicIDLen = 16 // hex chars
 	secretBytes = 32
 )
+
+// RevokedRetention is how long a revoked token stays listed. After that it is
+// gone from ListByOwner, and the next write drops it from the file.
+const RevokedRetention = 3 * 24 * time.Hour
 
 var (
 	// ErrInvalidToken is an unknown token or a secret that does not match.
@@ -168,7 +173,13 @@ func (s *Store) load() error {
 	return nil
 }
 
+// saveLocked also drops revoked tokens past RevokedRetention. A failed write
+// needs no undo for those: they are already unusable and unlisted.
 func (s *Store) saveLocked() error {
+	now := s.now()
+	maps.DeleteFunc(s.tokens, func(_ string, rec Record) bool {
+		return rec.removable(now)
+	})
 	raw, err := jsonv2.Marshal(storeFile{Tokens: s.tokens}, jsontext.WithIndent("  "))
 	if err != nil {
 		return err
@@ -300,7 +311,8 @@ func (s *Store) Authenticate(wire string) (Record, error) {
 }
 
 // ListByOwner returns the account's tokens, newest first, with no hashes.
-// Another account's tokens are not included.
+// Another account's tokens are not included, nor are tokens revoked at least
+// RevokedRetention ago.
 func (s *Store) ListByOwner(ownerID string) []Record {
 	if s == nil {
 		return nil
@@ -311,9 +323,10 @@ func (s *Store) ListByOwner(ownerID string) []Record {
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+	now := s.now()
 	out := make([]Record, 0)
 	for _, rec := range s.tokens {
-		if !config.SameActor(rec.OwnerID, ownerID) {
+		if !config.SameActor(rec.OwnerID, ownerID) || rec.removable(now) {
 			continue
 		}
 		out = append(out, rec.public())
@@ -355,6 +368,11 @@ func (s *Store) Revoke(ownerID, id string) error {
 		return err
 	}
 	return nil
+}
+
+// removable reports whether the token was revoked at least RevokedRetention ago.
+func (r Record) removable(now time.Time) bool {
+	return !r.RevokedAt.IsZero() && !now.Before(r.RevokedAt.Add(RevokedRetention))
 }
 
 func (r Record) public() Record {

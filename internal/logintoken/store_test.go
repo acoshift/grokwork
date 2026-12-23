@@ -188,6 +188,52 @@ func TestListByOwnerHidesOtherAccounts(t *testing.T) {
 	}
 }
 
+func TestRevokedTokenRemovedAfterRetention(t *testing.T) {
+	dir := t.TempDir()
+	s, err := New(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC)
+	s.SetNow(func() time.Time { return start })
+	wire, revoked, err := s.Mint(MintOpts{OwnerID: "member-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Expired but never revoked: stays listed.
+	_, expired, err := s.Mint(MintOpts{OwnerID: "member-1", ExpiresAt: start.Add(time.Hour)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Revoke("member-1", revoked.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	s.SetNow(func() time.Time { return start.Add(RevokedRetention - time.Second) })
+	if got := s.ListByOwner("member-1"); len(got) != 2 {
+		t.Fatalf("before retention: %+v", got)
+	}
+	s.SetNow(func() time.Time { return start.Add(RevokedRetention) })
+	if got := s.ListByOwner("member-1"); len(got) != 1 || got[0].ID != expired.ID {
+		t.Fatalf("after retention: %+v", got)
+	}
+
+	// The next write drops the record from disk; the secret stays refused.
+	if _, _, err := s.Mint(MintOpts{OwnerID: "admin-1"}); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, FileName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), revoked.ID) || !strings.Contains(string(raw), expired.ID) {
+		t.Fatalf("store after write: %s", raw)
+	}
+	if _, err := s.Authenticate(wire); err == nil {
+		t.Fatal("removed token authenticated")
+	}
+}
+
 func TestParseExpiryRejectsGarbage(t *testing.T) {
 	now := time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC)
 	if _, err := ParseExpiry("tomorrow", now, time.UTC); err != ErrBadExpiry {
