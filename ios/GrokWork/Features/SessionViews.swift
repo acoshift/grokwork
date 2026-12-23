@@ -307,7 +307,7 @@ struct SessionDetailView: View {
                         }
                         .listRowBackground(Color.clear)
                     }
-                    if let project = detail.project, model.gates?.canContinue(project) == true {
+                    if let project = detail.project, SessionContinue.visible(canContinue: model.gates?.canContinue(project) == true, closed: detail.isClosedCase) {
                         Section("Continue") {
                             TextField("Follow-up", text: $followUp, axis: .vertical)
                             AttachmentPicker(files: $followAttachments)
@@ -454,6 +454,8 @@ struct SessionDetailView: View {
                 detail.startedAt = status.startedAt
                 detail.openQuestionCount = status.openQuestionCount
                 if detail.caseKey == nil { detail.caseKey = status.caseKey }
+                if detail.casePhase == nil { detail.casePhase = status.casePhase }
+                if detail.phase == nil { detail.phase = status.casePhase }
             }
             goal = detail.goal ?? ""
             label = detail.label ?? ""

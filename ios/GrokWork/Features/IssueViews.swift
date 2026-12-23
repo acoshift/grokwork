@@ -169,7 +169,41 @@ struct IssueDetailView: View {
             List {
                 Section {
                     Text(issue.title ?? "").font(.title3)
+                    HStack {
+                        if WorkState.isFixing(issue.workState) {
+                            StatusChip(text: "FIXING")
+                        } else if let state = issue.state, !state.isEmpty {
+                            StatusChip(text: state)
+                        }
+                        if let author = issue.author, !author.isEmpty {
+                            Text(author).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    if let labels = issue.labels, !labels.isEmpty {
+                        Text(labels.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
+                    }
+                    if let url = issue.url, let link = URL(string: url) {
+                        Link("GitHub", destination: link)
+                    }
                     GitHubBodyView(project: project, text: issue.body ?? "")
+                }
+                if let linked = issue.linkedPRs, !linked.isEmpty {
+                    Section("Related PRs") {
+                        ForEach(linked) { pr in
+                            if let owner = pr.owner, let repo = pr.repo, !owner.isEmpty, !repo.isEmpty {
+                                NavigationLink(value: Route.pr(owner, repo, pr.number)) {
+                                    VStack(alignment: .leading) {
+                                        Text("#\(pr.number) \(pr.title ?? "")")
+                                        Text("\(pr.state ?? "")\(pr.isDraft == true ? " draft" : "") \(owner)/\(repo)")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                            } else {
+                                Text("#\(pr.number) \(pr.title ?? "")")
+                            }
+                        }
+                    }
                 }
                 if model.gates?.canGitHubWrite(project) == true {
                     Section("GitHub") {
@@ -476,22 +510,32 @@ struct ErrorsView: View {
     @State private var status = ""
     @State private var sort = ""
     @State private var cursor = ""
+    @State private var sources: [ErrorSource] = []
     @State private var state: LoadState<ErrorList> = .idle
 
     var body: some View {
         VStack {
-            TextField("Source (gcp, sentry, deploys)", text: $src)
-                .textInputAutocapitalization(.never)
+            if !sources.isEmpty {
+                Picker("Source", selection: $src) {
+                    ForEach(sources) { source in
+                        Text(source.label ?? source.src).tag(source.src)
+                    }
+                }
+                .pickerStyle(.segmented)
                 .padding(.horizontal)
-                .onSubmit { cursor = ""; Task { await load() } }
-            TextField("Status", text: $status)
-                .textInputAutocapitalization(.never)
-                .padding(.horizontal)
-                .onSubmit { cursor = ""; Task { await load() } }
-            TextField("Sort", text: $sort)
-                .textInputAutocapitalization(.never)
-                .padding(.horizontal)
-                .onSubmit { cursor = ""; Task { await load() } }
+            }
+            Picker("Status", selection: $status) {
+                ForEach(ErrorListFilter.statuses(for: src), id: \.id) { option in
+                    Text(option.label).tag(option.id)
+                }
+            }
+            .padding(.horizontal)
+            Picker("Sort", selection: $sort) {
+                ForEach(ErrorListFilter.sorts(for: src), id: \.id) { option in
+                    Text(option.label).tag(option.id)
+                }
+            }
+            .padding(.horizontal)
             LoadBox(state: state, retry: { Task { await load() } }) { list in
                 List {
                     ForEach(list.items) { row in
@@ -517,13 +561,31 @@ struct ErrorsView: View {
         }
         .clearsFloatingTabBar()
         .navigationTitle("Errors")
-        .task { await load() }
+        .task { await loadSources(); await load() }
+        .onChange(of: src) { _, _ in
+            status = ""
+            sort = ""
+            cursor = ""
+            Task { await load() }
+        }
+        .onChange(of: status) { _, _ in cursor = ""; Task { await load() } }
+        .onChange(of: sort) { _, _ in cursor = ""; Task { await load() } }
+    }
+
+    private func loadSources() async {
+        if let overview: ProjectOverview = try? await model.get(UserAPI.path("projects", project)) {
+            sources = overview.errorSources ?? []
+            src = ErrorListFilter.firstSrc(sources, current: src)
+        }
     }
 
     private func load() async {
         state = .loading
         do {
-            state = .loaded(try await model.get(UserAPI.path("projects", project, "errors"), query: ErrorsListQuery.build(src: src, cursor: cursor, status: status, sort: sort)))
+            let list: ErrorList = try await model.get(UserAPI.path("projects", project, "errors"), query: ErrorsListQuery.build(src: src, cursor: cursor, status: status, sort: sort))
+            if let listed = list.sources, !listed.isEmpty { sources = listed }
+            if src.isEmpty { src = ErrorListFilter.firstSrc(sources, current: list.src ?? "") }
+            state = .loaded(list)
         } catch {
             state = .failed(error.localizedDescription)
         }

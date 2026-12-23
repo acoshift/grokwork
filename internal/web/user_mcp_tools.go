@@ -484,6 +484,8 @@ func (s *Server) userMCPSessionJSON(id, project string, ent sessionstore.Entry) 
 		queue = userMCPQueueJSON(s.bot.QueueItems(id))
 	}
 	live["queue"] = queue
+	live["phase"] = ent.CasePhase()
+	live["closed"] = ent.IsCaseClosed()
 	return live
 }
 

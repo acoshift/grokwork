@@ -663,6 +663,14 @@ func userMCPIssueJSON(iss ghpr.IssueInfo, detail bool) map[string]any {
 			})
 		}
 		out["comments"] = comments
+		linked := make([]map[string]any, 0, len(iss.LinkedPRs))
+		for _, pr := range iss.LinkedPRs {
+			linked = append(linked, map[string]any{
+				"number": pr.Number, "url": pr.URL, "title": pr.Title,
+				"state": pr.State, "isDraft": pr.IsDraft, "owner": pr.Owner, "repo": pr.Repo,
+			})
+		}
+		out["linkedPRs"] = linked
 	}
 	return out
 }
@@ -1248,14 +1256,11 @@ func (s *Server) userMCPErrorSrc(p userMCPPrincipal, project, src string) (strin
 	src = strings.ToLower(strings.TrimSpace(src))
 	if src == "" {
 		tabs := s.errorTabs(project, "")
-		switch len(tabs) {
-		case 0:
+		if len(tabs) == 0 {
 			return "", errUserMCPErrorsDisabled
-		case 1:
-			src = tabs[0].Src
-		default:
-			return "", errors.New("src is required")
 		}
+		// Same default as the web errors landing: the first enabled tab.
+		src = tabs[0].Src
 	}
 	if !validErrorSrc(src) || !s.errorSrcEnabled(project, src) {
 		return "", errUserMCPErrorsDisabled
@@ -1329,7 +1334,19 @@ func (s *Server) userMCPErrorsList(p userMCPPrincipal, args map[string]any) (map
 	for _, g := range groups {
 		rows = append(rows, userMCPErrorGroupJSON(g))
 	}
-	return map[string]any{"project": project, "src": src, "errors": rows, "nextCursor": next}, nil
+	return map[string]any{
+		"project": project, "src": src, "errors": rows, "nextCursor": next,
+		"sources": s.userMCPErrorSourcesJSON(project),
+	}, nil
+}
+
+func (s *Server) userMCPErrorSourcesJSON(project string) []map[string]any {
+	tabs := s.errorTabs(project, "")
+	out := make([]map[string]any, 0, len(tabs))
+	for _, tab := range tabs {
+		out = append(out, map[string]any{"src": tab.Src, "label": tab.Label})
+	}
+	return out
 }
 
 func userMCPErrorGroupJSON(g errsrc.Group) map[string]any {

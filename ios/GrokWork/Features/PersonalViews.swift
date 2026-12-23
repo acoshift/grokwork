@@ -328,17 +328,55 @@ struct HistoryDetailView: View {
 struct SpendView: View {
     @Environment(AppModel.self) private var model
     let project: String?
-    @State private var state: LoadState<JSONValue> = .idle
+    @State private var state: LoadState<SpendReport> = .idle
 
     var body: some View {
-        LoadBox(state: state, retry: { Task { await load() } }) { value in
-            ScrollView {
-                OpaqueCard {
-                    Text(value.display)
-                        .font(.footnote.monospaced())
-                        .textSelection(.enabled)
+        LoadBox(state: state, retry: { Task { await load() } }) { report in
+            List {
+                Section("Total") {
+                    LabeledContent("Cost", value: report.total.costText)
+                    LabeledContent("Tokens", value: "\(report.total.tokens ?? 0)")
+                    LabeledContent("Turns", value: "\(report.total.turns ?? 0)")
+                    if let last = report.total.lastAt, !last.isEmpty {
+                        LabeledContent("Last run", value: last)
+                    }
+                    if report.partial == true {
+                        Text("\(report.total.unpriced ?? 0) of \(report.total.turns ?? 0) turns have no rate — this is a floor.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
-                .padding()
+                if let models = report.unpricedModels, !models.isEmpty {
+                    Section("Unpriced models") {
+                        ForEach(models, id: \.self) { Text($0) }
+                    }
+                }
+                spendSection("By month", rows: report.byMonth ?? [])
+                if project == nil {
+                    Section("By project") {
+                        ForEach(report.byProject ?? []) { row in
+                            if let key = row.key, !key.isEmpty {
+                                NavigationLink(value: Route.spend(key)) {
+                                    spendRow(row, title: key)
+                                }
+                            } else {
+                                spendRow(row, title: row.label ?? "—")
+                            }
+                        }
+                    }
+                }
+                spendSection("By person", rows: report.byActor ?? [])
+                Section("By session") {
+                    ForEach(report.bySession ?? []) { row in
+                        if let key = row.key, !key.isEmpty {
+                            NavigationLink(value: Route.session(key)) {
+                                spendRow(row, title: row.label ?? key)
+                            }
+                        } else {
+                            spendRow(row, title: row.label ?? "—")
+                        }
+                    }
+                }
             }
         }
         .clearsFloatingTabBar()
@@ -346,14 +384,31 @@ struct SpendView: View {
         .task { await load() }
     }
 
+    @ViewBuilder
+    private func spendSection(_ title: String, rows: [SpendReportRow]) -> some View {
+        Section(title) {
+            ForEach(rows) { row in
+                spendRow(row, title: row.label ?? row.key ?? "—")
+            }
+        }
+    }
+
+    private func spendRow(_ row: SpendReportRow, title: String) -> some View {
+        VStack(alignment: .leading) {
+            Text(title)
+            Text("\(row.costText) · \(row.tokens ?? 0) tokens · \(row.turns ?? 0) turns")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
     private func load() async {
         state = .loading
         do {
             var query: [String: String] = [:]
             if let project { query["project"] = project }
-            guard let client = model.client else { throw APIClientError.signedOut }
-            let value = try await client.getJSON(UserAPI.path("spend"), query: query)
-            state = .loaded(value)
+            let report: SpendReport = try await model.get(UserAPI.path("spend"), query: query)
+            state = .loaded(report)
         } catch {
             state = .failed(error.localizedDescription)
         }

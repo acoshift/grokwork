@@ -170,6 +170,7 @@ func (s *Server) userMCPProjectGet(p userMCPPrincipal, project string) (map[stri
 		"forcePushTargets": s.cfg.ProjectForcePushTargets(project),
 		"defaultMode":      s.cfg.ProjectDefaultMode(project),
 		"githubRepos":      s.userMCPProjectReposJSON(project),
+		"errorSources":     s.userMCPErrorSourcesJSON(project),
 	}
 	if s.cfg.FeatureProjectAgent() {
 		if id := s.bot.FindProjectAgent(project, p.ActorID); id != "" {

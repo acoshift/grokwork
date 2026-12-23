@@ -4,7 +4,7 @@ struct DeploysView: View {
     @Environment(AppModel.self) private var model
     let project: String?
     @State private var projectState: LoadState<DeployList> = .idle
-    @State private var globalState: LoadState<JSONValue> = .idle
+    @State private var globalState: LoadState<DeployBoard> = .idle
     @State private var env = ""
     @State private var ref = ""
     @State private var expectSha = ""
@@ -85,22 +85,21 @@ struct DeploysView: View {
                     }
                 }
             } else {
-                LoadBox(state: globalState, retry: { Task { await load() } }) { value in
-                    List {
-                        if let runs = value["runs"]?.array {
-                            ForEach(Array(runs.enumerated()), id: \.offset) { _, run in
-                                let id = run["id"]?.string ?? ""
-                                let proj = run["project"]?.string ?? ""
-                                NavigationLink(value: Route.deploy(proj, id)) {
-                                    VStack(alignment: .leading) {
-                                        Text("\(run["env"]?.string ?? "") \(run["status"]?.string ?? "")")
-                                        Text(run["subject"]?.string ?? id).font(.caption).foregroundStyle(.secondary)
-                                    }
-                                }
+                LoadBox(state: globalState, retry: { Task { await load() } }) { board in
+                    List(board.lanes) { lane in
+                        if !lane.openRunId.isEmpty {
+                            NavigationLink(value: Route.deploy(lane.project, lane.openRunId)) {
+                                deployLaneRow(lane)
                             }
                         } else {
-                            Text(value.display).font(.footnote.monospaced())
+                            deployLaneRow(lane)
                         }
+                    }
+                    if board.truncated == true {
+                        Text("Showing the most recently updated lanes.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal)
                     }
                 }
             }
@@ -134,7 +133,7 @@ struct DeploysView: View {
                 projectState = .loaded(list)
             } else {
                 globalState = .loading
-                globalState = .loaded(try await client.getJSON(UserAPI.path("deploys")))
+                globalState = .loaded(try await model.get(UserAPI.path("deploys")))
             }
         } catch {
             if project != nil {
@@ -142,6 +141,15 @@ struct DeploysView: View {
             } else {
                 globalState = .failed(error.localizedDescription)
             }
+        }
+    }
+
+    private func deployLaneRow(_ lane: DeployLane) -> some View {
+        VStack(alignment: .leading) {
+            Text("\(lane.project) · \(lane.service ?? "") · \(lane.env ?? "")")
+            Text("\(lane.latestStatus ?? "") \(lane.sha ?? "")")
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
     }
 
@@ -262,15 +270,36 @@ struct ActionsView: View {
         VStack {
             CatalogRepoPicker(repos: repos, owner: $owner, repo: $repo)
                 .padding(.horizontal)
-            TextField("Branch filter", text: $branchFilter)
-                .textInputAutocapitalization(.never)
-                .padding(.horizontal)
-                .onSubmit { Task { await load() } }
-            TextField("Workflow filter", text: $workflowFilter)
-                .textInputAutocapitalization(.never)
-                .padding(.horizontal)
-                .onSubmit { Task { await load() } }
         LoadBox(state: state, retry: { Task { await load() } }) { list in
+            VStack {
+            if ActionsFilterChoices.branches(list).isEmpty {
+                TextField("Branch filter", text: $branchFilter)
+                    .textInputAutocapitalization(.never)
+                    .padding(.horizontal)
+                    .onSubmit { Task { await load() } }
+            } else {
+                Picker("Branch", selection: $branchFilter) {
+                    Text("Any").tag("")
+                    ForEach(ActionsFilterChoices.branches(list), id: \.self) { branch in
+                        Text(branch).tag(branch)
+                    }
+                }
+                .padding(.horizontal)
+            }
+            if ActionsFilterChoices.workflows(list).isEmpty {
+                TextField("Workflow filter", text: $workflowFilter)
+                    .textInputAutocapitalization(.never)
+                    .padding(.horizontal)
+                    .onSubmit { Task { await load() } }
+            } else {
+                Picker("Workflow", selection: $workflowFilter) {
+                    Text("Any").tag("")
+                    ForEach(ActionsFilterChoices.workflows(list), id: \.self) { name in
+                        Text(name).tag(name)
+                    }
+                }
+                .padding(.horizontal)
+            }
             List {
                 Section("Runs") {
                     ForEach(list.runs ?? []) { run in
@@ -318,7 +347,10 @@ struct ActionsView: View {
                     }
                 }
             }
+            }
         }
+        .onChange(of: branchFilter) { _, _ in Task { await load() } }
+        .onChange(of: workflowFilter) { _, _ in Task { await load() } }
         }
         .clearsFloatingTabBar()
         .navigationTitle("Actions")

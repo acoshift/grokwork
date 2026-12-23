@@ -254,14 +254,39 @@ struct CherryPickView: View {
     @Environment(AppModel.self) private var model
     let project: String
     let jobId: String
-    @State private var state: LoadState<JSONValue> = .idle
+    @State private var state: LoadState<CherryPickJob> = .idle
     @State private var path = ""
     @State private var content = ""
 
     var body: some View {
-        LoadBox(state: state, retry: { Task { await load() } }) { value in
+        LoadBox(state: state, retry: { Task { await load() } }) { job in
             Form {
-                Text(value.display).font(.footnote.monospaced())
+                LabeledContent("Status", value: job.status ?? "—")
+                if let target = job.target, !target.isEmpty {
+                    LabeledContent("Target", value: target)
+                }
+                if let current = job.current, !current.isEmpty {
+                    LabeledContent("Current", value: current)
+                }
+                if let files = job.files, !files.isEmpty {
+                    Section("Conflict files") {
+                        ForEach(files) { file in
+                            Button {
+                                path = file.path
+                                content = file.content ?? ""
+                            } label: {
+                                VStack(alignment: .leading) {
+                                    Text(file.path)
+                                    if file.tooBig == true {
+                                        Text("too large").font(.caption).foregroundStyle(.secondary)
+                                    } else if file.binary == true {
+                                        Text("binary").font(.caption).foregroundStyle(.secondary)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 if model.gates?.canCherryPick(project) == true {
                     TextField("File path", text: $path)
                     TextField("File content", text: $content, axis: .vertical)
@@ -284,8 +309,12 @@ struct CherryPickView: View {
     private func load() async {
         state = .loading
         do {
-            guard let client = model.client else { throw APIClientError.signedOut }
-            state = .loaded(try await client.getJSON(UserAPI.path("projects", project, "cherrypick", jobId)))
+            let job: CherryPickJob = try await model.get(UserAPI.path("projects", project, "cherrypick", jobId))
+            if path.isEmpty, let first = job.files?.first {
+                path = first.path
+                content = first.content ?? ""
+            }
+            state = .loaded(job)
         } catch {
             state = .failed(error.localizedDescription)
         }

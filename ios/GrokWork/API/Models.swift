@@ -68,6 +68,13 @@ struct ProjectOverview: Decodable, Hashable {
     var forcePushTargets: Bool?
     var defaultMode: String?
     var githubRepos: [GitHubRepoRef]?
+    var errorSources: [ErrorSource]?
+}
+
+struct ErrorSource: Decodable, Hashable, Identifiable {
+    var src: String
+    var label: String?
+    var id: String { src }
 }
 
 struct GitHubRepoRef: Decodable, Hashable, Identifiable {
@@ -230,6 +237,8 @@ struct SessionDetail: Decodable, Hashable {
     var turns: [Turn]?
     var caseKey: String?
     var phase: String?
+    var casePhase: String?
+    var closed: Bool?
     var watcherIds: [String]?
     var watching: Bool?
     var coOwnerIds: [String]?
@@ -245,6 +254,12 @@ struct SessionDetail: Decodable, Hashable {
     var spend: SessionSpend?
 
     /// Files the session GET already lists. Empty means this session has none.
+    var isClosedCase: Bool {
+        if closed == true { return true }
+        let value = (phase ?? casePhase ?? "").lowercased()
+        return value == "closed"
+    }
+
     var listedFiles: [SessionListedFile] {
         var out: [SessionListedFile] = []
         for file in artifacts ?? files ?? [] {
@@ -566,7 +581,19 @@ struct IssueRow: Decodable, Hashable, Identifiable {
     var fixHits: [BoundSession]?
     var tasklist: [TasklistItem]?
     var plan: Bool?
+    var linkedPRs: [IssueLinkedPR]?
     var id: Int { number }
+}
+
+struct IssueLinkedPR: Decodable, Hashable, Identifiable {
+    var number: Int
+    var url: String?
+    var title: String?
+    var state: String?
+    var isDraft: Bool?
+    var owner: String?
+    var repo: String?
+    var id: String { "\(owner ?? "")/\(repo ?? "")#\(number)" }
 }
 
 struct TasklistItem: Decodable, Hashable, Identifiable {
@@ -623,6 +650,8 @@ struct ErrorList: Decodable {
     var errors: [ErrorRow]?
     var groups: [ErrorRow]?
     var nextCursor: String?
+    var src: String?
+    var sources: [ErrorSource]?
     var items: [ErrorRow] { errors ?? groups ?? [] }
 }
 
@@ -943,6 +972,71 @@ enum UserAPILimit {
     }
 }
 
+struct SpendReport: Decodable, Hashable {
+    var total: SpendReportRow
+    var byProject: [SpendReportRow]?
+    var byActor: [SpendReportRow]?
+    var bySession: [SpendReportRow]?
+    var byMonth: [SpendReportRow]?
+    var unpricedModels: [String]?
+    var partial: Bool?
+}
+
+struct SpendReportRow: Decodable, Hashable, Identifiable {
+    var key: String?
+    var label: String?
+    var project: String?
+    var turns: Int?
+    var tokens: Int?
+    var dollars: Double?
+    var priced: Int?
+    var unpriced: Int?
+    var models: [String]?
+    var lastAt: String?
+    var id: String { key ?? label ?? project ?? lastAt ?? "row" }
+
+    var costText: String {
+        guard let dollars else { return "—" }
+        return String(format: "$%.2f", dollars)
+    }
+}
+
+struct DeployBoard: Decodable, Hashable {
+    var lanes: [DeployLane]
+    var truncated: Bool?
+}
+
+struct DeployLane: Decodable, Hashable, Identifiable {
+    var project: String
+    var repo: String?
+    var service: String?
+    var env: String?
+    var hasCurrent: Bool?
+    var latestRunId: String?
+    var latestStatus: String?
+    var runId: String?
+    var sha: String?
+    var id: String { "\(project)/\(repo ?? "")/\(service ?? "")/\(env ?? "")" }
+    var openRunId: String { (hasCurrent == true ? runId : nil) ?? latestRunId ?? runId ?? "" }
+}
+
+struct CherryPickJob: Decodable, Hashable {
+    var id: String
+    var project: String?
+    var target: String?
+    var status: String?
+    var current: String?
+    var files: [CherryPickFile]?
+}
+
+struct CherryPickFile: Decodable, Hashable, Identifiable {
+    var path: String
+    var content: String?
+    var tooBig: Bool?
+    var binary: Bool?
+    var id: String { path }
+}
+
 struct DeployList: Decodable {
     var project: String?
     var deployEnabled: Bool?
@@ -972,12 +1066,6 @@ struct DeployPipelineCell: Decodable, Hashable {
     var deployable: Bool?
     var reason: String?
     var steps: Int?
-}
-
-struct DeployBoard: Decodable {
-    var lanes: [JSONValue]?
-    var runs: [DeployRun]?
-    var projects: [JSONValue]?
 }
 
 struct DeployRun: Decodable, Hashable, Identifiable {
@@ -1108,13 +1196,6 @@ struct HistoryList: Decodable {
     var threads: [SessionRow]?
     var sessions: [SessionRow]?
     var items: [SessionRow] { threads ?? sessions ?? [] }
-}
-
-struct SpendReport: Decodable {
-    var total: JSONValue?
-    var projects: JSONValue?
-    var actors: JSONValue?
-    var sessions: JSONValue?
 }
 
 struct ConfigSnapshot: Decodable {
@@ -1713,6 +1794,68 @@ enum CatalogBrowse {
         ref = ""
         commit = ""
         path = ""
+    }
+}
+
+enum ErrorListFilter {
+    static func statuses(for src: String) -> [(id: String, label: String)] {
+        switch src.lowercased() {
+        case "sentry":
+            return [("", "Any"), ("is:unresolved", "Unresolved"), ("is:resolved", "Resolved"), ("is:ignored", "Ignored")]
+        case "gcp":
+            return [("", "Any")]
+        default:
+            return [("", "Any"), ("open", "Open"), ("resolved", "Resolved")]
+        }
+    }
+
+    static func sorts(for src: String) -> [(id: String, label: String)] {
+        switch src.lowercased() {
+        case "sentry":
+            return [("", "Default"), ("date", "Last seen"), ("new", "Newest"), ("freq", "Frequency"), ("user", "Users")]
+        case "gcp":
+            return [("", "Default"), ("COUNT_DESC", "Count"), ("LAST_SEEN_DESC", "Last seen")]
+        default:
+            return [("", "Default"), ("last_seen", "Last seen"), ("count", "Count")]
+        }
+    }
+
+    static func firstSrc(_ sources: [ErrorSource]?, current: String) -> String {
+        let trimmed = current.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty { return trimmed }
+        return sources?.first?.src ?? ""
+    }
+}
+
+enum SessionContinue {
+    static func visible(canContinue: Bool, closed: Bool) -> Bool {
+        canContinue && !closed
+    }
+}
+
+enum ActionsFilterChoices {
+    static func workflows(_ list: ActionsList) -> [String] {
+        var seen: [String] = []
+        for row in list.workflows ?? [] {
+            let value = row.path ?? row.name ?? ""
+            if !value.isEmpty && !seen.contains(value) { seen.append(value) }
+        }
+        return seen
+    }
+
+    static func branches(_ list: ActionsList) -> [String] {
+        var seen: [String] = []
+        for row in list.workflows ?? [] {
+            for branch in row.branches ?? [] where !branch.isEmpty && !seen.contains(branch) {
+                seen.append(branch)
+            }
+        }
+        for run in list.runs ?? [] {
+            if let branch = run.branch, !branch.isEmpty, !seen.contains(branch) {
+                seen.append(branch)
+            }
+        }
+        return seen
     }
 }
 
