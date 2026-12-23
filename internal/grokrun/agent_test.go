@@ -149,6 +149,32 @@ func TestModelOptionsMatchInference(t *testing.T) {
 	if !slices.Equal(gotGrok, wantGrok) {
 		t.Fatalf("grok options=\n%v\nwant\n%v", gotGrok, wantGrok)
 	}
+	// Anthropic's current Claude Code ids, newest first per family, each with
+	// the -xhigh/-high effort aliases the picker stamps. Older still-listed
+	// ids stay so a stored config value remains selectable.
+	wantClaude := []string{
+		"claude-fable-5-2-xhigh", "claude-fable-5-2-high",
+		"claude-fable-5-1-xhigh", "claude-fable-5-1-high",
+		"claude-opus-5-6-xhigh", "claude-opus-5-6-high",
+		"claude-opus-5-5-xhigh", "claude-opus-5-5-high",
+		"claude-opus-5-xhigh", "claude-opus-5-high",
+		"claude-opus-4-8-xhigh", "claude-opus-4-8-high",
+		"claude-sonnet-5-6-xhigh", "claude-sonnet-5-6-high",
+		"claude-sonnet-5-5-xhigh", "claude-sonnet-5-5-high",
+		"claude-sonnet-5-xhigh", "claude-sonnet-5-high",
+		"claude-haiku-5-5-xhigh", "claude-haiku-5-5-high",
+		"claude-haiku-4-5-xhigh", "claude-haiku-4-5-high",
+		"claude-fable-5-xhigh", "claude-fable-5-high",
+	}
+	var gotClaude []string
+	for _, opt := range opts {
+		if opt.Agent == AgentClaude {
+			gotClaude = append(gotClaude, opt.Value)
+		}
+	}
+	if !slices.Equal(gotClaude, wantClaude) {
+		t.Fatalf("claude options=\n%v\nwant\n%v", gotClaude, wantClaude)
+	}
 }
 
 // Family grouping is derived from the catalog. Grok and Claude each have one
@@ -199,15 +225,23 @@ func TestAgentForModel(t *testing.T) {
 		{"opus", AgentClaude, true},
 		{"haiku", AgentClaude, true},
 		{"fable", AgentClaude, true},
+		{"claude-fable-5-2-xhigh", AgentClaude, true},
+		{"claude-fable-5-2-high", AgentClaude, true},
+		{"claude-fable-5-2", AgentClaude, true},
 		{"claude-fable-5-1-xhigh", AgentClaude, true},
 		{"claude-fable-5-1-high", AgentClaude, true},
 		{"claude-fable-5-1", AgentClaude, true},
 		{"claude-fable-5", AgentClaude, true},
 		{"claude-opus-4-8", AgentClaude, true},
+		{"claude-opus-5-6-xhigh", AgentClaude, true},
+		{"claude-opus-5-6-high", AgentClaude, true},
+		{"claude-opus-5-6", AgentClaude, true},
 		{"claude-opus-5-5-xhigh", AgentClaude, true},
 		{"claude-opus-5-5-high", AgentClaude, true},
 		{"claude-opus-5-high", AgentClaude, true},
 		{"claude-opus-5", AgentClaude, true},
+		{"claude-sonnet-5-6-high", AgentClaude, true},
+		{"claude-sonnet-5-6", AgentClaude, true},
 		{"claude-sonnet-5-5-high", AgentClaude, true},
 		{"claude-sonnet-5-5", AgentClaude, true},
 		{"claude-haiku-5-5-high", AgentClaude, true},
@@ -216,7 +250,9 @@ func TestAgentForModel(t *testing.T) {
 		// Third-party hosts prefix the vendor.
 		{"us.anthropic.claude-sonnet-4-5-20250929-v1:0", AgentClaude, true},
 		// An unlisted Claude effort still belongs to Claude Code.
+		{"claude-opus-5-6-medium", AgentClaude, true},
 		{"claude-opus-5-5-medium", AgentClaude, true},
+		{"claude-sonnet-5-6-medium", AgentClaude, true},
 		{"claude-sonnet-5-5-medium", AgentClaude, true},
 		{"claude-haiku-5-5-medium", AgentClaude, true},
 		{"claude-opus-5-medium", AgentClaude, true},

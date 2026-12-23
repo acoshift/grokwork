@@ -175,13 +175,18 @@ func TestClaudeCLIModel(t *testing.T) {
 	cases := []struct {
 		in, model, effort string
 	}{
+		{"claude-fable-5-2-xhigh", "claude-fable-5-2", "xhigh"},
+		{"claude-fable-5-2-high", "claude-fable-5-2", "high"},
 		{"claude-fable-5-1-xhigh", "claude-fable-5-1", "xhigh"},
 		{"claude-fable-5-1-high", "claude-fable-5-1", "high"},
 		{" CLAUDE-OPUS-5-XHIGH ", "claude-opus-5", "xhigh"},
+		{"claude-fable-5-2", "claude-fable-5-2", ""},
 		{"claude-fable-5-1", "claude-fable-5-1", ""},
 		{"claude-haiku-4-5", "claude-haiku-4-5", ""},
 		{"claude-haiku-4-5-high", "claude-haiku-4-5", "high"},
+		{"claude-opus-5-6-high", "claude-opus-5-6", "high"},
 		{"claude-opus-5-5-high", "claude-opus-5-5", "high"},
+		{"claude-sonnet-5-6-xhigh", "claude-sonnet-5-6", "xhigh"},
 		{"claude-sonnet-5-5-xhigh", "claude-sonnet-5-5", "xhigh"},
 		{"claude-haiku-5-5-high", "claude-haiku-5-5", "high"},
 		{"claude-haiku-5-5-thinking-high", "claude-haiku-5-5-thinking-high", ""},
