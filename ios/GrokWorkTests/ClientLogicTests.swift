@@ -288,6 +288,32 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertEqual(snap.apns?.keyFileSet, true)
     }
 
+    func testClickUpSaveOmitsUnloadedBlankPrefix() {
+        let omitted = ClickUpConfigSave.body(
+            enabled: true, workspaceId: "w", listId: "l", customIdPrefix: "", prefixLoaded: false, apiKey: ""
+        )
+        XCTAssertNil(omitted["customIdPrefix"])
+        let typed = ClickUpConfigSave.body(
+            enabled: true, workspaceId: "w", listId: "l", customIdPrefix: "DEV", prefixLoaded: false, apiKey: ""
+        )
+        XCTAssertEqual(typed["customIdPrefix"] as? String, "DEV")
+        let cleared = ClickUpConfigSave.body(
+            enabled: true, workspaceId: "w", listId: "l", customIdPrefix: "", prefixLoaded: true, apiKey: ""
+        )
+        XCTAssertEqual(cleared["customIdPrefix"] as? String, "")
+    }
+
+    func testConfigProjectReadsClickUpPrefixWhenPresent() throws {
+        let json = """
+        {"projects":[{"clickUpCustomIdPrefix":"DEV"},{"customIdPrefix":"OPS"}]}
+        """.data(using: .utf8)!
+        let snap = try JSONDecoder().decode(JSONValue.self, from: json)
+        let projects = snap["projects"]?.array ?? []
+        XCTAssertEqual(projects.first?["clickUpCustomIdPrefix"]?.string, "DEV")
+        XCTAssertEqual(projects.last?["customIdPrefix"]?.string, "OPS")
+        XCTAssertNil(projects.first?["customIdPrefix"])
+    }
+
     func testConfigProjectMembersAndForcePushDecode() throws {
         let json = """
         {"projects":[{"memberIds":["111"],"allowedUserIds":["222"],"forcePushTargets":true}]}

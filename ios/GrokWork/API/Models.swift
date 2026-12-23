@@ -816,3 +816,28 @@ struct OKResponse: Decodable {
     var ok: Bool?
     var message: String?
 }
+
+enum ClickUpConfigSave {
+    /// Omit `customIdPrefix` until config GET returned it, or the admin typed one.
+    /// A blank field that was never loaded must not send an empty string, because that clears the stored prefix.
+    static func body(
+        enabled: Bool,
+        workspaceId: String,
+        listId: String,
+        customIdPrefix: String,
+        prefixLoaded: Bool,
+        apiKey: String
+    ) -> [String: Any] {
+        var body: [String: Any] = [
+            "enabled": enabled,
+            "workspaceId": workspaceId,
+            "listId": listId,
+            "apiKey": apiKey,
+        ]
+        let typed = customIdPrefix.trimmingCharacters(in: .whitespacesAndNewlines)
+        if prefixLoaded || !typed.isEmpty {
+            body["customIdPrefix"] = customIdPrefix
+        }
+        return body
+    }
+}

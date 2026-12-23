@@ -420,6 +420,7 @@ struct ConfigProjectView: View {
     @State private var clickUpWorkspaceId = ""
     @State private var clickUpListId = ""
     @State private var clickUpCustomIdPrefix = ""
+    @State private var clickUpPrefixLoaded = false
     @State private var figmaAccountLabel = ""
     @State private var linearEnabled = false
     @State private var linearTeam = ""
@@ -588,19 +589,22 @@ struct ConfigProjectView: View {
                                 .textInputAutocapitalization(.never)
                             TextField("ClickUp custom id prefix", text: $clickUpCustomIdPrefix)
                                 .textInputAutocapitalization(.characters)
-                            Text("Config GET currently omits the stored ClickUp custom id prefix. Saving writes this field.")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                            if !clickUpPrefixLoaded {
+                                Text("Config GET has not returned the stored ClickUp custom id prefix. A blank field is omitted on save.")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
                             SecureField("ClickUp API key", text: $clickUpKey)
                             Button("Save ClickUp") {
                                 Task {
-                                    await post("project-clickup", [
-                                        "enabled": clickUpEnabled,
-                                        "workspaceId": clickUpWorkspaceId,
-                                        "listId": clickUpListId,
-                                        "customIdPrefix": clickUpCustomIdPrefix,
-                                        "apiKey": clickUpKey,
-                                    ])
+                                    await post("project-clickup", ClickUpConfigSave.body(
+                                        enabled: clickUpEnabled,
+                                        workspaceId: clickUpWorkspaceId,
+                                        listId: clickUpListId,
+                                        customIdPrefix: clickUpCustomIdPrefix,
+                                        prefixLoaded: clickUpPrefixLoaded,
+                                        apiKey: clickUpKey
+                                    ))
                                 }
                             }
                             Toggle("Figma enabled", isOn: $figmaEnabled)
@@ -768,7 +772,13 @@ struct ConfigProjectView: View {
                 clickUpEnabled = item["clickUpEnabled"]?.bool ?? false
                 clickUpWorkspaceId = item["clickUpWorkspaceId"]?.string ?? ""
                 clickUpListId = item["clickUpListId"]?.string ?? ""
-                clickUpCustomIdPrefix = item["clickUpCustomIdPrefix"]?.string ?? item["customIdPrefix"]?.string ?? ""
+                if let loaded = item["clickUpCustomIdPrefix"] ?? item["customIdPrefix"] {
+                    clickUpPrefixLoaded = true
+                    clickUpCustomIdPrefix = loaded.string ?? ""
+                } else {
+                    clickUpPrefixLoaded = false
+                    clickUpCustomIdPrefix = ""
+                }
                 figmaEnabled = item["figmaEnabled"]?.bool ?? false
                 figmaAccountLabel = item["figmaAccountLabel"]?.string ?? ""
                 githubRepos = (item["githubRepos"]?.array ?? []).compactMap { repo in
