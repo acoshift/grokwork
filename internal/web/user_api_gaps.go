@@ -751,15 +751,14 @@ func (s *Server) userAPIApplyConfig(p userMCPPrincipal, action string, args map[
 		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionConfigSettings, err, map[string]any{"section": "userAPI", "source": p.auditSource()}, p.TokenID)
 		return map[string]any{"ok": err == nil, "userAPIEnabled": s.cfg.UserAPIEnabled()}, err
 	case "apns":
+		prev := s.cfg.APNsSnapshot()
 		in := config.APNsConfig{
-			TeamID: argString(args, "teamId"), KeyID: argString(args, "keyId"),
-			BundleID: argString(args, "bundleId"), KeyFile: argString(args, "keyFile"),
-		}
-		if v, ok := opsArgBool(args, "enabled"); ok {
-			in.Enabled = v
-		}
-		if v, ok := opsArgBool(args, "sandbox"); ok {
-			in.Sandbox = v
+			Enabled:  argBoolOrStored(args, "enabled", prev.Enabled),
+			TeamID:   argStringOrStored(args, "teamId", prev.TeamID),
+			KeyID:    argStringOrStored(args, "keyId", prev.KeyID),
+			BundleID: argStringOrStored(args, "bundleId", prev.BundleID),
+			KeyFile:  argStringOrStored(args, "keyFile", prev.KeyFile),
+			Sandbox:  argBoolOrStored(args, "sandbox", prev.Sandbox),
 		}
 		err := s.cfg.SetAPNs(in)
 		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionConfigSettings, err, map[string]any{"section": "apns", "source": p.auditSource()}, p.TokenID)
@@ -784,8 +783,9 @@ func (s *Server) userAPIApplyConfig(p userMCPPrincipal, action string, args map[
 		err := s.cfg.SetProjectPrimaryBranch(project, argString(args, "primaryBranch"))
 		return map[string]any{"ok": err == nil}, err
 	case "project-cherry-pick-targets":
-		targets := opsArgStringSlice(args, "targets")
-		force, _ := opsArgBool(args, "forcePush")
+		item, _ := s.userMCPProjectConfigItem(project)
+		targets := argStringSliceOrStored(args, "targets", item.CherryPickTargets)
+		force := argBoolOrStored(args, "forcePush", item.ForcePushTargets)
 		err := s.cfg.SetProjectCherryPickConfig(project, targets, force)
 		return map[string]any{"ok": err == nil}, err
 	case "project-capability-user":
@@ -795,12 +795,12 @@ func (s *Server) userAPIApplyConfig(p userMCPPrincipal, action string, args map[
 		err := s.cfg.RemoveProjectCapabilityByUser(project, argString(args, "id"))
 		return map[string]any{"ok": err == nil}, err
 	case "project-linear":
-		enabled, _ := opsArgBool(args, "enabled")
+		enabled := argBoolOrStored(args, "enabled", s.cfg.ProjectLinearEnabled(project))
 		clear, _ := opsArgBool(args, "clearApiKey")
-		err := s.cfg.SetProjectLinear(project, enabled, argString(args, "teamKey"), argString(args, "apiKey"), clear)
+		err := s.cfg.SetProjectLinear(project, enabled, argStringOrStored(args, "teamKey", s.cfg.ProjectLinearTeamKey(project)), argString(args, "apiKey"), clear)
 		return map[string]any{"ok": err == nil}, err
 	case "project-clickup":
-		enabled, _ := opsArgBool(args, "enabled")
+		enabled := argBoolOrStored(args, "enabled", s.cfg.ProjectClickUpEnabled(project))
 		clear, _ := opsArgBool(args, "clearApiKey")
 		err := s.cfg.SetProjectClickUp(
 			project, enabled,
@@ -811,7 +811,7 @@ func (s *Server) userAPIApplyConfig(p userMCPPrincipal, action string, args map[
 		)
 		return map[string]any{"ok": err == nil}, err
 	case "project-figma":
-		enabled, _ := opsArgBool(args, "enabled")
+		enabled := argBoolOrStored(args, "enabled", s.cfg.ProjectFigmaEnabled(project))
 		clear, _ := opsArgBool(args, "clearApiKey")
 		err := s.cfg.SetProjectFigma(
 			project, enabled,
@@ -821,6 +821,10 @@ func (s *Server) userAPIApplyConfig(p userMCPPrincipal, action string, args map[
 		return map[string]any{"ok": err == nil}, err
 	case "project-github":
 		repos := githubReposFromArgs(args)
+		if _, ok := args["repos"]; !ok {
+			item, _ := s.userMCPProjectConfigItem(project)
+			repos = githubReposFromText(item.GitHubReposText)
+		}
 		err := s.cfg.SetProjectGitHubRepos(project, repos)
 		return map[string]any{"ok": err == nil}, err
 	case "project-fetch":
@@ -830,19 +834,19 @@ func (s *Server) userAPIApplyConfig(p userMCPPrincipal, action string, args map[
 		err := s.cfg.SetProjectRepoFetch(project, mins, prefer, argStringOrStored(args, "grokOriginRepo", origin.Repo))
 		return map[string]any{"ok": err == nil}, err
 	case "project-agent-mcp":
-		on, _ := opsArgBool(args, "enabled")
+		on := argBoolOrStored(args, "enabled", s.cfg.ProjectAgentMCPAlways(project))
 		err := s.cfg.SetProjectAgentMCPAlways(project, on)
 		return map[string]any{"ok": err == nil}, err
 	case "project-deploy-enabled":
-		on, _ := opsArgBool(args, "enabled")
+		on := argBoolOrStored(args, "enabled", s.cfg.ProjectDeployEnabled(project))
 		err := s.cfg.SetProjectDeployEnabled(project, on)
 		return map[string]any{"ok": err == nil}, err
 	case "notify":
-		long, _ := opsArgInt(args, "notifyOnDoneLongMs")
-		err := s.cfg.SetNotifyOnDone(argString(args, "notifyOnDone"), long)
+		long := argIntOrStored(args, "notifyOnDoneLongMs", s.cfg.NotifyOnDoneLongMsValue())
+		err := s.cfg.SetNotifyOnDone(argStringOrStored(args, "notifyOnDone", s.cfg.NotifyOnDoneValue()), long)
 		return map[string]any{"ok": err == nil}, err
 	case "resume":
-		on, _ := opsArgBool(args, "enabled")
+		on := argBoolOrStored(args, "enabled", s.cfg.ResumeActiveRunsEnabled())
 		err := s.cfg.SetResumeActiveRuns(on)
 		return map[string]any{"ok": err == nil}, err
 	case "ci":
@@ -873,62 +877,136 @@ func (s *Server) userAPIApplyConfig(p userMCPPrincipal, action string, args map[
 	case "project-errors-deploys-generate-token":
 		return s.userAPIGenerateDeploysErrorsToken(p, project, args)
 	case "project-errors-gcp":
-		enabled, _ := opsArgBool(args, "enabled")
-		err := s.cfg.SetProjectErrorsGCP(project, enabled, argString(args, "projectId"), argString(args, "projectNumber"), argString(args, "credentialsFile"), argString(args, "service"))
+		item, _ := s.userMCPProjectConfigItem(project)
+		enabled := argBoolOrStored(args, "enabled", item.GCPErrorsEnabled)
+		err := s.cfg.SetProjectErrorsGCP(
+			project, enabled,
+			argStringOrStored(args, "projectId", item.GCPProjectID),
+			argStringOrStored(args, "projectNumber", item.GCPProjectNumber),
+			argStringOrStored(args, "credentialsFile", item.GCPCredentialsFile),
+			argStringOrStored(args, "service", item.GCPService),
+		)
 		return map[string]any{"ok": err == nil}, err
 	case "project-errors-sentry":
-		enabled, _ := opsArgBool(args, "enabled")
+		item, _ := s.userMCPProjectConfigItem(project)
+		enabled := argBoolOrStored(args, "enabled", item.SentryEnabled)
 		clear, _ := opsArgBool(args, "clearToken")
-		err := s.cfg.SetProjectErrorsSentry(project, enabled, argString(args, "org"), argString(args, "sentryProject"), argString(args, "authToken"), argString(args, "baseURL"), clear)
+		err := s.cfg.SetProjectErrorsSentry(
+			project, enabled,
+			argStringOrStored(args, "org", item.SentryOrg),
+			argStringOrStored(args, "sentryProject", item.SentryProject),
+			argString(args, "authToken"),
+			argStringOrStored(args, "baseURL", item.SentryBaseURL),
+			clear,
+		)
 		return map[string]any{"ok": err == nil}, err
 	case "project-errors-deploys":
-		enabled, _ := opsArgBool(args, "enabled")
+		item, _ := s.userMCPProjectConfigItem(project)
+		enabled := argBoolOrStored(args, "enabled", item.DeploysErrorsEnabled)
 		clear, _ := opsArgBool(args, "clearToken")
-		err := s.cfg.SetProjectErrorsDeploys(project, enabled, argString(args, "deploysProject"), argString(args, "location"), argString(args, "deployment"), argString(args, "apiToken"), clear)
+		err := s.cfg.SetProjectErrorsDeploys(
+			project, enabled,
+			argStringOrStored(args, "deploysProject", item.DeploysErrorsProject),
+			argStringOrStored(args, "location", item.DeploysErrorsLocation),
+			argStringOrStored(args, "deployment", item.DeploysErrorsName),
+			argString(args, "apiToken"),
+			clear,
+		)
 		return map[string]any{"ok": err == nil}, err
 	case "project-storage":
-		err := s.cfg.SetProjectStorage(project, storageInputFromArgs(args))
+		item, _ := s.userMCPProjectConfigItem(project)
+		err := s.cfg.SetProjectStorage(project, storageInputFromArgs(args, config.StorageInput{
+			Backend: item.StorageBackend, GCSBucket: item.StorageBucket, Prefix: item.StoragePrefix,
+			DriveFolderID: item.StorageDriveFolderID, CredentialsFile: item.StorageCredentialsFile,
+		}))
 		return map[string]any{"ok": err == nil}, err
 	case "storage":
-		err := s.cfg.SetGlobalStorage(storageInputFromArgs(args))
+		snap := s.cfg.Snapshot()
+		err := s.cfg.SetGlobalStorage(storageInputFromArgs(args, config.StorageInput{
+			Backend: snap.StorageBackend, GCSBucket: snap.StorageBucket, Prefix: snap.StoragePrefix,
+			DriveFolderID: snap.StorageDriveFolderID, CredentialsFile: snap.StorageCredentialsFile,
+		}))
 		return map[string]any{"ok": err == nil}, err
 	case "project-deploy-env":
-		err := s.cfg.SetProjectDeployEnvPolicy(project, argString(args, "env"), config.DeployEnvPolicy{
-			RequireCapability: argString(args, "requireCapability"),
-			AllowedRefs:       opsArgStringSlice(args, "allowedRefs"),
-		})
+		envName := argString(args, "env")
+		pol := config.DeployEnvPolicy{}
+		if stored, ok := s.cfg.ProjectDeployEnv(project, envName); ok {
+			pol.RequireCapability = stored.RequireCapability
+			pol.AllowedRefs = slices.Clone(stored.AllowedRefs)
+			pol.StepTimeoutMaxMs = stored.StepTimeoutMaxMs
+		}
+		if _, ok := args["requireCapability"]; ok {
+			pol.RequireCapability = argString(args, "requireCapability")
+		}
+		if _, ok := args["allowedRefs"]; ok {
+			pol.AllowedRefs = opsArgStringSlice(args, "allowedRefs")
+		}
+		if _, ok := args["stepTimeoutMaxMs"]; ok {
+			if n, ok := opsArgInt(args, "stepTimeoutMaxMs"); ok && n > 0 {
+				pol.StepTimeoutMaxMs = new(n)
+			} else {
+				pol.StepTimeoutMaxMs = nil
+			}
+		}
+		err := s.cfg.SetProjectDeployEnvPolicy(project, envName, pol)
 		return map[string]any{"ok": err == nil}, err
 	case "project-deploy-env-remove":
 		err := s.cfg.RemoveProjectDeployEnv(project, argString(args, "env"))
 		return map[string]any{"ok": err == nil}, err
 	case "project-deploy-var":
-		secret, _ := opsArgBool(args, "secret")
-		err := s.cfg.SetProjectDeployEnvVar(project, argString(args, "env"), argString(args, "key"), argString(args, "value"), secret)
+		envName, key := argString(args, "env"), argString(args, "key")
+		secret := false
+		if stored, ok := s.cfg.ProjectDeployEnv(project, envName); ok {
+			secret = stored.IsSecretKey(key)
+		}
+		secret = argBoolOrStored(args, "secret", secret)
+		err := s.cfg.SetProjectDeployEnvVar(project, envName, key, argString(args, "value"), secret)
 		return map[string]any{"ok": err == nil}, err
 	case "project-deploy-var-remove":
 		err := s.cfg.RemoveProjectDeployEnvVar(project, argString(args, "env"), argString(args, "key"))
 		return map[string]any{"ok": err == nil}, err
 	case "project-actions-rule":
-		err := s.cfg.SetProjectActionsRule(project, config.ActionsDispatchRule{
+		rule := config.ActionsDispatchRule{
 			Repo: argString(args, "repo"), Workflow: argString(args, "workflow"), Branches: opsArgStringSlice(args, "branches"),
-		})
+		}
+		if _, ok := args["branches"]; !ok {
+			item, _ := s.userMCPProjectConfigItem(project)
+			for _, stored := range item.ActionsRules {
+				if strings.EqualFold(stored.Repo, rule.Repo) && strings.EqualFold(stored.Workflow, rule.Workflow) {
+					rule.Branches = slices.Clone(stored.Branches)
+					break
+				}
+			}
+		}
+		err := s.cfg.SetProjectActionsRule(project, rule)
 		return map[string]any{"ok": err == nil}, err
 	case "project-actions-rule-remove":
 		err := s.cfg.RemoveProjectActionsRule(project, argString(args, "repo"), argString(args, "workflow"))
 		return map[string]any{"ok": err == nil}, err
 	case "agent":
+		snap := s.cfg.Snapshot()
 		err := s.cfg.SetAgentSettings(config.AgentSettings{
-			Agent: argString(args, "agent"), Model: argString(args, "model"),
-			SummarizeModel: argString(args, "summarizeModel"), ReviewModel: argString(args, "reviewModel"),
-			AskModel: argString(args, "askModel"),
+			Agent:               argStringOrStored(args, "agent", snap.Agent),
+			Model:               argStringOrStored(args, "model", snap.Model),
+			SummarizeModel:      argStringOrStored(args, "summarizeModel", snap.SummarizeModel),
+			ReviewModel:         argStringOrStored(args, "reviewModel", snap.ReviewModel),
+			AskModel:            argStringOrStored(args, "askModel", snap.AskModel),
+			GrokBin:             argStringOrStored(args, "grokBin", snap.GrokBin),
+			ClaudeBin:           argStringOrStored(args, "claudeBin", snap.ClaudeBin),
+			IncludeAnthropicEnv: argBoolOrStored(args, "claudeIncludeAnthropicEnv", snap.ClaudeIncludeAnthropicEnv),
 		})
 		return map[string]any{"ok": err == nil}, err
 	case "models":
-		err := s.cfg.SetDisabledModels(opsArgStringSlice(args, "disabled"))
+		disabled := opsArgStringSlice(args, "disabled")
+		if _, ok := args["disabled"]; !ok {
+			disabled = s.cfg.DisabledModelNames()
+		}
+		err := s.cfg.SetDisabledModels(disabled)
 		return map[string]any{"ok": err == nil}, err
 	case "risky":
-		useDefault, _ := opsArgBool(args, "useDefault")
-		err := s.cfg.SetRiskyPathGlobsFromText(argString(args, "globs"), useDefault)
+		snap := s.cfg.Snapshot()
+		useDefault := argBoolOrStored(args, "useDefault", snap.RiskyPathUseDefault)
+		err := s.cfg.SetRiskyPathGlobsFromText(argStringOrStored(args, "globs", snap.RiskyPathGlobsText), useDefault)
 		return map[string]any{"ok": err == nil}, err
 	case "model-rates":
 		if _, ok := args["rates"]; !ok {
@@ -1082,12 +1160,36 @@ func argBoolOrStored(args map[string]any, key string, stored bool) bool {
 	return stored
 }
 
-func storageInputFromArgs(args map[string]any) config.StorageInput {
-	return config.StorageInput{
-		Backend: argString(args, "backend"), GCSBucket: argString(args, "gcsBucket"),
-		Prefix: argString(args, "prefix"), DriveFolderID: argString(args, "driveFolderId"),
-		CredentialsFile: argString(args, "credentialsFile"),
+func argStringSliceOrStored(args map[string]any, key string, stored []string) []string {
+	if args == nil {
+		return slices.Clone(stored)
 	}
+	if _, ok := args[key]; !ok {
+		return slices.Clone(stored)
+	}
+	return opsArgStringSlice(args, key)
+}
+
+func storageInputFromArgs(args map[string]any, stored config.StorageInput) config.StorageInput {
+	return config.StorageInput{
+		Backend:         argStringOrStored(args, "backend", stored.Backend),
+		GCSBucket:       argStringOrStored(args, "gcsBucket", stored.GCSBucket),
+		Prefix:          argStringOrStored(args, "prefix", stored.Prefix),
+		DriveFolderID:   argStringOrStored(args, "driveFolderId", stored.DriveFolderID),
+		CredentialsFile: argStringOrStored(args, "credentialsFile", stored.CredentialsFile),
+	}
+}
+
+func githubReposFromText(text string) []config.GitHubRepoRef {
+	var out []config.GitHubRepoRef
+	for _, line := range strings.Split(text, "\n") {
+		owner, repo, ok := strings.Cut(strings.TrimSpace(line), "/")
+		if !ok || owner == "" || repo == "" {
+			continue
+		}
+		out = append(out, config.GitHubRepoRef{Owner: owner, Repo: repo})
+	}
+	return out
 }
 
 func githubReposFromArgs(args map[string]any) []config.GitHubRepoRef {

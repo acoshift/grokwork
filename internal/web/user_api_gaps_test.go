@@ -511,7 +511,7 @@ func TestUserAPIAdminConfigGetErrorIntegrationsRoundTrip(t *testing.T) {
 		t.Fatalf("config status=%d body=%s", w.Code, w.Body.String())
 	}
 	body := w.Body.String()
-	for _, leak := range []string{"/secret/gcp-errors.json", "sentry-secret-token", "deploys-secret-token", "gcpCredentialsFile"} {
+	for _, leak := range []string{"sentry-secret-token", "deploys-secret-token"} {
 		if strings.Contains(body, leak) {
 			t.Fatalf("config GET leaked %q: %s", leak, body)
 		}
@@ -530,6 +530,7 @@ func TestUserAPIAdminConfigGetErrorIntegrationsRoundTrip(t *testing.T) {
 		"gcpProjectId":            "acme-prod",
 		"gcpProjectNumber":        "123456",
 		"gcpService":              "api",
+		"gcpCredentialsFile":      "/secret/gcp-errors.json",
 		"sentryEnabled":           true,
 		"sentryOrg":               "acme",
 		"sentryProject":           "app",
@@ -1076,5 +1077,134 @@ func TestUserAPIConfigOmitPreserveAndGetFields(t *testing.T) {
 		if strings.Contains(body, leak) {
 			t.Fatalf("config GET leaked %q", leak)
 		}
+	}
+}
+
+func TestUserAPIAdminPartialWritesKeepStored(t *testing.T) {
+	f := newAuthFixture(t, nil)
+	enableUserAPI(t, f.cfg)
+	admin := mintUserAPIAdminToken(t, f.srv)
+
+	if err := f.cfg.SetAgentSettings(config.AgentSettings{
+		Agent: "grok", Model: "grok-4.6-high", GrokBin: "/opt/grok", ClaudeBin: "/opt/claude", IncludeAnthropicEnv: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	agentOmit := userAPIReq(t, f.srv, http.MethodPost, "/api/user/v1/config/agent", admin, "", `{"model":"grok-4.6-high"}`)
+	if agentOmit.Code != http.StatusOK {
+		t.Fatalf("agent omit status=%d body=%s", agentOmit.Code, agentOmit.Body.String())
+	}
+	snap := f.cfg.Snapshot()
+	if snap.GrokBin != "/opt/grok" || snap.ClaudeBin != "/opt/claude" || !snap.ClaudeIncludeAnthropicEnv {
+		t.Fatalf("agent omit wiped bins: grok=%q claude=%q anthropic=%v", snap.GrokBin, snap.ClaudeBin, snap.ClaudeIncludeAnthropicEnv)
+	}
+	agentWrite := userAPIReq(t, f.srv, http.MethodPost, "/api/user/v1/config/agent", admin, "", `{"agent":"grok","model":"grok-4.6-high","grokBin":"/opt/grok2","claudeBin":"/opt/claude2","claudeIncludeAnthropicEnv":false}`)
+	if agentWrite.Code != http.StatusOK {
+		t.Fatalf("agent write status=%d body=%s", agentWrite.Code, agentWrite.Body.String())
+	}
+	snap = f.cfg.Snapshot()
+	if snap.GrokBin != "/opt/grok2" || snap.ClaudeBin != "/opt/claude2" || snap.ClaudeIncludeAnthropicEnv {
+		t.Fatalf("agent write failed: grok=%q claude=%q anthropic=%v", snap.GrokBin, snap.ClaudeBin, snap.ClaudeIncludeAnthropicEnv)
+	}
+
+	if err := f.cfg.SetGlobalStorage(config.StorageInput{
+		Backend: "gcs", GCSBucket: "bucket-a", Prefix: "p", CredentialsFile: "/keys/gcs.json",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	storeOmit := userAPIReq(t, f.srv, http.MethodPost, "/api/user/v1/config/storage", admin, "", `{"gcsBucket":"bucket-a"}`)
+	if storeOmit.Code != http.StatusOK {
+		t.Fatalf("storage omit status=%d body=%s", storeOmit.Code, storeOmit.Body.String())
+	}
+	if f.cfg.Snapshot().StorageCredentialsFile != "/keys/gcs.json" {
+		t.Fatalf("storage omit wiped credentialsFile: %q", f.cfg.Snapshot().StorageCredentialsFile)
+	}
+	if err := f.cfg.SetProjectStorage("proj", config.StorageInput{
+		Backend: "gcs", GCSBucket: "bucket-b", CredentialsFile: "/keys/proj.json",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	projStore := userAPIReq(t, f.srv, http.MethodPost, "/api/user/v1/config/project-storage", admin, "", `{"name":"proj","gcsBucket":"bucket-b"}`)
+	if projStore.Code != http.StatusOK {
+		t.Fatalf("project storage omit status=%d body=%s", projStore.Code, projStore.Body.String())
+	}
+
+	gcp := userAPIReq(t, f.srv, http.MethodPost, "/api/user/v1/config/project-errors-gcp", admin, "", `{
+		"name":"proj","enabled":true,"projectId":"acme-prod","credentialsFile":"/secret/gcp-errors.json","service":"api"
+	}`)
+	if gcp.Code != http.StatusOK {
+		t.Fatalf("gcp write status=%d body=%s", gcp.Code, gcp.Body.String())
+	}
+	gcpOmit := userAPIReq(t, f.srv, http.MethodPost, "/api/user/v1/config/project-errors-gcp", admin, "", `{"name":"proj","enabled":true}`)
+	if gcpOmit.Code != http.StatusOK {
+		t.Fatalf("gcp omit status=%d body=%s", gcpOmit.Code, gcpOmit.Body.String())
+	}
+
+	if err := f.cfg.SetProjectDeployEnvPolicy("proj", "prod", config.DeployEnvPolicy{
+		RequireCapability: "merge", AllowedRefs: []string{"main"}, StepTimeoutMaxMs: new(120000),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	envOmit := userAPIReq(t, f.srv, http.MethodPost, "/api/user/v1/config/project-deploy-env", admin, "", `{"name":"proj","env":"prod"}`)
+	if envOmit.Code != http.StatusOK {
+		t.Fatalf("deploy env omit status=%d body=%s", envOmit.Code, envOmit.Body.String())
+	}
+	stored, ok := f.cfg.ProjectDeployEnv("proj", "prod")
+	if !ok || stored.StepTimeoutMaxMs == nil || *stored.StepTimeoutMaxMs != 120000 || stored.RequireCapability != "merge" {
+		t.Fatalf("deploy env omit wiped policy: %+v", stored)
+	}
+	envWrite := userAPIReq(t, f.srv, http.MethodPost, "/api/user/v1/config/project-deploy-env", admin, "", `{"name":"proj","env":"prod","stepTimeoutMaxMs":60000}`)
+	if envWrite.Code != http.StatusOK {
+		t.Fatalf("deploy env write status=%d body=%s", envWrite.Code, envWrite.Body.String())
+	}
+	stored, _ = f.cfg.ProjectDeployEnv("proj", "prod")
+	if stored.StepTimeoutMaxMs == nil || *stored.StepTimeoutMaxMs != 60000 {
+		t.Fatalf("deploy env write timeout=%v", stored.StepTimeoutMaxMs)
+	}
+
+	if err := f.cfg.SetProjectActionsRule("proj", config.ActionsDispatchRule{
+		Repo: "acme/app", Workflow: "ci.yml", Branches: []string{"main"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	ruleOmit := userAPIReq(t, f.srv, http.MethodPost, "/api/user/v1/config/project-actions-rule", admin, "", `{"name":"proj","repo":"acme/app","workflow":"ci.yml"}`)
+	if ruleOmit.Code != http.StatusOK {
+		t.Fatalf("actions omit status=%d body=%s", ruleOmit.Code, ruleOmit.Body.String())
+	}
+
+	w := userAPIReq(t, f.srv, http.MethodGet, "/api/user/v1/config?project=proj", admin, "", "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("config get status=%d body=%s", w.Code, w.Body.String())
+	}
+	var out map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out["grokBin"] != "/opt/grok2" || out["claudeBin"] != "/opt/claude2" || out["claudeIncludeAnthropicEnv"] != false {
+		t.Fatalf("agent GET=%v %v %v", out["grokBin"], out["claudeBin"], out["claudeIncludeAnthropicEnv"])
+	}
+	storage, _ := out["storage"].(map[string]any)
+	if storage["credentialsFile"] != "/keys/gcs.json" {
+		t.Fatalf("storage credentialsFile=%v", storage["credentialsFile"])
+	}
+	projects, _ := out["projects"].([]any)
+	if len(projects) != 1 {
+		t.Fatalf("projects=%v", out["projects"])
+	}
+	proj, _ := projects[0].(map[string]any)
+	if proj["storageCredentialsFile"] != "/keys/proj.json" {
+		t.Fatalf("storageCredentialsFile=%v", proj["storageCredentialsFile"])
+	}
+	if proj["gcpCredentialsFile"] != "/secret/gcp-errors.json" || proj["gcpProjectId"] != "acme-prod" {
+		t.Fatalf("gcp GET path=%v id=%v", proj["gcpCredentialsFile"], proj["gcpProjectId"])
+	}
+	rules, _ := proj["actionsRules"].([]any)
+	if len(rules) != 1 {
+		t.Fatalf("actionsRules=%v", proj["actionsRules"])
+	}
+	rule, _ := rules[0].(map[string]any)
+	branches, _ := rule["branches"].([]any)
+	if rule["workflow"] != "ci.yml" || len(branches) != 1 || branches[0] != "main" {
+		t.Fatalf("actions rule=%v", rule)
 	}
 }

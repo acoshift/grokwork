@@ -1193,42 +1193,45 @@ func (s *Server) userMCPConfigGet(p userMCPPrincipal, args map[string]any) (map[
 		channels = append(channels, map[string]any{"channelId": ch.ChannelID, "project": ch.Project})
 	}
 	return map[string]any{
-		"httpListen":             snap.HTTPListen,
-		"model":                  snap.Model,
-		"agent":                  snap.Agent,
-		"summarizeModel":         snap.SummarizeModel,
-		"reviewModel":            snap.ReviewModel,
-		"askModel":               snap.AskModel,
-		"maxTurns":               snap.MaxTurns,
-		"timeoutMs":              snap.TimeoutMs,
-		"maxConcurrentRuns":      snap.MaxConcurrentRuns,
-		"maxConcurrentRunsUser":  snap.MaxConcurrentRunsUser,
-		"yolo":                   snap.Yolo,
-		"worktreeIsolation":      snap.WorktreeIsolation,
-		"worktreeDir":            snap.WorktreeDir,
-		"worktreeIdleTTLDays":    snap.WorktreeIdleTTLDays,
-		"terminalSessionTTLDays": snap.TerminalSessionTTLDays,
-		"autoFixCI":              snap.AutoFixCI,
-		"autoFixCIMax":           snap.AutoFixCIMax,
-		"boardStaleDays":         snap.BoardStaleDays,
-		"boardDigestChannel":     snap.BoardDigestChannel,
-		"notifyOnDone":           snap.NotifyOnDone,
-		"notifyOnDoneLongMs":     s.cfg.NotifyOnDoneLongMsValue(),
-		"webAuthEnabled":         snap.WebAuthEnabled,
-		"webPublicBaseURL":       snap.WebPublicBaseURL,
-		"discordGuildID":         snap.DiscordGuildID,
-		"webMergeMethod":         snap.WebMergeMethod,
-		"discordPRLink":          snap.DiscordPRLink,
-		"apiEnabled":             s.cfg.APIEnabled(),
-		"userMCPEnabled":         s.cfg.UserMCPEnabled(),
-		"userAPIEnabled":         s.cfg.UserAPIEnabled(),
-		"apns":                   userAPIAPNsJSON(s.cfg),
-		"modelRates":             s.cfg.ModelRatesCopy(),
-		"modelRateItems":         snap.ModelRates,
-		"disabledModels":         s.cfg.DisabledModelNames(),
-		"resumeActiveRuns":       snap.ResumeActiveRuns,
-		"riskyPathGlobs":         snap.RiskyPathGlobsText,
-		"riskyPathUseDefault":    snap.RiskyPathUseDefault,
+		"httpListen":                snap.HTTPListen,
+		"model":                     snap.Model,
+		"agent":                     snap.Agent,
+		"grokBin":                   snap.GrokBin,
+		"claudeBin":                 snap.ClaudeBin,
+		"claudeIncludeAnthropicEnv": snap.ClaudeIncludeAnthropicEnv,
+		"summarizeModel":            snap.SummarizeModel,
+		"reviewModel":               snap.ReviewModel,
+		"askModel":                  snap.AskModel,
+		"maxTurns":                  snap.MaxTurns,
+		"timeoutMs":                 snap.TimeoutMs,
+		"maxConcurrentRuns":         snap.MaxConcurrentRuns,
+		"maxConcurrentRunsUser":     snap.MaxConcurrentRunsUser,
+		"yolo":                      snap.Yolo,
+		"worktreeIsolation":         snap.WorktreeIsolation,
+		"worktreeDir":               snap.WorktreeDir,
+		"worktreeIdleTTLDays":       snap.WorktreeIdleTTLDays,
+		"terminalSessionTTLDays":    snap.TerminalSessionTTLDays,
+		"autoFixCI":                 snap.AutoFixCI,
+		"autoFixCIMax":              snap.AutoFixCIMax,
+		"boardStaleDays":            snap.BoardStaleDays,
+		"boardDigestChannel":        snap.BoardDigestChannel,
+		"notifyOnDone":              snap.NotifyOnDone,
+		"notifyOnDoneLongMs":        s.cfg.NotifyOnDoneLongMsValue(),
+		"webAuthEnabled":            snap.WebAuthEnabled,
+		"webPublicBaseURL":          snap.WebPublicBaseURL,
+		"discordGuildID":            snap.DiscordGuildID,
+		"webMergeMethod":            snap.WebMergeMethod,
+		"discordPRLink":             snap.DiscordPRLink,
+		"apiEnabled":                s.cfg.APIEnabled(),
+		"userMCPEnabled":            s.cfg.UserMCPEnabled(),
+		"userAPIEnabled":            s.cfg.UserAPIEnabled(),
+		"apns":                      userAPIAPNsJSON(s.cfg),
+		"modelRates":                s.cfg.ModelRatesCopy(),
+		"modelRateItems":            snap.ModelRates,
+		"disabledModels":            s.cfg.DisabledModelNames(),
+		"resumeActiveRuns":          snap.ResumeActiveRuns,
+		"riskyPathGlobs":            snap.RiskyPathGlobsText,
+		"riskyPathUseDefault":       snap.RiskyPathUseDefault,
 		"features": map[string]bool{
 			"githubWrites":  s.cfg.FeatureGitHubWrites(),
 			"merge":         s.cfg.FeatureMerge(),
@@ -1238,11 +1241,12 @@ func (s *Server) userMCPConfigGet(p userMCPPrincipal, args map[string]any) (map[
 			"storage":       s.cfg.FeatureStorage(),
 		},
 		"storage": map[string]any{
-			"configured": snap.StorageConfigured,
-			"backend":    snap.StorageBackend,
-			"bucket":     snap.StorageBucket,
-			"prefix":     snap.StoragePrefix,
-			"folderId":   snap.StorageDriveFolderID,
+			"configured":      snap.StorageConfigured,
+			"backend":         snap.StorageBackend,
+			"bucket":          snap.StorageBucket,
+			"prefix":          snap.StoragePrefix,
+			"folderId":        snap.StorageDriveFolderID,
+			"credentialsFile": snap.StorageCredentialsFile,
 		},
 		"projects": projects,
 		"channels": channels,
@@ -1282,6 +1286,7 @@ func userMCPProjectConfigJSON(item config.ProjectItem) map[string]any {
 		"gcpProjectId":             item.GCPProjectID,
 		"gcpProjectNumber":         item.GCPProjectNumber,
 		"gcpService":               item.GCPService,
+		"gcpCredentialsFile":       item.GCPCredentialsFile,
 		"sentryEnabled":            item.SentryEnabled,
 		"sentryOrg":                item.SentryOrg,
 		"sentryProject":            item.SentryProject,
@@ -1322,7 +1327,23 @@ func userMCPProjectConfigJSON(item config.ProjectItem) map[string]any {
 		"storageBucket":            item.StorageBucket,
 		"storagePrefix":            item.StoragePrefix,
 		"storageDriveFolderId":     item.StorageDriveFolderID,
+		"storageCredentialsFile":   item.StorageCredentialsFile,
+		"actionsRules":             userMCPActionsRulesJSON(item.ActionsRules),
 	}
+}
+
+func userMCPActionsRulesJSON(rules []config.ActionsDispatchRule) []map[string]any {
+	out := make([]map[string]any, 0, len(rules))
+	for _, rule := range rules {
+		branches := slices.Clone(rule.Branches)
+		if branches == nil {
+			branches = []string{}
+		}
+		out = append(out, map[string]any{
+			"repo": rule.Repo, "workflow": rule.Workflow, "branches": branches,
+		})
+	}
+	return out
 }
 
 func userMCPGitHubReposJSON(text string) []map[string]any {
@@ -1548,6 +1569,11 @@ func (s *Server) userMCPConfigProjectMode(p userMCPPrincipal, args map[string]an
 	}
 	name := userMCPConfigProjectName(args)
 	mode := strings.TrimSpace(cmp.Or(argString(args, "defaultMode"), argString(args, "mode")))
+	if _, hasDefault := args["defaultMode"]; !hasDefault {
+		if _, hasMode := args["mode"]; !hasMode {
+			mode = s.cfg.ProjectDefaultMode(name)
+		}
+	}
 	err := s.cfg.SetProjectDefaultMode(name, mode)
 	s.auditUserP(p, "config.set_project_mode", err, map[string]any{
 		"name": name, "defaultMode": mode,
@@ -1597,6 +1623,11 @@ func (s *Server) userMCPConfigProjectSafeTeam(p userMCPPrincipal, args map[strin
 		return nil, err
 	}
 	defaultTpl := strings.TrimSpace(argString(args, "safeTeamDefaultTemplate"))
+	if _, ok := args["safeTeamDefaultTemplate"]; !ok {
+		if item, found := s.userMCPProjectConfigItem(name); found {
+			defaultTpl = item.SafeTeamDefaultTemplate
+		}
+	}
 	err := s.cfg.SetProjectSafeTeamPolicy(name, enabled, defaultTpl)
 	s.auditUserP(p, "config.set_project_safe_team", err, map[string]any{
 		"name": name, "safeTeamMode": enabled, "safeTeamDefaultTemplate": defaultTpl,
