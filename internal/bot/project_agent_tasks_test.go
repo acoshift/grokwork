@@ -101,7 +101,7 @@ func TestProjectAgentHearsWhenTasksFinish(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := waitNotices(1)[0]
-	if want := `Finished: [Fix \[login\]\(https\://evil\.example\) \*now\*](/sessions/` + id + `?project=app) · [#7](https://github.com/acme/app/pull/7) draft`; got != want {
+	if want := `Finished: [Fix \[login\]\(https\://evil\.example\) \*now\*](/sessions/` + id + `?back=%2Fprojects%2Fapp%2Fagent&project=app) · [#7](https://github.com/acme/app/pull/7) draft`; got != want {
 		t.Errorf("notice\n got %s\nwant %s", got, want)
 	}
 
@@ -116,6 +116,9 @@ func TestProjectAgentHearsWhenTasksFinish(t *testing.T) {
 	}
 	if got := waitNotices(3)[2]; !strings.HasPrefix(got, "Stopped: ") {
 		t.Errorf("cancelled run: %q", got)
+	}
+	if th, err := b.history.Get(id); err != nil || th.Turns[len(th.Turns)-1].Status != "cancelled" {
+		t.Errorf("the session records a stopped run as %+v, err=%v", th.Turns, err)
 	}
 
 	if n := chatNotices(t, b, other); len(n) != 0 {
@@ -179,7 +182,7 @@ func TestProjectAgentNoticeAroundRestart(t *testing.T) {
 	if err := b.RecoverActiveRuns(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if got := chatNotices(t, b, chat); !slices.Equal(got, []string{"Failed: [Fix login](/sessions/work-1?project=app)"}) {
+	if got := chatNotices(t, b, chat); !slices.Equal(got, []string{"Failed: [Fix login](/sessions/work-1?back=%2Fprojects%2Fapp%2Fagent&project=app)"}) {
 		t.Fatalf("giving up on a run: notices=%q", got)
 	}
 }
@@ -243,5 +246,67 @@ func TestProjectAgentPromptCarriesTaskState(t *testing.T) {
 	th, _ := b.history.Get(chat)
 	if last := th.Turns[len(th.Turns)-1]; last.Prompt != "how is it going?" {
 		t.Errorf("the transcript shows the added text: %q", last.Prompt)
+	}
+}
+
+// A start tool calls GitHub with no timeout. One that hangs must not hold up
+// anybody else's runs, notices, or start tools.
+func TestProjectAgentHungStartHoldsNobodyUp(t *testing.T) {
+	b, _ := projectAgentBot(t)
+	chat, _, err := b.ensureProjectAgentUnit("app", alice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inStart, release, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		b.LinkProjectAgentTask(chat, func() string {
+			close(inStart)
+			<-release
+			return ""
+		})
+	}()
+	<-inStart
+	defer func() { close(release); <-done }()
+
+	finished := make(chan struct{})
+	go func() {
+		defer close(finished)
+		agentTask(t, b, chat, claudeOK)
+		b.drainWG.Wait()
+	}()
+	select {
+	case <-finished:
+	case <-time.After(10 * time.Second):
+		t.Fatal("a hung start tool blocked another session")
+	}
+	if got := chatNotices(t, b, chat); len(got) != 1 || !strings.HasPrefix(got[0], "Finished: ") {
+		t.Fatalf("notices=%q", got)
+	}
+}
+
+// Taking on an idle session is not news: a case filed without a run, or a
+// session whose last run ended before the chat had anything to do with it.
+func TestProjectAgentLinkingIdleSessionSaysNothing(t *testing.T) {
+	b, _ := projectAgentBot(t)
+	chat, _, err := b.ensureProjectAgentUnit("app", alice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"filed", "old"} {
+		if err := b.sessions.Set(id, sessionstore.Entry{Project: "app", Goal: id}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b.LinkProjectAgentTask(chat, func() string {
+		b.notifyAgentChats("old", outcomeOK) // somebody else's run ends meanwhile
+		return "filed"
+	})
+	b.LinkProjectAgentTask(chat, func() string { return "old" })
+	if n := len(b.ProjectAgentTasks(chat)); n != 2 {
+		t.Fatalf("tasks=%d, want 2", n)
+	}
+	if got := chatNotices(t, b, chat); len(got) != 0 {
+		t.Fatalf("notices=%q", got)
 	}
 }

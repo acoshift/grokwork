@@ -335,7 +335,7 @@ func TestPreviewServer(t *testing.T) {
 	}
 	for _, turn := range []history.Turn{
 		{At: previewStamp(-26 * time.Hour), Prompt: "What is open right now?", Response: "Two pull requests are open:\n\n- [#128](https://github.com/acme/webapp/pull/128) has one failing check and changes requested.\n- [#131](https://github.com/acme/webapp/pull/131) is a draft, waiting on 2 checks."},
-		{At: previewStamp(-25 * time.Hour), RunKind: bot.RunKindNotice, Response: "New conversation. The agent does not remember anything before this."},
+		{At: previewStamp(-25 * time.Hour), RunKind: bot.RunKindNotice, Response: "New conversation. The agent does not remember the messages before this."},
 		{At: previewStamp(-3 * time.Hour), Prompt: "Continue the SameSite cookie work and get it out of draft.", Response: "I continued **Migrate session cookies to SameSite=Lax** and asked it to finish the e2e matrix and mark #131 ready."},
 		{At: previewStamp(-2 * time.Hour), RunKind: bot.RunKindNotice, Response: "Failed: [Migrate session cookies to SameSite=Lax](/sessions/1390000000000000003?project=webapp) · [#131](https://github.com/acme/webapp/pull/131) draft"},
 		{At: previewStamp(-40 * time.Minute), Prompt: "Merge #131", Status: "error", Error: "Interrupted by a restart. Nothing was re-run. Send the message again if you still want it."},

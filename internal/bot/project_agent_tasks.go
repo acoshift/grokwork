@@ -25,22 +25,43 @@ const (
 // LinkProjectAgentTask runs start, which returns the id of the session it
 // started or continued, and makes that session one of the chat's tasks.
 //
-// The lock is held shared for the whole call because a run can fail before start
-// has returned its id: notifyAgentChats waits here, so that run is still reported.
+// A run can end before start has returned its id, so runs that end while any
+// start is in flight are remembered and looked up here. No lock is held during
+// start: it calls GitHub, with no timeout.
 func (b *Bot) LinkProjectAgentTask(chatID string, start func() (taskID string)) {
-	b.agentLinkMu.RLock()
-	defer b.agentLinkMu.RUnlock()
-	taskID := strings.TrimSpace(start())
-	if taskID == "" || !b.isProjectAgentUnit(chatID) || b.isProjectAgentUnit(taskID) {
-		return
+	b.agentLinkMu.Lock()
+	b.agentStarting++
+	b.agentLinkMu.Unlock()
+	taskID := ""
+	defer func() {
+		if outcome, missed := b.linkAgentTask(chatID, taskID); missed {
+			b.sendAgentNotice([]string{chatID}, taskID, outcome)
+		}
+	}()
+	taskID = strings.TrimSpace(start())
+}
+
+// linkAgentTask ends one start. missed reports that the session's run is already
+// over and was announced before the chat followed it.
+func (b *Bot) linkAgentTask(chatID, taskID string) (outcome runOutcome, missed bool) {
+	b.agentLinkMu.Lock()
+	defer b.agentLinkMu.Unlock()
+	outcome, missed = b.agentEnded[taskID]
+	if b.agentStarting--; b.agentStarting == 0 {
+		b.agentEnded = nil
 	}
+	if taskID == "" || !b.isProjectAgentUnit(chatID) || b.isProjectAgentUnit(taskID) {
+		return outcome, false
+	}
+	added := false
 	if _, _, err := b.sessions.Patch(taskID, func(e *sessionstore.Entry) {
-		if !slices.Contains(e.AgentUnits, chatID) {
+		if added = !slices.Contains(e.AgentUnits, chatID); added {
 			e.AgentUnits = append(e.AgentUnits, chatID)
 		}
 	}); err != nil {
 		log.Printf("error: link chat task thread=%s: %v", taskID, err)
 	}
+	return outcome, missed && added && !b.threadBusy(taskID)
 }
 
 // ProjectAgentTasks lists the sessions a chat started or continued, the most
@@ -71,15 +92,25 @@ func (b *Bot) notifyAgentChats(threadID string, outcome runOutcome) {
 		return // the run goes on after the restart
 	}
 	b.agentLinkMu.Lock()
-	e, ok := b.sessions.Get(threadID)
+	e, _ := b.sessions.Get(threadID)
+	if b.agentStarting > 0 {
+		if b.agentEnded == nil {
+			b.agentEnded = map[string]runOutcome{}
+		}
+		b.agentEnded[threadID] = outcome
+	}
 	b.agentLinkMu.Unlock()
-	if !ok || len(e.AgentUnits) == 0 {
+	b.sendAgentNotice(e.AgentUnits, threadID, outcome)
+}
+
+func (b *Bot) sendAgentNotice(chatIDs []string, taskID string, outcome runOutcome) {
+	e, ok := b.sessions.Get(taskID)
+	if !ok {
 		return
 	}
-	text := agentTaskNotice(threadID, e, outcome)
-	for _, chatID := range e.AgentUnits {
+	for _, chatID := range chatIDs {
 		if b.isProjectAgentUnit(chatID) {
-			b.appendChatNotice(chatID, text)
+			b.appendChatNotice(chatID, agentTaskNotice(taskID, e, outcome))
 		}
 	}
 }
@@ -87,8 +118,9 @@ func (b *Bot) notifyAgentChats(threadID string, outcome runOutcome) {
 func agentTaskNotice(threadID string, e sessionstore.Entry, outcome runOutcome) string {
 	word := map[runOutcome]string{outcomeOK: "Finished", outcomeError: "Failed", outcomeCancelled: "Stopped"}[outcome]
 	var sb strings.Builder
-	fmt.Fprintf(&sb, "%s: [%s](/sessions/%s?project=%s)", word,
-		escapeMarkdown(agentTaskTitle(threadID, e)), url.PathEscape(threadID), url.QueryEscape(e.Project))
+	q := url.Values{"project": {e.Project}, "back": {"/projects/" + url.PathEscape(e.Project) + "/agent"}}
+	fmt.Fprintf(&sb, "%s: [%s](/sessions/%s?%s)", word,
+		escapeMarkdown(agentTaskTitle(threadID, e)), url.PathEscape(threadID), q.Encode())
 	for _, pr := range agentTaskPRs(e) {
 		fmt.Fprintf(&sb, " · [#%d](%s)", pr.Number, pr.URL)
 		if st := agentPRState(pr); st != "" {

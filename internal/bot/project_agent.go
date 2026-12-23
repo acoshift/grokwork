@@ -156,7 +156,7 @@ func (b *Bot) ResetProjectAgent(project, actorID string) error {
 		return err
 	}
 	if remembered {
-		b.appendChatNotice(unitID, "New conversation. The agent does not remember anything before this.")
+		b.appendChatNotice(unitID, "New conversation. The agent does not remember the messages before this.")
 	}
 	return b.stampNewSessionCLI(unitID, b.cfg.ProjectAgentCLI())
 }

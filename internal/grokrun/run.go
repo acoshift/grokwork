@@ -344,6 +344,9 @@ func runOnce(ctx context.Context, opt Options) Result {
 		}
 	}
 	if err := cmd.Start(); err != nil {
+		if res, ok := contextResult(ctx, opt, stderr.String(), opt.Timeout); ok {
+			return res // stopped first, which is not a failure to start
+		}
 		return Result{
 			Text:      fmt.Sprintf("Failed to start %s: %v", opt.Agent, err),
 			SessionID: runSessionID,

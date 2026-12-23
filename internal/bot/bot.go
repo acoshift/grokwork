@@ -156,9 +156,11 @@ type Bot struct {
 
 	// projectAgentMu makes find-or-create of a project-agent chat atomic.
 	projectAgentMu sync.Mutex
-	// agentLinkMu orders a chat's start calls against the end of the runs they
-	// start. See LinkProjectAgentTask. Never take it while holding a threadState.mu.
-	agentLinkMu sync.RWMutex
+	// agentLinkMu orders linking a session to a chat against the end of its run.
+	// See LinkProjectAgentTask. Never take it while holding a threadState.mu.
+	agentLinkMu   sync.Mutex
+	agentStarting int                   // start tools in flight
+	agentEnded    map[string]runOutcome // sessions that went idle meanwhile
 
 	// Per main-checkout path locks for direct-to-primary ship (abs+symlink key).
 	shipMu    sync.Mutex
