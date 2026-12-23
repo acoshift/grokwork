@@ -1,0 +1,333 @@
+import SwiftUI
+
+struct TodayView: View {
+    @Environment(AppModel.self) private var model
+    let project: String?
+    @State private var state: LoadState<TodayBoard> = .idle
+
+    var body: some View {
+        LoadBox(state: state, retry: { Task { await load() } }) { board in
+            List {
+                Section("Waiting on you") {
+                    ForEach(board.waiting ?? []) { item in
+                        if let id = item.sessionId {
+                            NavigationLink(value: Route.session(id)) {
+                                VStack(alignment: .leading) {
+                                    Text(item.title ?? item.caseKey ?? id)
+                                    Text((item.reasons ?? []).joined(separator: " · "))
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                        } else {
+                            Text(item.title ?? "Item")
+                        }
+                    }
+                }
+                Section("Your sessions") {
+                    ForEach(board.sessions ?? []) { row in
+                        NavigationLink(value: Route.session(row.sessionId)) {
+                            SessionRowLabel(row: row)
+                        }
+                    }
+                }
+            }
+        }
+        .navigationTitle(project.map { "\($0) Today" } ?? "Today")
+        .task { await load() }
+        .refreshable { await load() }
+    }
+
+    private func load() async {
+        state = .loading
+        do {
+            var query: [String: String] = [:]
+            if let project { query["project"] = project }
+            let board: TodayBoard = try await model.get(UserAPI.path("today"), query: query)
+            state = .loaded(board)
+        } catch {
+            state = .failed(error.localizedDescription)
+        }
+    }
+}
+
+struct InboxView: View {
+    @Environment(AppModel.self) private var model
+    @State private var state: LoadState<InboxList> = .idle
+
+    var body: some View {
+        LoadBox(state: state, retry: { Task { await load() } }) { list in
+            List(list.items) { item in
+                Button {
+                    Task { await open(item) }
+                } label: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Text(item.subject ?? item.kind).font(.headline)
+                            if item.unread == true { StatusChip(text: "unread") }
+                        }
+                        if let body = item.body, !body.isEmpty {
+                            Text(body).font(.subheadline).foregroundStyle(.secondary).lineLimit(3)
+                        }
+                        Text(item.kind).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+        .navigationTitle("Inbox")
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("Mark all read") {
+                    Task { await markAll() }
+                }
+            }
+        }
+        .task { await load() }
+        .refreshable { await load() }
+    }
+
+    private func load() async {
+        state = .loading
+        do {
+            let list: InboxList = try await model.get(UserAPI.path("inbox"))
+            state = .loaded(list)
+            await model.refreshInboxBadge()
+        } catch {
+            state = .failed(error.localizedDescription)
+        }
+    }
+
+    private func markAll() async {
+        _ = try? await model.post(UserAPI.path("inbox", "read"), body: ["all": true]) as OKResponse
+        await load()
+    }
+
+    private func open(_ item: InboxItem) async {
+        _ = try? await model.post(UserAPI.path("inbox", "read"), body: ["seq": item.seq]) as OKResponse
+        if let url = item.url, let parsed = URL(string: url) {
+            model.pendingLink = DeepLink.parse(parsed)
+        } else {
+            model.pendingLink = DeepLink.parseNotification([
+                "kind": item.kind,
+                "unitId": item.unitId ?? "",
+                "project": item.project ?? "",
+                "url": item.url ?? "",
+            ])
+        }
+        await load()
+    }
+}
+
+struct SearchView: View {
+    @Environment(AppModel.self) private var model
+    @State private var query = ""
+    @State private var project = ""
+    @State private var state: LoadState<SearchResponse> = .idle
+
+    var body: some View {
+        VStack {
+            OpaqueCard {
+                TextField("Search", text: $query)
+                    .textInputAutocapitalization(.never)
+                    .onSubmit { Task { await load() } }
+                TextField("Project (optional)", text: $project)
+                    .textInputAutocapitalization(.never)
+            }
+            .padding()
+            LoadBox(state: state, retry: { Task { await load() } }) { result in
+                if let redirect = result.redirect, let id = redirect.sessionId {
+                    NavigationLink("Open \(redirect.caseKey ?? id)", value: Route.session(id))
+                        .padding()
+                }
+                List(result.groups ?? []) { group in
+                    Section(group.label ?? group.kind ?? "Results") {
+                        ForEach(group.hits ?? []) { hit in
+                            Button {
+                                open(hit)
+                            } label: {
+                                VStack(alignment: .leading) {
+                                    Text(hit.title ?? "Hit")
+                                    Text(hit.detail ?? hit.project ?? "")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .navigationTitle("Search")
+    }
+
+    private func load() async {
+        state = .loading
+        do {
+            let result: SearchResponse = try await model.get(UserAPI.path("search"), query: [
+                "q": query, "project": project,
+            ])
+            if let id = result.redirect?.sessionId {
+                model.pendingLink = .session(id)
+            }
+            state = .loaded(result)
+        } catch {
+            state = .failed(error.localizedDescription)
+        }
+    }
+
+    private func open(_ hit: SearchHit) {
+        if let href = hit.href, let url = URL(string: href) {
+            let link = DeepLink.parse(url)
+            if link != .unknown {
+                model.pendingLink = link
+                return
+            }
+            model.pendingLink = DeepLink.parsePath(href)
+        }
+    }
+}
+
+struct ReviewsView: View {
+    @Environment(AppModel.self) private var model
+    @State private var state: LoadState<ReviewList> = .idle
+
+    var body: some View {
+        LoadBox(state: state, retry: { Task { await load() } }) { list in
+            List(list.rows) { row in
+                if let owner = row.owner, let repo = row.repo, let number = row.number {
+                    NavigationLink(value: Route.pr(owner, repo, number)) {
+                        VStack(alignment: .leading) {
+                            Text("\(owner)/\(repo)#\(number)")
+                            Text(row.note ?? row.status ?? "")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+        }
+        .navigationTitle("Reviews")
+        .task { await load() }
+    }
+
+    private func load() async {
+        state = .loading
+        do {
+            let list: ReviewList = try await model.get(UserAPI.path("reviews"))
+            state = .loaded(list)
+        } catch {
+            state = .failed(error.localizedDescription)
+        }
+    }
+}
+
+struct AccountView: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        List {
+            if let who = model.who {
+                LabeledContent("Name", value: who.displayName)
+                LabeledContent("Actor", value: who.actorId)
+                LabeledContent("Role", value: who.role)
+            }
+            Text("Link or unlink logins, and mint login tokens, on the web Account page. This phone can sign out and drop the Keychain token.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            Button("Sign out", role: .destructive) {
+                Task { await model.signOut() }
+            }
+        }
+        .navigationTitle("Account")
+    }
+}
+
+struct HistoryView: View {
+    @Environment(AppModel.self) private var model
+    @State private var state: LoadState<HistoryList> = .idle
+
+    var body: some View {
+        LoadBox(state: state, retry: { Task { await load() } }) { list in
+            List(list.items) { row in
+                NavigationLink(value: Route.historyDetail(row.sessionId)) {
+                    SessionRowLabel(row: row)
+                }
+            }
+        }
+        .navigationTitle("History")
+        .task { await load() }
+    }
+
+    private func load() async {
+        state = .loading
+        do {
+            let list: HistoryList = try await model.get(UserAPI.path("history"))
+            state = .loaded(list)
+        } catch {
+            state = .failed(error.localizedDescription)
+        }
+    }
+}
+
+struct HistoryDetailView: View {
+    @Environment(AppModel.self) private var model
+    let threadId: String
+    @State private var state: LoadState<SessionDetail> = .idle
+
+    var body: some View {
+        LoadBox(state: state, retry: { Task { await load() } }) { detail in
+            SessionTranscript(detail: detail)
+        }
+        .navigationTitle("History")
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                NavigationLink("Session", value: Route.session(threadId))
+            }
+        }
+        .task { await load() }
+    }
+
+    private func load() async {
+        state = .loading
+        do {
+            let detail: SessionDetail = try await model.get(UserAPI.path("history", threadId))
+            state = .loaded(detail)
+        } catch {
+            state = .failed(error.localizedDescription)
+        }
+    }
+}
+
+struct SpendView: View {
+    @Environment(AppModel.self) private var model
+    let project: String?
+    @State private var state: LoadState<JSONValue> = .idle
+
+    var body: some View {
+        LoadBox(state: state, retry: { Task { await load() } }) { value in
+            ScrollView {
+                OpaqueCard {
+                    Text(value.display)
+                        .font(.footnote.monospaced())
+                        .textSelection(.enabled)
+                }
+                .padding()
+            }
+        }
+        .navigationTitle(project.map { "\($0) Spend" } ?? "Spend")
+        .task { await load() }
+    }
+
+    private func load() async {
+        state = .loading
+        do {
+            var query: [String: String] = [:]
+            if let project { query["project"] = project }
+            guard let client = model.client else { throw APIClientError.signedOut }
+            let value = try await client.getJSON(UserAPI.path("spend"), query: query)
+            state = .loaded(value)
+        } catch {
+            state = .failed(error.localizedDescription)
+        }
+    }
+}

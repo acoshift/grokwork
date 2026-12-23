@@ -1,0 +1,154 @@
+import SwiftUI
+
+struct HomeView: View {
+    @Environment(AppModel.self) private var model
+    @State private var state: LoadState<ProjectList> = .idle
+
+    var body: some View {
+        LoadBox(state: state, retry: { Task { await load() } }) { list in
+            List(list.projects) { project in
+                NavigationLink(value: Route.project(project.name)) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(project.name).font(.headline)
+                        Text("Open workspace").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .overlay {
+                if list.projects.isEmpty {
+                    ContentUnavailableView("No projects", systemImage: "folder")
+                }
+            }
+        }
+        .navigationTitle("Projects")
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                if let who = model.who {
+                    Text(who.displayName.isEmpty ? who.role : who.displayName)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .task { await load() }
+        .refreshable { await load() }
+    }
+
+    private func load() async {
+        state = .loading
+        do {
+            let list: ProjectList = try await model.get(UserAPI.path("projects"))
+            state = .loaded(list)
+        } catch {
+            state = .failed(error.localizedDescription)
+        }
+    }
+}
+
+struct ProjectHomeView: View {
+    @Environment(AppModel.self) private var model
+    let project: String
+    @State private var state: LoadState<ProjectOverview> = .idle
+
+    var body: some View {
+        LoadBox(state: state, retry: { Task { await load() } }) { overview in
+            List {
+                Section {
+                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
+                        metric("Running", overview.running)
+                        metric("Queued", overview.queued)
+                        metric("Open PRs", overview.openPRs)
+                        metric("Failing", overview.checksFailing)
+                        metric("Cases", overview.casesOpen)
+                        metric("Intake", overview.intake)
+                    }
+                    .listRowBackground(Color.clear)
+                }
+                Section("Workspace") {
+                    if model.gates?.canStart(project) == true {
+                        NavigationLink("Start session", value: Route.start(project))
+                    }
+                    NavigationLink("Today", value: Route.projectSection(project, "today"))
+                    NavigationLink("Sessions", value: Route.projectSection(project, "sessions"))
+                    NavigationLink("Ship", value: Route.ship(project))
+                    NavigationLink("Cases", value: Route.cases(project))
+                    NavigationLink("Issues", value: Route.issues(project))
+                    NavigationLink("Linear", value: Route.linear(project))
+                    NavigationLink("ClickUp", value: Route.clickup(project))
+                    NavigationLink("Errors", value: Route.errors(project))
+                    NavigationLink("Commits", value: Route.commits(project))
+                    NavigationLink("Code", value: Route.code(project))
+                    NavigationLink("Deploys", value: Route.deploys(project))
+                    NavigationLink("Actions", value: Route.actions(project))
+                    NavigationLink("Files", value: Route.files(project))
+                    NavigationLink("Worktrees", value: Route.worktrees(project))
+                    NavigationLink("Spend", value: Route.spend(project))
+                    if model.gates?.isAdmin == true {
+                        NavigationLink("Settings", value: Route.configProject(project))
+                    }
+                }
+                if let recent = overview.recent, !recent.isEmpty {
+                    Section("Recent") {
+                        ForEach(recent) { row in
+                            NavigationLink(value: Route.session(row.sessionId)) {
+                                SessionRowLabel(row: row)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .navigationTitle(project)
+        .task { await load() }
+        .refreshable { await load() }
+    }
+
+    private func metric(_ title: String, _ value: Int?) -> some View {
+        OpaqueCard {
+            VStack(alignment: .leading) {
+                Text(title).font(.caption).foregroundStyle(.secondary)
+                Text("\(value ?? 0)").font(.title2.weight(.semibold))
+            }
+        }
+    }
+
+    private func load() async {
+        state = .loading
+        do {
+            let overview: ProjectOverview = try await model.get(UserAPI.path("projects", project))
+            state = .loaded(overview)
+        } catch {
+            state = .failed(error.localizedDescription)
+        }
+    }
+}
+
+struct ProjectSectionView: View {
+    let project: String
+    let section: String
+
+    var body: some View {
+        switch section {
+        case "today": TodayView(project: project)
+        case "sessions": SessionsView(project: project)
+        default: Text(section)
+        }
+    }
+}
+
+struct SessionRowLabel: View {
+    let row: SessionRow
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(row.goal?.isEmpty == false ? row.goal! : row.sessionId)
+                .font(.body)
+            HStack {
+                if let project = row.project { Text(project) }
+                if let label = row.label { StatusChip(text: label) }
+                if row.running == true { StatusChip(text: "running") }
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        }
+    }
+}

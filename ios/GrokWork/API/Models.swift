@@ -1,0 +1,708 @@
+import Foundation
+
+struct APIErrorBody: Decodable {
+    struct Inner: Decodable {
+        var code: String?
+        var message: String?
+    }
+    var error: Inner?
+    var message: String?
+}
+
+struct WhoAmI: Decodable, Hashable {
+    var actorId: String
+    var displayName: String
+    var role: String
+    var projects: [String]
+    var features: Features
+    var capabilities: [String: Caps]
+
+    struct Features: Decodable, Hashable {
+        var githubWrites: Bool
+        var merge: Bool
+        var startSessions: Bool
+        var prReviews: Bool
+        var deploy: Bool
+        var storage: Bool
+    }
+
+    struct Caps: Decodable, Hashable {
+        var investigate: Bool?
+        var draftCustomerReply: Bool?
+        var fileEscalation: Bool?
+        var startSessions: Bool?
+        var githubWrites: Bool?
+        var merge: Bool?
+        var approve: Bool?
+        var adminProject: Bool?
+        var canShip: Bool?
+    }
+}
+
+struct ProjectList: Decodable {
+    var projects: [ProjectName]
+    struct ProjectName: Decodable, Hashable, Identifiable {
+        var name: String
+        var id: String { name }
+    }
+}
+
+struct ProjectOverview: Decodable, Hashable {
+    var project: String
+    var running: Int?
+    var queued: Int?
+    var openPRs: Int?
+    var checksFailing: Int?
+    var casesOpen: Int?
+    var investigate: Int?
+    var engineering: Int?
+    var draft: Int?
+    var closed: Int?
+    var intake: Int?
+    var answered: Int?
+    var fixing: Int?
+    var shipping: Int?
+    var recent: [SessionRow]?
+}
+
+struct SessionRow: Decodable, Hashable, Identifiable {
+    var sessionId: String
+    var project: String?
+    var goal: String?
+    var label: String?
+    var mode: String?
+    var ownerId: String?
+    var ownerName: String?
+    var running: Bool?
+    var updatedAt: String?
+    var url: String?
+    var watcherIds: [String]?
+    var watching: Bool?
+    var caseKey: String?
+    var id: String { sessionId }
+}
+
+struct SessionList: Decodable {
+    var sessions: [SessionRow]
+}
+
+struct SessionDetail: Decodable, Hashable {
+    var sessionId: String
+    var project: String?
+    var goal: String?
+    var mode: String?
+    var label: String?
+    var ownerId: String?
+    var ownerName: String?
+    var running: Bool?
+    var queueLen: Int?
+    var activity: String?
+    var prs: [TrackedPR]?
+    var url: String?
+    var discordUrl: String?
+    var turns: [Turn]?
+    var caseKey: String?
+    var phase: String?
+    var watcherIds: [String]?
+    var coOwnerIds: [String]?
+    var openQuestions: [OpenQuestion]?
+    var openQuestionCount: Int?
+    var elapsed: String?
+    var phases: [String]?
+    var startedAt: String?
+    var files: [SessionFile]?
+}
+
+struct TrackedPR: Decodable, Hashable, Identifiable {
+    var number: Int?
+    var url: String?
+    var state: String?
+    var owner: String?
+    var repo: String?
+    var id: String { "\(owner ?? "")/\(repo ?? "")#\(number ?? 0)" }
+}
+
+struct Turn: Decodable, Hashable, Identifiable {
+    var at: String?
+    var user: String?
+    var prompt: String?
+    var response: String?
+    var status: String?
+    var error: String?
+    var files: [SessionFile]?
+    var id: String { "\(at ?? "")-\(user ?? "")-\(prompt?.prefix(24) ?? "")" }
+}
+
+struct SessionFile: Decodable, Hashable, Identifiable {
+    var name: String
+    var kind: String?
+    var id: String { name }
+}
+
+struct OpenQuestion: Decodable, Hashable, Identifiable {
+    var id: String
+    var text: String?
+    var status: String?
+    var answer: String?
+}
+
+struct SessionStatus: Decodable, Hashable {
+    var sessionId: String
+    var running: Bool
+    var queueLen: Int
+    var activity: String?
+    var idle: Bool?
+    var elapsed: String?
+    var phases: [String]?
+    var startedAt: String?
+    var label: String?
+    var goal: String?
+    var caseKey: String?
+    var casePhase: String?
+    var openQuestionCount: Int?
+    var project: String?
+
+    var isIdle: Bool {
+        if let idle { return idle }
+        return SessionIdle.isIdle(running: running, queueLen: queueLen)
+    }
+}
+
+struct StartResult: Decodable {
+    var sessionId: String
+    var status: String?
+    var queuePos: Int?
+    var created: Bool?
+    var url: String?
+    var discordUrl: String?
+}
+
+struct InboxList: Decodable {
+    var items: [InboxItem]
+}
+
+struct InboxItem: Decodable, Hashable, Identifiable {
+    var seq: Int64
+    var at: String?
+    var kind: String
+    var subject: String?
+    var body: String?
+    var url: String?
+    var unitId: String?
+    var project: String?
+    var unread: Bool?
+    var id: Int64 { seq }
+}
+
+struct TodayBoard: Decodable {
+    var project: String?
+    var waiting: [TodayItem]?
+    var sessions: [SessionRow]?
+}
+
+struct TodayItem: Decodable, Hashable, Identifiable {
+    var kind: String?
+    var sessionId: String?
+    var project: String?
+    var title: String?
+    var caseKey: String?
+    var url: String?
+    var reasons: [String]?
+    var prNumber: Int?
+    var prUrl: String?
+    var id: String { "\(kind ?? "")-\(sessionId ?? "")-\(title ?? "")-\(prNumber ?? 0)" }
+}
+
+struct SearchResponse: Decodable {
+    var query: String?
+    var redirect: SearchRedirect?
+    var groups: [SearchGroup]?
+}
+
+struct SearchRedirect: Decodable {
+    var sessionId: String?
+    var project: String?
+    var caseKey: String?
+}
+
+struct SearchGroup: Decodable, Hashable, Identifiable {
+    var kind: String?
+    var label: String?
+    var hits: [SearchHit]?
+    var total: Int?
+    var capped: Bool?
+    var id: String { kind ?? label ?? UUID().uuidString }
+}
+
+struct SearchHit: Decodable, Hashable, Identifiable {
+    var kind: String?
+    var title: String?
+    var detail: String?
+    var mono: String?
+    var project: String?
+    var badge: String?
+    var href: String?
+    var id: String { "\(kind ?? "")-\(title ?? "")-\(href ?? "")" }
+}
+
+struct CaseList: Decodable {
+    var cases: [CaseRow]
+    var mine: Int?
+    var unassigned: Int?
+    var breached: Int?
+}
+
+struct CaseRow: Decodable, Hashable, Identifiable {
+    var sessionId: String
+    var project: String?
+    var caseKey: String?
+    var phase: String?
+    var severity: String?
+    var title: String?
+    var customerRef: String?
+    var ownerName: String?
+    var engineerName: String?
+    var needsEngineer: Bool?
+    var slaBreached: Bool?
+    var slaBadge: String?
+    var running: Bool?
+    var id: String { sessionId }
+}
+
+struct CaseDetail: Decodable, Hashable {
+    var sessionId: String
+    var project: String?
+    var caseKey: String?
+    var phase: String?
+    var severity: String?
+    var customerTitle: String?
+    var customerRef: String?
+    var customerUpdate: String?
+    var resolution: String?
+    var reporterName: String?
+    var engineerName: String?
+    var closed: Bool?
+    var goal: String?
+    var related: [RelatedCase]?
+    var sla: CaseSLA?
+}
+
+struct RelatedCase: Decodable, Hashable, Identifiable {
+    var caseKey: String?
+    var sessionId: String?
+    var title: String?
+    var phase: String?
+    var inbound: Bool?
+    var id: String { caseKey ?? sessionId ?? UUID().uuidString }
+}
+
+struct CaseSLA: Decodable, Hashable {
+    var active: Bool?
+    var breached: Bool?
+    var held: Bool?
+    var badge: String?
+    var detail: String?
+}
+
+struct IssueList: Decodable {
+    var issues: [IssueRow]
+    var owner: String?
+    var repo: String?
+}
+
+struct IssueRow: Decodable, Hashable, Identifiable {
+    var number: Int
+    var title: String?
+    var state: String?
+    var author: String?
+    var workState: String?
+    var url: String?
+    var body: String?
+    var labels: [String]?
+    var comments: [CommentRow]?
+    var id: Int { number }
+}
+
+struct CommentRow: Decodable, Hashable, Identifiable {
+    var author: String?
+    var body: String?
+    var url: String?
+    var createdAt: String?
+    var id: String { "\(author ?? "")-\(createdAt ?? "")-\(body?.prefix(20) ?? "")" }
+}
+
+struct LinearList: Decodable {
+    var issues: [LinearIssue]
+}
+
+struct LinearIssue: Decodable, Hashable, Identifiable {
+    var identifier: String
+    var title: String?
+    var state: String?
+    var url: String?
+    var description: String?
+    var workState: String?
+    var id: String { identifier }
+}
+
+struct ClickUpList: Decodable {
+    var tasks: [ClickUpTask]?
+    var issues: [ClickUpTask]?
+    var items: [ClickUpTask] { tasks ?? issues ?? [] }
+}
+
+struct ClickUpTask: Decodable, Hashable, Identifiable {
+    var id: String
+    var title: String?
+    var name: String?
+    var status: String?
+    var url: String?
+    var displayTitle: String { title ?? name ?? id }
+}
+
+struct ErrorList: Decodable {
+    var errors: [ErrorRow]?
+    var groups: [ErrorRow]?
+    var items: [ErrorRow] { errors ?? groups ?? [] }
+}
+
+struct ErrorRow: Decodable, Hashable, Identifiable {
+    var id: String
+    var title: String?
+    var name: String?
+    var src: String?
+    var count: Int?
+    var displayTitle: String { title ?? name ?? id }
+}
+
+struct ShipBoard: Decodable {
+    var rows: [ShipRow]
+    var open: Int?
+    var checksFailing: Int?
+}
+
+struct ShipRow: Decodable, Hashable, Identifiable {
+    var sessionId: String?
+    var project: String?
+    var number: Int?
+    var title: String?
+    var state: String?
+    var checks: String?
+    var review: String?
+    var ghOwner: String?
+    var ghRepo: String?
+    var checksFailing: Bool?
+    var isDraft: Bool?
+    var id: String { "\(ghOwner ?? "")/\(ghRepo ?? "")#\(number ?? 0)-\(sessionId ?? "")" }
+}
+
+struct PRDetail: Decodable, Hashable {
+    var project: String?
+    var owner: String?
+    var repo: String?
+    var number: Int?
+    var title: String?
+    var state: String?
+    var isDraft: Bool?
+    var url: String?
+    var body: String?
+    var author: String?
+    var headSha: String?
+    var headRef: String?
+    var baseRef: String?
+    var reviewDecision: String?
+    var mergeable: String?
+    var mergeStateStatus: String?
+    var comments: [CommentRow]?
+    var teamRollup: String?
+    var teamReviews: [TeamReview]?
+    var pendingReviewRequests: [ReviewRequest]?
+    var mergeJob: MergeJob?
+}
+
+struct TeamReview: Decodable, Hashable, Identifiable {
+    var id: String
+    var verdict: String?
+    var body: String?
+    var reviewerName: String?
+}
+
+struct ReviewRequest: Decodable, Hashable, Identifiable {
+    var id: String
+    var reviewerName: String?
+    var note: String?
+}
+
+struct MergeJob: Decodable, Hashable {
+    var status: String?
+    var phase: String?
+    var error: String?
+}
+
+struct ReviewList: Decodable {
+    var reviews: [ReviewRow]?
+    var items: [ReviewRow]?
+    var rows: [ReviewRow] { reviews ?? items ?? [] }
+}
+
+struct ReviewRow: Decodable, Hashable, Identifiable {
+    var id: String
+    var owner: String?
+    var repo: String?
+    var number: Int?
+    var project: String?
+    var status: String?
+    var note: String?
+    var stale: Bool?
+}
+
+struct DiffIndex: Decodable {
+    var files: [DiffFile]
+    var totalAdds: Int?
+    var totalDels: Int?
+    var truncated: Bool?
+    var base: String?
+}
+
+struct DiffFile: Decodable, Hashable, Identifiable {
+    var path: String
+    var oldPath: String?
+    var status: String?
+    var adds: Int?
+    var dels: Int?
+    var binary: Bool?
+    var id: String { path }
+    var changed: Int { (adds ?? 0) + (dels ?? 0) }
+    var gated: Bool {
+        if binary == true { return true }
+        if status == "deleted" || status == "D" { return true }
+        if changed > 500 { return true }
+        let lower = path.lowercased()
+        return lower.hasSuffix(".lock") || lower.contains("generated") || lower.hasSuffix(".min.js")
+    }
+}
+
+struct DiffFileBody: Decodable {
+    var path: String?
+    var truncated: Bool?
+    var hunks: [DiffHunk]?
+    var error: String?
+}
+
+struct DiffHunk: Decodable, Hashable {
+    var header: String?
+    var lines: [DiffLine]?
+
+    enum CodingKeys: String, CodingKey {
+        case header = "Header"
+        case lines = "Lines"
+        case headerCamel = "header"
+        case linesCamel = "lines"
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        header = try c.decodeIfPresent(String.self, forKey: .header)
+            ?? c.decodeIfPresent(String.self, forKey: .headerCamel)
+        lines = try c.decodeIfPresent([DiffLine].self, forKey: .lines)
+            ?? c.decodeIfPresent([DiffLine].self, forKey: .linesCamel)
+    }
+}
+
+struct DiffLine: Decodable, Hashable {
+    var old: Int?
+    var new: Int?
+    var kind: String?
+    var text: String?
+
+    enum CodingKeys: String, CodingKey {
+        case old = "Old"
+        case new = "New"
+        case kind = "Kind"
+        case text = "Text"
+        case oldCamel = "old"
+        case newCamel = "new"
+        case kindCamel = "kind"
+        case textCamel = "text"
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        old = try c.decodeIfPresent(Int.self, forKey: .old) ?? c.decodeIfPresent(Int.self, forKey: .oldCamel)
+        new = try c.decodeIfPresent(Int.self, forKey: .new) ?? c.decodeIfPresent(Int.self, forKey: .newCamel)
+        kind = try c.decodeIfPresent(String.self, forKey: .kind) ?? c.decodeIfPresent(String.self, forKey: .kindCamel)
+        text = try c.decodeIfPresent(String.self, forKey: .text) ?? c.decodeIfPresent(String.self, forKey: .textCamel)
+    }
+}
+
+struct CommitList: Decodable {
+    var commits: [CommitRow]
+    var hasNext: Bool?
+    var ref: String?
+}
+
+struct CommitRow: Decodable, Hashable, Identifiable {
+    var sha: String
+    var shortSha: String?
+    var subject: String?
+    var authorName: String?
+    var authorDate: String?
+    var body: String?
+    var files: [DiffFile]?
+    var id: String { sha }
+}
+
+struct CodeList: Decodable {
+    var entries: [CodeEntry]?
+    var files: [CodeEntry]?
+    var items: [CodeEntry] { entries ?? files ?? [] }
+}
+
+struct CodeEntry: Decodable, Hashable, Identifiable {
+    var name: String?
+    var path: String?
+    var kind: String?
+    var id: String { path ?? name ?? UUID().uuidString }
+}
+
+struct CodeRead: Decodable {
+    var path: String?
+    var content: String?
+    var tooMany: Bool?
+}
+
+struct DeployList: Decodable {
+    var project: String?
+    var deployEnabled: Bool?
+    var featureOn: Bool?
+    var environments: [String]?
+    var runs: [DeployRun]
+}
+
+struct DeployBoard: Decodable {
+    var lanes: [JSONValue]?
+    var runs: [DeployRun]?
+    var projects: [JSONValue]?
+}
+
+struct DeployRun: Decodable, Hashable, Identifiable {
+    var id: String
+    var project: String?
+    var env: String?
+    var ref: String?
+    var sha: String?
+    var shortSha: String?
+    var subject: String?
+    var status: String?
+    var error: String?
+    var currentStep: Int?
+}
+
+struct DeployLog: Decodable {
+    var log: String?
+    var clipped: Bool?
+    var name: String?
+}
+
+struct ActionsList: Decodable {
+    var workflows: [WorkflowRow]?
+    var runs: [ActionRun]?
+}
+
+struct WorkflowRow: Decodable, Hashable, Identifiable {
+    var id: Int?
+    var name: String?
+    var path: String?
+    var dispatchable: Bool?
+    var ident: String { path ?? name ?? String(id ?? 0) }
+}
+
+struct ActionRun: Decodable, Hashable, Identifiable {
+    var id: Int
+    var title: String?
+    var workflowName: String?
+    var status: String?
+    var conclusion: String?
+    var branch: String?
+}
+
+struct FileList: Decodable {
+    var files: [StorageFile]
+    var configured: Bool?
+    var prefix: String?
+}
+
+struct StorageFile: Decodable, Hashable, Identifiable {
+    var name: String?
+    var path: String?
+    var key: String?
+    var isDir: Bool?
+    var size: Int?
+    var id: String { key ?? path ?? name ?? UUID().uuidString }
+}
+
+struct WorktreeList: Decodable {
+    var worktrees: [WorktreeRow]?
+    var items: [WorktreeRow]?
+    var rows: [WorktreeRow] { worktrees ?? items ?? [] }
+}
+
+struct WorktreeRow: Decodable, Hashable, Identifiable {
+    var threadId: String
+    var project: String?
+    var branch: String?
+    var busy: Bool?
+    var idlePastTTL: Bool?
+    var id: String { threadId }
+}
+
+struct HistoryList: Decodable {
+    var threads: [SessionRow]?
+    var sessions: [SessionRow]?
+    var items: [SessionRow] { threads ?? sessions ?? [] }
+}
+
+struct SpendReport: Decodable {
+    var total: JSONValue?
+    var projects: JSONValue?
+    var actors: JSONValue?
+    var sessions: JSONValue?
+}
+
+struct ConfigSnapshot: Decodable {
+    var model: String?
+    var agent: String?
+    var notifyOnDone: String?
+    var userMCPEnabled: Bool?
+    var webPublicBaseURL: String?
+    var features: WhoAmI.Features?
+    var projects: [JSONValue]?
+    var channels: [JSONValue]?
+}
+
+struct APITokenList: Decodable {
+    var tokens: [APITokenRow]?
+}
+
+struct APITokenRow: Decodable, Hashable, Identifiable {
+    var id: String
+    var label: String?
+}
+
+struct APITokenMint: Decodable {
+    var id: String?
+    var secret: String?
+    var token: String?
+}
+
+struct CherryPickResult: Decodable {
+    var ok: Bool?
+    var conflict: Bool?
+    var jobId: String?
+    var files: [String]?
+}
+
+struct OKResponse: Decodable {
+    var ok: Bool?
+    var message: String?
+}

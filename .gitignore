@@ -10,3 +10,7 @@ config.json
 restart.sh
 .worktrees/
 .claude/
+ios/**/xcuserdata/
+ios/**/DerivedData/
+ios/**/*.xcuserstate
+ios/.build/

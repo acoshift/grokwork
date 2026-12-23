@@ -1,0 +1,196 @@
+import SwiftUI
+
+struct ShipView: View {
+    @Environment(AppModel.self) private var model
+    let project: String?
+    @State private var boardState = "open"
+    @State private var state: LoadState<ShipBoard> = .idle
+
+    var body: some View {
+        VStack {
+            Picker("State", selection: $boardState) {
+                Text("Open").tag("open")
+                Text("Draft").tag("draft")
+                Text("Merged").tag("merged")
+                Text("Closed").tag("closed")
+            }
+            .pickerStyle(.segmented)
+            .padding(.horizontal)
+            LoadBox(state: state, retry: { Task { await load() } }) { board in
+                List(board.rows) { row in
+                    if let owner = row.ghOwner, let repo = row.ghRepo, let number = row.number {
+                        NavigationLink(value: Route.pr(owner, repo, number)) {
+                            VStack(alignment: .leading) {
+                                Text("#\(number) \(row.title ?? "")")
+                                HStack {
+                                    if let project = row.project { Text(project) }
+                                    if row.checksFailing == true { StatusChip(text: "checks failing") }
+                                    if let review = row.review { StatusChip(text: review) }
+                                }
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .navigationTitle(project.map { "\($0) Ship" } ?? "Ship")
+        .task { await load() }
+        .onChange(of: boardState) { _, _ in Task { await load() } }
+    }
+
+    private func load() async {
+        state = .loading
+        do {
+            var query = ["state": boardState]
+            if let project { query["project"] = project }
+            state = .loaded(try await model.get(UserAPI.path("ship"), query: query))
+        } catch {
+            state = .failed(error.localizedDescription)
+        }
+    }
+}
+
+struct PRDetailView: View {
+    @Environment(AppModel.self) private var model
+    let owner: String
+    let repo: String
+    let number: Int
+    @State private var state: LoadState<PRDetail> = .idle
+    @State private var comment = ""
+    @State private var reviewBody = ""
+    @State private var reviewerId = ""
+    @State private var ask = ""
+    @State private var mergeMethod = ""
+    @State private var error: String?
+
+    var body: some View {
+        LoadBox(state: state, retry: { Task { await load() } }) { pr in
+            List {
+                Section {
+                    Text(pr.title ?? "#\(number)").font(.title3)
+                    Text("\(pr.state ?? "") · \(pr.headRef ?? "") → \(pr.baseRef ?? "")")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    if let body = pr.body { Text(body) }
+                    if let job = pr.mergeJob {
+                        Text("Merge \(job.status ?? "") \(job.phase ?? "") \(job.error ?? "")")
+                            .font(.caption)
+                    }
+                }
+                Section {
+                    NavigationLink("Diff", value: Route.prDiff(owner, repo, number))
+                }
+                if let project = pr.project {
+                    actions(pr: pr, project: project)
+                }
+                Section("Team review") {
+                    Text("Grokwork-local verdict. This is not a GitHub approval.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    if let rollup = pr.teamRollup { Text(rollup) }
+                    ForEach(pr.teamReviews ?? []) { review in
+                        Text("\(review.reviewerName ?? "") · \(review.verdict ?? "")")
+                    }
+                }
+                if let comments = pr.comments {
+                    Section("Comments") {
+                        ForEach(comments) { c in
+                            VStack(alignment: .leading) {
+                                Text(c.author ?? "").font(.caption)
+                                Text(c.body ?? "")
+                            }
+                        }
+                    }
+                }
+                if let error { Text(error).foregroundStyle(.red) }
+            }
+        }
+        .navigationTitle("#\(number)")
+        .task { await load() }
+    }
+
+    @ViewBuilder
+    private func actions(pr: PRDetail, project: String) -> some View {
+        if model.gates?.canGitHubWrite(project) == true {
+            Section("GitHub") {
+                TextField("Comment", text: $comment, axis: .vertical)
+                Button("Comment") { Task { await post("comments", ["body": comment]) } }
+                ConfirmButton(title: "Close PR", message: "Close this pull request?") {
+                    Task { await post("close") }
+                }
+                Button("Update branch") { Task { await post("update-branch") } }
+                TextField("GitHub review body", text: $reviewBody, axis: .vertical)
+                ConfirmButton(title: "Approve on GitHub", message: "This files a real GitHub approval as the host gh user.", role: nil) {
+                    Task { await post("github-reviews", ["verdict": "approve", "body": reviewBody]) }
+                }
+                Button("Request changes on GitHub") {
+                    Task { await post("github-reviews", ["verdict": "request-changes", "body": reviewBody]) }
+                }
+                Button("Comment review on GitHub") {
+                    Task { await post("github-reviews", ["verdict": "comment", "body": reviewBody]) }
+                }
+            }
+        }
+        if model.gates?.canTeamReview() == true {
+            Section("Team review actions") {
+                Button("Team approve") { Task { await post("reviews", ["verdict": "approve", "body": reviewBody]) } }
+                Button("Team request changes") { Task { await post("reviews", ["verdict": "request-changes", "body": reviewBody]) } }
+                TextField("Reviewer id", text: $reviewerId)
+                Button("Request review") { Task { await post("review-requests", ["reviewerId": reviewerId]) } }
+                Button("Cancel review request") { Task { await post("review-requests/cancel") } }
+            }
+        }
+        if model.gates?.canStart(project) == true {
+            Section("Sessions") {
+                Button("Address CI") { Task { await start("address-ci") } }
+                Button("Address review") { Task { await start("address-review") } }
+                Button("Review in new session") { Task { await start("agent-review") } }
+                Button("Resolve conflicts") { Task { await start("resolve-conflicts") } }
+                TextField("Ask about this PR", text: $ask, axis: .vertical)
+                Button("Ask") { Task { await start("ask", ["prompt": ask]) } }
+            }
+        }
+        if model.gates?.canMerge(project) == true {
+            Section("Merge") {
+                TextField("Method (optional)", text: $mergeMethod)
+                ConfirmButton(title: "Merge", message: "Start the same background merge job as the web button?", role: nil) {
+                    Task { await post("merge", mergeMethod.isEmpty ? [:] : ["method": mergeMethod]) }
+                }
+            }
+        }
+    }
+
+    private func load() async {
+        state = .loading
+        do {
+            state = .loaded(try await model.get(UserAPI.path("prs", owner, repo, String(number))))
+        } catch {
+            state = .failed(error.localizedDescription)
+        }
+    }
+
+    private func post(_ suffix: String, _ body: [String: Any] = [:]) async {
+        do {
+            let parts = suffix.split(separator: "/").map(String.init)
+            var pathParts = ["prs", owner, repo, String(number)]
+            pathParts.append(contentsOf: parts)
+            _ = try await model.post(UserAPI.path(pathParts.joined(separator: "/")), body: body) as JSONValue
+            comment = ""
+            await load()
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    private func start(_ suffix: String, _ body: [String: Any] = [:]) async {
+        do {
+            let result: StartResult = try await model.post(UserAPI.path("prs", owner, repo, String(number), suffix), body: body)
+            await model.focusSession(result.sessionId, startedOrContinued: true)
+            model.pendingLink = .session(result.sessionId)
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+}
