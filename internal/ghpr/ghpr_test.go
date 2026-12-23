@@ -2,6 +2,7 @@ package ghpr
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -111,6 +112,52 @@ func TestViewWithMock(t *testing.T) {
 	}
 	if info.CreatedAt.IsZero() || info.CreatedAt.UTC().Format("2006-01-02 15:04") != "2026-07-02 15:04" {
 		t.Fatalf("createdAt=%v", info.CreatedAt)
+	}
+}
+
+func TestChecksSummaryNoChecksReported(t *testing.T) {
+	run := func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
+		joined := strings.Join(args, " ")
+		if strings.HasPrefix(joined, "pr checks") {
+			return nil, fmt.Errorf("gh pr checks 2 --json name,state,bucket,link: no checks reported on the 'feat' branch")
+		}
+		t.Fatalf("unexpected %v", args)
+		return nil, nil
+	}
+	sum, err := ChecksSummaryWith(t.Context(), run, "/tmp", "2")
+	if err != nil || sum != "none" {
+		t.Fatalf("sum=%q err=%v", sum, err)
+	}
+	d, err := ViewPRDetailOpts(t.Context(), func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
+		joined := strings.Join(args, " ")
+		switch {
+		case strings.HasPrefix(joined, "pr view"):
+			return []byte(`{"number":2,"url":"https://github.com/o/r/pull/2","title":"T","state":"OPEN","isDraft":false,"headRefOid":"abc","headRefName":"feat","baseRefName":"main"}`), nil
+		case strings.HasPrefix(joined, "pr checks"):
+			return nil, fmt.Errorf("gh pr checks 2 --json name,state,bucket,link: no checks reported on the 'feat' branch")
+		default:
+			t.Fatalf("unexpected %v", args)
+			return nil, nil
+		}
+	}, "/tmp", "2", PRDetailOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.Checks != "none" {
+		t.Fatalf("detail checks=%q", d.Checks)
+	}
+	if !ChecksReadyToMerge(d.Checks) {
+		t.Fatal("zero checks must be ready to merge")
+	}
+}
+
+func TestChecksSummaryLookupErrorStaysError(t *testing.T) {
+	run := func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
+		return nil, fmt.Errorf("gh pr checks 2: GraphQL: API rate limit already exceeded")
+	}
+	sum, err := ChecksSummaryWith(t.Context(), run, "/tmp", "2")
+	if err == nil || sum != "" {
+		t.Fatalf("sum=%q err=%v", sum, err)
 	}
 }
 
