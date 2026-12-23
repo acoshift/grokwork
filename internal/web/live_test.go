@@ -68,7 +68,9 @@ func TestLiveHTTPLaunch(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	srv := New(cfg, store, hist, bot.New(cfg, store, hist))
+	b := bot.New(cfg, store, hist)
+	stopBotOnCleanup(t, b)
+	srv := New(cfg, store, hist, b)
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)

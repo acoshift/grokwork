@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/acoshift/grokwork/internal/config"
@@ -19,6 +21,7 @@ import (
 // remembered. The poison scripts fail instantly and name themselves in the run
 // output. git/gh stay on the real PATH, which some tests genuinely need.
 func TestMain(m *testing.M) {
+	disableGitCommitSigning()
 	dir, err := os.MkdirTemp("", "gw-poison-bin-")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "poison bin:", err)
@@ -52,6 +55,16 @@ func TestMain(m *testing.M) {
 	code := m.Run()
 	_ = os.RemoveAll(dir)
 	os.Exit(code)
+}
+
+func disableGitCommitSigning() {
+	n := 0
+	if v := strings.TrimSpace(os.Getenv("GIT_CONFIG_COUNT")); v != "" {
+		n, _ = strconv.Atoi(v)
+	}
+	_ = os.Setenv(fmt.Sprintf("GIT_CONFIG_KEY_%d", n), "commit.gpgsign")
+	_ = os.Setenv(fmt.Sprintf("GIT_CONFIG_VALUE_%d", n), "false")
+	_ = os.Setenv("GIT_CONFIG_COUNT", strconv.Itoa(n+1))
 }
 
 // setAgentSettingsKeepBins applies model settings while keeping the fake binaries.

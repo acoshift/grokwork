@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"strconv"
@@ -150,21 +151,22 @@ func (s *Server) userMCPProjectGet(p userMCPPrincipal, project string) (map[stri
 		})
 	}
 	return map[string]any{
-		"project":       project,
-		"running":       status.ActiveCount,
-		"queued":        status.QueuedTotal,
-		"openPRs":       ship.Open,
-		"checksFailing": ship.ChecksFailing,
-		"casesOpen":     cases.OpenTotal,
-		"investigate":   cases.Investigate,
-		"engineering":   cases.Fixing + cases.Shipping,
-		"draft":         ship.Draft,
-		"closed":        cases.Closed,
-		"intake":        cases.Intake,
-		"answered":      cases.Answered,
-		"fixing":        cases.Fixing,
-		"shipping":      cases.Shipping,
-		"recent":        recent,
+		"project":          project,
+		"running":          status.ActiveCount,
+		"queued":           status.QueuedTotal,
+		"openPRs":          ship.Open,
+		"checksFailing":    ship.ChecksFailing,
+		"casesOpen":        cases.OpenTotal,
+		"investigate":      cases.Investigate,
+		"engineering":      cases.Fixing + cases.Shipping,
+		"draft":            ship.Draft,
+		"closed":           cases.Closed,
+		"intake":           cases.Intake,
+		"answered":         cases.Answered,
+		"fixing":           cases.Fixing,
+		"shipping":         cases.Shipping,
+		"recent":           recent,
+		"forcePushTargets": s.cfg.ProjectForcePushTargets(project),
 	}, nil
 }
 
@@ -435,22 +437,22 @@ func (s *Server) userMCPSessionClaim(p userMCPPrincipal, sessionID string) (map[
 	actor := s.userMCPBrowseActor(p)
 	if strings.TrimSpace(actor.ID) == "" {
 		err := errors.New("claim requires a signed-in identity")
-		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionSessionClaim, err, map[string]any{
+		s.auditUserP(p, audit.ActionSessionClaim, err, map[string]any{
 			"threadId": sessionID, "origin": "user-mcp",
-		}, p.TokenID)
+		})
 		return nil, err
 	}
 	if ent, ok := s.sessions.Get(sessionID); ok && sessionstore.IsTerminalLabel(ent.EffectiveLabel()) {
 		err := errors.New("cannot claim a done or abandoned session")
-		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionSessionClaim, err, map[string]any{
+		s.auditUserP(p, audit.ActionSessionClaim, err, map[string]any{
 			"threadId": sessionID, "origin": "user-mcp",
-		}, p.TokenID)
+		})
 		return nil, err
 	}
 	claimErr := s.bot.ClaimThread(sessionID, actor)
-	s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionSessionClaim, claimErr, map[string]any{
+	s.auditUserP(p, audit.ActionSessionClaim, claimErr, map[string]any{
 		"threadId": sessionID, "origin": "user-mcp",
-	}, p.TokenID)
+	})
 	if claimErr != nil {
 		return nil, claimErr
 	}
@@ -466,9 +468,9 @@ func (s *Server) userMCPSessionLabel(p userMCPPrincipal, sessionID, label string
 		return nil, errors.New("label is required")
 	}
 	setErr := s.bot.SetSessionLabel(sessionID, label)
-	s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionSessionLabel, setErr, map[string]any{
+	s.auditUserP(p, audit.ActionSessionLabel, setErr, map[string]any{
 		"threadId": sessionID, "label": label, "origin": "user-mcp",
-	}, p.TokenID)
+	})
 	if setErr != nil {
 		return nil, setErr
 	}
@@ -481,9 +483,9 @@ func (s *Server) userMCPSessionGoal(p userMCPPrincipal, sessionID, goal string) 
 	}
 	goal = strings.TrimSpace(goal)
 	setErr := s.bot.SetSessionGoal(sessionID, goal)
-	s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionSessionGoal, setErr, map[string]any{
+	s.auditUserP(p, audit.ActionSessionGoal, setErr, map[string]any{
 		"threadId": sessionID, "origin": "user-mcp",
-	}, p.TokenID)
+	})
 	if setErr != nil {
 		return nil, setErr
 	}
@@ -496,18 +498,18 @@ func (s *Server) userMCPSessionReset(p userMCPPrincipal, sessionID string) (map[
 		return nil, err
 	}
 	if !canControlSessionActor(p.ActorID, p.Role, ent) {
-		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionSessionReset, errControlForbidden, map[string]any{
+		s.auditUserP(p, audit.ActionSessionReset, errControlForbidden, map[string]any{
 			"threadId": sessionID, "origin": "user-mcp",
-		}, p.TokenID)
+		})
 		return nil, errControlForbidden
 	}
 	if _, hasSession := s.sessions.Get(sessionID); hasSession && sessionstore.IsTerminalLabel(ent.EffectiveLabel()) {
 		return nil, errors.New("Session is already done or abandoned.")
 	}
 	msg, resetErr := s.bot.ResetUnit(sessionID)
-	s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionSessionReset, resetErr, map[string]any{
+	s.auditUserP(p, audit.ActionSessionReset, resetErr, map[string]any{
 		"threadId": sessionID, "project": project, "origin": "user-mcp",
-	}, p.TokenID)
+	})
 	if resetErr != nil {
 		if msg != "" {
 			return nil, errors.New(msg)
@@ -536,9 +538,9 @@ func (s *Server) userMCPSessionDequeue(p userMCPPrincipal, args map[string]any) 
 		}
 	}
 	rmErr := s.bot.RemoveQueuedTask(sessionID, taskID, p.ActorID, canControlSessionActor(p.ActorID, p.Role, ent))
-	s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionSessionDequeue, rmErr, map[string]any{
+	s.auditUserP(p, audit.ActionSessionDequeue, rmErr, map[string]any{
 		"threadId": sessionID, "taskId": taskID, "origin": "user-mcp",
-	}, p.TokenID)
+	})
 	if rmErr != nil {
 		return nil, rmErr
 	}
@@ -575,9 +577,9 @@ func (s *Server) userMCPSessionWatch(p userMCPPrincipal, sessionID string, watch
 	}
 	if strings.TrimSpace(p.ActorID) == "" {
 		err := errors.New("watch requires a signed-in identity")
-		s.auditUserMCP(p.ActorID, string(p.Role), action, err, map[string]any{
+		s.auditUserP(p, action, err, map[string]any{
 			"threadId": sessionID, "origin": "user-mcp",
-		}, p.TokenID)
+		})
 		return nil, err
 	}
 	var changed bool
@@ -598,7 +600,7 @@ func (s *Server) userMCPSessionWatch(p userMCPPrincipal, sessionID string, watch
 	if auditErr == nil && !ok {
 		auditErr = errors.New("no session")
 	}
-	s.auditUserMCP(p.ActorID, string(p.Role), action, auditErr, detail, p.TokenID)
+	s.auditUserP(p, action, auditErr, detail)
 	if err != nil {
 		return nil, err
 	}
@@ -755,9 +757,9 @@ func (s *Server) userMCPCommitReview(p userMCPPrincipal, args map[string]any) (m
 	project := strings.TrimSpace(argString(args, "project"))
 	sha := strings.TrimSpace(argString(args, "sha"))
 	if err := s.userMCPBrowseEnsureProject(p, project); err != nil {
-		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionCommitReviewStart, errUserMCPNotFound, map[string]any{
+		s.auditUserP(p, audit.ActionCommitReviewStart, errUserMCPNotFound, map[string]any{
 			"project": project, "sha": sha, "origin": "user-mcp",
-		}, p.TokenID)
+		})
 		return nil, errUserMCPNotFound
 	}
 	if sha == "" {
@@ -767,30 +769,30 @@ func (s *Server) userMCPCommitReview(p userMCPPrincipal, args map[string]any) (m
 	repo := strings.TrimSpace(argString(args, "repo"))
 	active, cwd, err := s.userMCPBrowseRepo(project, owner, repo)
 	if err != nil {
-		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionCommitReviewStart, err, map[string]any{
+		s.auditUserP(p, audit.ActionCommitReviewStart, err, map[string]any{
 			"project": project, "sha": sha, "origin": "user-mcp",
-		}, p.TokenID)
+		})
 		return nil, err
 	}
 	owner, repo = active.Owner, active.Repo
 	if owner == "" || repo == "" {
 		err := errors.New("owner, repo, and commit sha are required")
-		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionCommitReviewStart, err, map[string]any{
+		s.auditUserP(p, audit.ActionCommitReviewStart, err, map[string]any{
 			"project": project, "sha": sha, "origin": "user-mcp",
-		}, p.TokenID)
+		})
 		return nil, err
 	}
 	if err := s.checkStartRateActor(p.ActorID); err != nil {
-		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionCommitReviewStart, err, map[string]any{
+		s.auditUserP(p, audit.ActionCommitReviewStart, err, map[string]any{
 			"project": project, "owner": owner, "repo": repo, "sha": sha, "origin": "user-mcp",
-		}, p.TokenID)
+		})
 		return nil, err
 	}
 	detail, showErr := ghpr.ShowCommitMetaWith(context.Background(), s.ghRun(), cwd, sha)
 	if showErr != nil {
-		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionCommitReviewStart, showErr, map[string]any{
+		s.auditUserP(p, audit.ActionCommitReviewStart, showErr, map[string]any{
 			"project": project, "owner": owner, "repo": repo, "sha": sha, "origin": "user-mcp",
-		}, p.TokenID)
+		})
 		return nil, showErr
 	}
 	author := strings.TrimSpace(detail.AuthorName)
@@ -825,7 +827,7 @@ func (s *Server) userMCPCommitReview(p userMCPPrincipal, args map[string]any) (m
 		"threadId": res.ThreadID, "status": string(res.Status),
 		"queuePos": res.QueuePos, "created": res.Created, "origin": "user-mcp",
 	}
-	s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionCommitReviewStart, startErr, detailMap, p.TokenID)
+	s.auditUserP(p, audit.ActionCommitReviewStart, startErr, detailMap)
 	if startErr != nil {
 		return nil, startErr
 	}
@@ -1003,6 +1005,65 @@ func (s *Server) userMCPCodeRead(p userMCPPrincipal, args map[string]any) (map[s
 	}
 	out["content"] = strings.Join(parts, "\n")
 	out["lines"] = len(parts)
+	return out, nil
+}
+
+// userMCPCodeRaw returns the blob a phone needs to render or save a file.
+// /code/file stays the line-oriented read; binary files have no content there.
+func (s *Server) userMCPCodeRaw(p userMCPPrincipal, args map[string]any) (map[string]any, error) {
+	project, active, repoPath, ref, treeOID, clean, err := s.userMCPCodeOpen(p, args)
+	if err != nil {
+		return nil, err
+	}
+	if clean == "" {
+		return nil, errors.New("path is required")
+	}
+	node, readErr := codetree.Read(context.Background(), s.codeRun(), repoPath, treeOID, clean)
+	if readErr != nil {
+		if errors.Is(readErr, codetree.ErrNotFound) {
+			return nil, errUserMCPNotFound
+		}
+		return nil, readErr
+	}
+	if node.Dir {
+		return nil, errors.New("not a file")
+	}
+	out := map[string]any{
+		"project": project,
+		"owner":   active.Owner,
+		"repo":    active.Repo,
+		"ref":     ref,
+		"commit":  treeOID,
+		"path":    clean,
+		"size":    node.Entry.Size,
+		"mode":    node.Entry.Mode,
+	}
+	if node.Submodule {
+		out["submodule"] = true
+		return out, nil
+	}
+	if node.Entry.Size > codetree.MaxBlobBytes {
+		return nil, errors.New("file is too large to download")
+	}
+	body, blobErr := codetree.ReadBlob(context.Background(), s.codeRun(), repoPath, node.Entry.OID, node.Entry.Size, codetree.MaxBlobBytes)
+	if errors.Is(blobErr, codetree.ErrTooBig) {
+		return nil, errors.New("file is too large to download")
+	}
+	if blobErr != nil {
+		return nil, blobErr
+	}
+	binary := codetree.Binary(body)
+	out["binary"] = binary
+	out["symlink"] = node.Symlink
+	if binary {
+		out["encoding"] = "base64"
+		out["contentType"] = "application/octet-stream"
+		out["content"] = base64.StdEncoding.EncodeToString(body)
+		return out, nil
+	}
+	out["encoding"] = "utf-8"
+	out["contentType"] = "text/plain; charset=utf-8"
+	out["content"] = string(body)
 	return out, nil
 }
 
@@ -1318,12 +1379,13 @@ func userMCPDiffIndexJSON(index ghpr.DiffIndex) map[string]any {
 	files := make([]map[string]any, 0, len(index.Files))
 	for _, f := range index.Files {
 		files = append(files, map[string]any{
-			"path":    f.Path,
-			"oldPath": f.OldPath,
-			"status":  f.Status,
-			"adds":    f.Adds,
-			"dels":    f.Dels,
-			"binary":  f.Binary,
+			"path":      f.Path,
+			"oldPath":   f.OldPath,
+			"status":    f.Status,
+			"adds":      f.Adds,
+			"dels":      f.Dels,
+			"binary":    f.Binary,
+			"generated": isGeneratedPath(f.Path),
 		})
 	}
 	return map[string]any{

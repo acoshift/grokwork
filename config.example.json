@@ -158,6 +158,17 @@
   "userMCP": {
     "enabled": false
   },
+  "userAPI": {
+    "enabled": false
+  },
+  "apns": {
+    "enabled": false,
+    "teamId": "",
+    "keyId": "",
+    "bundleId": "",
+    "keyFile": "",
+    "sandbox": true
+  },
   "webAuth": {
     "enabled": false,
     "sessionSecret": "",

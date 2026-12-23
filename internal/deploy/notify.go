@@ -62,7 +62,11 @@ func (e *Engine) notifyFinished(r Run) {
 		return
 	}
 	subject := fmt.Sprintf("Deploy %s → %s %s", r.Service, r.Env, r.Status)
-	if err := e.notifier.SendInbox(r.ActorID, subject, content, e.runURL(r), r.Project); err != nil {
+	body := content
+	if e.runURL(r) == "" && r.ID != "" {
+		body += "\n" + r.ID
+	}
+	if err := e.notifier.SendInbox(r.ActorID, subject, body, e.runURL(r), r.Project); err != nil {
 		log.Printf("deploy: inbox notice for %s: %v", r.ID, err)
 	}
 }

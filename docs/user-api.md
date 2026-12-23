@@ -1,0 +1,59 @@
+# User JSON API (`/api/user/v1`)
+
+Signed-in human REST API for the native iOS app. Distinct from `/mcp/user` (external agents) and `/api/v1` (machine `gw_` tokens).
+
+Enable with `"userAPI": { "enabled": true }` in `config.json`. Default off. Also requires `webAuth.enabled`. Independent of `userMCP.enabled`.
+
+## Auth
+
+```
+Authorization: Bearer gl_<publicId>_<secret>
+```
+
+Mint the secret at `/account/tokens`. Cookies are ignored. CSRF does not apply. Success does not set a cookie.
+
+`gw_` API tokens are rejected here. `gl_` login tokens are still rejected on `/api/v1`. Failed Bearer attempts are rate-limited per client IP. The limiter key is the request `RemoteAddr` host, the same address the rest of this web process sees. Forwarded headers are ignored, matching web auth. Role, project visibility, feature flags, and capability templates are re-checked on every request.
+
+When `webAuth` is off the API refuses (404), even if `userAPI.enabled` is true.
+
+## Push
+
+Inbox remains the durable notification record. When `apns.enabled` is true and team/key/bundle/keyFile are set, a successful `inbox.Append` also sends an APNs alert to that actor's registered devices. A failed push does not drop the inbox row.
+
+The operator holds the APNs `.p8` at `apns.keyFile`. Config GET never returns the key bytes or the path.
+
+Live Activity content-state is pushed while a focused session is running or queued. The phone decodes `project`, `goal`, `caseKey`, `phase`, `activity`, `elapsed`, `startedAt`, `queueLen`, `label`, `state`, and `stale`. `state` is `running`, `queued`, or `idle`. `stale` is false on each push. `startedAt` is present when the run has started. Unchanged content-state is not pushed again; `elapsed` alone does not count as a change because the client can derive it from `startedAt`. Payloads omit LiveText, prompts, diffs, and filesystem paths. Lock-screen case copy is the case key plus a truncated title. The APNs badge counts unread inbox rows for projects the actor can see. Review alerts include `owner`, `repo`, and `number`. Deploy alerts include `runId`. Those keys are filled from the inbox URL when present, and from the review subject or deploy run id when the URL is absent.
+
+JSON writes stay capped at 1 MiB. `POST /projects/{project}/files/upload` accepts a body large enough for a 50 MiB file (base64 included).
+
+Discord DMs and thread pings are unchanged.
+
+## Routes
+
+Every path is prefixed with `/api/user/v1`. Hidden and missing resources both return 404.
+
+Projects: `GET /projects`, `GET /projects/{project}`. The project GET is member-visible and includes `forcePushTargets`.
+
+Sessions: `GET /sessions`, `GET /sessions/{sessionId}` (includes `openQuestions`), `GET /sessions/{sessionId}/status`, `POST /projects/{project}/sessions`, `POST /sessions/{sessionId}/continue|cancel|reset|dequeue|claim|label|goal|watch|unwatch`, `POST /sessions/{sessionId}/questions/{qid}/answer`, `GET /sessions/{sessionId}/diff`, turn/run/artifact file downloads.
+
+`GET /sessions` rows include `watcherIds` and `watching`. `GET /sessions/{sessionId}` includes `coOwnerIds`, `watcherIds`, `watching`, `runFiles`, and `artifacts`. Each turn includes `n` and `files` (`name`, `contentType`, `size`). Diff index files include `generated`, the same flag the web diff review uses.
+
+`GET /sessions/{sessionId}` and `GET /sessions/{sessionId}/status` return `phases` as a string, the same value `SessionRuntime` already exposes.
+
+`GET /projects/{project}` is member-visible and includes `forcePushTargets`. When that flag is true, the commits UI force-pushes one SHA onto the cherry-pick targets instead of cherry-picking, same as the web commit view. The field is a boolean and never carries a secret.
+
+`POST /projects/{project}/sessions` prefers a Discord thread when the gateway is up and a channel is mapped, same as the web composer. Otherwise it allocates a web-native `w_*` unit.
+
+`POST /sessions/{sessionId}/questions/{qid}/answer` records a `DECISION:` answer and queues the follow-up continue. Body is `{ "answer": "Yes" }` or `{ "optionIndex": 0 }`. Gates match continue: member + `startSessions`, and the session must be visible. The audit row stores the question id, never the option label.
+
+Actions: `GET /projects/{project}/actions`, `GET /projects/{project}/actions/runs/{runId}`, `GET /projects/{project}/actions/runs/{runId}/job?job={jobId}` (also accepts `jobId`), `POST /projects/{project}/actions/dispatch`. Job log is visible-project, same as the web Actions job fragment. Missing or invalid `job` returns 400.
+
+Admin writes use `POST /config/{action}` and the web-admin gate. `POST /config/project-clickup` and `POST /config/project-figma` keep the stored `workspaceId`, `listId`, `customIdPrefix`, or `accountLabel` when that key is omitted. An explicit empty string clears that field. An empty `apiKey` keeps the current key. `POST /config/worktrees`, `board`, `project-fetch`, and `ci` keep the stored value for any omitted key. An explicit value still writes. A `ci` save of only `autoFixCI` keeps the stored `autoFixCIMax`. The same omit-preserve rule applies to the other admin writes that share a form with sibling fields: `agent` (`grokBin`, `claudeBin`, `claudeIncludeAnthropicEnv`, and the model fields), `storage` and `project-storage` (`credentialsFile` and the other storage fields), `project-errors-gcp` (`credentialsFile` and the GCP identifiers), `project-errors-sentry`, `project-errors-deploys`, `project-linear`, `project-deploy-env` (`stepTimeoutMaxMs`, `requireCapability`, `allowedRefs`), `project-deploy-var` (`secret`), `project-actions-rule` (`branches`), `apns`, `notify`, `risky`, `models`, `project-github`, `project-cherry-pick-targets`, `project-safe-team`, `project-mode`, and `project-team-set`. On `project-team-set`, an omitted `label` or `capabilities` keeps the stored value of an existing team. Members stay unchanged. An explicit empty string or empty list still clears that field. `POST /config/project-verify-generate` returns suggested verify commands and does not save them; save with `project-verify`. `POST /config/project-errors-deploys-generate-token` mints a deploys.app token, stores it, and never returns the secret. `POST /config/model-rates` replaces the spend price table, same as `/config/model-rates` on the web. Body: `{ "rates": { "grok-4.6": { "inputPerMTok": 3, "outputPerMTok": 15, "cacheReadPerMTok": 0.75, "cacheWritePerMTok": 3.75 } } }`. An empty `rates` object clears the table. `POST /config/model-rates/official` fills the table from the official docs, same as the web button. `GET /config` is admin-only and returns the numeric `modelRates` map plus `disabledModels`, `resumeActiveRuns`, `riskyPathGlobs`, `riskyPathUseDefault`, `worktreeDir`, `boardDigestChannel`, `notifyOnDoneLongMs`, `grokBin`, `claudeBin`, and `claudeIncludeAnthropicEnv`. Global `storage` includes `credentialsFile`, the stored path only. Each project includes `sla`, `verifyCommands`, `teams` (`key`, `label`, `capabilities`, `members`), `capabilityByUser`, and `actionsRules` (`repo`, `workflow`, `branches`). Each project also returns `githubRepos` (`owner`, `repo`), `clickUpWorkspaceId`, `clickUpListId`, `clickUpCustomIdPrefix`, `figmaAccountLabel`, `storageCredentialsFile`, and `gcpCredentialsFile`. Those credential fields are paths, never file contents. Error integrations return the non-secret identifiers the web form shows: `gcpProjectId`, `gcpProjectNumber`, `gcpService`, `sentryOrg`, `sentryProject`, `sentryBaseURL`, `deploysErrorsProject`, `deploysErrorsLocation`, and `deploysErrorsDeployment`. The existing `*Set` booleans stay. Unset pointer fields stay unset; they are not treated as free. Config GET never returns Discord tokens, OAuth secrets, API keys, auth tokens, deploys tokens, credential file contents, or the APNs key path.
+
+`GET /projects/{project}/deploys` keeps `environments` as names and adds `gated` plus `environmentGates`. A gated environment requires `expectSha` on trigger, same as the web.
+
+`GET /projects/{project}/files/preview` returns the same base64 download JSON plus `previewKind` (`image` or `pdf`) and refuses types the web preview refuses. `GET /projects/{project}/code/file` stays the line-oriented read. `GET /projects/{project}/code/raw` returns the blob: UTF-8 text, or base64 when the file is binary.
+
+## Operator notes
+
+Keep `webAuth` on. Point the app at `webPublicBaseURL` (HTTPS). The load balancer must forward `Authorization` on `/api/user/v1`. Device tokens live in `data/ios-devices.json` and are dropped when the registering `gl_` is revoked.

@@ -365,6 +365,28 @@ func (b *Bot) publishRunAttachments(threadID string, files []savedAttachment) {
 	st.job.mu.Unlock()
 }
 
+// RunAttachmentMeta lists in-flight run files without host paths.
+func (b *Bot) RunAttachmentMeta(threadID string) []history.Attachment {
+	if b == nil || threadID == "" {
+		return nil
+	}
+	v, ok := b.states.Load(threadID)
+	if !ok {
+		return nil
+	}
+	st := v.(*threadState)
+	st.mu.Lock()
+	job := st.job
+	st.mu.Unlock()
+	if job == nil {
+		return nil
+	}
+	job.mu.Lock()
+	files := slices.Clone(job.attachments)
+	job.mu.Unlock()
+	return attachmentMeta(files)
+}
+
 // OpenRunAttachment opens a file from the in-flight run. name must match a
 // published attachment's basename; anything else is not found.
 func (b *Bot) OpenRunAttachment(threadID, name string) (*os.File, history.Attachment, error) {

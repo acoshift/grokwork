@@ -2,8 +2,12 @@ package web
 
 import (
 	"fmt"
+	"io"
+	"log"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/acoshift/grokwork/internal/config"
@@ -14,6 +18,10 @@ import (
 // a binary would otherwise exec the operator's real CLI with permissions bypassed,
 // and (on the default 30-minute timeout) orphan it when the test binary exits.
 func TestMain(m *testing.M) {
+	// Bot start/stop logs from hundreds of fixture servers dominate the package
+	// runtime and push `go test ./internal/web` past a 300s timeout.
+	log.SetOutput(io.Discard)
+	disableGitCommitSigning()
 	dir, err := os.MkdirTemp("", "gw-poison-bin-")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "poison bin:", err)
@@ -47,6 +55,19 @@ func TestMain(m *testing.M) {
 	code := m.Run()
 	_ = os.RemoveAll(dir)
 	os.Exit(code)
+}
+
+// disableGitCommitSigning stops host commit.gpgsign from stalling fixture
+// commits. The managed SSH signer occasionally blocks for several seconds,
+// which is enough to push this package past a 300s timeout.
+func disableGitCommitSigning() {
+	n := 0
+	if v := strings.TrimSpace(os.Getenv("GIT_CONFIG_COUNT")); v != "" {
+		n, _ = strconv.Atoi(v)
+	}
+	_ = os.Setenv(fmt.Sprintf("GIT_CONFIG_KEY_%d", n), "commit.gpgsign")
+	_ = os.Setenv(fmt.Sprintf("GIT_CONFIG_VALUE_%d", n), "false")
+	_ = os.Setenv("GIT_CONFIG_COUNT", strconv.Itoa(n+1))
 }
 
 // setAgentSettingsKeepBins applies model settings while keeping the fake binaries:

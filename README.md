@@ -79,6 +79,8 @@ cp config.example.json config.json
 | `boardDigestChannel` | Optional Discord channel ID for a nightly team board post (empty = disabled). Editable on the Config page |
 | `api.enabled` | Machine JSON API (`/api/v1`). Default off. See `docs/api-v1.md` |
 | `userMCP.enabled` | External-agent MCP (`POST /mcp/user`) as a signed-in web user. Default off. Requires `webAuth`. See `docs/user-mcp.md` |
+| `userAPI.enabled` | Signed-in JSON API (`/api/user/v1`) for the iOS app. Default off. Requires `webAuth`. Independent of `userMCP`. See `docs/user-api.md` |
+| `apns` | Token-auth Apple push for inbox alerts and Live Activities. Default off. Operator holds the `.p8` at `apns.keyFile`. |
 | `httpListen` | Private-network web UI bind address (default `:8787`; override with `GROK_WORK_HTTP_LISTEN`) |
 | `webPublicBaseURL` | Absolute origin for OAuth redirect URIs (e.g. `http://100.x.y.z:8787`). Required when `webAuth.enabled` |
 | `discordClientSecret` | Discord OAuth2 client secret for web login (or env `DISCORD_CLIENT_SECRET` / `GROK_WORK_DISCORD_CLIENT_SECRET`) |

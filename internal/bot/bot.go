@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"testing"
 	"time"
 
 	"github.com/bwmarrin/discordgo"
@@ -298,13 +299,25 @@ func New(cfg *config.Config, sessions *sessionstore.Store, hist *history.Store) 
 	}
 	// Discord-independent background work: do not wait for gateway ready so
 	// web-native units still get idle TTL + PR terminal cleanup + idle fetch.
-	b.startIdleWorktreeCleanup()
-	b.startIdleRepoFetch()
+	// Tests construct hundreds of bots; leaving the tickers running leaks
+	// goroutines and pushes the web package past its memory and time budget.
+	if !testing.Testing() {
+		b.startIdleWorktreeCleanup()
+		b.startIdleRepoFetch()
+		b.startPRStatusPoller()
+		b.startLogTrim()
+		b.startSLAInboxSweep()
+	}
 	b.resumeMergeJobs()
-	b.startPRStatusPoller()
-	b.startLogTrim()
-	b.startSLAInboxSweep()
 	return b
+}
+
+// Background is the bot's process-lifetime context. Cancelled by Stop.
+func (b *Bot) Background() context.Context {
+	if b == nil || b.bgCtx == nil {
+		return context.Background()
+	}
+	return b.bgCtx
 }
 
 // Reviews returns the team PR review store (may be nil if init failed).
