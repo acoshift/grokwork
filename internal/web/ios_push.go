@@ -2,8 +2,10 @@ package web
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log"
+	"maps"
 	"strings"
 	"time"
 
@@ -111,10 +113,7 @@ func (s *Server) deliverInboxPush(actorID string, it inbox.Item) {
 		return
 	}
 	title, body := lockScreenCopy(s, it)
-	badge := 0
-	if s.bot != nil && s.bot.Inbox() != nil {
-		badge = s.bot.Inbox().UnreadCount(actorID)
-	}
+	badge := s.inboxUnreadVisibleFor(actorID)
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
 	for _, d := range store.ListActor(actorID) {
@@ -170,6 +169,11 @@ func (s *Server) pushLiveActivities() {
 		if idle {
 			event = "end"
 		}
+		key := d.ActorID + "\x00" + d.DeviceID
+		fp := liveActivityFingerprint(state)
+		if !idle && s.livePushUnchanged(key, fp) {
+			continue
+		}
 		err := cli.PushLiveActivity(ctx, d.LiveActivityToken, apns.LiveActivity{
 			Event:        event,
 			ContentState: state,
@@ -183,10 +187,84 @@ func (s *Server) pushLiveActivities() {
 			}
 			continue
 		}
+		s.rememberLivePush(key, fp)
 		if idle {
 			_ = store.ClearFocus(d.ActorID, d.DeviceID)
+			s.forgetLivePush(key)
 		}
 	}
+}
+
+func liveActivityFingerprint(state map[string]any) string {
+	stable := maps.Clone(state)
+	delete(stable, "elapsed")
+	raw, err := json.Marshal(stable)
+	if err != nil {
+		return ""
+	}
+	return string(raw)
+}
+
+func (s *Server) livePushUnchanged(key, fp string) bool {
+	if s == nil || fp == "" {
+		return false
+	}
+	s.livePushMu.Lock()
+	defer s.livePushMu.Unlock()
+	return s.livePushLast[key] == fp
+}
+
+func (s *Server) rememberLivePush(key, fp string) {
+	if s == nil || fp == "" {
+		return
+	}
+	s.livePushMu.Lock()
+	defer s.livePushMu.Unlock()
+	if s.livePushLast == nil {
+		s.livePushLast = map[string]string{}
+	}
+	s.livePushLast[key] = fp
+}
+
+func (s *Server) forgetLivePush(key string) {
+	if s == nil {
+		return
+	}
+	s.livePushMu.Lock()
+	defer s.livePushMu.Unlock()
+	delete(s.livePushLast, key)
+}
+
+func (s *Server) inboxUnreadVisibleFor(actorID string) int {
+	if s == nil || s.bot == nil || s.bot.Inbox() == nil || strings.TrimSpace(actorID) == "" {
+		return 0
+	}
+	store := s.bot.Inbox()
+	items, err := store.List(actorID)
+	if err != nil {
+		return 0
+	}
+	cur := store.ReadCursor(actorID)
+	n := 0
+	role := config.WebRoleViewer
+	if s.cfg != nil {
+		if r, ok := s.cfg.ResolveWebRoleForConfig(actorID); ok {
+			role = r
+		}
+	}
+	p := userMCPPrincipal{ActorID: actorID, Role: role}
+	for _, it := range items {
+		if !cur.Unread(it.Seq) {
+			continue
+		}
+		if strings.TrimSpace(it.Project) != "" {
+			if err := s.userMCPBrowseEnsureProject(p, it.Project); err != nil {
+				continue
+			}
+		}
+		n++
+	}
+	return n
 }
 
 func (s *Server) liveActivityState(d iosdevice.Device) (map[string]any, bool) {
@@ -212,7 +290,7 @@ func (s *Server) liveActivityState(d iosdevice.Device) (map[string]any, bool) {
 		title = truncateRunes(title, 48)
 	}
 	idle := !rt.Running && rt.QueueLen == 0
-	return map[string]any{
+	state := map[string]any{
 		"sessionId": sessionID,
 		"project":   ent.Project,
 		"title":     title,
@@ -224,5 +302,9 @@ func (s *Server) liveActivityState(d iosdevice.Device) (map[string]any, bool) {
 		"running":   rt.Running,
 		"label":     ent.EffectiveLabel(),
 		"idle":      idle,
-	}, idle
+	}
+	if !rt.StartedAt.IsZero() {
+		state["startedAt"] = rt.StartedAt.UTC().Format(time.RFC3339)
+	}
+	return state, idle
 }

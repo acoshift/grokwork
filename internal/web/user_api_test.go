@@ -232,6 +232,9 @@ func TestUserAPISessionStatusHasLiveFieldsNoPaths(t *testing.T) {
 	if out["caseKey"] != "PROJ-1" {
 		t.Fatalf("caseKey=%v", out["caseKey"])
 	}
+	if out["casePhase"] != "intake" {
+		t.Fatalf("casePhase=%v", out["casePhase"])
+	}
 	if out["openQuestionCount"] != float64(1) {
 		t.Fatalf("openQuestionCount=%v", out["openQuestionCount"])
 	}
@@ -262,6 +265,27 @@ func TestUserAPIHiddenProjectInboxAndSearch(t *testing.T) {
 	}
 	if !strings.Contains(w.Body.String(), "visible") {
 		t.Fatalf("visible inbox row missing: %s", w.Body.String())
+	}
+	if err := f.srv.sessions.Set("w_hidden", sessionstore.Entry{
+		Project: "secret", Goal: "hidden-search-needle", OwnerID: "admin-1",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.srv.sessions.Set("w_shown", sessionstore.Entry{
+		Project: "proj", Goal: "visible-search-needle", OwnerID: "member-1",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	hiddenSearch := userAPIReq(t, f.srv, http.MethodGet, "/api/user/v1/search?q=hidden-search-needle", secret, "", "")
+	if hiddenSearch.Code != http.StatusOK {
+		t.Fatalf("search status=%d body=%s", hiddenSearch.Code, hiddenSearch.Body.String())
+	}
+	if strings.Contains(hiddenSearch.Body.String(), "w_hidden") || strings.Contains(hiddenSearch.Body.String(), `"project":"secret"`) {
+		t.Fatalf("hidden search row leaked: %s", hiddenSearch.Body.String())
+	}
+	shownSearch := userAPIReq(t, f.srv, http.MethodGet, "/api/user/v1/search?q=visible-search-needle", secret, "", "")
+	if !strings.Contains(shownSearch.Body.String(), "visible-search-needle") && !strings.Contains(shownSearch.Body.String(), "w_shown") {
+		t.Fatalf("visible search row missing: %s", shownSearch.Body.String())
 	}
 }
 

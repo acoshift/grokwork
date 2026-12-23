@@ -427,6 +427,12 @@ func (s *Server) userAPICodeRead(w http.ResponseWriter, r *http.Request, p userM
 	args["project"] = r.PathValue("project")
 	s.userAPICall(w, r, p, usermcp.ToolCodeRead, args)
 }
+func (s *Server) userAPICodeRaw(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
+	args := userAPIQueryArgs(r)
+	args["project"] = r.PathValue("project")
+	out, err := s.userMCPCodeRaw(p, args)
+	s.writeUserAPIResult(w, err, out)
+}
 func (s *Server) userAPICodeFetch(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
 	s.userAPIProjectBody(w, r, p, usermcp.ToolCodeFetch)
 }
@@ -494,6 +500,16 @@ func (s *Server) userAPIFilesDownload(w http.ResponseWriter, r *http.Request, p 
 	args := userAPIQueryArgs(r)
 	args["project"] = r.PathValue("project")
 	s.userAPICall(w, r, p, usermcp.ToolFilesDownload, args)
+}
+func (s *Server) userAPIFilesPreview(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
+	args := userAPIQueryArgs(r)
+	args["project"] = r.PathValue("project")
+	out, err := s.userMCPFilesPreview(p, args)
+	if err != nil && strings.Contains(err.Error(), "cannot be previewed") {
+		writeUserAPIError(w, http.StatusUnsupportedMediaType, "unsupported", err.Error())
+		return
+	}
+	s.writeUserAPIResult(w, err, out)
 }
 func (s *Server) userAPIFilesUpload(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
 	s.userAPIProjectBody(w, r, p, usermcp.ToolFilesUpload)

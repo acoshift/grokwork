@@ -20,7 +20,10 @@ import (
 )
 
 const (
-	userAPIJSONLimit      = 1 << 20
+	userAPIJSONLimit = 1 << 20
+	// userAPIUploadLimit covers a 50 MiB file plus base64 expansion and JSON
+	// framing. Ordinary writes stay on userAPIJSONLimit.
+	userAPIUploadLimit    = maxFileUploadBytes + maxFileUploadBytes/3 + (1 << 20)
 	userAPIAuthFailMax    = 20
 	userAPIAuthFailWindow = time.Minute
 	userAPISource         = "user-api"
@@ -199,7 +202,7 @@ func (s *Server) registerUserAPI(mux *http.ServeMux) {
 	mux.Handle("POST /api/user/v1/projects/{project}/cherrypick/{id}/suggest", h(s.userAPICherryPickSuggest))
 	mux.Handle("GET /api/user/v1/projects/{project}/code", h(s.userAPICodeList))
 	mux.Handle("GET /api/user/v1/projects/{project}/code/file", h(s.userAPICodeRead))
-	mux.Handle("GET /api/user/v1/projects/{project}/code/raw", h(s.userAPICodeRead))
+	mux.Handle("GET /api/user/v1/projects/{project}/code/raw", h(s.userAPICodeRaw))
 	mux.Handle("POST /api/user/v1/projects/{project}/code/fetch", h(s.userAPICodeFetch))
 
 	mux.Handle("GET /api/user/v1/deploys", h(s.userAPIDeploysBoard))
@@ -216,7 +219,7 @@ func (s *Server) registerUserAPI(mux *http.ServeMux) {
 	mux.Handle("POST /api/user/v1/projects/{project}/actions/dispatch", h(s.userAPIActionsDispatch))
 	mux.Handle("GET /api/user/v1/projects/{project}/files", h(s.userAPIFilesList))
 	mux.Handle("GET /api/user/v1/projects/{project}/files/download", h(s.userAPIFilesDownload))
-	mux.Handle("GET /api/user/v1/projects/{project}/files/preview", h(s.userAPIFilesDownload))
+	mux.Handle("GET /api/user/v1/projects/{project}/files/preview", h(s.userAPIFilesPreview))
 	mux.Handle("POST /api/user/v1/projects/{project}/files/upload", h(s.userAPIFilesUpload))
 	mux.Handle("POST /api/user/v1/projects/{project}/files/delete", h(s.userAPIFilesDelete))
 	mux.Handle("GET /api/user/v1/worktrees", h(s.userAPIWorktrees))
@@ -296,7 +299,7 @@ func (s *Server) requireUserAPIBearer(next http.Handler) http.Handler {
 			Source:      userAPISource,
 		}
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
-			r.Body = http.MaxBytesReader(w, r.Body, userAPIJSONLimit)
+			r.Body = http.MaxBytesReader(w, r.Body, userAPIBodyLimit(r))
 		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), userMCPPrincipalKey, p)))
 	})
@@ -386,6 +389,13 @@ func (s *Server) writeUserAPIResult(w http.ResponseWriter, err error, out any) {
 	}
 }
 
+func userAPIBodyLimit(r *http.Request) int64 {
+	if r != nil && r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/files/upload") {
+		return userAPIUploadLimit
+	}
+	return userAPIJSONLimit
+}
+
 func userAPIDecode(r *http.Request) (map[string]any, error) {
 	if r.Body == nil {
 		return map[string]any{}, nil
@@ -430,6 +440,10 @@ func userAPIMerge(dst map[string]any, src map[string]any) map[string]any {
 func (s *Server) userAPIBody(w http.ResponseWriter, r *http.Request) (map[string]any, bool) {
 	args, err := userAPIDecode(r)
 	if err != nil {
+		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+			writeUserAPIError(w, http.StatusRequestEntityTooLarge, "too_large", "request body too large")
+			return nil, false
+		}
 		writeUserAPIError(w, http.StatusBadRequest, "invalid_request", "invalid json")
 		return nil, false
 	}

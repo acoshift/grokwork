@@ -22,7 +22,9 @@ Inbox remains the durable notification record. When `apns.enabled` is true and t
 
 The operator holds the APNs `.p8` at `apns.keyFile`. Config GET never returns the key bytes or the path.
 
-Live Activity content-state is pushed while a focused session is running (`running` or `queueLen > 0`). Payloads omit LiveText, prompts, diffs, and filesystem paths. Lock-screen case copy is the case key plus a truncated title.
+Live Activity content-state is pushed while a focused session is running (`running` or `queueLen > 0`). The state includes `elapsed` and, when the run has started, `startedAt`. Unchanged content-state is not pushed again; `elapsed` alone does not count as a change because the client can derive it from `startedAt`. Payloads omit LiveText, prompts, diffs, and filesystem paths. Lock-screen case copy is the case key plus a truncated title. The APNs badge counts unread inbox rows for projects the actor can see.
+
+JSON writes stay capped at 1 MiB. `POST /projects/{project}/files/upload` accepts a body large enough for a 50 MiB file (base64 included).
 
 Discord DMs and thread pings are unchanged.
 
@@ -36,7 +38,11 @@ Sessions: `GET /sessions`, `GET /sessions/{sessionId}` (includes `openQuestions`
 
 Actions: `GET /projects/{project}/actions`, `GET /projects/{project}/actions/runs/{runId}`, `GET /projects/{project}/actions/runs/{runId}/job?job={jobId}` (also accepts `jobId`), `POST /projects/{project}/actions/dispatch`. Job log is visible-project, same as the web Actions job fragment. Missing or invalid `job` returns 400.
 
-Admin writes use `POST /config/{action}` and the web-admin gate. `POST /config/model-rates` replaces the spend price table, same as `/config/model-rates` on the web. Body: `{ "rates": { "grok-4.6": { "inputPerMTok": 3, "outputPerMTok": 15, "cacheReadPerMTok": 0.75, "cacheWritePerMTok": 3.75 } } }`. An empty `rates` object clears the table. `GET /config` returns the numeric `modelRates` map. Unset pointer fields stay unset; they are not treated as free.
+Admin writes use `POST /config/{action}` and the web-admin gate. `POST /config/model-rates` replaces the spend price table, same as `/config/model-rates` on the web. Body: `{ "rates": { "grok-4.6": { "inputPerMTok": 3, "outputPerMTok": 15, "cacheReadPerMTok": 0.75, "cacheWritePerMTok": 3.75 } } }`. An empty `rates` object clears the table. `GET /config` returns the numeric `modelRates` map plus `disabledModels`, `resumeActiveRuns`, `riskyPathGlobs`, and `riskyPathUseDefault`. Each project includes `sla`, `verifyCommands`, `teams`, and `capabilityByUser`. Unset pointer fields stay unset; they are not treated as free. Config GET never returns Discord tokens, OAuth secrets, or the APNs key path.
+
+`GET /projects/{project}/deploys` keeps `environments` as names and adds `gated` plus `environmentGates`. A gated environment requires `expectSha` on trigger, same as the web.
+
+`GET /projects/{project}/files/preview` returns the same base64 download JSON plus `previewKind` (`image` or `pdf`) and refuses types the web preview refuses. `GET /projects/{project}/code/file` stays the line-oriented read. `GET /projects/{project}/code/raw` returns the blob: UTF-8 text, or base64 when the file is binary.
 
 ## Operator notes
 

@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"strconv"
@@ -1003,6 +1004,65 @@ func (s *Server) userMCPCodeRead(p userMCPPrincipal, args map[string]any) (map[s
 	}
 	out["content"] = strings.Join(parts, "\n")
 	out["lines"] = len(parts)
+	return out, nil
+}
+
+// userMCPCodeRaw returns the blob a phone needs to render or save a file.
+// /code/file stays the line-oriented read; binary files have no content there.
+func (s *Server) userMCPCodeRaw(p userMCPPrincipal, args map[string]any) (map[string]any, error) {
+	project, active, repoPath, ref, treeOID, clean, err := s.userMCPCodeOpen(p, args)
+	if err != nil {
+		return nil, err
+	}
+	if clean == "" {
+		return nil, errors.New("path is required")
+	}
+	node, readErr := codetree.Read(context.Background(), s.codeRun(), repoPath, treeOID, clean)
+	if readErr != nil {
+		if errors.Is(readErr, codetree.ErrNotFound) {
+			return nil, errUserMCPNotFound
+		}
+		return nil, readErr
+	}
+	if node.Dir {
+		return nil, errors.New("not a file")
+	}
+	out := map[string]any{
+		"project": project,
+		"owner":   active.Owner,
+		"repo":    active.Repo,
+		"ref":     ref,
+		"commit":  treeOID,
+		"path":    clean,
+		"size":    node.Entry.Size,
+		"mode":    node.Entry.Mode,
+	}
+	if node.Submodule {
+		out["submodule"] = true
+		return out, nil
+	}
+	if node.Entry.Size > codetree.MaxBlobBytes {
+		return nil, errors.New("file is too large to download")
+	}
+	body, blobErr := codetree.ReadBlob(context.Background(), s.codeRun(), repoPath, node.Entry.OID, node.Entry.Size, codetree.MaxBlobBytes)
+	if errors.Is(blobErr, codetree.ErrTooBig) {
+		return nil, errors.New("file is too large to download")
+	}
+	if blobErr != nil {
+		return nil, blobErr
+	}
+	binary := codetree.Binary(body)
+	out["binary"] = binary
+	out["symlink"] = node.Symlink
+	if binary {
+		out["encoding"] = "base64"
+		out["contentType"] = "application/octet-stream"
+		out["content"] = base64.StdEncoding.EncodeToString(body)
+		return out, nil
+	}
+	out["encoding"] = "utf-8"
+	out["contentType"] = "text/plain; charset=utf-8"
+	out["content"] = string(body)
 	return out, nil
 }
 

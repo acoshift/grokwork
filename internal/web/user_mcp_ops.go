@@ -306,12 +306,24 @@ func (s *Server) userMCPDeployList(p userMCPPrincipal, args map[string]any) (map
 	if envs == nil {
 		envs = []string{}
 	}
+	gated := map[string]bool{}
+	envRows := make([]map[string]any, 0, len(envs))
+	for _, env := range envs {
+		needSHA := false
+		if envCfg, ok := s.cfg.ProjectDeployEnv(project, env); ok && envCfg.RequireCapability != "" {
+			needSHA = true
+		}
+		gated[env] = needSHA
+		envRows = append(envRows, map[string]any{"name": env, "gated": needSHA, "expectSha": needSHA})
+	}
 	return map[string]any{
-		"project":       project,
-		"deployEnabled": s.cfg.ProjectDeployEnabled(project),
-		"featureOn":     s.cfg.FeatureDeploy(),
-		"environments":  envs,
-		"runs":          out,
+		"project":          project,
+		"deployEnabled":    s.cfg.ProjectDeployEnabled(project),
+		"featureOn":        s.cfg.FeatureDeploy(),
+		"environments":     envs,
+		"environmentGates": envRows,
+		"gated":            gated,
+		"runs":             out,
 	}, nil
 }
 
@@ -894,6 +906,21 @@ func (s *Server) userMCPFilesDownload(p userMCPPrincipal, args map[string]any) (
 	}, nil
 }
 
+func (s *Server) userMCPFilesPreview(p userMCPPrincipal, args map[string]any) (map[string]any, error) {
+	out, err := s.userMCPFilesDownload(p, args)
+	if err != nil {
+		return nil, err
+	}
+	name, _ := out["name"].(string)
+	ctype, _ := out["contentType"].(string)
+	kind := filePreviewKind(name, ctype)
+	if kind == "" {
+		return nil, errors.New("this file type cannot be previewed")
+	}
+	out["previewKind"] = kind
+	return out, nil
+}
+
 func (s *Server) userMCPFilesUpload(p userMCPPrincipal, args map[string]any) (map[string]any, error) {
 	if !s.cfg.FeatureStorage() || !config.RoleAtLeast(p.Role, config.WebRoleMember) {
 		return nil, errUserMCPNotFound
@@ -1195,6 +1222,10 @@ func (s *Server) userMCPConfigGet(p userMCPPrincipal, args map[string]any) (map[
 		"apns":                   userAPIAPNsJSON(s.cfg),
 		"modelRates":             s.cfg.ModelRatesCopy(),
 		"modelRateItems":         snap.ModelRates,
+		"disabledModels":         s.cfg.DisabledModelNames(),
+		"resumeActiveRuns":       snap.ResumeActiveRuns,
+		"riskyPathGlobs":         snap.RiskyPathGlobsText,
+		"riskyPathUseDefault":    snap.RiskyPathUseDefault,
 		"features": map[string]bool{
 			"githubWrites":  s.cfg.FeatureGitHubWrites(),
 			"merge":         s.cfg.FeatureMerge(),
@@ -1257,6 +1288,13 @@ func userMCPProjectConfigJSON(item config.ProjectItem) map[string]any {
 		"primaryBranch":            item.PrimaryBranch,
 		"cherryPickTargets":        item.CherryPickTargets,
 		"forcePushTargets":         item.ForcePushTargets,
+		"agentMCPAlways":           item.AgentMCPAlways,
+		"safeTeamDefaultTemplate":  item.SafeTeamDefaultTemplate,
+		"verifyCommands":           item.VerifyCommandsText,
+		"slaConfigured":            item.SLAConfigured,
+		"sla":                      userMCPSlaJSON(item.SLA),
+		"teams":                    userMCPTeamsJSON(item.Teams),
+		"capabilityByUser":         userMCPCapabilityByUserJSON(item.CapabilityByUser),
 		"deployEnabled":            item.DeployEnabled,
 		"deployManifestPath":       item.DeployManifestPath,
 		"deployEnvs":               envs,
@@ -1268,6 +1306,35 @@ func userMCPProjectConfigJSON(item config.ProjectItem) map[string]any {
 		"storagePrefix":            item.StoragePrefix,
 		"storageDriveFolderId":     item.StorageDriveFolderID,
 	}
+}
+
+func userMCPSlaJSON(rows []config.SLAItem) []map[string]any {
+	out := make([]map[string]any, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, map[string]any{
+			"severity": row.Severity, "firstResponse": row.FirstResponse, "resolution": row.Resolution,
+		})
+	}
+	return out
+}
+
+func userMCPTeamsJSON(teams []config.TeamItem) []map[string]any {
+	out := make([]map[string]any, 0, len(teams))
+	for _, team := range teams {
+		out = append(out, map[string]any{
+			"key": team.Key, "label": team.Label, "capabilities": team.Capabilities,
+			"members": team.Members, "templateUnknown": team.TemplateUnknown,
+		})
+	}
+	return out
+}
+
+func userMCPCapabilityByUserJSON(rows []config.CapabilityMapItem) []map[string]any {
+	out := make([]map[string]any, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, map[string]any{"id": row.ID, "template": row.Template})
+	}
+	return out
 }
 
 func userMCPConfigProjectName(args map[string]any) string {

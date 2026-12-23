@@ -84,6 +84,8 @@ type Server struct {
 	apnsHTTP        *http.Client
 	apnsHost        string
 	iosPushOnce     sync.Once
+	livePushMu      sync.Mutex
+	livePushLast    map[string]string
 	// Test injectables (nil → production defaults).
 	ghRunner   ghpr.Runner
 	codeRunner codetree.Runner
