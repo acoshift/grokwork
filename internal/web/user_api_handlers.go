@@ -273,9 +273,11 @@ func (s *Server) userAPIErrorsList(w http.ResponseWriter, r *http.Request, p use
 	s.userAPICall(w, r, p, usermcp.ToolErrorsList, args)
 }
 func (s *Server) userAPIErrorGet(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
-	s.userAPICall(w, r, p, usermcp.ToolErrorGet, map[string]any{
-		"project": r.PathValue("project"), "src": r.PathValue("src"), "id": r.PathValue("id"),
-	})
+	args := userAPIQueryArgs(r)
+	args["project"] = r.PathValue("project")
+	args["src"] = r.PathValue("src")
+	args["id"] = r.PathValue("id")
+	s.userAPICall(w, r, p, usermcp.ToolErrorGet, args)
 }
 func (s *Server) userAPIErrorInvestigate(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
 	s.userAPIErrorStart(w, r, p, usermcp.ToolErrorInvestigate)

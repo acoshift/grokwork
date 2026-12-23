@@ -14,6 +14,7 @@ import (
 	"github.com/acoshift/grokwork/internal/grokrun"
 	"github.com/acoshift/grokwork/internal/history"
 	"github.com/acoshift/grokwork/internal/sessionstore"
+	"github.com/acoshift/grokwork/internal/spend"
 	"github.com/acoshift/grokwork/internal/usermcp"
 )
 
@@ -157,6 +158,7 @@ func (s *Server) userMCPWhoami(p userMCPPrincipal) map[string]any {
 			"investigate":        c.Investigate,
 			"draftCustomerReply": c.DraftCustomerReply,
 			"fileEscalation":     c.FileEscalation,
+			"safeOps":            c.SafeOps,
 			"startSessions":      c.StartSessions,
 			"githubWrites":       c.GithubWrites,
 			"merge":              c.Merge,
@@ -349,7 +351,34 @@ func (s *Server) userMCPSessionGet(p userMCPPrincipal, sessionID string) (map[st
 	out := s.userMCPSessionJSON(sessionID, project, ent)
 	out["turns"] = s.userMCPRecentTurns(sessionID)
 	out["watching"] = ent.IsWatcher(p.ActorID)
+	if spendJSON := s.userMCPSessionSpendJSON(sessionID); spendJSON != nil {
+		out["spend"] = spendJSON
+	}
 	return out, nil
+}
+
+func (s *Server) userMCPSessionSpendJSON(sessionID string) map[string]any {
+	if s.history == nil {
+		return nil
+	}
+	th, err := s.history.Get(sessionID)
+	if err != nil {
+		return nil
+	}
+	row := spend.ForThread(th, s.cfg)
+	if row.Turns == 0 {
+		return nil
+	}
+	return map[string]any{
+		"turns":    row.Turns,
+		"tokens":   row.TotalTokens(),
+		"dollars":  row.Dollars,
+		"hasCost":  row.HasCost(),
+		"partial":  row.Partial(),
+		"unpriced": row.Unpriced,
+		"priced":   row.Priced,
+		"models":   row.Models,
+	}
 }
 
 func (s *Server) userMCPSessionStatus(p userMCPPrincipal, sessionID string) (map[string]any, error) {

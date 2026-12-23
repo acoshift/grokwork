@@ -66,6 +66,7 @@ struct PRDetailView: View {
     @State private var extra = ""
     @State private var modelName = ""
     @State private var forceNew = false
+    @State private var threadId = ""
     @State private var mergeMethod = ""
     @State private var error: String?
 
@@ -155,6 +156,7 @@ struct PRDetailView: View {
         if model.gates?.canStart(project) == true {
             Section("Sessions") {
                 DispatchFields(extra: $extra, modelName: $modelName, forceNew: $forceNew, canShip: model.gates?.canShip(project) == true)
+                ReusePicker(sessions: pr.sessions ?? [], threadId: $threadId, forceNew: $forceNew)
                 Button("Address CI") { Task { await start("address-ci") } }
                 Button("Address review") { Task { await start("address-review") } }
                 Button("Review in new session") { Task { await start("agent-review") } }
@@ -176,7 +178,9 @@ struct PRDetailView: View {
     private func load() async {
         state = .loading
         do {
-            state = .loaded(try await model.get(UserAPI.path("prs", owner, repo, String(number))))
+            let pr: PRDetail = try await model.get(UserAPI.path("prs", owner, repo, String(number)))
+            if threadId.isEmpty { threadId = ReusePick.defaultThreadId(pr.sessions) }
+            state = .loaded(pr)
         } catch {
             state = .failed(error.localizedDescription)
         }
@@ -201,7 +205,7 @@ struct PRDetailView: View {
                 if case .loaded(let pr) = state { return pr.project ?? "" }
                 return ""
             }()
-            var body = DispatchBody.build(extra: extra, model: modelName, forceNew: forceNew, canShip: model.gates?.canShip(project) == true)
+            var body = DispatchBody.build(extra: extra, model: modelName, forceNew: forceNew, canShip: model.gates?.canShip(project) == true, threadId: threadId)
             for (key, value) in extraBody { body[key] = value }
             let result: StartResult = try await model.post(UserAPI.path("prs", owner, repo, String(number), suffix), body: body)
             await model.focusSession(result.sessionId, startedOrContinued: true)

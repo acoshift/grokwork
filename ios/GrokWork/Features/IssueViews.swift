@@ -161,6 +161,7 @@ struct IssueDetailView: View {
     @State private var extra = ""
     @State private var forceNew = false
     @State private var item = ""
+    @State private var threadId = ""
     @State private var error: String?
 
     var body: some View {
@@ -182,6 +183,7 @@ struct IssueDetailView: View {
                 if model.gates?.canStart(project) == true {
                     Section("Start") {
                         DispatchFields(extra: $extra, modelName: $modelName, forceNew: $forceNew, canShip: model.gates?.canShip(project) == true)
+                        ReusePicker(sessions: issue.sessions ?? [], threadId: $threadId, forceNew: $forceNew)
                         Button("Fix") { Task { await start("fix") } }
                         Button("Implement") { Task { await start("implement") } }
                         Button("Plan") { Task { await start("plan") } }
@@ -217,6 +219,7 @@ struct IssueDetailView: View {
         state = .loading
         do {
             let issue: IssueRow = try await model.get(UserAPI.path("projects", project, "issues", String(number)), query: repoQuery())
+            if threadId.isEmpty { threadId = ReusePick.defaultThreadId(issue.sessions) }
             state = .loaded(issue)
         } catch {
             state = .failed(error.localizedDescription)
@@ -240,7 +243,7 @@ struct IssueDetailView: View {
 
     private func start(_ kind: String) async {
         do {
-            var body = DispatchBody.build(extra: extra, model: modelName, forceNew: forceNew, canShip: model.gates?.canShip(project) == true)
+            var body = DispatchBody.build(extra: extra, model: modelName, forceNew: forceNew, canShip: model.gates?.canShip(project) == true, threadId: threadId)
             RepoQuery.put(&body, owner: owner, repo: repo)
             let result: StartResult = try await model.post(UserAPI.path("projects", project, "issues", String(number), kind), body: body)
             await model.focusSession(result.sessionId, startedOrContinued: true)
@@ -306,6 +309,7 @@ struct LinearDetailView: View {
     @State private var modelName = ""
     @State private var extra = ""
     @State private var forceNew = false
+    @State private var threadId = ""
 
     var body: some View {
         LoadBox(state: state, retry: { Task { await load() } }) { issue in
@@ -314,6 +318,7 @@ struct LinearDetailView: View {
                 Text(issue.description ?? "")
                 if model.gates?.canStart(project) == true {
                     DispatchFields(extra: $extra, modelName: $modelName, forceNew: $forceNew, canShip: model.gates?.canShip(project) == true)
+                    ReusePicker(sessions: issue.sessions ?? [], threadId: $threadId, forceNew: $forceNew)
                     Button("Fix") { Task { await fix() } }
                 }
             }
@@ -326,14 +331,16 @@ struct LinearDetailView: View {
     private func load() async {
         state = .loading
         do {
-            state = .loaded(try await model.get(UserAPI.path("projects", project, "linear", identifier)))
+            let issue: LinearIssue = try await model.get(UserAPI.path("projects", project, "linear", identifier))
+            if threadId.isEmpty { threadId = ReusePick.defaultThreadId(issue.sessions) }
+            state = .loaded(issue)
         } catch {
             state = .failed(error.localizedDescription)
         }
     }
 
     private func fix() async {
-        let body = DispatchBody.build(extra: extra, model: modelName, forceNew: forceNew, canShip: model.gates?.canShip(project) == true)
+        let body = DispatchBody.build(extra: extra, model: modelName, forceNew: forceNew, canShip: model.gates?.canShip(project) == true, threadId: threadId)
         if let result: StartResult = try? await model.post(UserAPI.path("projects", project, "linear", identifier, "fix"), body: body) {
             await model.focusSession(result.sessionId, startedOrContinued: true)
             model.pendingLink = .session(result.sessionId)
@@ -377,6 +384,7 @@ struct ClickUpDetailView: View {
     @State private var modelName = ""
     @State private var extra = ""
     @State private var forceNew = false
+    @State private var threadId = ""
 
     var body: some View {
         LoadBox(state: state, retry: { Task { await load() } }) { task in
@@ -385,6 +393,7 @@ struct ClickUpDetailView: View {
                 Text(task.status ?? "")
                 if model.gates?.canStart(project) == true {
                     DispatchFields(extra: $extra, modelName: $modelName, forceNew: $forceNew, canShip: model.gates?.canShip(project) == true)
+                    ReusePicker(sessions: task.sessions ?? [], threadId: $threadId, forceNew: $forceNew)
                     Button("Fix") { Task { await fix() } }
                 }
             }
@@ -397,14 +406,16 @@ struct ClickUpDetailView: View {
     private func load() async {
         state = .loading
         do {
-            state = .loaded(try await model.get(UserAPI.path("projects", project, "clickup", taskId)))
+            let task: ClickUpTask = try await model.get(UserAPI.path("projects", project, "clickup", taskId))
+            if threadId.isEmpty { threadId = ReusePick.defaultThreadId(task.sessions) }
+            state = .loaded(task)
         } catch {
             state = .failed(error.localizedDescription)
         }
     }
 
     private func fix() async {
-        let body = DispatchBody.build(extra: extra, model: modelName, forceNew: forceNew, canShip: model.gates?.canShip(project) == true)
+        let body = DispatchBody.build(extra: extra, model: modelName, forceNew: forceNew, canShip: model.gates?.canShip(project) == true, threadId: threadId)
         if let result: StartResult = try? await model.post(UserAPI.path("projects", project, "clickup", taskId, "fix"), body: body) {
             await model.focusSession(result.sessionId, startedOrContinued: true)
             model.pendingLink = .session(result.sessionId)
@@ -426,7 +437,7 @@ struct ErrorsView: View {
                 .onSubmit { Task { await load() } }
             LoadBox(state: state, retry: { Task { await load() } }) { list in
                 List(list.items) { row in
-                    NavigationLink(value: Route.error(project, row.src ?? src, row.id)) {
+                    NavigationLink(value: Route.error(project, row.src ?? row.provider ?? src, row.errorId, row.location ?? "", row.locatorName)) {
                         Text(row.displayTitle)
                     }
                 }
@@ -452,20 +463,29 @@ struct ErrorDetailView: View {
     let project: String
     let src: String
     let errorId: String
-    @State private var state: LoadState<JSONValue> = .idle
+    let location: String
+    let name: String
+    @State private var state: LoadState<ErrorRow> = .idle
     @State private var modelName = ""
     @State private var extra = ""
     @State private var forceNew = false
+    @State private var threadId = ""
 
     var body: some View {
-        LoadBox(state: state, retry: { Task { await load() } }) { value in
+        LoadBox(state: state, retry: { Task { await load() } }) { error in
             List {
-                Text(value.display).font(.footnote.monospaced())
+                Text(error.displayTitle).font(.title3)
+                if let loc = error.location, !loc.isEmpty {
+                    Text(loc).font(.caption).foregroundStyle(.secondary)
+                }
                 if model.gates?.canStart(project) == true {
                     DispatchFields(extra: $extra, modelName: $modelName, forceNew: $forceNew, canShip: model.gates?.canShip(project) == true)
+                    ReusePicker(sessions: error.sessions ?? [], threadId: $threadId, forceNew: $forceNew)
                     Button("Investigate") { Task { await start("investigate") } }
-                    Button("Fix") { Task { await start("fix") } }
-                    Button("Resolve") { Task { await resolve() } }
+                    if model.gates?.canStartFixMode(project) == true {
+                        Button("Fix") { Task { await start("fix") } }
+                        Button("Resolve") { Task { await resolve() } }
+                    }
                 }
             }
         }
@@ -474,18 +494,24 @@ struct ErrorDetailView: View {
         .task { await load() }
     }
 
+    private func locatorQuery() -> [String: String] {
+        ErrorLocator.query(location: location, name: name)
+    }
+
     private func load() async {
         state = .loading
         do {
-            guard let client = model.client else { throw APIClientError.signedOut }
-            state = .loaded(try await client.getJSON(UserAPI.path("projects", project, "errors", src, errorId)))
+            let error: ErrorRow = try await model.get(UserAPI.path("projects", project, "errors", src, errorId), query: locatorQuery())
+            if threadId.isEmpty { threadId = ReusePick.defaultThreadId(error.sessions) }
+            state = .loaded(error)
         } catch {
             state = .failed(error.localizedDescription)
         }
     }
 
     private func start(_ kind: String) async {
-        let body = DispatchBody.build(extra: extra, model: modelName, forceNew: forceNew, canShip: model.gates?.canShip(project) == true)
+        var body = DispatchBody.build(extra: extra, model: modelName, forceNew: forceNew, canShip: model.gates?.canShip(project) == true, threadId: threadId)
+        ErrorLocator.put(&body, location: location, name: name)
         if let result: StartResult = try? await model.post(UserAPI.path("projects", project, "errors", src, errorId, kind), body: body) {
             await model.focusSession(result.sessionId, startedOrContinued: true)
             model.pendingLink = .session(result.sessionId)
@@ -493,7 +519,9 @@ struct ErrorDetailView: View {
     }
 
     private func resolve() async {
-        _ = try? await model.post(UserAPI.path("projects", project, "errors", src, errorId, "resolve")) as OKResponse
+        var body: [String: Any] = [:]
+        ErrorLocator.put(&body, location: location, name: name)
+        _ = try? await model.post(UserAPI.path("projects", project, "errors", src, errorId, "resolve"), body: body) as OKResponse
         await load()
     }
 }

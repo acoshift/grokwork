@@ -75,7 +75,8 @@ struct Gates: Equatable, Sendable {
     }
 
     func canStorageWrite(_ project: String) -> Bool {
-        isMember && features.storage && canShip(project)
+        let c = caps(project)
+        return isMember && features.storage && ((c.fileEscalation ?? false) || (c.safeOps ?? false) || canShip(project))
     }
 
     func canWatch() -> Bool { isMember }

@@ -874,8 +874,15 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertEqual(StartMode.visible(canShip: false), ["investigate", "explain"])
         XCTAssertEqual(StartMode.label("", defaultMode: "investigate"), "Project default (investigate)")
         XCTAssertEqual(StartMode.label("fix", defaultMode: ""), "Fix & ship")
+        XCTAssertEqual(StartMode.initial(canShip: false), "investigate")
+        XCTAssertEqual(StartMode.initial(canShip: true), "")
+        XCTAssertFalse(StartMode.showsProjectDefault(canShip: false))
+        XCTAssertTrue(StartMode.showsProjectDefault(canShip: true))
         XCTAssertEqual(IssueListFilter.default, "active")
         XCTAssertTrue(IssueListFilter.segments.contains("active"))
+        XCTAssertEqual(SessionListFilter.default, "active")
+        XCTAssertTrue(SessionListFilter.options.contains { $0.value == "needs_review" })
+        XCTAssertTrue(SessionListFilter.options.contains { $0.value == "abandoned" })
     }
 
     func testSessionListQuerySendsStateMineAndSearch() {
@@ -897,6 +904,9 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertEqual(shipped["extra"] as? String, "look")
         XCTAssertEqual(shipped["model"] as? String, "opus")
         XCTAssertEqual(shipped["forceNew"] as? Bool, true)
+        XCTAssertNil(shipped["threadId"])
+        let reused = DispatchBody.build(extra: "", model: "", forceNew: false, canShip: true, threadId: "w_bound")
+        XCTAssertEqual(reused["threadId"] as? String, "w_bound")
         let limited = DispatchBody.build(extra: "", model: "opus", forceNew: false, canShip: false)
         XCTAssertNil(limited["model"])
         XCTAssertNil(limited["forceNew"])
@@ -952,5 +962,69 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertEqual(deploys.rows?.first?.service, "api")
         XCTAssertEqual(deploys.rows?.first?.cells?.first?.steps, 2)
         XCTAssertEqual(UserAPI.path("projects", "app", "issues", "fix"), "/api/user/v1/projects/app/issues/fix")
+    }
+
+    func testInvestigatorStorageWriteUsesEscalationNotShip() {
+        let who = WhoAmI(
+            actorId: "u5",
+            displayName: "Investigator",
+            role: "member",
+            projects: ["app"],
+            features: .init(githubWrites: true, merge: false, startSessions: true, prReviews: true, deploy: true, storage: true),
+            capabilities: ["app": .init(investigate: true, fileEscalation: true, startSessions: true, canShip: false)]
+        )
+        let gates = Gates(who: who)
+        XCTAssertTrue(gates.canStorageWrite("app"))
+        XCTAssertFalse(gates.canStartFixMode("app"))
+        let ops = WhoAmI(
+            actorId: "u6",
+            displayName: "Ops",
+            role: "member",
+            projects: ["app"],
+            features: .init(githubWrites: false, merge: false, startSessions: true, prReviews: false, deploy: false, storage: true),
+            capabilities: ["app": .init(safeOps: true, startSessions: true, canShip: false)]
+        )
+        XCTAssertTrue(Gates(who: ops).canStorageWrite("app"))
+        let operatorWho = WhoAmI(
+            actorId: "u7",
+            displayName: "Operator",
+            role: "member",
+            projects: ["app"],
+            features: .init(githubWrites: false, merge: false, startSessions: true, prReviews: false, deploy: false, storage: true),
+            capabilities: ["app": .init(investigate: true, startSessions: true, canShip: false)]
+        )
+        XCTAssertFalse(Gates(who: operatorWho).canStorageWrite("app"))
+    }
+
+    func testErrorLocatorReuseQueueAndBrowseQueries() throws {
+        XCTAssertEqual(ErrorLocator.query(location: " asia ", name: " api "), ["location": "asia", "name": "api"])
+        var body: [String: Any] = [:]
+        ErrorLocator.put(&body, location: "asia", name: "api")
+        XCTAssertEqual(body["location"] as? String, "asia")
+        XCTAssertEqual(body["name"] as? String, "api")
+        XCTAssertEqual(ReusePick.defaultThreadId([BoundSession(sessionId: "w_1", goal: "one", label: "open", ownerId: "u")]), "w_1")
+        XCTAssertTrue(QueuePick.canRemove(authorId: "me", actorId: "me", canControl: false))
+        XCTAssertFalse(QueuePick.canRemove(authorId: "them", actorId: "me", canControl: false))
+        XCTAssertTrue(QueuePick.canRemove(authorId: "them", actorId: "me", canControl: true))
+        XCTAssertEqual(
+            CodeQuery.build(owner: "acme", repo: "web", ref: "origin/main", commit: "abc", path: "cmd"),
+            ["owner": "acme", "repo": "web", "ref": "origin/main", "commit": "abc", "path": "cmd"]
+        )
+        XCTAssertEqual(
+            CommitsQuery.build(owner: "acme", repo: "web", ref: "origin/release", page: 2),
+            ["owner": "acme", "repo": "web", "ref": "origin/release", "page": "2"]
+        )
+        let dispatch = ActionsDispatchBody.build(workflow: "ci.yml", ref: "main", owner: "acme", repo: "web", inputs: ["env": "prod"])
+        XCTAssertEqual((dispatch["inputs"] as? [String: String])?["env"], "prod")
+        let error = try JSONDecoder().decode(ErrorRow.self, from: Data(#"{"id":"e1","title":"boom","location":"asia","resource":"api","sessions":[{"sessionId":"w_9","goal":"fix"}]}"#.utf8))
+        XCTAssertEqual(error.errorId, "e1")
+        XCTAssertEqual(error.location, "asia")
+        XCTAssertEqual(error.sessions?.first?.sessionId, "w_9")
+        let spend = try JSONDecoder().decode(SessionDetail.self, from: Data(#"{"sessionId":"w_1","spend":{"turns":2,"tokens":30,"dollars":1.5,"hasCost":true,"partial":false}}"#.utf8))
+        XCTAssertEqual(spend.spend?.tokens, 30)
+        XCTAssertTrue(spend.spend?.strip.contains("30 tokens") == true)
+        let workflow = try JSONDecoder().decode(WorkflowRow.self, from: Data(#"{"id":7,"name":"CI","path":".github/workflows/ci.yml","dispatchable":true,"inputs":[{"name":"env","required":true,"type":"choice","options":["prod"]}]}"#.utf8))
+        XCTAssertEqual(workflow.inputs?.first?.name, "env")
+        XCTAssertEqual(SessionListQuery.build(project: "app", state: SessionListFilter.default, mine: false, q: ""), ["project": "app", "state": "active"])
     }
 }

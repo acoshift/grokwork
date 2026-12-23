@@ -9,6 +9,10 @@ struct CommitsView: View {
     @State private var owner = ""
     @State private var repo = ""
     @State private var repos: [GitHubRepoRef] = []
+    @State private var ref = ""
+    @State private var page = 1
+    @State private var refs: [String] = []
+    @State private var hasNext = false
     @State private var state: LoadState<CommitList> = .idle
     @State private var target = ""
     @State private var selected: Set<String> = []
@@ -23,6 +27,19 @@ struct CommitsView: View {
             TextField("Repo (optional)", text: $repo)
                 .textInputAutocapitalization(.never)
                 .padding(.horizontal)
+            if !refs.isEmpty {
+                Picker("Ref", selection: $ref) {
+                    ForEach(refs, id: \.self) { item in
+                        Text(item).tag(item)
+                    }
+                }
+                .padding(.horizontal)
+            } else {
+                TextField("Ref", text: $ref)
+                    .textInputAutocapitalization(.never)
+                    .padding(.horizontal)
+                    .onSubmit { page = 1; Task { await load() } }
+            }
             LoadBox(state: state, retry: { Task { await load() } }) { list in
                 List(list.commits) { commit in
                     HStack {
@@ -67,6 +84,20 @@ struct CommitsView: View {
                 }
                 .padding()
             }
+            HStack {
+                Button("Previous") {
+                    page = max(1, page - 1)
+                    Task { await load() }
+                }
+                .disabled(page <= 1)
+                Text("Page \(page)").font(.caption)
+                Button("Next") {
+                    page += 1
+                    Task { await load() }
+                }
+                .disabled(!hasNext)
+            }
+            .padding(.horizontal)
             if let message { Text(message).font(.caption).padding(.horizontal) }
             if let cherryJob {
                 NavigationLink("Resolve cherry-pick conflict", value: Route.cherryPick(project, cherryJob))
@@ -76,7 +107,8 @@ struct CommitsView: View {
         .clearsFloatingTabBar()
         .navigationTitle("Commits")
         .task { await loadCatalog(); await load() }
-        .onChange(of: repo) { _, _ in Task { await load() } }
+        .onChange(of: repo) { _, _ in page = 1; Task { await load() } }
+        .onChange(of: ref) { _, _ in page = 1; Task { await load() } }
     }
 
     private func loadCatalog() async {
@@ -92,7 +124,11 @@ struct CommitsView: View {
     private func load() async {
         state = .loading
         do {
-            state = .loaded(try await model.get(UserAPI.path("projects", project, "commits"), query: RepoQuery.build(owner: owner, repo: repo)))
+            let list: CommitList = try await model.get(UserAPI.path("projects", project, "commits"), query: CommitsQuery.build(owner: owner, repo: repo, ref: ref, page: page))
+            refs = list.refs ?? refs
+            if ref.isEmpty, let shown = list.ref, !shown.isEmpty { ref = shown }
+            hasNext = list.hasNext == true
+            state = .loaded(list)
             await loadForcePushSetting()
         } catch {
             state = .failed(error.localizedDescription)
@@ -256,13 +292,45 @@ struct CodeView: View {
     @Environment(AppModel.self) private var model
     let project: String
     @State private var path = ""
+    @State private var owner = ""
     @State private var repo = ""
+    @State private var repos: [GitHubRepoRef] = []
+    @State private var ref = ""
+    @State private var commit = ""
+    @State private var branches: [String] = []
+    @State private var tags: [CodeTag] = []
+    @State private var commits: [CodeCommitChoice] = []
     @State private var state: LoadState<CodeList> = .idle
     @State private var file: CodeRead?
     @State private var rawBlob: CodeRaw?
 
     var body: some View {
         VStack {
+            CatalogRepoPicker(repos: repos, owner: $owner, repo: $repo)
+                .padding(.horizontal)
+            if !branches.isEmpty || !tags.isEmpty {
+                Picker("Ref", selection: $ref) {
+                    ForEach(branches, id: \.self) { item in
+                        Text(item).tag(item)
+                    }
+                    ForEach(tags) { tag in
+                        Text(tag.label ?? tag.ref).tag(tag.ref)
+                    }
+                }
+                .padding(.horizontal)
+            } else {
+                TextField("Ref", text: $ref)
+                    .textInputAutocapitalization(.never)
+                    .padding(.horizontal)
+                    .onSubmit { Task { await load() } }
+            }
+            Picker("Commit", selection: $commit) {
+                Text("Latest").tag("")
+                ForEach(commits) { choice in
+                    Text("\(choice.short ?? choice.sha) \(choice.subject ?? "")").tag(choice.sha)
+                }
+            }
+            .padding(.horizontal)
             TextField("Path", text: $path)
                 .textInputAutocapitalization(.never)
                 .padding(.horizontal)
@@ -307,13 +375,35 @@ struct CodeView: View {
         }
         .clearsFloatingTabBar()
         .navigationTitle("Code")
-        .task { await load() }
+        .task { await loadCatalog(); await load() }
+        .onChange(of: repo) { _, _ in Task { await load() } }
+        .onChange(of: ref) { _, _ in commit = ""; Task { await load() } }
+        .onChange(of: commit) { _, _ in Task { await load() } }
+    }
+
+    private func loadCatalog() async {
+        if let overview: ProjectOverview = try? await model.get(UserAPI.path("projects", project)) {
+            repos = overview.githubRepos ?? []
+            if owner.isEmpty, let first = repos.first, repo.isEmpty {
+                owner = first.owner
+                repo = first.repo
+            }
+        }
+    }
+
+    private func codeQuery(path: String) -> [String: String] {
+        CodeQuery.build(owner: owner, repo: repo, ref: ref, commit: commit, path: path)
     }
 
     private func load() async {
         state = .loading
         do {
-            state = .loaded(try await model.get(UserAPI.path("projects", project, "code"), query: ["path": path, "repo": repo]))
+            let list: CodeList = try await model.get(UserAPI.path("projects", project, "code"), query: codeQuery(path: path))
+            branches = list.branches ?? branches
+            tags = list.tags ?? tags
+            commits = list.commits ?? commits
+            if ref.isEmpty, let shown = list.ref, !shown.isEmpty { ref = shown }
+            state = .loaded(list)
         } catch {
             state = .failed(error.localizedDescription)
         }
@@ -326,11 +416,11 @@ struct CodeView: View {
             return
         }
         rawBlob = nil
-        file = try? await model.get(UserAPI.path("projects", project, "code", "file"), query: ["path": entry.path ?? "", "repo": repo])
+        file = try? await model.get(UserAPI.path("projects", project, "code", "file"), query: codeQuery(path: entry.path ?? ""))
     }
 
     private func loadRaw(_ filePath: String) async {
-        rawBlob = try? await model.get(UserAPI.path("projects", project, "code", "raw"), query: ["path": filePath, "repo": repo])
+        rawBlob = try? await model.get(UserAPI.path("projects", project, "code", "raw"), query: codeQuery(path: filePath))
     }
 
     private func rawBlobText(_ blob: CodeRaw) -> String {
@@ -341,7 +431,7 @@ struct CodeView: View {
     }
 
     private func fetch() async {
-        _ = try? await model.post(UserAPI.path("projects", project, "code", "fetch"), body: ["repo": repo]) as OKResponse
+        _ = try? await model.post(UserAPI.path("projects", project, "code", "fetch"), body: CodeQuery.fetchBody(owner: owner, repo: repo, ref: ref, commit: commit)) as OKResponse
         await load()
     }
 

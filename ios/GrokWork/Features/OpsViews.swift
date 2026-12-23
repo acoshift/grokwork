@@ -254,6 +254,7 @@ struct ActionsView: View {
     @State private var owner = ""
     @State private var repo = ""
     @State private var repos: [GitHubRepoRef] = []
+    @State private var inputValues: [String: String] = [:]
 
     var body: some View {
         VStack {
@@ -275,8 +276,20 @@ struct ActionsView: View {
                 }
                 if model.gates?.canGitHubWrite(project) == true {
                     Section("Dispatch") {
-                        TextField("Workflow", text: $workflow)
+                        if dispatchableWorkflows(list).isEmpty {
+                            TextField("Workflow", text: $workflow)
+                        } else {
+                            Picker("Workflow", selection: $workflow) {
+                                Text("Choose").tag("")
+                                ForEach(dispatchableWorkflows(list)) { row in
+                                    Text(row.name ?? row.path ?? row.id).tag(row.path ?? row.name ?? "")
+                                }
+                            }
+                        }
                         TextField("Ref", text: $ref)
+                        ForEach(selectedInputs(list)) { input in
+                            dispatchInputField(input)
+                        }
                         Button("Dispatch") { Task { await dispatch() } }
                     }
                 }
@@ -287,6 +300,38 @@ struct ActionsView: View {
         .navigationTitle("Actions")
         .task { await loadCatalog(); await load() }
         .onChange(of: repo) { _, _ in Task { await load() } }
+        .onChange(of: workflow) { _, _ in inputValues = [:] }
+    }
+
+    private func dispatchableWorkflows(_ list: ActionsList) -> [WorkflowRow] {
+        (list.workflows ?? []).filter { $0.dispatchable == true }
+    }
+
+    private func selectedInputs(_ list: ActionsList) -> [DispatchInput] {
+        (list.workflows ?? []).first { ($0.path ?? $0.name ?? "") == workflow }?.inputs ?? []
+    }
+
+    @ViewBuilder
+    private func dispatchInputField(_ input: DispatchInput) -> some View {
+        let binding = Binding(
+            get: { inputValues[input.name] ?? input.default ?? "" },
+            set: { inputValues[input.name] = $0 }
+        )
+        if (input.type ?? "").lowercased() == "boolean" {
+            Toggle(input.name, isOn: Binding(
+                get: { ["1", "true", "on"].contains((inputValues[input.name] ?? input.default ?? "").lowercased()) },
+                set: { inputValues[input.name] = $0 ? "true" : "false" }
+            ))
+        } else if let options = input.options, !options.isEmpty {
+            Picker(input.name, selection: binding) {
+                ForEach(options, id: \.self) { option in
+                    Text(option).tag(option)
+                }
+            }
+        } else {
+            TextField(input.required == true ? "\(input.name) (required)" : input.name, text: binding)
+                .textInputAutocapitalization(.never)
+        }
     }
 
     private func loadCatalog() async {
@@ -309,8 +354,15 @@ struct ActionsView: View {
     }
 
     private func dispatch() async {
-        var body: [String: Any] = ["workflow": workflow, "ref": ref]
-        RepoQuery.put(&body, owner: owner, repo: repo)
+        var inputs = inputValues
+        if case .loaded(let list) = state {
+            for input in selectedInputs(list) where inputs[input.name] == nil {
+                if let fallback = input.default, !fallback.isEmpty {
+                    inputs[input.name] = fallback
+                }
+            }
+        }
+        let body = ActionsDispatchBody.build(workflow: workflow, ref: ref, owner: owner, repo: repo, inputs: inputs)
         _ = try? await model.post(UserAPI.path("projects", project, "actions", "dispatch"), body: body) as OKResponse
         await load()
     }

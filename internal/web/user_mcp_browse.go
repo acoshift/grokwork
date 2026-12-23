@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -692,6 +693,7 @@ func (s *Server) userMCPCommitsList(p userMCPPrincipal, args map[string]any) (ma
 		"page":    page,
 		"hasNext": hasNext,
 		"commits": rows,
+		"refs":    commitsRefOptions(context.Background(), repoPath, ref),
 	}
 	if listErr != nil {
 		out["error"] = listErr.Error()
@@ -936,7 +938,7 @@ func (s *Server) userMCPCodeList(p userMCPPrincipal, args map[string]any) (map[s
 		}
 		entries = append(entries, row)
 	}
-	return map[string]any{
+	out := map[string]any{
 		"project": project,
 		"owner":   active.Owner,
 		"repo":    active.Repo,
@@ -946,7 +948,48 @@ func (s *Server) userMCPCodeList(p userMCPPrincipal, args map[string]any) (map[s
 		"entries": entries,
 		"total":   total,
 		"clipped": clipped,
-	}, nil
+	}
+	s.userMCPAttachCodePicker(out, repoPath, ref, treeOID)
+	return out, nil
+}
+
+func (s *Server) userMCPAttachCodePicker(out map[string]any, repoPath, ref, treeOID string) {
+	ctx := context.Background()
+	branches, _ := gitworktree.OriginTrackingRefs(ctx, repoPath)
+	if branches == nil {
+		branches = []string{}
+	}
+	if ref != "" && !slices.Contains(branches, ref) {
+		branches = append(branches, ref)
+	}
+	tags, _ := codetree.TagRefs(ctx, s.codeRun(), repoPath)
+	tagRows := make([]map[string]any, 0, len(tags))
+	for _, tag := range tags {
+		tagRows = append(tagRows, map[string]any{
+			"ref": tag, "label": strings.TrimPrefix(tag, "refs/tags/"),
+		})
+	}
+	list, _ := ghpr.ListCommitsWith(ctx, s.ghRun(), repoPath, ghpr.CommitListOpts{
+		Ref:   ref,
+		Limit: ghpr.DefaultCommitListLimit,
+	})
+	commits := make([]map[string]any, 0, len(list))
+	for _, c := range list {
+		short := c.ShortSHA
+		if short == "" {
+			short = c.SHA
+			if len(short) > 7 {
+				short = short[:7]
+			}
+		}
+		commits = append(commits, map[string]any{
+			"sha": c.SHA, "short": short, "subject": c.Subject,
+		})
+	}
+	out["branches"] = branches
+	out["tags"] = tagRows
+	out["commits"] = commits
+	out["tip"] = treeOID
 }
 
 func (s *Server) userMCPCodeRead(p userMCPPrincipal, args map[string]any) (map[string]any, error) {

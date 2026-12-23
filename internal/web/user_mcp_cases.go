@@ -1043,7 +1043,15 @@ func (s *Server) userMCPLinearGet(p userMCPPrincipal, args map[string]any) (map[
 	}
 	out := userMCPLinearJSON(issue)
 	out["project"] = project
+	out["sessions"] = s.userMCPBoundSessionsJSON(s.botFindLinear(project, issue.Identifier))
 	return out, nil
+}
+
+func (s *Server) botFindLinear(project, identifier string) []bot.IssueSessionHit {
+	if s.bot == nil {
+		return nil
+	}
+	return s.bot.FindByLinearIssue(project, identifier, true)
 }
 
 func (s *Server) userMCPLinearFix(p userMCPPrincipal, args map[string]any) (map[string]any, error) {
@@ -1152,7 +1160,26 @@ func (s *Server) userMCPClickUpGet(p userMCPPrincipal, args map[string]any) (map
 	}
 	out := userMCPClickUpJSON(task)
 	out["project"] = project
+	out["sessions"] = s.userMCPBoundSessionsJSON(s.botFindClickUp(project, task))
 	return out, nil
+}
+
+func (s *Server) botFindClickUp(project string, task clickup.Task) []bot.IssueSessionHit {
+	if s.bot == nil {
+		return nil
+	}
+	return s.bot.FindByClickUpIssue(project, task.ID, task.CustomID, task.CustomID, true)
+}
+
+func (s *Server) userMCPBoundSessionsJSON(hits []bot.IssueSessionHit) []map[string]any {
+	sessions := make([]map[string]any, 0, len(hits))
+	for _, hit := range hits {
+		sessions = append(sessions, map[string]any{
+			"sessionId": hit.ThreadID, "goal": hit.Goal, "label": hit.Label,
+			"ownerId": hit.OwnerID, "url": s.sessionPublicURL(hit.ThreadID),
+		})
+	}
+	return sessions
 }
 
 func (s *Server) userMCPClickUpFix(p userMCPPrincipal, args map[string]any) (map[string]any, error) {

@@ -66,6 +66,32 @@ struct DispatchFields: View {
     }
 }
 
+struct ReusePicker: View {
+    let sessions: [BoundSession]
+    @Binding var threadId: String
+    @Binding var forceNew: Bool
+
+    var body: some View {
+        if !sessions.isEmpty {
+            Picker("Session", selection: $threadId) {
+                ForEach(sessions) { hit in
+                    Text(label(hit)).tag(hit.sessionId)
+                }
+            }
+            .disabled(forceNew)
+            .onAppear {
+                if threadId.isEmpty { threadId = ReusePick.defaultThreadId(sessions) }
+            }
+        }
+    }
+
+    private func label(_ hit: BoundSession) -> String {
+        let goal = (hit.goal ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if goal.isEmpty { return hit.sessionId }
+        return "\(hit.label ?? hit.sessionId) — \(goal)"
+    }
+}
+
 struct CatalogRepoPicker: View {
     let repos: [GitHubRepoRef]
     @Binding var owner: String
@@ -97,7 +123,7 @@ struct CatalogRepoPicker: View {
 struct SessionsView: View {
     @Environment(AppModel.self) private var model
     let project: String?
-    @State private var filterState = ""
+    @State private var filterState = SessionListFilter.default
     @State private var mine = false
     @State private var query = ""
     @State private var state: LoadState<SessionList> = .idle
@@ -105,12 +131,10 @@ struct SessionsView: View {
     var body: some View {
         VStack {
             Picker("State", selection: $filterState) {
-                Text("All").tag("")
-                Text("Active").tag("active")
-                Text("Running").tag("running")
-                Text("Closed").tag("closed")
+                ForEach(SessionListFilter.options, id: \.value) { option in
+                    Text(option.label).tag(option.value)
+                }
             }
-            .pickerStyle(.segmented)
             .padding(.horizontal)
             Toggle("Mine", isOn: $mine)
                 .padding(.horizontal)
@@ -168,7 +192,9 @@ struct StartSessionView: View {
                 TextField("Prompt", text: $prompt, axis: .vertical)
                     .lineLimit(6...16)
                 Picker("Mode", selection: $mode) {
-                    Text(StartMode.label("", defaultMode: defaultMode)).tag("")
+                    if StartMode.showsProjectDefault(canShip: model.gates?.canStartFixMode(project) == true) {
+                        Text(StartMode.label("", defaultMode: defaultMode)).tag("")
+                    }
                     ForEach(StartMode.visible(canShip: model.gates?.canStartFixMode(project) == true), id: \.self) { item in
                         Text(StartMode.label(item, defaultMode: defaultMode)).tag(item)
                     }
@@ -190,7 +216,10 @@ struct StartSessionView: View {
         }
         .clearsFloatingTabBar()
         .navigationTitle("Start")
-        .task { await loadDefault() }
+        .task {
+            mode = StartMode.initial(canShip: model.gates?.canStartFixMode(project) == true)
+            await loadDefault()
+        }
     }
 
     private func loadDefault() async {
@@ -247,6 +276,12 @@ struct SessionDetailView: View {
                                     Text(phases).font(.caption).foregroundStyle(.secondary)
                                 }
                                 if let owner = detail.ownerName { Text("Owner \(owner)").font(.caption) }
+                                if let spend = detail.spend, !spend.strip.isEmpty {
+                                    Text(spend.strip)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .accessibilityLabel("Session spend \(spend.strip)")
+                                }
                             }
                         }
                         .listRowBackground(Color.clear)
@@ -312,7 +347,7 @@ struct SessionDetailView: View {
                             NavigationLink("Case \(key)", value: Route.caseKey(key))
                         }
                     }
-                    if canControl(detail), let queue = detail.queue, !queue.isEmpty {
+                    if let queue = detail.queue, !queue.isEmpty {
                         Section("Queue") {
                             ForEach(queue) { item in
                                 HStack {
@@ -323,8 +358,10 @@ struct SessionDetailView: View {
                                             .foregroundStyle(.secondary)
                                     }
                                     Spacer()
-                                    Button("Remove") { Task { await dequeue(item.taskId) } }
-                                        .accessibilityLabel("Remove queued item \(item.taskId)")
+                                    if QueuePick.canRemove(authorId: item.authorId, actorId: model.who?.actorId, canControl: canControl(detail)) {
+                                        Button("Remove") { Task { await dequeue(item.taskId) } }
+                                            .accessibilityLabel("Remove queued item \(item.taskId)")
+                                    }
                                 }
                             }
                         }

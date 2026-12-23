@@ -31,6 +31,7 @@ struct WhoAmI: Decodable, Hashable {
         var investigate: Bool?
         var draftCustomerReply: Bool?
         var fileEscalation: Bool?
+        var safeOps: Bool?
         var startSessions: Bool?
         var githubWrites: Bool?
         var merge: Bool?
@@ -179,6 +180,38 @@ struct SessionList: Decodable {
     var sessions: [SessionRow]
 }
 
+struct SessionSpend: Decodable, Hashable {
+    var turns: Int?
+    var tokens: Int?
+    var dollars: Double?
+    var hasCost: Bool?
+    var partial: Bool?
+    var unpriced: Int?
+
+    var strip: String {
+        let billed = turns ?? 0
+        guard billed > 0 else { return "" }
+        let tokenText = "\(tokens ?? 0) tokens"
+        let cost: String
+        if hasCost == true {
+            let amount = String(format: "$%.2f", dollars ?? 0)
+            cost = partial == true ? "≥ \(amount)" : amount
+        } else {
+            cost = "—"
+        }
+        let turnsText = billed == 1 ? "1 billed turn" : "\(billed) billed turns"
+        return "\(tokenText) · \(cost) · \(turnsText)"
+    }
+}
+
+struct BoundSession: Decodable, Hashable, Identifiable {
+    var sessionId: String
+    var goal: String?
+    var label: String?
+    var ownerId: String?
+    var id: String { sessionId }
+}
+
 struct SessionDetail: Decodable, Hashable {
     var sessionId: String
     var project: String?
@@ -208,6 +241,7 @@ struct SessionDetail: Decodable, Hashable {
     var runFiles: [SessionFile]?
     var artifacts: [SessionFile]?
     var queue: [QueueItem]?
+    var spend: SessionSpend?
 
     /// Files the session GET already lists. Empty means this session has none.
     var listedFiles: [SessionListedFile] {
@@ -527,6 +561,7 @@ struct IssueRow: Decodable, Hashable, Identifiable {
     var body: String?
     var labels: [String]?
     var comments: [CommentRow]?
+    var sessions: [BoundSession]?
     var id: Int { number }
 }
 
@@ -549,6 +584,7 @@ struct LinearIssue: Decodable, Hashable, Identifiable {
     var url: String?
     var description: String?
     var workState: String?
+    var sessions: [BoundSession]?
     var id: String { identifier }
 }
 
@@ -564,6 +600,7 @@ struct ClickUpTask: Decodable, Hashable, Identifiable {
     var name: String?
     var status: String?
     var url: String?
+    var sessions: [BoundSession]?
     var displayTitle: String { title ?? name ?? id }
 }
 
@@ -574,12 +611,23 @@ struct ErrorList: Decodable {
 }
 
 struct ErrorRow: Decodable, Hashable, Identifiable {
-    var id: String
+    var errorId: String
     var title: String?
     var name: String?
     var src: String?
+    var provider: String?
+    var location: String?
+    var resource: String?
     var count: Int?
-    var displayTitle: String { title ?? name ?? id }
+    var sessions: [BoundSession]?
+    var id: String { "\(errorId)|\(location ?? "")|\(resource ?? name ?? "")" }
+    var displayTitle: String { title ?? name ?? errorId }
+    var locatorName: String { resource ?? name ?? "" }
+
+    enum CodingKeys: String, CodingKey {
+        case errorId = "id"
+        case title, name, src, provider, location, resource, count, sessions
+    }
 }
 
 struct ShipBoard: Decodable {
@@ -626,6 +674,7 @@ struct PRDetail: Decodable, Hashable {
     var teamReviews: [TeamReview]?
     var pendingReviewRequests: [ReviewRequest]?
     var mergeJob: MergeJob?
+    var sessions: [BoundSession]?
 }
 
 struct TeamReview: Decodable, Hashable, Identifiable {
@@ -766,6 +815,8 @@ struct CommitList: Decodable {
     var commits: [CommitRow]
     var hasNext: Bool?
     var ref: String?
+    var page: Int?
+    var refs: [String]?
 }
 
 struct CommitRow: Decodable, Hashable, Identifiable {
@@ -783,6 +834,26 @@ struct CodeList: Decodable {
     var entries: [CodeEntry]?
     var files: [CodeEntry]?
     var items: [CodeEntry] { entries ?? files ?? [] }
+    var owner: String?
+    var repo: String?
+    var ref: String?
+    var commit: String?
+    var branches: [String]?
+    var tags: [CodeTag]?
+    var commits: [CodeCommitChoice]?
+}
+
+struct CodeTag: Decodable, Hashable, Identifiable {
+    var ref: String
+    var label: String?
+    var id: String { ref }
+}
+
+struct CodeCommitChoice: Decodable, Hashable, Identifiable {
+    var sha: String
+    var short: String?
+    var subject: String?
+    var id: String { sha }
 }
 
 struct CodeEntry: Decodable, Hashable, Identifiable {
@@ -902,11 +973,27 @@ struct ActionsList: Decodable {
 }
 
 struct WorkflowRow: Decodable, Hashable, Identifiable {
-    var id: Int?
+    var workflowId: Int?
     var name: String?
     var path: String?
     var dispatchable: Bool?
-    var ident: String { path ?? name ?? String(id ?? 0) }
+    var inputs: [DispatchInput]?
+    var id: String { path ?? name ?? String(workflowId ?? 0) }
+
+    enum CodingKeys: String, CodingKey {
+        case workflowId = "id"
+        case name, path, dispatchable, inputs
+    }
+}
+
+struct DispatchInput: Decodable, Hashable, Identifiable {
+    var name: String
+    var description: String?
+    var required: Bool?
+    var `default`: String?
+    var type: String?
+    var options: [String]?
+    var id: String { name }
 }
 
 struct ActionRun: Decodable, Hashable, Identifiable {
@@ -1465,6 +1552,16 @@ enum StartMode {
         canShip ? shipModes : limitedModes
     }
 
+    /// Investigators never see the empty project-default choice. Empty default
+    /// is Fix & ship on the server, which they cannot start.
+    static func initial(canShip: Bool) -> String {
+        canShip ? "" : "investigate"
+    }
+
+    static func showsProjectDefault(canShip: Bool) -> Bool {
+        canShip
+    }
+
     static func label(_ mode: String, defaultMode: String) -> String {
         switch mode {
         case "":
@@ -1483,6 +1580,22 @@ enum StartMode {
 enum IssueListFilter {
     static let `default` = "active"
     static let segments = ["active", "open", "fixing", "closed", "all"]
+}
+
+enum SessionListFilter {
+    static let `default` = "active"
+    static let options: [(value: String, label: String)] = [
+        ("active", "Active"),
+        ("running", "Running"),
+        ("all", "All"),
+        ("open", "Open"),
+        ("in_progress", "In progress"),
+        ("blocked", "Blocked"),
+        ("needs_review", "Needs review"),
+        ("done", "Done"),
+        ("abandoned", "Abandoned"),
+        ("closed", "Case closed"),
+    ]
 }
 
 enum SessionListQuery {
@@ -1517,14 +1630,25 @@ enum RepoQuery {
 }
 
 enum DispatchBody {
-    static func build(extra: String, model: String, forceNew: Bool, canShip: Bool) -> [String: Any] {
+    static func build(extra: String, model: String, forceNew: Bool, canShip: Bool, threadId: String = "") -> [String: Any] {
         var body: [String: Any] = [:]
         let trimmedExtra = extra.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmedExtra.isEmpty { body["extra"] = trimmedExtra }
         let trimmedModel = model.trimmingCharacters(in: .whitespacesAndNewlines)
         if canShip && !trimmedModel.isEmpty { body["model"] = trimmedModel }
-        if forceNew { body["forceNew"] = true }
+        if forceNew {
+            body["forceNew"] = true
+        } else {
+            let picked = threadId.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !picked.isEmpty { body["threadId"] = picked }
+        }
         return body
+    }
+}
+
+enum ReusePick {
+    static func defaultThreadId(_ sessions: [BoundSession]?) -> String {
+        sessions?.first?.sessionId ?? ""
     }
 }
 
@@ -1533,6 +1657,74 @@ enum QueuePick {
     /// request must send that item's taskId.
     static func dequeueBody(taskId: String) -> [String: Any] {
         ["taskId": taskId]
+    }
+
+    /// Session owners can drop any item. The item author can drop their own
+    /// follow-up even when they do not own the session.
+    static func canRemove(authorId: String?, actorId: String?, canControl: Bool) -> Bool {
+        if canControl { return true }
+        guard let actorId, !actorId.isEmpty, let authorId, !authorId.isEmpty else { return false }
+        return authorId == actorId
+    }
+}
+
+enum ErrorLocator {
+    static func query(location: String, name: String) -> [String: String] {
+        var query: [String: String] = [:]
+        let loc = location.trimmingCharacters(in: .whitespacesAndNewlines)
+        let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !loc.isEmpty { query["location"] = loc }
+        if !n.isEmpty { query["name"] = n }
+        return query
+    }
+
+    static func put(_ body: inout [String: Any], location: String, name: String) {
+        let loc = location.trimmingCharacters(in: .whitespacesAndNewlines)
+        let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !loc.isEmpty { body["location"] = loc }
+        if !n.isEmpty { body["name"] = n }
+    }
+}
+
+enum CodeQuery {
+    static func build(owner: String, repo: String, ref: String, commit: String, path: String) -> [String: String] {
+        var query = RepoQuery.build(owner: owner, repo: repo)
+        let trimmedRef = ref.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedCommit = commit.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedRef.isEmpty { query["ref"] = trimmedRef }
+        if !trimmedCommit.isEmpty { query["commit"] = trimmedCommit }
+        query["path"] = path
+        return query
+    }
+
+    static func fetchBody(owner: String, repo: String, ref: String, commit: String) -> [String: Any] {
+        var body: [String: Any] = [:]
+        RepoQuery.put(&body, owner: owner, repo: repo)
+        let trimmedRef = ref.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedCommit = commit.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedRef.isEmpty { body["ref"] = trimmedRef }
+        if !trimmedCommit.isEmpty { body["commit"] = trimmedCommit }
+        return body
+    }
+}
+
+enum CommitsQuery {
+    static func build(owner: String, repo: String, ref: String, page: Int) -> [String: String] {
+        var query = RepoQuery.build(owner: owner, repo: repo)
+        let trimmedRef = ref.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedRef.isEmpty { query["ref"] = trimmedRef }
+        if page > 1 { query["page"] = String(page) }
+        return query
+    }
+}
+
+enum ActionsDispatchBody {
+    static func build(workflow: String, ref: String, owner: String, repo: String, inputs: [String: String]) -> [String: Any] {
+        var body: [String: Any] = ["workflow": workflow, "ref": ref]
+        RepoQuery.put(&body, owner: owner, repo: repo)
+        let filled = inputs.filter { !$0.key.isEmpty }
+        if !filled.isEmpty { body["inputs"] = filled }
+        return body
     }
 }
 

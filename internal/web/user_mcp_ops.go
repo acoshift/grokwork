@@ -631,6 +631,7 @@ func (s *Server) userMCPActionsList(p userMCPPrincipal, args map[string]any) (ma
 			if raw, readErr := ghpr.WorkflowFileAtRefWith(userMCPCtx(), s.ghRun(), cwd, primaryRef, wf.Path); readErr == nil {
 				if spec, parseErr := ghpr.ParseWorkflowDispatch(raw); parseErr == nil && spec.Dispatchable {
 					row["dispatchable"] = true
+					row["inputs"] = userMCPDispatchInputsJSON(spec.Inputs)
 				}
 			}
 		}
@@ -798,6 +799,21 @@ func (s *Server) userMCPActionsDispatch(p userMCPPrincipal, args map[string]any)
 		"ok": true, "project": project, "owner": owner, "repo": repo,
 		"workflow": found.Path, "ref": ref,
 	}, nil
+}
+
+func userMCPDispatchInputsJSON(inputs []ghpr.DispatchInput) []map[string]any {
+	rows := make([]map[string]any, 0, len(inputs))
+	for _, inp := range inputs {
+		row := map[string]any{
+			"name": inp.Name, "description": inp.Description, "required": inp.Required,
+			"default": inp.Default, "type": inp.Type,
+		}
+		if len(inp.Options) > 0 {
+			row["options"] = inp.Options
+		}
+		rows = append(rows, row)
+	}
+	return rows
 }
 
 func userMCPDispatchInputs(args map[string]any, spec ghpr.DispatchSpec) (map[string]string, error) {
