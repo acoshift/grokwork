@@ -437,7 +437,14 @@ struct SessionDetailView: View {
                                 Task { await act("reset") }
                             }
                         }
-                        NavigationLink("Diff", value: Route.sessionDiff(sessionId))
+                        if WorktreeDiff.enabled(hasWorktree: detail.hasWorktree) {
+                            NavigationLink("Diff", value: Route.sessionDiff(sessionId))
+                        } else {
+                            Text("Diff")
+                                .foregroundStyle(.secondary)
+                                .accessibilityLabel("Diff")
+                                .accessibilityHint("Worktree no longer on disk")
+                        }
                         if let key = detail.caseKey, !key.isEmpty {
                             NavigationLink("Case \(key)", value: Route.caseKey(key))
                         }
@@ -446,6 +453,11 @@ struct SessionDetailView: View {
                         Section("Queue") {
                             ForEach(queue) { item in
                                 HStack {
+                                    if let pos = QueuePosition.label(item.position) {
+                                        Text(pos)
+                                            .font(.caption.monospaced())
+                                            .foregroundStyle(.secondary)
+                                    }
                                     VStack(alignment: .leading) {
                                         Text(item.authorName ?? item.authorId ?? item.taskId)
                                         Text("\(item.mode ?? "") \(item.intent ?? "")")
@@ -478,7 +490,7 @@ struct SessionDetailView: View {
                     if let issues = detail.issues, !issues.isEmpty {
                         Section("Bound issues") {
                             ForEach(issues) { issue in
-                                Text("\(issue.displayRef ?? issue.title ?? "issue") (\(issue.keyword ?? "Refs"))")
+                                BoundIssueRow(project: detail.project, issue: issue)
                             }
                         }
                     }
@@ -636,6 +648,30 @@ struct SessionDetailView: View {
             error = "Saved \(name)"
         } catch {
             self.error = error.localizedDescription
+        }
+    }
+}
+
+struct BoundIssueRow: View {
+    let project: String?
+    let issue: BoundIssue
+
+    var body: some View {
+        switch BoundIssueOpen.target(project: project, issue: issue) {
+        case .issue(let number, let owner, let repo):
+            NavigationLink(issue.label, value: Route.issue(project ?? "", number, owner, repo))
+        case .linear(let id):
+            NavigationLink(issue.label, value: Route.linearIssue(project ?? "", id))
+        case .clickup(let id):
+            NavigationLink(issue.label, value: Route.clickupTask(project ?? "", id))
+        case .external(let url):
+            if let link = URL(string: url) {
+                Link(issue.label, destination: link)
+            } else {
+                Text(issue.label)
+            }
+        case .none:
+            Text(issue.label)
         }
     }
 }

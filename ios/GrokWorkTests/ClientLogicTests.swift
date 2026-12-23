@@ -1406,4 +1406,27 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertEqual(overview.recentShown, 1)
         XCTAssertEqual(CodeQuery.build(owner: "acme", repo: "app", ref: "", commit: "", path: "", q: "READ")["q"], "READ")
     }
+
+    func testPR11jBoundIssueLinksDiffGateAndQueuePosition() throws {
+        let gh = try JSONDecoder().decode(BoundIssue.self, from: Data(#"{"displayRef":"acme/app#12","keyword":"Fixes","url":"https://github.com/acme/app/issues/12","owner":"acme","repo":"app","number":12}"#.utf8))
+        XCTAssertEqual(BoundIssueOpen.target(project: "proj", issue: gh), .issue(number: 12, owner: "acme", repo: "app"))
+        let lin = try JSONDecoder().decode(BoundIssue.self, from: Data(#"{"displayRef":"ENG-9","keyword":"Refs","provider":"linear","identifier":"ENG-9","url":"https://linear.app/acme/issue/ENG-9"}"#.utf8))
+        XCTAssertEqual(BoundIssueOpen.target(project: "proj", issue: lin), .linear("ENG-9"))
+        let cu = try JSONDecoder().decode(BoundIssue.self, from: Data(#"{"displayRef":"DEV-42","keyword":"Fixes","provider":"clickup","customId":"DEV-42","clickUpId":"9hx"}"#.utf8))
+        XCTAssertEqual(BoundIssueOpen.target(project: "proj", issue: cu), .clickup("DEV-42"))
+        let native = try JSONDecoder().decode(BoundIssue.self, from: Data(#"{"displayRef":"9hx","provider":"clickup","clickUpId":"9hx"}"#.utf8))
+        XCTAssertEqual(BoundIssueOpen.target(project: "proj", issue: native), .clickup("9hx"))
+        let urlOnly = try JSONDecoder().decode(BoundIssue.self, from: Data(#"{"displayRef":"https://example.test/t/1","url":"https://example.test/t/1"}"#.utf8))
+        XCTAssertEqual(BoundIssueOpen.target(project: "proj", issue: urlOnly), .external("https://example.test/t/1"))
+        XCTAssertEqual(gh.label, "acme/app#12 (Fixes)")
+        XCTAssertEqual(WorktreeDiff.enabled(hasWorktree: false), false)
+        XCTAssertEqual(WorktreeDiff.enabled(hasWorktree: true), true)
+        XCTAssertEqual(WorktreeDiff.enabled(hasWorktree: nil), true)
+        XCTAssertEqual(QueuePosition.label(2), "#2")
+        XCTAssertNil(QueuePosition.label(nil))
+        let detail = try JSONDecoder().decode(SessionDetail.self, from: Data(#"{"sessionId":"w_1","hasWorktree":false,"queue":[{"taskId":"t2","position":2}],"issues":[{"displayRef":"ENG-9","provider":"linear","identifier":"ENG-9"}]}"#.utf8))
+        XCTAssertEqual(detail.hasWorktree, false)
+        XCTAssertEqual(detail.queue?.first?.position, 2)
+        XCTAssertEqual(detail.issues?.first?.identifier, "ENG-9")
+    }
 }

@@ -377,7 +377,75 @@ struct BoundIssue: Decodable, Hashable, Identifiable {
     var number: Int?
     var provider: String?
     var title: String?
+    var identifier: String?
+    var customId: String?
+    var clickUpId: String?
     var id: String { displayRef ?? url ?? "\(owner ?? "")/\(repo ?? "")#\(number ?? 0)" }
+
+    var label: String {
+        "\(displayRef ?? title ?? "issue") (\(keyword ?? "Refs"))"
+    }
+}
+
+enum BoundIssueOpen {
+    enum Target: Equatable {
+        case issue(number: Int, owner: String, repo: String)
+        case linear(String)
+        case clickup(String)
+        case external(String)
+        case none
+    }
+
+    /// Same order as web `trackedIssueHref`, then the provider URL.
+    static func target(project: String?, issue: BoundIssue) -> Target {
+        let project = (project ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !project.isEmpty {
+            switch (issue.provider ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+            case "clickup":
+                if let ref = clickUpRef(issue) { return .clickup(ref) }
+            case "linear":
+                if let id = linearRef(issue) { return .linear(id) }
+            default:
+                if let number = issue.number, number > 0 {
+                    return .issue(number: number, owner: issue.owner ?? "", repo: issue.repo ?? "")
+                }
+            }
+        }
+        if let url = issue.url?.trimmingCharacters(in: .whitespacesAndNewlines), !url.isEmpty {
+            return .external(url)
+        }
+        return .none
+    }
+
+    private static func clickUpRef(_ issue: BoundIssue) -> String? {
+        for value in [issue.customId, issue.clickUpId, issue.displayRef] {
+            let trimmed = (value ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty, !trimmed.contains("://") { return trimmed }
+        }
+        return nil
+    }
+
+    private static func linearRef(_ issue: BoundIssue) -> String? {
+        for value in [issue.identifier, issue.displayRef] {
+            let trimmed = (value ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty, !trimmed.contains("://") { return trimmed }
+        }
+        return nil
+    }
+}
+
+enum WorktreeDiff {
+    /// Web disables Worktree diff when the worktree is gone.
+    static func enabled(hasWorktree: Bool?) -> Bool {
+        hasWorktree != false
+    }
+}
+
+enum QueuePosition {
+    static func label(_ position: Int?) -> String? {
+        guard let position else { return nil }
+        return "#\(position)"
+    }
 }
 
 struct SessionCompletion: Decodable, Hashable {

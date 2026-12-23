@@ -639,6 +639,9 @@ func (s *Server) userMCPSessionJSON(id, project string, ent sessionstore.Entry) 
 			"number":     iss.Number,
 			"provider":   iss.Provider,
 			"title":      iss.Title,
+			"identifier": iss.Identifier,
+			"customId":   iss.CustomID,
+			"clickUpId":  iss.ClickUpID,
 		})
 	}
 	live["issues"] = issues
