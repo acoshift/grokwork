@@ -400,8 +400,8 @@ type Snapshot struct {
 	AskLimits       string
 	FallbackLimits  string
 	// ModelGroups / SummarizeModelGroups / ReviewModelGroups / AskModelGroups
-	// are the dropdown options for each field, grouped by agent and including
-	// the configured value when it is not curated.
+	// are the dropdown options for each field: the enabled models grouped by
+	// agent, and the configured value when it is not curated.
 	ModelGroups          []ModelGroup
 	SummarizeModelGroups []ModelGroup
 	ReviewModelGroups    []ModelGroup
@@ -420,6 +420,7 @@ type Snapshot struct {
 	// is what the hub row reports.
 	ModelAvailability         []ModelAvailGroup
 	DisabledModelCount        int
+	DisabledModels            []string
 	ClaudeIncludeAnthropicEnv bool
 	MaxTurns                  int // effective (default 40)
 	TimeoutMs                 int // effective (default 1800000 = 30m)
@@ -1731,19 +1732,26 @@ func (c *Config) Snapshot() Snapshot {
 	}
 	agent := c.defaultAgentLocked()
 	rawFallback, _ := grokrun.ParseAgent(c.Agent)
-	modelAgent, modelAgentKnown := grokrun.AgentForModel(c.Model)
+	// Runs treat a disabled default as unset, so the page must too.
+	enabledAgent := func(model string) (grokrun.Agent, bool) {
+		if !c.modelAllowedLocked(model) {
+			return "", false
+		}
+		return grokrun.AgentForModel(model)
+	}
+	modelAgent, modelAgentKnown := enabledAgent(c.Model)
 	if !modelAgentKnown {
 		modelAgent = agent
 	}
-	summarizeAgent, summarizeAgentKnown := grokrun.AgentForModel(c.SummarizeModel)
+	summarizeAgent, summarizeAgentKnown := enabledAgent(c.SummarizeModel)
 	if !summarizeAgentKnown {
 		summarizeAgent = modelAgent
 	}
-	reviewAgent, reviewAgentKnown := grokrun.AgentForModel(c.ReviewModel)
+	reviewAgent, reviewAgentKnown := enabledAgent(c.ReviewModel)
 	if !reviewAgentKnown {
 		reviewAgent = modelAgent
 	}
-	askAgent, askAgentKnown := grokrun.AgentForModel(c.AskModel)
+	askAgent, askAgentKnown := enabledAgent(c.AskModel)
 	if !askAgentKnown {
 		askAgent = modelAgent
 	}
@@ -1786,15 +1794,16 @@ func (c *Config) Snapshot() Snapshot {
 		ReviewLimits:              reviewAgent.Limitations(),
 		AskLimits:                 askAgent.Limitations(),
 		FallbackLimits:            rawFallback.Limitations(),
-		ModelGroups:               ModelGroups(c.Model),
-		SummarizeModelGroups:      ModelGroups(c.SummarizeModel),
-		ReviewModelGroups:         ModelGroups(c.ReviewModel),
-		AskModelGroups:            ModelGroups(c.AskModel),
-		ProjectAgentModelGroups:   claudeModelGroups(c.ProjectAgentModel),
+		ModelGroups:               modelGroups(c.Model, c.DisabledModels),
+		SummarizeModelGroups:      modelGroups(c.SummarizeModel, c.DisabledModels),
+		ReviewModelGroups:         modelGroups(c.ReviewModel, c.DisabledModels),
+		AskModelGroups:            modelGroups(c.AskModel, c.DisabledModels),
+		ProjectAgentModelGroups:   claudeModelGroups(c.ProjectAgentModel, c.DisabledModels),
 		ModelRates:                rateItems,
 		ModelRatesSet:             ratesSet,
 		ModelAvailability:         avail,
 		DisabledModelCount:        len(c.DisabledModels),
+		DisabledModels:            slices.Clone(c.DisabledModels),
 		ClaudeIncludeAnthropicEnv: c.ClaudeIncludeAnthropicEnv != nil && *c.ClaudeIncludeAnthropicEnv,
 		MaxTurns:                  maxTurns,
 		TimeoutMs:                 timeoutMs,

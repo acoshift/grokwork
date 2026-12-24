@@ -134,6 +134,47 @@ func TestAttachModelPickerSkipsDisabledDefaultLabel(t *testing.T) {
 	}
 }
 
+// The config page offers only enabled models, and says when a saved default is not
+// in effect.
+func TestConfigModelSelectsOfferOnlyEnabled(t *testing.T) {
+	srv, cfg, _ := testServer(t)
+	h := srv.Handler()
+	get := func(path string) string {
+		t.Helper()
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s status=%d", path, w.Code)
+		}
+		return w.Body.String()
+	}
+	const off = "claude-opus-5-high"
+	if err := cfg.SetAgentSettings(config.AgentSettings{Agent: "grok", Model: off, ReviewModel: off, ProjectAgentModel: off}); err != nil {
+		t.Fatal(err)
+	}
+	option, note := `<option value="`+off+`"`, "<strong>"+off+"</strong> is saved here but"
+	page := get("/config/agent")
+	if n := strings.Count(page, option); n != 5 {
+		t.Fatalf("enabled: offered by %d selects, want 5", n)
+	}
+	if strings.Contains(page, note) || !strings.Contains(get("/config"), "· "+off) {
+		t.Fatal("an enabled default reads as disabled")
+	}
+	if err := cfg.SetModelDisabled(off, true); err != nil {
+		t.Fatal(err)
+	}
+	page = get("/config/agent")
+	if strings.Contains(page, option) {
+		t.Fatal("the config page offers a disabled model")
+	}
+	if n := strings.Count(page, note); n != 3 {
+		t.Fatalf("%d fields explain their disabled default, want 3", n)
+	}
+	if strings.Contains(get("/config"), "· "+off) {
+		t.Fatal("the hub names a disabled default as the one in use")
+	}
+}
+
 func TestDisabledModelsNonAdminPOSTDoesNotPersist(t *testing.T) {
 	srv, cfg, _ := authOnServer(t)
 	sid, csrf, err := srv.LoginAs("member-1", "Member", config.WebRoleMember)

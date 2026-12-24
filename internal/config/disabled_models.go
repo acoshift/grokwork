@@ -29,6 +29,12 @@ func (c *Config) modelAllowedLocked(name string) bool {
 	return !slices.Contains(c.DisabledModels, name)
 }
 
+// ModelDisabled reports whether a configured default is on the denylist, which
+// makes runs treat it as unset.
+func (s Snapshot) ModelDisabled(name string) bool {
+	return slices.Contains(s.DisabledModels, name)
+}
+
 // DisabledModelNames is a copy of the denylist. Empty means none disabled.
 func (c *Config) DisabledModelNames() []string {
 	if c == nil {

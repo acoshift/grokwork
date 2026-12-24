@@ -33,7 +33,8 @@
           {{template "model_optgroups" .Config.ModelGroups}}
         </select>
         <p class="sub" style="margin:0.35rem 0 0" id="model-agent">
-          {{if .Config.Model}}
+          {{if .Config.ModelDisabled .Config.Model}}{{template "model_disabled_note" .Config.Model}}
+          {{else if .Config.Model}}
             {{if .Config.ModelAgentKnown}}→ runs on <strong>{{if eq .Config.ModelAgent "claude"}}Claude{{else}}Grok{{end}}</strong>
             {{else}}→ name not recognized, using the fallback agent{{end}}
           {{else}}→ fallback agent, each CLI picks its own default model{{end}}
@@ -47,7 +48,8 @@
           {{template "model_optgroups" .Config.SummarizeModelGroups}}
         </select>
         <p class="sub" style="margin:0.35rem 0 0" id="summarize-agent">
-          {{if .Config.SummarizeModel}}
+          {{if .Config.ModelDisabled .Config.SummarizeModel}}{{template "model_disabled_note" .Config.SummarizeModel}}
+          {{else if .Config.SummarizeModel}}
             {{if .Config.SummarizeAgentKnown}}→ runs on <strong>{{if eq .Config.SummarizeAgent "claude"}}Claude{{else}}Grok{{end}}</strong>
             {{else}}→ name not recognized, runs on the session's agent{{end}}
           {{else}}→ same as the task model{{end}}
@@ -61,7 +63,8 @@
           {{template "model_optgroups" .Config.ReviewModelGroups}}
         </select>
         <p class="sub" style="margin:0.35rem 0 0" id="review-agent">
-          {{if .Config.ReviewModel}}
+          {{if .Config.ModelDisabled .Config.ReviewModel}}{{template "model_disabled_note" .Config.ReviewModel}}
+          {{else if .Config.ReviewModel}}
             {{if .Config.ReviewAgentKnown}}→ runs on <strong>{{if eq .Config.ReviewAgent "claude"}}Claude{{else}}Grok{{end}}</strong>
             {{else}}→ name not recognized, using the fallback agent{{end}}
           {{else}}→ same as the task model{{end}}
@@ -75,7 +78,8 @@
           {{template "model_optgroups" .Config.AskModelGroups}}
         </select>
         <p class="sub" style="margin:0.35rem 0 0" id="ask-agent">
-          {{if .Config.AskModel}}
+          {{if .Config.ModelDisabled .Config.AskModel}}{{template "model_disabled_note" .Config.AskModel}}
+          {{else if .Config.AskModel}}
             {{if .Config.AskAgentKnown}}→ runs on <strong>{{if eq .Config.AskAgent "claude"}}Claude{{else}}Grok{{end}}</strong>
             {{else}}→ name not recognized, using the fallback agent{{end}}
           {{else}}→ same as the review model{{end}}
@@ -91,6 +95,7 @@
         <p class="sub" style="margin:0.35rem 0 0" id="project-agent-runs">
           {{with .Config.ProjectAgentRuns}}→ runs on <strong>{{.}}</strong>
           {{else}}→ the Claude CLI picks its own default model{{end}}
+          {{if .Config.ModelDisabled .Config.ProjectAgentModel}}<br>{{template "model_disabled_note" .Config.ProjectAgentModel}}{{end}}
         </p>
       </div>
     </div>
@@ -142,3 +147,4 @@
 </div>
 </div>
 {{end}}
+{{define "model_disabled_note"}}→ <strong>{{.}}</strong> is saved here but <a href="/config/models">disabled</a>, so it is not used. Saving clears it.{{end}}

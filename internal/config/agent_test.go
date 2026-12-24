@@ -254,7 +254,7 @@ func TestModelGroupsCarryLimits(t *testing.T) {
 		"claude-opus-5-high": {agent: "claude", limits: ""},
 	}
 	seen := map[string]bool{}
-	for _, g := range ModelGroups("") {
+	for _, g := range modelGroups("", nil) {
 		for _, c := range g.Choices {
 			w, ok := want[c.Value]
 			if !ok {

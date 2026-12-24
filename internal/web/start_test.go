@@ -474,6 +474,29 @@ func assertRedirectErr(t *testing.T, w *httptest.ResponseRecorder, path, want st
 	}
 }
 
+// Every session picker takes its options from attachModelPicker, so this holds for
+// the issue, PR, commit, error and deploy selects too.
+func TestStartModelPickerOffersOnlyEnabled(t *testing.T) {
+	srv, cfg, _ := fixEnabledServer(t)
+	if err := cfg.SetProjectCapabilityByUser("proj", "member-1", "builder"); err != nil {
+		t.Fatal(err)
+	}
+	sid, _, err := srv.LoginAs("member-1", "M", config.WebRoleMember)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const off, on = `value="claude-opus-5-high"`, `value="claude-haiku-4-5-high"`
+	if body := getPageBody(t, srv, sid, "/projects/proj/start"); !strings.Contains(body, off) {
+		t.Fatal("an enabled model is not offered")
+	}
+	if err := cfg.SetModelDisabled("claude-opus-5-high", true); err != nil {
+		t.Fatal(err)
+	}
+	if body := getPageBody(t, srv, sid, "/projects/proj/start"); strings.Contains(body, off) || !strings.Contains(body, on) {
+		t.Fatal("the picker must offer the enabled models only")
+	}
+}
+
 // A builder's pick is stamped on the session, and the agent follows the model —
 // the two cannot disagree, since a session id is not portable between CLIs.
 func TestStartModelPickStampsSession(t *testing.T) {

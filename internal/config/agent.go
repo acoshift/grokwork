@@ -369,10 +369,7 @@ type ModelGroup struct {
 	Choices []ModelChoice
 }
 
-// PickerModelGroups is ModelGroups with disabled curated names omitted. Builder
-// session-start and dispatch pickers must use this; the admin default-model
-// dropdowns keep ModelGroups so a currently configured (even disabled) default
-// remains visible.
+// PickerModelGroups returns the enabled models grouped by agent, for a <select>.
 func (c *Config) PickerModelGroups(current string) []ModelGroup {
 	var deny []string
 	if c != nil {
@@ -383,21 +380,18 @@ func (c *Config) PickerModelGroups(current string) []ModelGroup {
 	return modelGroups(current, deny)
 }
 
-// ModelGroups returns the dropdown options grouped by agent, marking current as
-// selected. When current is set but not one of the curated options it is appended
-// to its inferred agent's group, so a value written into config.json by hand is
-// offered rather than silently dropped the next time someone saves the form.
-func ModelGroups(current string) []ModelGroup {
-	return modelGroups(current, nil)
-}
-
-// claudeModelGroups is ModelGroups for a setting that only takes claude models.
-func claudeModelGroups(current string) []ModelGroup {
-	return slices.DeleteFunc(ModelGroups(current), func(g ModelGroup) bool {
+// claudeModelGroups is modelGroups for a setting that only takes claude models.
+func claudeModelGroups(current string, deny []string) []ModelGroup {
+	return slices.DeleteFunc(modelGroups(current, deny), func(g ModelGroup) bool {
 		return g.Agent != grokrun.AgentClaude.String()
 	})
 }
 
+// modelGroups groups the curated models not in deny by agent and marks current as
+// selected. A current that is not curated is appended to its inferred agent's
+// group, so a value written into config.json by hand is offered rather than
+// silently dropped the next time someone saves the form. One that is denied is
+// left out: runs treat it as unset, so the blank option is what is in effect.
 func modelGroups(current string, deny []string) []ModelGroup {
 	current = strings.TrimSpace(current)
 	groups := []ModelGroup{
@@ -449,15 +443,21 @@ func modelGroups(current string, deny []string) []ModelGroup {
 	return out
 }
 
-// validModelChoice reports whether a submitted model may be persisted. Empty is
-// always allowed (means "let the CLI pick"); otherwise it must be curated or the
-// value already stored, so the form can never introduce an unvetted name but also
-// never destroys one an operator set by hand.
-func validModelChoice(submitted, current string) bool {
-	submitted = strings.TrimSpace(submitted)
-	return submitted == "" ||
-		grokrun.IsKnownModel(submitted) ||
-		submitted == strings.TrimSpace(current)
+// checkModelChoiceLocked reports why a submitted model may not be persisted.
+// Empty is always allowed (means "let the CLI pick"), and so is the value already
+// stored, so a save never destroys one an operator set by hand. Anything else
+// must be curated and enabled, which is what the dropdowns offer.
+func (c *Config) checkModelChoiceLocked(label, submitted, current string) error {
+	m := strings.TrimSpace(submitted)
+	switch {
+	case m == "" || m == strings.TrimSpace(current):
+		return nil
+	case !grokrun.IsKnownModel(m):
+		return fmt.Errorf("%s %q is not a known model", label, m)
+	case !c.modelAllowedLocked(m):
+		return fmt.Errorf("%s %q is disabled", label, m)
+	}
+	return nil
 }
 
 // AgentSettings is the editable agent configuration written by the web UI.
@@ -494,21 +494,20 @@ func (c *Config) SetAgentSettings(in AgentSettings) error {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if !validModelChoice(in.Model, c.Model) {
-		return fmt.Errorf("model %q is not a known model", in.Model)
-	}
-	if !validModelChoice(in.SummarizeModel, c.SummarizeModel) {
-		return fmt.Errorf("thread-title model %q is not a known model", in.SummarizeModel)
-	}
-	if !validModelChoice(in.ReviewModel, c.ReviewModel) {
-		return fmt.Errorf("review model %q is not a known model", in.ReviewModel)
-	}
-	if !validModelChoice(in.AskModel, c.AskModel) {
-		return fmt.Errorf("ask model %q is not a known model", in.AskModel)
+	for _, f := range []struct{ label, submitted, current string }{
+		{"model", in.Model, c.Model},
+		{"thread-title model", in.SummarizeModel, c.SummarizeModel},
+		{"review model", in.ReviewModel, c.ReviewModel},
+		{"ask model", in.AskModel, c.AskModel},
+		{"project agent model", in.ProjectAgentModel, c.ProjectAgentModel},
+	} {
+		if err := c.checkModelChoiceLocked(f.label, f.submitted, f.current); err != nil {
+			return err
+		}
 	}
 	if m := strings.TrimSpace(in.ProjectAgentModel); m != "" && m != strings.TrimSpace(c.ProjectAgentModel) {
-		if owner, _ := grokrun.AgentForModel(m); owner != grokrun.AgentClaude || !grokrun.IsKnownModel(m) {
-			return fmt.Errorf("project agent model %q is not a known Claude model", m)
+		if owner, _ := grokrun.AgentForModel(m); owner != grokrun.AgentClaude {
+			return fmt.Errorf("project agent model %q is not a Claude model", m)
 		}
 	}
 	c.Agent = name.String()

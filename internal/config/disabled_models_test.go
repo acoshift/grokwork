@@ -192,15 +192,60 @@ func TestPickerModelGroupsOmitsDisabledNames(t *testing.T) {
 	if !seen["claude-haiku-4-5-high"] || !seen["grok-4.6-high"] {
 		t.Fatalf("picker dropped an enabled name: %v", seen)
 	}
-	// Admin default dropdowns keep the full catalog so a stored default stays visible.
-	admin := map[string]bool{}
-	for _, g := range ModelGroups("") {
-		for _, c := range g.Choices {
-			admin[c.Value] = true
+}
+
+// The config page's defaults offer the same enabled set, even when the disabled
+// name is the one saved: runs already treat it as unset.
+func TestDefaultModelDropdownsOmitDisabledNames(t *testing.T) {
+	const off, on = "claude-opus-5-high", "claude-haiku-4-5-high"
+	cfg, err := loadAgentConfig(t, `, "agent": "grok", "model": "`+off+`", "summarizeModel": "`+off+`", "reviewModel": "`+off+`",
+		"askModel": "`+off+`", "projectAgentModel": "`+off+`", "disabledModels": ["`+off+`"]`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap := cfg.Snapshot()
+	for name, groups := range map[string][]ModelGroup{
+		"task": snap.ModelGroups, "title": snap.SummarizeModelGroups, "review": snap.ReviewModelGroups,
+		"ask": snap.AskModelGroups, "project agent": snap.ProjectAgentModelGroups,
+	} {
+		seen := map[string]bool{}
+		for _, g := range groups {
+			for _, c := range g.Choices {
+				seen[c.Value] = true
+				if c.Selected {
+					t.Errorf("%s: %q is selected, want the blank option", name, c.Value)
+				}
+			}
+		}
+		if seen[off] || !seen[on] {
+			t.Errorf("%s: offers disabled=%v enabled=%v", name, seen[off], seen[on])
 		}
 	}
-	if !admin["claude-opus-5-high"] {
-		t.Fatal("admin ModelGroups must still list the disabled name")
+	if !snap.ModelDisabled(snap.Model) || snap.ModelDisabled(on) || snap.ModelDisabled("") {
+		t.Error("ModelDisabled is wrong")
+	}
+	if snap.ModelAgentKnown || snap.SummarizeAgentKnown || snap.ReviewAgentKnown || snap.AskAgentKnown || snap.ModelAgent != "grok" {
+		t.Errorf("the page names the CLI of a model that does not run: %+v", snap.ModelAgent)
+	}
+}
+
+func TestSetAgentSettingsRefusesDisabledName(t *testing.T) {
+	const off = "claude-opus-5-high"
+	cfg, err := loadAgentConfig(t, `, "reviewModel": "`+off+`", "disabledModels": ["`+off+`"]`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, in := range map[string]AgentSettings{
+		"task": {Model: off}, "title": {SummarizeModel: off}, "ask": {AskModel: off}, "project agent": {ProjectAgentModel: off},
+	} {
+		in.Agent = "grok"
+		if err := cfg.SetAgentSettings(in); err == nil || !strings.Contains(err.Error(), "is disabled") {
+			t.Errorf("%s: err=%v", name, err)
+		}
+	}
+	// API clients send back what they read, so the stored name must still save.
+	if err := cfg.SetAgentSettings(AgentSettings{Agent: "grok", ReviewModel: off}); err != nil {
+		t.Fatal(err)
 	}
 }
 
