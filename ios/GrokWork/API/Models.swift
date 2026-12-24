@@ -1341,6 +1341,9 @@ struct SpendReportRow: Decodable, Hashable, Identifiable {
 struct DeployBoard: Decodable, Hashable {
     var lanes: [DeployLane]
     var truncated: Bool?
+    var projects: Int?
+    var live: Int?
+    var attention: Int?
 }
 
 struct DeployLane: Decodable, Hashable, Identifiable {
@@ -1349,12 +1352,22 @@ struct DeployLane: Decodable, Hashable, Identifiable {
     var service: String?
     var env: String?
     var hasCurrent: Bool?
+    var currentUnknown: Bool?
     var latestRunId: String?
     var latestStatus: String?
     var runId: String?
     var sha: String?
+    var subject: String?
+    var actor: String?
+    var age: String?
     var id: String { "\(project)/\(repo ?? "")/\(service ?? "")/\(env ?? "")" }
     var openRunId: String { (hasCurrent == true ? runId : nil) ?? latestRunId ?? runId ?? "" }
+
+    var liveLabel: String {
+        if hasCurrent == true { return "live" }
+        if currentUnknown == true { return "no deploy in window" }
+        return "never deployed"
+    }
 }
 
 struct CherryPickJob: Decodable, Hashable {
@@ -1397,6 +1410,16 @@ enum DeployListChrome {
         if ms % 1_000 == 0 { return "\(ms / 1_000)s" }
         return "\(ms)ms"
     }
+
+    static let clippedTailNotice = "Showing the tail only"
+    static let defaultManifestPath = ".grokwork/deploy.yaml"
+}
+
+enum DeployBoardChrome {
+    static func lanesHint(projects: Int?) -> String {
+        let n = projects ?? 0
+        return n == 1 ? "across 1 project" : "across \(n) projects"
+    }
 }
 
 struct DeployList: Decodable {
@@ -1413,6 +1436,7 @@ struct DeployList: Decodable {
     var canGenerate: Bool?
     var notConfigured: Bool?
     var pipelineError: String?
+    var manifestPath: String?
     var repos: [GitHubRepoRef]?
     var rows: [DeployPipelineRow]?
 }
@@ -1485,6 +1509,7 @@ struct DeployStep: Decodable, Hashable, Identifiable {
     var status: String?
     var error: String?
     var exitCode: Int?
+    var logTrunc: Bool?
     var id: String { "\(name ?? "")|\(status ?? "")|\(exitCode ?? 0)" }
 }
 

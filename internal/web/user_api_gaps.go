@@ -669,7 +669,9 @@ func (s *Server) userAPICherryPickSuggest(w http.ResponseWriter, r *http.Request
 
 func (s *Server) userAPIDeploysBoard(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
 	if s.deploys == nil {
-		writeUserAPIJSON(w, http.StatusOK, map[string]any{"lanes": []any{}, "truncated": false})
+		writeUserAPIJSON(w, http.StatusOK, map[string]any{
+			"lanes": []any{}, "truncated": false, "projects": 0, "live": 0, "attention": 0,
+		})
 		return
 	}
 	limit := s.deployScanLimit
@@ -680,23 +682,49 @@ func (s *Server) userAPIDeploysBoard(w http.ResponseWriter, r *http.Request, p u
 	}
 	visible := s.visibleProjectSetFor(p.ActorID, p.Role)
 	rows := make([]map[string]any, 0, len(states))
+	seen := map[string]struct{}{}
+	live, attention := 0, 0
 	for _, st := range states {
 		if visible != nil {
 			if _, ok := visible[st.Project]; !ok {
 				continue
 			}
 		}
+		boardRow := deployBoardRow{
+			Project:        st.Project,
+			HasCurrent:     st.HasCurrent,
+			CurrentUnknown: truncated && !st.HasCurrent,
+			LatestStatus:   string(st.Latest.Status),
+		}
 		row := map[string]any{
 			"project": st.Project, "repo": st.Repo, "service": st.Service, "env": st.Env,
-			"hasCurrent": st.HasCurrent, "latestRunId": st.Latest.ID, "latestStatus": st.Latest.Status,
+			"hasCurrent": st.HasCurrent, "currentUnknown": boardRow.CurrentUnknown,
+			"latestRunId": st.Latest.ID, "latestStatus": st.Latest.Status,
 		}
 		if st.HasCurrent {
-			row["runId"] = st.Current.ID
-			row["sha"] = st.Current.SHA
+			cur := st.Current
+			s.fillDeployActorName(&cur)
+			actor := strings.TrimSpace(cur.ActorName)
+			if actor == "" {
+				actor = strings.TrimSpace(cur.ActorID)
+			}
+			row["runId"] = cur.ID
+			row["sha"] = cur.SHA
+			row["subject"] = cur.Subject
+			row["actor"] = actor
+			row["age"] = relativeAge(deployRunStamp(cur))
+			live++
 		}
+		if boardRow.NeedsAttention() {
+			attention++
+		}
+		seen[st.Project] = struct{}{}
 		rows = append(rows, row)
 	}
-	writeUserAPIJSON(w, http.StatusOK, map[string]any{"lanes": rows, "truncated": truncated})
+	writeUserAPIJSON(w, http.StatusOK, map[string]any{
+		"lanes": rows, "truncated": truncated,
+		"projects": len(seen), "live": live, "attention": attention,
+	})
 }
 
 func (s *Server) userAPIDevicePut(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {

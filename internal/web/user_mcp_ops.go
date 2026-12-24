@@ -236,6 +236,7 @@ func userMCPDeployRunJSON(run deploy.Run) map[string]any {
 			"endedAt":   st.EndedAt,
 			"exitCode":  st.ExitCode,
 			"timeoutMs": st.TimeoutMs,
+			"logTrunc":  st.LogTrunc,
 			"error":     st.Error,
 		})
 	}
@@ -339,6 +340,7 @@ func (s *Server) userMCPAttachDeployPipeline(p userMCPPrincipal, project string,
 	result["repos"] = []map[string]any{}
 	result["rows"] = []map[string]any{}
 	result["notConfigured"] = false
+	result["manifestPath"] = userMCPDeployManifestPath(s.cfg, project)
 	owner := strings.TrimSpace(argString(args, "owner"))
 	repo := strings.TrimSpace(argString(args, "repo"))
 	catalog, catErr := s.cfg.ProjectRepoCatalogWith(userMCPCtx(), project, nil)
@@ -416,6 +418,21 @@ func (s *Server) userMCPAttachDeployPipeline(p userMCPPrincipal, project string,
 		rows = append(rows, map[string]any{"service": name, "dir": m.Dir(name), "cells": cells})
 	}
 	result["rows"] = rows
+}
+
+// userMCPDeployManifestPath is the repo-relative pipeline file the web Deploys
+// subtitle prints. An absolute checkout path is dropped.
+func userMCPDeployManifestPath(cfg *config.Config, project string) string {
+	path := deploy.DefaultManifestPath
+	if cfg != nil {
+		if p := strings.TrimSpace(cfg.ProjectDeployManifestPath(project)); p != "" {
+			path = p
+		}
+	}
+	if filepath.IsAbs(path) {
+		return deploy.DefaultManifestPath
+	}
+	return path
 }
 
 func (s *Server) userMCPDeployGet(p userMCPPrincipal, args map[string]any) (map[string]any, error) {

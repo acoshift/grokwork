@@ -1404,6 +1404,31 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertEqual(missing.deployEnabled, false)
     }
 
+    func testPR11nDeployBoardRunLogAndManifestFields() throws {
+        let board = try JSONDecoder().decode(DeployBoard.self, from: Data(#"{"lanes":[{"project":"app","repo":"acme/web","service":"api","env":"prod","hasCurrent":true,"currentUnknown":false,"runId":"r1","sha":"abc","subject":"ship api","actor":"Admin","age":"2h ago","latestStatus":"succeeded"},{"project":"app","service":"web","env":"dev","hasCurrent":false,"currentUnknown":true}],"truncated":true,"projects":1,"live":1,"attention":0}"#.utf8))
+        XCTAssertEqual(board.projects, 1)
+        XCTAssertEqual(board.live, 1)
+        XCTAssertEqual(board.attention, 0)
+        XCTAssertEqual(board.lanes.first?.repo, "acme/web")
+        XCTAssertEqual(board.lanes.first?.subject, "ship api")
+        XCTAssertEqual(board.lanes.first?.actor, "Admin")
+        XCTAssertEqual(board.lanes.first?.age, "2h ago")
+        XCTAssertEqual(board.lanes.first?.liveLabel, "live")
+        XCTAssertEqual(board.lanes.last?.liveLabel, "no deploy in window")
+        XCTAssertEqual(DeployBoardChrome.lanesHint(projects: 1), "across 1 project")
+        let never = try JSONDecoder().decode(DeployLane.self, from: Data(#"{"project":"app","hasCurrent":false,"currentUnknown":false}"#.utf8))
+        XCTAssertEqual(never.liveLabel, "never deployed")
+        let run = try JSONDecoder().decode(DeployRun.self, from: Data(#"{"id":"d1","error":"step failed","steps":[{"name":"build","status":"failed","logTrunc":true}]}"#.utf8))
+        XCTAssertEqual(run.error, "step failed")
+        XCTAssertEqual(run.steps?.first?.logTrunc, true)
+        let log = try JSONDecoder().decode(DeployLog.self, from: Data(#"{"log":"tail","clipped":true}"#.utf8))
+        XCTAssertEqual(log.clipped, true)
+        XCTAssertEqual(DeployListChrome.clippedTailNotice, "Showing the tail only")
+        let list = try JSONDecoder().decode(DeployList.self, from: Data(#"{"runs":[],"manifestPath":".grokwork/deploy.yaml"}"#.utf8))
+        XCTAssertEqual(list.manifestPath, ".grokwork/deploy.yaml")
+        XCTAssertEqual(DeployListChrome.defaultManifestPath, ".grokwork/deploy.yaml")
+    }
+
     func testPR11iListGetOpenFieldsDecode() throws {
         let sessions = try JSONDecoder().decode(SessionList.self, from: Data(#"{"sessions":[{"sessionId":"w_1"}],"total":1,"unfilteredTotal":4}"#.utf8))
         XCTAssertEqual(sessions.unfilteredTotal, 4)

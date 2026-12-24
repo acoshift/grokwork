@@ -19,6 +19,7 @@ struct DeploysView: View {
     @State private var pipelineError: String?
     @State private var notConfigured = false
     @State private var deployEnabled: Bool?
+    @State private var manifestPath = ""
     @State private var requirements = ""
     @State private var modelName = ""
     @State private var message: String?
@@ -31,6 +32,9 @@ struct DeploysView: View {
                 if let project {
                     Section {
                         CatalogRepoPicker(repos: repos, owner: $owner, repo: $repo)
+                        if !manifestPath.isEmpty {
+                            Text(manifestPath).font(.caption.monospaced()).foregroundStyle(.secondary)
+                        }
                         if let pipelineError, !pipelineError.isEmpty {
                             Text(pipelineError).font(.caption).foregroundStyle(.red)
                         }
@@ -136,6 +140,14 @@ struct DeploysView: View {
                         Text(message).foregroundStyle(.red)
                         Button("Retry") { Task { await load() } }
                     case .loaded(let board):
+                        Section {
+                            Text("Lanes \(board.lanes.count)")
+                            Text(DeployBoardChrome.lanesHint(projects: board.projects))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Text("Live \(board.live ?? 0)")
+                            Text("Needs attention \(board.attention ?? 0)")
+                        }
                         ForEach(board.lanes) { lane in
                             if !lane.openRunId.isEmpty {
                                 NavigationLink(value: Route.deploy(lane.project, lane.openRunId)) {
@@ -207,6 +219,7 @@ struct DeploysView: View {
                 pipelineError = list.pipelineError
                 notConfigured = list.notConfigured == true
                 deployEnabled = list.deployEnabled
+                manifestPath = list.manifestPath ?? DeployListChrome.defaultManifestPath
                 if owner.isEmpty { owner = list.owner ?? owner }
                 if repo.isEmpty { repo = list.repo ?? repo }
                 if ref.isEmpty { ref = list.ref ?? ref }
@@ -231,9 +244,21 @@ struct DeploysView: View {
     private func deployLaneRow(_ lane: DeployLane) -> some View {
         VStack(alignment: .leading) {
             Text("\(lane.project) · \(lane.service ?? "") · \(lane.env ?? "")")
-            Text("\(lane.latestStatus ?? "") \(lane.sha ?? "")")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            if let repo = lane.repo, !repo.isEmpty {
+                Text(repo).font(.caption.monospaced()).foregroundStyle(.secondary)
+            }
+            if let subject = lane.subject, !subject.isEmpty {
+                Text(subject).font(.caption).foregroundStyle(.secondary)
+            }
+            HStack {
+                Text(lane.liveLabel)
+                if let status = lane.latestStatus, !status.isEmpty { Text(status) }
+                if let sha = lane.sha, !sha.isEmpty { Text(sha).font(.caption.monospaced()) }
+                if let actor = lane.actor, !actor.isEmpty { Text(actor) }
+                if let age = lane.age, !age.isEmpty { Text(age) }
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
         }
     }
 
@@ -292,6 +317,9 @@ struct DeployDetailView: View {
             if let run {
                 Text(run.displayTitle).font(.title3)
                 Text("\(run.service ?? "") → \(run.env ?? "") · \(run.status ?? "")")
+                if let runError = run.error, !runError.isEmpty {
+                    Text(runError).font(.caption).foregroundStyle(.red)
+                }
                 if let ref = run.ref, !ref.isEmpty {
                     Text("ref \(ref)").font(.caption.monospaced())
                 }
@@ -316,6 +344,9 @@ struct DeployDetailView: View {
                                 if let err = step.error, !err.isEmpty {
                                     Text(err).font(.caption).foregroundStyle(.secondary)
                                 }
+                                if step.logTrunc == true {
+                                    Text("truncated").font(.caption).foregroundStyle(.secondary)
+                                }
                             }
                         }
                     }
@@ -337,6 +368,9 @@ struct DeployDetailView: View {
                     Text(log.log ?? "")
                         .font(.caption.monospaced())
                         .textSelection(.enabled)
+                    if log.clipped == true {
+                        Text(DeployListChrome.clippedTailNotice).font(.caption).foregroundStyle(.secondary)
+                    }
                 }
             }
             if let error { Text(error).foregroundStyle(.red) }
