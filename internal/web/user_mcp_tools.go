@@ -49,6 +49,8 @@ func (s *Server) callUserMCPTool(ctx context.Context, p userMCPPrincipal, name s
 		return s.userMCPSessionsList(p, args)
 	case usermcp.ToolSessionGet:
 		return s.userMCPSessionGet(p, argString(args, "sessionId"))
+	case usermcp.ToolUploadCreate:
+		return s.userMCPUploadCreate(ctx, p, args)
 	case usermcp.ToolSessionStart:
 		return s.userMCPSessionStart(p, args)
 	case usermcp.ToolSessionContinue:
@@ -76,7 +78,7 @@ func (s *Server) callUserMCPTool(ctx context.Context, p userMCPPrincipal, name s
 
 func userMCPFeatureOff(name string, g usermcp.Gates) bool {
 	switch name {
-	case usermcp.ToolSessionStart, usermcp.ToolSessionContinue, usermcp.ToolSessionCancel, usermcp.ToolSessionClaim, usermcp.ToolSessionLabel, usermcp.ToolSessionGoal, usermcp.ToolSessionReset, usermcp.ToolSessionDequeue,
+	case usermcp.ToolUploadCreate, usermcp.ToolSessionStart, usermcp.ToolSessionContinue, usermcp.ToolSessionCancel, usermcp.ToolSessionClaim, usermcp.ToolSessionLabel, usermcp.ToolSessionGoal, usermcp.ToolSessionReset, usermcp.ToolSessionDequeue,
 		usermcp.ToolCaseCreate, usermcp.ToolCaseEscalate, usermcp.ToolCaseAnswer, usermcp.ToolCaseClose, usermcp.ToolCaseReopen, usermcp.ToolCaseCustomerUpdate, usermcp.ToolCaseLink, usermcp.ToolCaseUnlink,
 		usermcp.ToolIssueFix, usermcp.ToolIssueImplement, usermcp.ToolIssuePlan, usermcp.ToolIssueItemStart, usermcp.ToolLinearFix, usermcp.ToolClickUpFix, usermcp.ToolErrorInvestigate, usermcp.ToolErrorFix, usermcp.ToolErrorResolve,
 		usermcp.ToolPRAddressCI, usermcp.ToolPRAddressReview, usermcp.ToolPRAgentReview, usermcp.ToolPRAsk, usermcp.ToolPRResolveConflicts, usermcp.ToolCommitReview, usermcp.ToolDeployGenerate:
@@ -500,6 +502,10 @@ func (s *Server) userMCPSessionStart(p userMCPPrincipal, args map[string]any) (m
 		})
 		return nil, err
 	}
+	files, err := s.claimUserMCPUploads(p, args)
+	if err != nil {
+		return nil, err
+	}
 	res, startErr := s.bot.StartWebTask(bot.StartWebTaskOpts{
 		Project: project,
 		Prompt:  prompt,
@@ -508,8 +514,10 @@ func (s *Server) userMCPSessionStart(p userMCPPrincipal, args map[string]any) (m
 		Model:   model,
 		Actor:   bot.Actor{ID: p.ActorID, DisplayName: p.DisplayName},
 		// Discord-prefer: do not set WebNative.
+		AttachmentPaths: files.paths,
 	})
-	detail := map[string]any{"project": project, "mode": mode, "origin": "user-mcp"}
+	files.finish(startErr)
+	detail := map[string]any{"project": project, "mode": mode, "origin": "user-mcp", "attachments": len(files.paths)}
 	if startErr == nil {
 		detail["threadId"] = res.ThreadID
 		detail["status"] = string(res.Status)
@@ -545,12 +553,18 @@ func (s *Server) userMCPSessionContinue(p userMCPPrincipal, args map[string]any)
 	if err := s.checkStartRateActor(p.ActorID); err != nil {
 		return nil, err
 	}
+	files, err := s.claimUserMCPUploads(p, args)
+	if err != nil {
+		return nil, err
+	}
 	res, startErr := s.bot.StartContinue(bot.ContinueOpts{
 		ThreadID: sessionID, Project: project, Prompt: prompt,
-		Actor: bot.Actor{ID: p.ActorID, DisplayName: p.DisplayName},
+		Actor:           bot.Actor{ID: p.ActorID, DisplayName: p.DisplayName},
+		AttachmentPaths: files.paths,
 	})
+	files.finish(startErr)
 	s.auditUserP(p, audit.ActionSessionStart, startErr, map[string]any{
-		"kind": "continue", "threadId": sessionID, "project": project, "origin": "user-mcp",
+		"kind": "continue", "attachments": len(files.paths), "threadId": sessionID, "project": project, "origin": "user-mcp",
 	})
 	if startErr != nil {
 		return nil, startErr

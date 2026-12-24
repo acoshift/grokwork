@@ -19,6 +19,7 @@ const (
 	ToolSessionGet      = "session_get"
 	ToolSessionDiff     = "session_diff"
 	ToolSearch          = "search"
+	ToolUploadCreate    = "upload_create"
 	ToolSessionStart    = "session_start"
 	ToolSessionContinue = "session_continue"
 	ToolSessionCancel   = "session_cancel"
@@ -158,6 +159,7 @@ func ToolDefs() []ToolDef {
 	str := map[string]any{"type": "string"}
 	num := map[string]any{"type": "integer"}
 	boolean := map[string]any{"type": "boolean"}
+	uploads := map[string]any{"type": "array", "items": str, "description": "Upload ids from upload_create, to attach files. Up to 10."}
 	return []ToolDef{
 		{Name: ToolWhoami, Description: "Signed-in identity: actor id, display name, web role, visible projects, feature flags, and per-project capabilities. No secrets.", InputSchema: obj(nil)},
 		{Name: ToolProjectsList, Description: "List projects the caller may see.", InputSchema: obj(nil)},
@@ -168,11 +170,12 @@ func ToolDefs() []ToolDef {
 		{Name: ToolSessionGet, Description: "Open one session: metadata, live run state, and capped recent turns. Hidden or missing ids look the same.", InputSchema: obj(map[string]any{"sessionId": str}, "sessionId")},
 		{Name: ToolSessionDiff, Description: "Session worktree diff file index, or one file's hunks when path is set.", InputSchema: obj(map[string]any{"sessionId": str, "path": str}, "sessionId")},
 		{Name: ToolSearch, Description: "Search visible cases, sessions, PRs, issues, and optionally commits. Visibility is applied before ranking.", InputSchema: obj(map[string]any{"q": str, "project": str}, "q")},
+		{Name: ToolUploadCreate, Description: "Get a one-time URL for attaching a file of up to 500 MiB to session_start, session_continue, or case_create. Run the returned curl command (HTTP PUT of the raw bytes, no Authorization header), then pass uploadId in that tool's uploads argument. Call once per file. Do not paste file content into a prompt.", InputSchema: obj(map[string]any{"name": str}, "name")},
 		{Name: ToolSessionStart, Description: "Start a freeform session from a project. Discord thread when the gateway is up and a channel is mapped; otherwise a web-native unit. mode is fix, investigate, explain, plan, or operate; empty uses the project default.", InputSchema: obj(map[string]any{
-			"project": str, "prompt": str, "title": str, "mode": str, "model": str,
+			"project": str, "prompt": str, "title": str, "mode": str, "model": str, "uploads": uploads,
 		}, "project", "prompt")},
 		{Name: ToolSessionContinue, Description: "Queue a follow-up prompt on a visible session. Any project member may continue; ownership is not required.", InputSchema: obj(map[string]any{
-			"sessionId": str, "prompt": str,
+			"sessionId": str, "prompt": str, "uploads": uploads,
 		}, "sessionId", "prompt")},
 		{Name: ToolSessionCancel, Description: "Cancel the active run on a session the caller may control (owner, co-owner, or web admin).", InputSchema: obj(map[string]any{"sessionId": str}, "sessionId")},
 		{Name: ToolSessionStatus, Description: "Live run state for one session: running, queueLen, activity. Idle means running is false and queueLen is 0.", InputSchema: obj(map[string]any{"sessionId": str}, "sessionId")},
@@ -186,7 +189,7 @@ func ToolDefs() []ToolDef {
 
 		{Name: ToolCasesList, Description: "List visible cases. Optional project, phase, owner, and severity filters.", InputSchema: obj(map[string]any{"project": str, "phase": str, "owner": str, "severity": str})},
 		{Name: ToolCaseGet, Description: "Open one case by session id or case key. Forbidden and missing look the same.", InputSchema: obj(map[string]any{"sessionId": str, "key": str})},
-		{Name: ToolCaseCreate, Description: "File a new case on a project.", InputSchema: obj(map[string]any{"project": str, "title": str, "notes": str, "severity": str, "customerRef": str}, "project", "title")},
+		{Name: ToolCaseCreate, Description: "File a new case on a project.", InputSchema: obj(map[string]any{"project": str, "title": str, "notes": str, "severity": str, "customerRef": str, "uploads": uploads}, "project", "title")},
 		{Name: ToolCaseEscalate, Description: "Escalate a case to engineering.", InputSchema: obj(map[string]any{"sessionId": str, "note": str}, "sessionId")},
 		{Name: ToolCaseAnswer, Description: "Mark a case answered.", InputSchema: obj(map[string]any{"sessionId": str, "note": str}, "sessionId")},
 		{Name: ToolCaseClose, Description: "Close a case the caller may control.", InputSchema: obj(map[string]any{"sessionId": str, "note": str}, "sessionId")},
@@ -310,7 +313,7 @@ func ToolAllowed(name string, g Gates) bool {
 		ToolInboxList, ToolTodayList, ToolShipList, ToolReviewsList, ToolDeployList, ToolDeployGet, ToolDeployLog, ToolActionsList, ToolActionsRun,
 		ToolFilesList, ToolFilesDownload, ToolWorktreesList:
 		return viewer(g)
-	case ToolSessionStart, ToolSessionContinue, ToolSessionCancel, ToolSessionClaim, ToolSessionLabel, ToolSessionGoal, ToolSessionReset, ToolSessionDequeue,
+	case ToolUploadCreate, ToolSessionStart, ToolSessionContinue, ToolSessionCancel, ToolSessionClaim, ToolSessionLabel, ToolSessionGoal, ToolSessionReset, ToolSessionDequeue,
 		ToolCaseCreate, ToolCaseEscalate, ToolCaseAnswer, ToolCaseClose, ToolCaseReopen, ToolCaseCustomerUpdate, ToolCaseLink, ToolCaseUnlink,
 		ToolIssueFix, ToolIssueImplement, ToolIssuePlan, ToolIssueItemStart, ToolLinearFix, ToolClickUpFix, ToolErrorInvestigate, ToolErrorFix, ToolErrorResolve,
 		ToolPRAddressCI, ToolPRAddressReview, ToolPRAgentReview, ToolPRAsk, ToolPRResolveConflicts, ToolCommitReview, ToolDeployGenerate:

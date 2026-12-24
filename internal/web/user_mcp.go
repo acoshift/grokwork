@@ -14,7 +14,10 @@ import (
 
 type userMCPCtxKey int
 
-const userMCPPrincipalKey userMCPCtxKey = 1
+const (
+	userMCPPrincipalKey userMCPCtxKey = 1
+	userMCPOriginKey    userMCPCtxKey = 2 // scheme://host the caller reached us on
+)
 
 // userMCPPrincipal is the per-request identity for grokwork-user MCP.
 // It is not a cookie session: no CSRF, no TokenLogin, no sliding TTL.
@@ -53,6 +56,9 @@ func (s *Server) registerUserMCP(mux *http.ServeMux) {
 	h := s.requireLoginTokenBearer(http.HandlerFunc(s.serveUserMCP))
 	mux.Handle("POST /mcp/user", h)
 	mux.Handle("GET /mcp/user", h)
+	// No Bearer: the MCP client keeps its token away from the agent, so the
+	// one-time id in the path is the credential. See user_mcp_uploads.go.
+	mux.HandleFunc("PUT /mcp/user/uploads/{id}", s.putUserMCPUpload)
 }
 
 func (s *Server) serveUserMCP(w http.ResponseWriter, r *http.Request) {
@@ -62,7 +68,7 @@ func (s *Server) serveUserMCP(w http.ResponseWriter, r *http.Request) {
 			return usermcp.ToolsFor(s.userMCPGates(p))
 		},
 		Call: func(ctx context.Context, name string, args map[string]any) (any, error) {
-			return s.callUserMCPTool(ctx, p, name, args)
+			return s.callUserMCPTool(context.WithValue(ctx, userMCPOriginKey, requestOrigin(r)), p, name, args)
 		},
 	}
 	h.ServeHTTP(w, r)

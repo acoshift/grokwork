@@ -1,8 +1,10 @@
 package bot
 
 import (
+	"errors"
 	"fmt"
 	"io"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -87,6 +89,78 @@ func (b *Bot) SaveWebAttachments(uploads []WebUpload) (paths []string, cleanup f
 			return fail(fmt.Errorf("attachments total %s; max is %s", formatBytes(total), formatBytes(maxTotalBytes)))
 		}
 		out = append(out, path)
+	}
+	return out, cleanup, nil
+}
+
+// StageUpload writes one streamed file into its own staging dir. The caller owns
+// it until cleanup; LinkStagedUploads hands copies to tasks. Errors never carry
+// a local path, because the caller returns them to a remote agent.
+func (b *Bot) StageUpload(name string, r io.Reader, maxBytes int64) (path string, size int64, cleanup func(), err error) {
+	noop := func() {}
+	if b == nil || b.cfg == nil || strings.TrimSpace(b.cfg.DataDir) == "" {
+		return "", 0, noop, fmt.Errorf("bot data dir not configured")
+	}
+	dir := filepath.Join(webStagingRoot(b.cfg.DataDir), runjournal.NewTaskID())
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		log.Printf("warn: stage upload: %v", err)
+		return "", 0, noop, fmt.Errorf("could not store the upload")
+	}
+	cleanup = func() { _ = os.RemoveAll(dir) }
+	path = filepath.Join(dir, sanitizeFilename(name))
+	size, err = saveWebFile(name, r, path, maxBytes)
+	if err != nil {
+		cleanup()
+		if _, ok := errors.AsType[*os.PathError](err); ok {
+			log.Printf("warn: stage upload: %v", err)
+			err = fmt.Errorf("could not store the upload")
+		}
+		return "", 0, noop, err
+	}
+	return path, size, cleanup, nil
+}
+
+// LinkStagedUploads gives a task its own staging dir holding the files at paths,
+// with names made unique because every upload has its own dir. The originals
+// stay, so a start that fails does not cost the caller a large upload. cleanup
+// has the SaveWebAttachments contract: call it when the hand-off fails.
+func (b *Bot) LinkStagedUploads(paths []string) (out []string, cleanup func(), err error) {
+	noop := func() {}
+	if len(paths) == 0 {
+		return nil, noop, nil
+	}
+	if len(paths) > maxAttachments {
+		return nil, noop, fmt.Errorf("too many attachments (%d); max is %d", len(paths), maxAttachments)
+	}
+	dir := filepath.Join(webStagingRoot(b.cfg.DataDir), runjournal.NewTaskID())
+	cleanup = func() { _ = os.RemoveAll(dir) }
+	fail := func(err error) ([]string, func(), error) {
+		cleanup()
+		log.Printf("warn: link uploads: %v", err)
+		return nil, noop, fmt.Errorf("could not read the uploads")
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return fail(err)
+	}
+	used := map[string]int{}
+	for _, p := range paths {
+		for {
+			dst := filepath.Join(dir, uniqueFilename(filepath.Base(p), used))
+			err := os.Link(p, dst)
+			if errors.Is(err, os.ErrExist) {
+				continue // a generated name met a real one; the next is higher
+			}
+			if err != nil {
+				// No hard links on this filesystem. dst does not exist, so the
+				// copy cannot truncate another upload through a link.
+				err = copyFile(p, dst)
+			}
+			if err != nil {
+				return fail(err)
+			}
+			out = append(out, dst)
+			break
+		}
 	}
 	return out, cleanup, nil
 }

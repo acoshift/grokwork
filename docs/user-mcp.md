@@ -28,6 +28,18 @@ JSON-RPC MCP (`initialize`, `tools/list`, `tools/call`, `ping`). GET is 405.
 
 `session_start` prefers a Discord thread when the gateway is up and a channel is mapped, same as the web composer. Otherwise it allocates a web-native `w_*` unit.
 
+## Attach files
+
+`session_start`, `session_continue`, and `case_create` take `uploads`, a list of up to 10 upload ids. File bytes do not go through the MCP call (its body is capped at 1 MiB, and base64 would fill the model's context):
+
+1. Call `upload_create` with the file `name`. It returns `uploadId`, `url`, and a ready `curl` command.
+2. Send the raw file: `curl --fail-with-body -T ./app.log '<url>'`. No `Authorization` header: the id in the URL is the credential, and it can only write that one file, once.
+3. Pass the id: `"uploads": ["<uploadId>"]`.
+
+Each file may be up to 500 MiB. An unused upload expires after an hour (counted again from when the file arrives) or when grokwork restarts, and each account may hold 10 at a time. Only the account that created an upload can attach it. A start that is refused does not spend its uploads, so it can be retried without sending the files again.
+
+The URL uses `webPublicBaseURL`, or the host the client called when that is unset. A reverse proxy in front of grokwork must allow request bodies this large.
+
 ## Revoke
 
 Revoking a login token at `/account/tokens/revoke`:

@@ -346,13 +346,19 @@ func (s *Server) userMCPCaseCreate(p userMCPPrincipal, args map[string]any) (map
 	if s.bot == nil {
 		return nil, errors.New("bot unavailable")
 	}
+	files, err := s.claimUserMCPUploads(p, args)
+	if err != nil {
+		return nil, err
+	}
 	res, startErr := s.bot.StartCase(bot.StartCaseOpts{
 		Project: project, Title: title, Severity: severity, Ref: ref, Notes: notes,
-		Actor: s.userMCPCasesActor(p),
+		Actor:           s.userMCPCasesActor(p),
+		AttachmentPaths: files.paths,
 	})
+	files.finish(startErr)
 	detail := map[string]any{
 		"project": project, "origin": "user-mcp", "severity": severity, "ref": ref,
-		"investigate": notes != "",
+		"investigate": notes != "" || len(files.paths) > 0, "attachments": len(files.paths),
 	}
 	if startErr == nil {
 		detail["threadId"] = res.ThreadID

@@ -69,8 +69,9 @@ type Server struct {
 	// identity resolves a login to the account it belongs to, at the one place a
 	// web actor id is minted (oauthCallback). It is the bot's instance, not a
 	// second one over the same file — see bot.SetIdentity.
-	identity  *identity.Store
-	apiTokens *apitoken.Store
+	identity   *identity.Store
+	mcpUploads userMCPUploads
+	apiTokens  *apitoken.Store
 	// loginTokens are browser login credentials. They are not apiTokens.
 	// HTTP Authorization: Bearer consumers are POST /mcp/user (user MCP)
 	// and /api/user/v1 (signed-in JSON). Cookie login and /api/v1 never

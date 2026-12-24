@@ -188,12 +188,14 @@ func (s *Server) ProjectAgentTools(cred agentauth.Cred) ([]agentmcp.ToolDef, err
 	return out, nil
 }
 
-// withoutProjectArg drops the project argument: a chat has exactly one.
+// withoutProjectArg drops the project argument: a chat has exactly one. It also
+// drops uploads: a chat has no shell to send a file with.
 func withoutProjectArg(schema map[string]any) map[string]any {
 	out := maps.Clone(schema)
 	if props, ok := out["properties"].(map[string]any); ok {
 		props = maps.Clone(props)
 		delete(props, "project")
+		delete(props, "uploads")
 		out["properties"] = props
 	}
 	if req, ok := out["required"].([]string); ok {
