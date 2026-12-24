@@ -458,6 +458,8 @@ struct SessionDetailView: View {
                             ConfirmButton(title: "Abandon", message: "Reset and abandon this session?") {
                                 Task { await act("reset") }
                             }
+                            .disabled(!SessionAbandon.enabled(running: detail.running))
+                            .accessibilityHint(SessionAbandon.enabled(running: detail.running) ? "" : "Cancel the active run before abandoning")
                         }
                         if WorktreeDiff.enabled(hasWorktree: detail.hasWorktree) {
                             NavigationLink("Diff", value: Route.sessionDiff(sessionId))
@@ -631,6 +633,9 @@ struct SessionDetailView: View {
     }
 
     private func act(_ name: String) async {
+        if name == "reset", case .loaded(let detail) = state, !SessionAbandon.enabled(running: detail.running) {
+            return
+        }
         do {
             _ = try await model.post(UserAPI.path("sessions", sessionId, name)) as OKResponse
             if name == "cancel" || name == "reset" {

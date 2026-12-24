@@ -1479,6 +1479,20 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertEqual(TabBarInset.bottom(focused: true), TabBarInset.listBottom + TabBarInset.focusBanner)
     }
 
+    func testPR11qShipOwnerGoalAndBusyAbandon() throws {
+        let named = try JSONDecoder().decode(ShipRow.self, from: Data(#"{"number":9,"ghOwner":"acme","ghRepo":"app","title":"Fix pay","ownerId":"member-1","ownerName":"Ada","goal":"ship api"}"#.utf8))
+        XCTAssertEqual(named.displayOwner, "Ada")
+        XCTAssertEqual(named.displayTitle, "Fix pay")
+        let idOnly = try JSONDecoder().decode(ShipRow.self, from: Data(#"{"number":9,"ghOwner":"acme","ghRepo":"app","ownerId":"member-1","goal":"ship api"}"#.utf8))
+        XCTAssertEqual(idOnly.displayOwner, "member-1")
+        XCTAssertEqual(idOnly.displayTitle, "ship api")
+        let refOnly = try JSONDecoder().decode(ShipRow.self, from: Data(#"{"number":9,"ghOwner":"acme","ghRepo":"app"}"#.utf8))
+        XCTAssertEqual(refOnly.displayTitle, "acme/app#9")
+        XCTAssertFalse(SessionAbandon.enabled(running: true))
+        XCTAssertTrue(SessionAbandon.enabled(running: false))
+        XCTAssertTrue(SessionAbandon.enabled(running: nil))
+    }
+
     func testPR11iListGetOpenFieldsDecode() throws {
         let sessions = try JSONDecoder().decode(SessionList.self, from: Data(#"{"sessions":[{"sessionId":"w_1"}],"total":1,"unfilteredTotal":4}"#.utf8))
         XCTAssertEqual(sessions.unfilteredTotal, 4)

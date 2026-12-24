@@ -988,7 +988,9 @@ struct ShipRow: Decodable, Hashable, Identifiable {
     var ghRepo: String?
     var checksFailing: Bool?
     var isDraft: Bool?
+    var ownerId: String?
     var ownerName: String?
+    var goal: String?
     var createdAt: String?
     var mergeState: String?
     var teamRollup: String?
@@ -1003,6 +1005,27 @@ struct ShipRow: Decodable, Hashable, Identifiable {
     var casePhase: String?
     var labelManual: Bool?
     var id: String { "\(ghOwner ?? "")/\(ghRepo ?? "")#\(number ?? 0)-\(sessionId ?? "")" }
+
+    var displayOwner: String? {
+        let name = (ownerName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !name.isEmpty { return name }
+        let id = (ownerId ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return id.isEmpty ? nil : id
+    }
+
+    var displayTitle: String {
+        let titled = (title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !titled.isEmpty { return titled }
+        let goalText = (goal ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !goalText.isEmpty { return goalText }
+        let owner = (ghOwner ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let repo = (ghRepo ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !owner.isEmpty, !repo.isEmpty, let number {
+            return "\(owner)/\(repo)#\(number)"
+        }
+        if let number { return "#\(number)" }
+        return "PR"
+    }
 }
 
 struct PRDetail: Decodable, Hashable {
@@ -2519,6 +2542,13 @@ enum ClosedCaseGate {
 
     static func showDecisionAnswer(canAnswer: Bool, closed: Bool) -> Bool {
         canAnswer && !closed
+    }
+}
+
+enum SessionAbandon {
+    /// Web session rail disables Abandon while a run is busy.
+    static func enabled(running: Bool?) -> Bool {
+        running != true
     }
 }
 

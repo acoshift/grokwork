@@ -35,7 +35,7 @@ struct ShipView: View {
                         if let owner = row.ghOwner, let repo = row.ghRepo, let number = row.number {
                             NavigationLink(value: Route.pr(owner, repo, number)) {
                                 VStack(alignment: .leading) {
-                                    Text("#\(number) \(row.title ?? "")")
+                                    Text("#\(number) \(row.displayTitle)")
                                     HStack {
                                         if let project = row.project { Text(project) }
                                         if let state = row.state, !state.isEmpty { StatusChip(text: state) }
@@ -59,7 +59,7 @@ struct ShipView: View {
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                                     HStack {
-                                        if let owner = row.ownerName, !owner.isEmpty { Text(owner) }
+                                        if let owner = row.displayOwner { Text(owner) }
                                         if let created = row.createdAt, !created.isEmpty { Text(created) }
                                         if let merge = row.mergeState, !merge.isEmpty { Text(merge) }
                                         if let team = row.teamRollup, !team.isEmpty { Text(team) }
