@@ -103,7 +103,7 @@ struct IssueDetailView: View {
             List {
                 Section {
                     Text(issue.title ?? "").font(.title3)
-                    Text(issue.body ?? "")
+                    GitHubBodyView(project: project, text: issue.body ?? "")
                 }
                 if model.gates?.canGitHubWrite(project) == true {
                     Section("GitHub") {
@@ -131,15 +131,17 @@ struct IssueDetailView: View {
                         ForEach(comments) { c in
                             VStack(alignment: .leading) {
                                 Text(c.author ?? "").font(.caption)
-                                Text(c.body ?? "")
+                                GitHubBodyView(project: project, text: c.body ?? "")
                             }
                         }
                     }
                 }
                 if let error { Text(error).foregroundStyle(.red) }
+                Color.clear
+                    .frame(height: TabBarInset.bottom(focused: model.focusedSessionId != nil))
+                    .accessibilityHidden(true)
             }
         }
-        .clearsFloatingTabBar()
         .navigationTitle("#\(number)")
         .task { await load() }
     }

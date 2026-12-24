@@ -18,6 +18,8 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertEqual(UserAPI.path("sessions", "w_1", "questions", "q1", "answer"), "/api/user/v1/sessions/w_1/questions/q1/answer")
         XCTAssertEqual(UserAPI.path("projects", "app", "actions", "runs", "9", "job"), "/api/user/v1/projects/app/actions/runs/9/job")
         XCTAssertEqual(UserAPI.path("config", "model-rates"), "/api/user/v1/config/model-rates")
+        XCTAssertEqual(UserAPI.path("projects", "app", "agent"), "/api/user/v1/projects/app/agent")
+        XCTAssertEqual(UserAPI.path("projects", "app", "github-images"), "/api/user/v1/projects/app/github-images")
         XCTAssertEqual(UserAPI.path("config", "project-verify-generate"), "/api/user/v1/config/project-verify-generate")
         XCTAssertEqual(UserAPI.path("config", "project-errors-deploys-generate-token"), "/api/user/v1/config/project-errors-deploys-generate-token")
         XCTAssertEqual(UserAPI.path("config", "model-rates", "official"), "/api/user/v1/config/model-rates/official")
@@ -66,6 +68,7 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertFalse(gates.canAnswerQuestion("app"))
         XCTAssertFalse(gates.canEditModelRates())
         XCTAssertFalse(gates.canAdminConfig())
+        XCTAssertFalse(gates.canProjectAgent())
     }
 
     func testMemberGatesFollowFeaturesAndCaps() {
@@ -88,6 +91,7 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertTrue(gates.canAnswerQuestion("app"))
         XCTAssertFalse(gates.canEditModelRates())
         XCTAssertFalse(gates.canAdminConfig())
+        XCTAssertFalse(gates.canProjectAgent())
     }
 
     func testAdminCanEditModelRates() {
@@ -145,6 +149,88 @@ final class ClientLogicTests: XCTestCase {
         """.data(using: .utf8)!
         let status = try JSONDecoder().decode(SessionStatus.self, from: json)
         XCTAssertEqual(status.phases?.text, "plan, edit")
+    }
+
+    func testProjectAgentGateFollowsFeatureAndRole() {
+        let memberOn = Gates(who: WhoAmI(
+            actorId: "u2", displayName: "Member", role: "member", projects: ["app"],
+            features: .init(githubWrites: true, merge: true, startSessions: true, prReviews: true, deploy: true, storage: true, projectAgent: true),
+            capabilities: [:]
+        ))
+        XCTAssertTrue(memberOn.canProjectAgent())
+        let memberOff = Gates(who: WhoAmI(
+            actorId: "u2", displayName: "Member", role: "member", projects: ["app"],
+            features: .init(githubWrites: true, merge: true, startSessions: true, prReviews: true, deploy: true, storage: true, projectAgent: false),
+            capabilities: [:]
+        ))
+        XCTAssertFalse(memberOff.canProjectAgent())
+        let viewer = Gates(who: WhoAmI(
+            actorId: "u1", displayName: "Viewer", role: "viewer", projects: ["app"],
+            features: .init(githubWrites: true, merge: true, startSessions: true, prReviews: true, deploy: true, storage: true, projectAgent: true),
+            capabilities: [:]
+        ))
+        XCTAssertFalse(viewer.canProjectAgent())
+    }
+
+    func testGitHubBodyExtractsAttachmentImages() {
+        let text = """
+        repro
+        ![shot](https://github.com/user-attachments/assets/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee)
+        <img src="https://user-images.githubusercontent.com/1/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee.png">
+        https://github.com/user-attachments/assets/bbbbbbbb-cccc-dddd-eeee-ffffffffffff
+        ![raw](https://github.com/acme/app/raw/main/secret.png)
+        """
+        XCTAssertEqual(GitHubBody.imageURLs(in: text), [
+            "https://github.com/user-attachments/assets/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+            "https://user-images.githubusercontent.com/1/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee.png",
+            "https://github.com/user-attachments/assets/bbbbbbbb-cccc-dddd-eeee-ffffffffffff",
+        ])
+        XCTAssertFalse(GitHubBody.isAttachmentURL("https://github.com/acme/app/raw/main/secret.png"))
+    }
+
+    func testGitHubBodyReplacesImgTagWithImage() {
+        let text = """
+        server error.
+
+        <img width="1468" height="884"
+        alt="image" src="https://github.com/user-attachments/assets/38ff5734-053d-4494-ac53-484dae7be495" />
+
+        link: https://fuse.games/game/create
+        """
+        let parts = GitHubBody.parts(in: text)
+        let visible = parts.compactMap { part -> String? in
+            if case .text(let chunk) = part { return chunk }
+            return nil
+        }.joined()
+        XCTAssertFalse(visible.contains("<img"))
+        XCTAssertFalse(visible.contains("user-attachments"))
+        XCTAssertTrue(visible.contains("server error."))
+        XCTAssertTrue(visible.contains("https://fuse.games/game/create"))
+        XCTAssertEqual(parts.compactMap { part -> String? in
+            if case .image(let url) = part { return url }
+            return nil
+        }, ["https://github.com/user-attachments/assets/38ff5734-053d-4494-ac53-484dae7be495"])
+        XCTAssertEqual(GitHubBody.imageURLs(in: text), [
+            "https://github.com/user-attachments/assets/38ff5734-053d-4494-ac53-484dae7be495",
+        ])
+        let markdown = "![shot](https://github.com/user-attachments/assets/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee)"
+        let markdownVisible = GitHubBody.parts(in: markdown).compactMap { part -> String? in
+            if case .text(let chunk) = part { return chunk }
+            return nil
+        }.joined()
+        XCTAssertFalse(markdownVisible.contains("!["))
+        XCTAssertEqual(GitHubBody.imageURLs(in: markdown), [
+            "https://github.com/user-attachments/assets/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+        ])
+    }
+
+    func testPRDiffGoSumWithoutGeneratedFlagIsNotGated() throws {
+        let json = """
+        {"path":"go.sum","adds":2,"dels":0}
+        """.data(using: .utf8)!
+        let file = try JSONDecoder().decode(DiffFile.self, from: json)
+        XCTAssertNil(file.generated)
+        XCTAssertFalse(file.gated)
     }
 
     func testDiffFileGeneratedFlagGatesAndCollapses() throws {
@@ -354,6 +440,8 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertEqual(who.role, "member")
         XCTAssertEqual(who.capabilities["app"]?.canShip, true)
         XCTAssertFalse(Gates(who: who).canMerge("app"))
+        XCTAssertNil(who.features.projectAgent)
+        XCTAssertFalse(Gates(who: who).canProjectAgent())
     }
 
     func testOpenQuestionDecodesOptions() throws {

@@ -1,0 +1,256 @@
+package web
+
+import (
+	"errors"
+	"net/http"
+	"strings"
+
+	"github.com/acoshift/grokwork/internal/audit"
+	"github.com/acoshift/grokwork/internal/bot"
+	"github.com/acoshift/grokwork/internal/config"
+	"github.com/acoshift/grokwork/internal/sessionstore"
+)
+
+// Project-agent chat on the user API. Same gates as the web page: feature
+// projectAgent, member role, and project access. The chat is looked up by
+// the signed-in actor; the request never names a session id.
+
+func (s *Server) userAPIProjectAgentGate(w http.ResponseWriter, p userMCPPrincipal, project string) bool {
+	if s.cfg == nil || !s.cfg.FeatureProjectAgent() {
+		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionAccessDeny, errUserMCPNotFound, map[string]any{
+			"reason": "feature_off", "project": project, "source": p.auditSource(),
+		}, p.TokenID)
+		writeUserAPIError(w, http.StatusNotFound, "not_found", "not found")
+		return false
+	}
+	if !config.RoleAtLeast(p.Role, config.WebRoleMember) {
+		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionAccessDeny, errUserMCPForbidden, map[string]any{
+			"reason": "forbidden", "project": project, "source": p.auditSource(),
+		}, p.TokenID)
+		writeUserAPIError(w, http.StatusForbidden, "forbidden", "forbidden")
+		return false
+	}
+	if err := s.userMCPBrowseEnsureProject(p, project); err != nil {
+		s.writeUserAPIResult(w, err, nil)
+		return false
+	}
+	return true
+}
+
+func (s *Server) userAPIProjectAgentGet(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
+	project := strings.TrimSpace(r.PathValue("project"))
+	if !s.userAPIProjectAgentGate(w, p, project) {
+		return
+	}
+	writeUserAPIJSON(w, http.StatusOK, s.userAPIProjectAgentJSON(project, p, r.URL.Query().Get("all") == "1"))
+}
+
+func (s *Server) userAPIProjectAgentJSON(project string, p userMCPPrincipal, all bool) map[string]any {
+	out := map[string]any{
+		"project": project,
+		"started": false,
+		"turns":   []map[string]any{},
+		"tasks":   []map[string]any{},
+		"queue":   []map[string]any{},
+		"busy":    false,
+	}
+	if s.cfg != nil && !s.cfg.AgentMCPEnabled() {
+		out["off"] = bot.ErrProjectAgentNoTools.Error()
+	}
+	if s.bot == nil {
+		return out
+	}
+	chatID := s.bot.FindProjectAgent(project, p.ActorID)
+	if chatID == "" {
+		return out
+	}
+	out["started"] = true
+	for _, run := range s.bot.StatusSnapshot().ActiveRuns {
+		if run.ThreadID != chatID {
+			continue
+		}
+		out["busy"] = true
+		out["elapsed"] = run.Elapsed
+		if run.Activity != "" {
+			out["activity"] = run.Activity
+		}
+		if run.Prompt != "" {
+			out["prompt"] = run.Prompt
+		}
+		if run.LiveText != "" {
+			out["liveText"] = run.LiveText
+		}
+		break
+	}
+	queue := s.bot.QueueItems(chatID)
+	qrows := make([]map[string]any, 0, len(queue))
+	for _, item := range queue {
+		qrows = append(qrows, map[string]any{
+			"taskId": item.TaskID, "intent": item.Intent, "position": item.Position,
+		})
+	}
+	out["queue"] = qrows
+	if s.history != nil {
+		if th, err := s.history.Get(chatID); err == nil {
+			turns := th.Turns
+			if n := len(turns) - agentTurnsShown; n > 0 && !all {
+				out["older"] = n
+				turns = turns[n:]
+			}
+			rows := make([]map[string]any, 0, len(turns))
+			for i, t := range turns {
+				rows = append(rows, map[string]any{
+					"n": i + 1, "at": t.At, "user": t.User, "prompt": t.Prompt,
+					"response": t.Response, "status": t.Status, "error": t.Error,
+					"elapsed": t.Elapsed, "runKind": t.RunKind,
+				})
+			}
+			out["turns"] = rows
+		}
+	}
+	tasks := s.bot.ProjectAgentTasks(chatID)
+	trows := make([]map[string]any, 0, min(len(tasks), agentTasksShown))
+	for _, listed := range tasks[:min(len(tasks), agentTasksShown)] {
+		trows = append(trows, userAPIProjectAgentTaskJSON(listed))
+	}
+	out["tasks"] = trows
+	return out
+}
+
+func userAPIProjectAgentTaskJSON(listed sessionstore.Listed) map[string]any {
+	return map[string]any{
+		"sessionId": listed.ThreadID,
+		"project":   listed.Project,
+		"goal":      listed.Goal,
+		"label":     listed.EffectiveLabel(),
+		"caseKey":   listed.CaseKey,
+	}
+}
+
+func (s *Server) userAPIProjectAgentPost(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
+	project := strings.TrimSpace(r.PathValue("project"))
+	if !s.userAPIProjectAgentGate(w, p, project) {
+		return
+	}
+	args, ok := s.userAPIBody(w, r)
+	if !ok {
+		return
+	}
+	prompt := strings.TrimSpace(argString(args, "prompt"))
+	var res bot.FixStartResult
+	err := s.checkStartRateActor(p.ActorID)
+	if err == nil {
+		if s.bot == nil {
+			err = errors.New("bot is nil")
+		} else {
+			res, err = s.bot.StartProjectAgent(bot.ProjectAgentOpts{
+				Project: project, Actor: s.userMCPBrowseActor(p), Prompt: prompt,
+			})
+		}
+	}
+	s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionProjectAgentMessage, err, map[string]any{
+		"project": project, "threadId": res.ThreadID, "status": string(res.Status),
+		"queuePos": res.QueuePos, "source": p.auditSource(),
+	}, p.TokenID)
+	if err != nil {
+		s.writeUserAPIProjectAgentErr(w, err)
+		return
+	}
+	writeUserAPIJSON(w, http.StatusOK, map[string]any{
+		"ok": true, "status": string(res.Status), "queuePos": res.QueuePos,
+	})
+}
+
+func (s *Server) userAPIProjectAgentCancel(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
+	project := strings.TrimSpace(r.PathValue("project"))
+	if !s.userAPIProjectAgentGate(w, p, project) {
+		return
+	}
+	chatID := ""
+	if s.bot != nil {
+		chatID = s.bot.FindProjectAgent(project, p.ActorID)
+	}
+	var err error
+	if chatID == "" {
+		err = errUserMCPNotFound
+	} else if msg, ok := s.bot.CancelRun(chatID, p.ActorID); !ok {
+		err = errors.New(msg)
+	}
+	s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionSessionCancel, err, map[string]any{
+		"threadId": chatID, "source": p.auditSource(),
+	}, p.TokenID)
+	if err != nil {
+		s.writeUserAPIProjectAgentErr(w, err)
+		return
+	}
+	writeUserAPIJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) userAPIProjectAgentNew(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
+	project := strings.TrimSpace(r.PathValue("project"))
+	if !s.userAPIProjectAgentGate(w, p, project) {
+		return
+	}
+	chatID := ""
+	var err error
+	if s.bot == nil {
+		err = errors.New("bot is nil")
+	} else {
+		chatID = s.bot.FindProjectAgent(project, p.ActorID)
+		err = s.bot.ResetProjectAgent(project, p.ActorID)
+	}
+	s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionProjectAgentReset, err, map[string]any{
+		"project": project, "threadId": chatID, "source": p.auditSource(),
+	}, p.TokenID)
+	if err != nil {
+		s.writeUserAPIProjectAgentErr(w, err)
+		return
+	}
+	writeUserAPIJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) userAPIProjectAgentQueueRemove(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
+	project := strings.TrimSpace(r.PathValue("project"))
+	if !s.userAPIProjectAgentGate(w, p, project) {
+		return
+	}
+	args, ok := s.userAPIBody(w, r)
+	if !ok {
+		return
+	}
+	taskID := strings.TrimSpace(argString(args, "taskId"))
+	if taskID == "" {
+		taskID = strings.TrimSpace(argString(args, "task_id"))
+	}
+	chatID := ""
+	var err error
+	if s.bot == nil {
+		err = errors.New("bot is nil")
+	} else {
+		chatID = s.bot.FindProjectAgent(project, p.ActorID)
+		if chatID == "" {
+			err = errUserMCPNotFound
+		} else {
+			err = s.bot.RemoveQueuedTask(chatID, taskID, p.ActorID, true)
+		}
+	}
+	s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionSessionDequeue, err, map[string]any{
+		"threadId": chatID, "taskId": taskID, "source": p.auditSource(),
+	}, p.TokenID)
+	if err != nil {
+		s.writeUserAPIProjectAgentErr(w, err)
+		return
+	}
+	writeUserAPIJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) writeUserAPIProjectAgentErr(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, bot.ErrProjectAgentOff):
+		writeUserAPIError(w, http.StatusNotFound, "not_found", "not found")
+	case errors.Is(err, errRateLimited):
+		writeUserAPIError(w, http.StatusTooManyRequests, "rate_limited", "rate limit exceeded")
+	default:
+		s.writeUserAPIResult(w, err, nil)
+	}
+}

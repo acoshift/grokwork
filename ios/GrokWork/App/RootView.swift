@@ -43,6 +43,7 @@ enum Route: Hashable {
     case start(String)
     case newCase(String)
     case newIssue(String)
+    case projectAgent(String)
 }
 
 struct RootView: View {
@@ -157,6 +158,7 @@ struct RootView: View {
         case .start(let p): StartSessionView(project: p)
         case .newCase(let p): NewCaseView(project: p)
         case .newIssue(let p): NewIssueView(project: p)
+        case .projectAgent(let p): ProjectAgentView(project: p)
         }
     }
 
