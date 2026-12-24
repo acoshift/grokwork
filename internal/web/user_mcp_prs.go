@@ -179,10 +179,7 @@ func (s *Server) userMCPPRGet(p userMCPPrincipal, args map[string]any) (map[stri
 			if req.Status != reviewstore.StatusPending {
 				continue
 			}
-			pending = append(pending, map[string]any{
-				"id": req.ID, "reviewerId": req.ReviewerID, "reviewerName": req.ReviewerName,
-				"requesterId": req.RequesterID, "note": req.Note, "headSha": req.HeadSHA,
-			})
+			pending = append(pending, userMCPPendingReviewJSON(req))
 		}
 		out["pendingReviewRequests"] = pending
 	}
@@ -202,6 +199,14 @@ func (s *Server) userMCPPRGet(p userMCPPrincipal, args map[string]any) (map[stri
 	}
 	out["url"] = fmt.Sprintf("/prs/%s/%s/%d", ref.Owner, ref.Repo, ref.Number)
 	return out, nil
+}
+
+func userMCPPendingReviewJSON(req reviewstore.Request) map[string]any {
+	return map[string]any{
+		"id": req.ID, "reviewerId": req.ReviewerID, "reviewerName": req.ReviewerName,
+		"requesterId": req.RequesterID, "requesterName": req.RequesterName,
+		"note": req.Note, "headSha": req.HeadSHA,
+	}
 }
 
 func userMCPTeamReviewJSON(r reviewstore.Review) map[string]any {

@@ -769,7 +769,7 @@ struct WorktreesView: View {
                     }
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                    if model.gates?.isAdmin == true {
+                    if model.gates?.isAdmin == true, row.canPrune {
                         ConfirmButton(title: "Prune", message: "Prune this worktree?") {
                             Task { await prune(row) }
                         }
@@ -803,6 +803,7 @@ struct WorktreesView: View {
     }
 
     private func prune(_ row: WorktreeRow) async {
+        if !row.canPrune { return }
         _ = try? await model.post(UserAPI.path("worktrees", "prune"), body: [
             "threadId": row.threadId, "project": row.project ?? "",
         ]) as OKResponse

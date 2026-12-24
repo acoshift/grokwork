@@ -239,7 +239,7 @@ struct IssueDetailView: View {
                     }
                 }
                 if let items = issue.tasklist, !items.isEmpty {
-                    Section("Tasklist") {
+                    Section(issue.breakdownHeading) {
                         ForEach(items) { row in
                             VStack(alignment: .leading) {
                                 Button {

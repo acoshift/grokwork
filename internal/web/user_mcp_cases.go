@@ -737,8 +737,21 @@ func (s *Server) userMCPIssueGet(p userMCPPrincipal, args map[string]any) (map[s
 		})
 	}
 	out["tasklist"] = tasklist
+	done, total := userMCPTasklistCounts(items)
+	out["tasklistDone"] = done
+	out["tasklistTotal"] = total
 	out["plan"] = bot.HasPlanLabel(info.Labels)
 	return out, nil
+}
+
+func userMCPTasklistCounts(items []bot.TasklistItem) (done, total int) {
+	total = len(items)
+	for _, it := range items {
+		if it.Checked {
+			done++
+		}
+	}
+	return done, total
 }
 
 func (s *Server) userMCPIssueCreate(p userMCPPrincipal, args map[string]any) (map[string]any, error) {

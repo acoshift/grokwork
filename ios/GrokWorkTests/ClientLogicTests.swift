@@ -1447,6 +1447,25 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertEqual(hit.label, "open")
     }
 
+    func testPR11pSessionPRWorktreeIssueAndCancelFields() throws {
+        XCTAssertEqual(SessionTitle.display("ship api", fallback: "w_1"), "ship api")
+        let req = try JSONDecoder().decode(ReviewRequest.self, from: Data(#"{"id":"q1","reviewerName":"Kim","requesterId":"admin-1","requesterName":"Admin User","note":"please look"}"#.utf8))
+        XCTAssertEqual(req.reviewerLabel, "Kim")
+        XCTAssertEqual(req.fromLabel, "Admin User")
+        XCTAssertEqual(req.note, "please look")
+        let idOnly = try JSONDecoder().decode(ReviewRequest.self, from: Data(#"{"id":"q2","requesterId":"admin-1"}"#.utf8))
+        XCTAssertEqual(idOnly.fromLabel, "admin-1")
+        let job = try JSONDecoder().decode(MergeJob.self, from: Data(#"{"status":"running","phase":"fixing","fixThreadId":"w_fix"}"#.utf8))
+        XCTAssertEqual(job.fixThreadId, "w_fix")
+        let busy = try JSONDecoder().decode(WorktreeRow.self, from: Data(#"{"threadId":"w_1","busy":true}"#.utf8))
+        XCTAssertFalse(busy.canPrune)
+        let idle = try JSONDecoder().decode(WorktreeRow.self, from: Data(#"{"threadId":"w_2","busy":false}"#.utf8))
+        XCTAssertTrue(idle.canPrune)
+        let issue = try JSONDecoder().decode(IssueRow.self, from: Data(#"{"number":4,"tasklistDone":2,"tasklistTotal":3,"tasklist":[{"text":"one","checked":true},{"text":"two","checked":false},{"text":"three","checked":true}]}"#.utf8))
+        XCTAssertEqual(issue.breakdownHeading, "Breakdown 2/3")
+        XCTAssertEqual(req.id, "q1")
+    }
+
     func testPR11iListGetOpenFieldsDecode() throws {
         let sessions = try JSONDecoder().decode(SessionList.self, from: Data(#"{"sessions":[{"sessionId":"w_1"}],"total":1,"unfilteredTotal":4}"#.utf8))
         XCTAssertEqual(sessions.unfilteredTotal, 4)

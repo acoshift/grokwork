@@ -152,14 +152,28 @@ struct PRDetailView: View {
                     }
                     if let pending = pr.pendingReviewRequests, !pending.isEmpty {
                         ForEach(pending) { req in
-                            Text("review requested \(req.reviewerName ?? req.id)")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                            VStack(alignment: .leading) {
+                                Text("Reviewer \(req.reviewerLabel)")
+                                if !req.fromLabel.isEmpty {
+                                    Text("From \(req.fromLabel)")
+                                }
+                                if let note = req.note, !note.isEmpty {
+                                    Text("Note \(note)")
+                                }
+                                if model.gates?.canTeamReview() == true {
+                                    Button("Cancel") { Task { await post("review-requests/cancel", ["requestId": req.id]) } }
+                                }
+                            }
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                         }
                     }
                     if let job = pr.mergeJob {
                         Text("Merge \(job.status ?? "") \(job.phase ?? "") \(job.error ?? "")")
                             .font(.caption)
+                        if let fix = job.fixThreadId, !fix.isEmpty {
+                            NavigationLink("Open fix session", value: Route.session(fix))
+                        }
                     }
                 }
                 Section {
@@ -264,7 +278,6 @@ struct PRDetailView: View {
                 Button("Team request changes") { Task { await post("reviews", ["verdict": "request-changes", "body": reviewBody]) } }
                 TextField("Reviewer id", text: $reviewerId)
                 Button("Request review") { Task { await post("review-requests", ["reviewerId": reviewerId]) } }
-                Button("Cancel review request") { Task { await post("review-requests/cancel") } }
             }
         }
         if model.gates?.canStart(project) == true {

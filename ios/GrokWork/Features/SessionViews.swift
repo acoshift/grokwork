@@ -300,6 +300,7 @@ struct SessionDetailView: View {
                             VStack(alignment: .leading, spacing: 8) {
                                 Text(SessionTitle.display(detail.goal, fallback: sessionId))
                                     .font(.title3.weight(.semibold))
+                                Text(sessionId).font(.caption.monospaced()).foregroundStyle(.secondary)
                                 HStack {
                                     if let label = detail.label { StatusChip(text: label) }
                                     if detail.labelManual == true {

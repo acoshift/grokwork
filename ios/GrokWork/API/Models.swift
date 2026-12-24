@@ -826,12 +826,20 @@ struct IssueRow: Decodable, Hashable, Identifiable {
     var sessions: [BoundSession]?
     var fixHits: [BoundSession]?
     var tasklist: [TasklistItem]?
+    var tasklistDone: Int?
+    var tasklistTotal: Int?
     var plan: Bool?
     var linkedPRs: [IssueLinkedPR]?
     var truncated: Bool?
     var createdAt: String?
     var updatedAt: String?
     var id: Int { number }
+
+    var breakdownHeading: String {
+        let total = tasklistTotal ?? tasklist?.count ?? 0
+        let done = tasklistDone ?? (tasklist ?? []).filter { $0.checked == true }.count
+        return "Breakdown \(done)/\(total)"
+    }
 }
 
 struct IssueLinkedPR: Decodable, Hashable, Identifiable {
@@ -1059,14 +1067,31 @@ struct TeamReview: Decodable, Hashable, Identifiable {
 
 struct ReviewRequest: Decodable, Hashable, Identifiable {
     var id: String
+    var reviewerId: String?
     var reviewerName: String?
+    var requesterId: String?
+    var requesterName: String?
     var note: String?
+
+    var reviewerLabel: String {
+        let name = (reviewerName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !name.isEmpty { return name }
+        let id = (reviewerId ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return id.isEmpty ? self.id : id
+    }
+
+    var fromLabel: String {
+        let name = (requesterName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !name.isEmpty { return name }
+        return (requesterId ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
 }
 
 struct MergeJob: Decodable, Hashable {
     var status: String?
     var phase: String?
     var error: String?
+    var fixThreadId: String?
 }
 
 struct ReviewList: Decodable {
@@ -1803,6 +1828,7 @@ struct WorktreeRow: Decodable, Hashable, Identifiable {
     var lastActiveAt: String?
     var hasSession: Bool?
     var id: String { threadId }
+    var canPrune: Bool { busy != true }
 }
 
 struct HistoryList: Decodable {
