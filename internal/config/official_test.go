@@ -195,6 +195,7 @@ func TestApplyOfficialRatesOverwritesExisting(t *testing.T) {
 	}
 	cfg.ConfigPath = path
 	cfg.DataDir = dir
+	cfg.Model = "my-local-model"
 	if err := cfg.SetModelRates(map[string]ModelRate{
 		"grok-4.6":       {InputPerMTok: new(9.0)},
 		"my-local-model": {InputPerMTok: new(0.1), OutputPerMTok: new(0.2)},

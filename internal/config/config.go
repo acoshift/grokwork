@@ -410,7 +410,7 @@ type Snapshot struct {
 	// ProjectAgentModelGroups offers claude models only.
 	ProjectAgentModelGroups []ModelGroup
 	// ModelRates is the per-model price table for the config form (curated models
-	// first, then any extra name config already carries). ModelRatesSet counts the
+	// first, then any uncurated name a model setting holds). ModelRatesSet counts the
 	// rows with at least one figure, which is what the hub row reports — a spend
 	// report with zero configured rates shows tokens only, and that is worth
 	// surfacing before someone goes looking for the dollars.
@@ -1760,7 +1760,7 @@ func (c *Config) Snapshot() Snapshot {
 	if claudeBin == "" {
 		claudeBin = grokrun.AgentClaude.DefaultBin()
 	}
-	rateItems := modelRateItemsFrom(c.ModelRates)
+	rateItems := c.modelRateItemsLocked()
 	ratesSet := 0
 	for _, it := range rateItems {
 		if it.Configured {

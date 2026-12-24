@@ -141,7 +141,8 @@ func (c OfficialRateCatalog) RateFor(model string) (ModelRate, bool) {
 }
 
 // ApplyOfficialRates overwrites matched rows with official list prices. Custom
-// unmatched names are left alone. Unlike the old OpenRouter fill, a cell that
+// unmatched names are left alone, and rates of removed models are dropped, as
+// in SetModelRates. Unlike the old OpenRouter fill, a cell that
 // already has a figure is replaced — refreshing published prices is the point.
 func (c *Config) ApplyOfficialRates(cat OfficialRateCatalog) (OfficialFillResult, error) {
 	if c == nil {
@@ -153,6 +154,7 @@ func (c *Config) ApplyOfficialRates(cat OfficialRateCatalog) (OfficialFillResult
 	if merged == nil {
 		merged = map[string]ModelRate{}
 	}
+	c.pruneRatesLocked(merged)
 	res := OfficialFillResult{Sources: slices.Clone(cat.sources), Errors: slices.Clone(cat.errors)}
 	seen := map[string]bool{}
 	consider := func(name string) {

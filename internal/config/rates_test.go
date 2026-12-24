@@ -197,8 +197,9 @@ func TestParseRate(t *testing.T) {
 }
 
 func TestModelRateItemsCoverCuratedAndCustomModels(t *testing.T) {
-	c := &Config{ModelRates: map[string]ModelRate{
+	c := &Config{Model: "my-local-model", ModelRates: map[string]ModelRate{
 		"claude-opus-5":  {InputPerMTok: rate(5)},
+		"removed-model":  {InputPerMTok: rate(7)},
 		"my-local-model": {InputPerMTok: rate(0.1), OutputPerMTok: rate(0.2)},
 	}}
 	items := c.ModelRateItems()
@@ -222,8 +223,10 @@ func TestModelRateItemsCoverCuratedAndCustomModels(t *testing.T) {
 	if !opus.Configured || opus.Input != "5" || opus.Output != "" || !opus.Curated {
 		t.Fatalf("curated priced row: %+v", opus)
 	}
-	// A configured name that is not curated still gets an editable row, or the
-	// operator could never change or clear it.
+	if _, ok := byModel["removed-model"]; ok {
+		t.Fatal("removed model must not get a row")
+	}
+	// An uncurated name a setting still uses gets an editable row.
 	custom, ok := byModel["my-local-model"]
 	if !ok || custom.Curated || !custom.Configured || custom.Output != "0.2" {
 		t.Fatalf("custom row: %+v", custom)
@@ -235,5 +238,59 @@ func TestModelRateItemsCoverCuratedAndCustomModels(t *testing.T) {
 	}
 	if len(snap.ModelRates) != len(items) {
 		t.Fatalf("snapshot rows=%d want %d", len(snap.ModelRates), len(items))
+	}
+}
+
+func TestSavingModelRatesDropsRemovedModels(t *testing.T) {
+	stored := func() map[string]ModelRate {
+		return map[string]ModelRate{
+			"claude-opus-5":  {InputPerMTok: rate(5)},
+			"grok-4.5":       {InputPerMTok: rate(3)},
+			"my-local-model": {InputPerMTok: rate(0.1)},
+			"removed-model":  {InputPerMTok: rate(7)},
+		}
+	}
+	for name, save := range map[string]func(*Config) error{
+		"save": func(c *Config) error { return c.SetModelRates(stored()) },
+		"official fill": func(c *Config) error {
+			_, err := c.ApplyOfficialRates(OfficialRateCatalog{rates: map[string]ModelRate{
+				"claude-opus-5": {InputPerMTok: rate(6)},
+				"removed-model": {InputPerMTok: rate(8)},
+			}})
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := &Config{
+				ConfigPath: filepath.Join(t.TempDir(), "config.json"),
+				Model:      "My-Local-Model",
+				// Disabled is not removed: the operator can turn it back on.
+				DisabledModels: []string{"grok-4.5-high", "grok-4.5-medium", "grok-4.5-low"},
+				ModelRates:     stored(),
+			}
+			// Until a save, the rate still prices past runs.
+			if _, ok := c.ModelRateFor("removed-model"); !ok {
+				t.Fatal("removed model lost its rate before a save")
+			}
+			if err := save(c); err != nil {
+				t.Fatal(err)
+			}
+			raw, err := os.ReadFile(c.ConfigPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var again Config
+			if err := json.Unmarshal(raw, &again); err != nil {
+				t.Fatal(err)
+			}
+			if _, ok := again.ModelRates["removed-model"]; ok {
+				t.Fatalf("removed model kept its rate: %s", raw)
+			}
+			for _, want := range []string{"claude-opus-5", "grok-4.5", "my-local-model"} {
+				if _, ok := again.ModelRates[want]; !ok {
+					t.Fatalf("%s lost its rate: %s", want, raw)
+				}
+			}
+		})
 	}
 }

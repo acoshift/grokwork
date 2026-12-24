@@ -162,7 +162,8 @@ func (c *Config) ModelRatesCopy() map[string]ModelRate {
 
 // SetModelRates replaces the whole rate table and persists it. The table is
 // replaced rather than merged because the config form submits every row it
-// rendered: a merge would make clearing a rate impossible.
+// rendered: a merge would make clearing a rate impossible. Rates of removed
+// models are dropped (see rateModelsLocked).
 func (c *Config) SetModelRates(rates map[string]ModelRate) error {
 	if c == nil {
 		return fmt.Errorf("nil config")
@@ -176,14 +177,55 @@ func (c *Config) SetModelRates(rates map[string]ModelRate) error {
 		clean[key] = r
 	}
 	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.pruneRatesLocked(clean)
 	if len(clean) == 0 {
 		c.ModelRates = nil
 	} else {
 		c.ModelRates = clean
 	}
-	err := c.saveLocked()
-	c.mu.Unlock()
-	return err
+	return c.saveLocked()
+}
+
+// rateModel is one model the rate table has a row for.
+type rateModel struct {
+	key     string
+	curated bool
+}
+
+// rateModelsLocked lists the models that can be priced: every curated model
+// first, then any uncurated name a model setting still holds (a self-hosted id,
+// say). Any other name is a removed model: the page does not show its rate and
+// the next save of the table deletes it. A disabled model is still curated, so
+// its rate stays. Caller holds c.mu.
+func (c *Config) rateModelsLocked() []rateModel {
+	seen := map[string]bool{}
+	var out []rateModel
+	add := func(name string, curated bool) {
+		key := ModelRateKey(name)
+		if key == "" || seen[key] {
+			return
+		}
+		seen[key] = true
+		out = append(out, rateModel{key: key, curated: curated})
+	}
+	for _, opt := range grokrun.ModelOptions() {
+		add(opt.Value, true)
+	}
+	for _, name := range []string{c.Model, c.SummarizeModel, c.ReviewModel, c.AskModel, c.ProjectAgentModel} {
+		add(name, false)
+	}
+	return out
+}
+
+// pruneRatesLocked deletes the rates of removed models from rates, in place.
+// Caller holds c.mu.
+func (c *Config) pruneRatesLocked(rates map[string]ModelRate) {
+	models := c.rateModelsLocked()
+	maps.DeleteFunc(rates, func(name string, _ ModelRate) bool {
+		key := ModelRateKey(name)
+		return !slices.ContainsFunc(models, func(m rateModel) bool { return m.key == key })
+	})
 }
 
 // ModelRateItem is one row of the rate table for the config UI. Values are
@@ -198,62 +240,54 @@ type ModelRateItem struct {
 	CacheWrite string
 	// Configured is true when this model has at least one rate set.
 	Configured bool
-	// Curated is false for a row that exists only because config names it — a
-	// custom or self-hosted model id, which must stay editable but is not offered
-	// as a choice anywhere else.
+	// Curated is false for a row that exists only because a model setting names
+	// it — a custom or self-hosted model id, which is not offered as a choice
+	// anywhere else.
 	Curated bool
 }
 
 // ModelRateItems lists the curated models first (so the common table can be
-// filled in without typing a name), then any configured model that is not
-// curated.
+// filled in without typing a name), then any uncurated model a setting names.
 func (c *Config) ModelRateItems() []ModelRateItem {
-	var rates map[string]ModelRate
-	if c != nil {
-		c.mu.RLock()
-		rates = maps.Clone(c.ModelRates)
-		c.mu.RUnlock()
+	if c == nil {
+		return nil
 	}
-	return modelRateItemsFrom(rates)
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.modelRateItemsLocked()
 }
 
-// modelRateItemsFrom is the lock-free half, so Snapshot (which already holds the
+// modelRateItemsLocked is the lock-free half, so Snapshot (which already holds the
 // read lock) can build the same rows without a nested RLock — an RWMutex stops
 // admitting readers once a writer is queued, so re-entering would deadlock
 // against a concurrent config save from the web UI.
-func modelRateItemsFrom(rates map[string]ModelRate) []ModelRateItem {
-	if rates == nil {
-		rates = map[string]ModelRate{}
-	}
-	seen := map[string]bool{}
-	var out []ModelRateItem
-	add := func(model, agent string, curated bool) {
-		key := ModelRateKey(model)
-		if key == "" || seen[key] {
-			return
+func (c *Config) modelRateItemsLocked() []ModelRateItem {
+	// A hand-edited config may hold a name in its original casing.
+	rates := make(map[string]ModelRate, len(c.ModelRates))
+	for name, r := range c.ModelRates {
+		key := ModelRateKey(name)
+		if _, exact := c.ModelRates[key]; exact && name != key {
+			continue
 		}
-		seen[key] = true
-		r := rates[key]
+		rates[key] = r
+	}
+	var out []ModelRateItem
+	for _, m := range c.rateModelsLocked() {
+		agent := ""
+		if a, ok := grokrun.AgentForModel(m.key); ok {
+			agent = a.Label()
+		}
+		r := rates[m.key]
 		out = append(out, ModelRateItem{
-			Model:      model,
+			Model:      m.key,
 			Agent:      agent,
 			Input:      formatRate(r.InputPerMTok),
 			Output:     formatRate(r.OutputPerMTok),
 			CacheRead:  formatRate(r.CacheReadPerMTok),
 			CacheWrite: formatRate(r.CacheWritePerMTok),
 			Configured: !r.IsEmpty(),
-			Curated:    curated,
+			Curated:    m.curated,
 		})
-	}
-	for _, opt := range grokrun.ModelOptions() {
-		add(grokrun.RateModel(opt.Value), opt.Agent.Label(), true)
-	}
-	for _, key := range slices.Sorted(maps.Keys(rates)) {
-		agent := ""
-		if a, ok := grokrun.AgentForModel(key); ok {
-			agent = a.Label()
-		}
-		add(key, agent, false)
 	}
 	return out
 }

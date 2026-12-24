@@ -1,11 +1,11 @@
 package web
 
 import (
-	"cmp"
 	"fmt"
 	"maps"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/moonrhythm/hime"
@@ -134,26 +134,26 @@ func spendVisibilityFingerprint(allowed map[string]struct{}) string {
 	return strings.Join(slices.Sorted(maps.Keys(allowed)), "\n")
 }
 
-// spendRatesFingerprint encodes the snapshot rate table. An empty field is a
-// nil rate, not zero — unset and free must not share a cache entry.
+// spendRatesFingerprint encodes the stored rate table, not the config page's
+// rows: those leave out removed models, whose rates still price old runs.
+// An empty field is a nil rate, not zero — unset and free must not share a cache
+// entry.
 func spendRatesFingerprint(cfg *config.Config) string {
 	if cfg == nil {
 		return ""
 	}
-	items := slices.Clone(cfg.Snapshot().ModelRates)
-	slices.SortFunc(items, func(a, b config.ModelRateItem) int {
-		return cmp.Compare(a.Model, b.Model)
-	})
+	rates := cfg.ModelRatesCopy()
 	var b strings.Builder
-	for _, it := range items {
-		b.WriteString(it.Model)
-		for _, field := range []string{it.Input, it.Output, it.CacheRead, it.CacheWrite} {
+	for _, model := range slices.Sorted(maps.Keys(rates)) {
+		r := rates[model]
+		b.WriteString(model)
+		for _, v := range []*float64{r.InputPerMTok, r.OutputPerMTok, r.CacheReadPerMTok, r.CacheWritePerMTok} {
 			b.WriteByte('\t')
-			if field == "" {
+			if v == nil {
 				b.WriteString("nil")
 				continue
 			}
-			b.WriteString(field)
+			b.WriteString(strconv.FormatFloat(*v, 'g', -1, 64))
 		}
 		b.WriteByte('\n')
 	}
