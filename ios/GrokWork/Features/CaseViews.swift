@@ -185,6 +185,7 @@ struct CaseDetailView: View {
     @State private var update = ""
     @State private var linkKey = ""
     @State private var reopenPhase = "investigate"
+    @State private var resolution = "answered"
     @State private var error: String?
 
     var body: some View {
@@ -242,8 +243,13 @@ struct CaseDetailView: View {
                             Button("Send customer update") { Task { await customerUpdate(detail.sessionId) } }
                         }
                         if ClosedCaseGate.showClose(canClose: canClose(detail, project: project), closed: detail.isClosed) {
+                            Picker("Resolution", selection: $resolution) {
+                                ForEach(CaseClosePost.resolutions, id: \.self) { value in
+                                    Text(value).tag(value)
+                                }
+                            }
                             ConfirmButton(title: "Close case", message: "Close this case?") {
-                                Task { await act(detail.sessionId, "close") }
+                                Task { await closeCase(detail.sessionId) }
                             }
                         }
                         if ClosedCaseGate.showReopen(canReopen: canReopenOrLink(detail, project: project), closed: detail.isClosed) {
@@ -330,6 +336,15 @@ struct CaseDetailView: View {
     private func act(_ id: String, _ name: String) async {
         do {
             _ = try await model.post(UserAPI.path("sessions", id, "case", name), body: ["note": note]) as OKResponse
+            await load()
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    private func closeCase(_ id: String) async {
+        do {
+            _ = try await model.post(UserAPI.path("sessions", id, "case", "close"), body: CaseClosePost.body(note: note, resolution: resolution)) as OKResponse
             await load()
         } catch {
             self.error = error.localizedDescription

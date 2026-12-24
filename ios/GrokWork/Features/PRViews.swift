@@ -118,6 +118,7 @@ struct PRDetailView: View {
     @State private var forceNew = false
     @State private var threadId = ""
     @State private var mergeMethod = ""
+    @State private var updateMethod = "merge"
     @State private var error: String?
 
     var body: some View {
@@ -191,7 +192,7 @@ struct PRDetailView: View {
                     if let rollup = pr.teamRollup { Text(rollup) }
                     ForEach(pr.teamReviews ?? []) { review in
                         VStack(alignment: .leading, spacing: 4) {
-                            Text("\(review.reviewerName ?? "") · \(review.verdict ?? "")")
+                            Text("\(review.displayReviewer) · \(review.verdict ?? "")")
                             HStack {
                                 if let at = review.at, !at.isEmpty { Text(at) }
                                 if !review.headShort.isEmpty { Text(review.headShort).font(.caption.monospaced()) }
@@ -258,23 +259,31 @@ struct PRDetailView: View {
             Section("GitHub") {
                 TextField("Comment", text: $comment, axis: .vertical)
                 Button("Comment") { Task { await post("comments", ["body": comment]) } }
-                ConfirmButton(title: "Close PR", message: "Close this pull request?") {
-                    Task { await post("close") }
+                if PRWriteGate.isOpen(pr.state) {
+                    ConfirmButton(title: "Close PR", message: "Close this pull request?") {
+                        Task { await post("close") }
+                    }
                 }
-                Button("Update branch") { Task { await post("update-branch") } }
-                TextField("GitHub review body", text: $reviewBody, axis: .vertical)
-                ConfirmButton(title: "Approve on GitHub", message: "This files a real GitHub approval as the host gh user.", role: nil) {
-                    Task { await post("github-reviews", ["verdict": "approve", "body": reviewBody]) }
+                Picker("Update method", selection: $updateMethod) {
+                    Text("Merge base into branch").tag("merge")
+                    Text("Rebase onto base").tag("rebase")
                 }
-                Button("Request changes on GitHub") {
-                    Task { await post("github-reviews", ["verdict": "request-changes", "body": reviewBody]) }
-                }
-                Button("Comment review on GitHub") {
-                    Task { await post("github-reviews", ["verdict": "comment", "body": reviewBody]) }
+                Button("Update branch") { Task { await post("update-branch", UpdateBranchPost.body(method: updateMethod)) } }
+                if PRWriteGate.isOpen(pr.state) {
+                    TextField("GitHub review body", text: $reviewBody, axis: .vertical)
+                    ConfirmButton(title: "Approve on GitHub", message: "This files a real GitHub approval as the host gh user.", role: nil) {
+                        Task { await post("github-reviews", ["verdict": "approve", "body": reviewBody]) }
+                    }
+                    Button("Request changes on GitHub") {
+                        Task { await post("github-reviews", ["verdict": "request-changes", "body": reviewBody]) }
+                    }
+                    Button("Comment review on GitHub") {
+                        Task { await post("github-reviews", ["verdict": "comment", "body": reviewBody]) }
+                    }
                 }
             }
         }
-        if model.gates?.canTeamReview() == true {
+        if model.gates?.canTeamReview() == true, PRWriteGate.isOpen(pr.state) {
             Section("Team review actions") {
                 TextField("Team review message", text: $reviewBody, axis: .vertical)
                 Button("Team approve") { Task { await post("reviews", teamReviewBody("approve")) } }
@@ -285,7 +294,7 @@ struct PRDetailView: View {
                 }
                 TextField("Reviewer id", text: $reviewerId)
                 TextField("Note (optional)", text: $reviewNote)
-                Button("Request review") { Task { await post("review-requests", TeamReviewPost.requestBody(reviewerId: reviewerId, note: reviewNote)) } }
+                Button("Request review") { Task { await post("review-requests", TeamReviewPost.requestBody(reviewerId: reviewerId, note: reviewNote, headSha: pr.headSha)) } }
             }
         }
         if model.gates?.canStart(project) == true {
@@ -300,7 +309,7 @@ struct PRDetailView: View {
                 Button("Ask") { Task { await start("ask", ["prompt": ask]) } }
             }
         }
-        if model.gates?.canMerge(project) == true {
+        if model.gates?.canMerge(project) == true, PRWriteGate.isOpen(pr.state) {
             Section("Merge") {
                 TextField("Method (optional)", text: $mergeMethod)
                 ConfirmButton(title: "Merge", message: "Start the same background merge job as the web button?", role: nil) {
@@ -323,10 +332,18 @@ struct PRDetailView: View {
 
     private func teamReviewBody(_ verdict: String) -> [String: Any] {
         let mirror: Bool? = model.gates?.canMirrorTeamReview() == true ? mirrorReview : nil
-        return TeamReviewPost.verdictBody(verdict: verdict, text: reviewBody, mirror: mirror)
+        let head: String? = {
+            if case .loaded(let pr) = state { return pr.headSha }
+            return nil
+        }()
+        return TeamReviewPost.verdictBody(verdict: verdict, text: reviewBody, mirror: mirror, headSha: head)
     }
 
     private func post(_ suffix: String, _ body: [String: Any] = [:]) async {
+        if ["close", "reviews", "github-reviews", "merge", "review-requests"].contains(suffix),
+           case .loaded(let pr) = state, !PRWriteGate.isOpen(pr.state) {
+            return
+        }
         do {
             let parts = suffix.split(separator: "/").map(String.init)
             var pathParts = ["prs", owner, repo, String(number)]

@@ -1501,17 +1501,35 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertFalse(SessionAbandon.enabled(running: false, label: "abandoned"))
         XCTAssertFalse(SessionAbandon.enabled(running: true, label: "open"))
         XCTAssertTrue(SessionAbandon.enabled(running: false, label: "open"))
-        let request = TeamReviewPost.requestBody(reviewerId: "member-1", note: "please look")
+        let request = TeamReviewPost.requestBody(reviewerId: "member-1", note: "please look", headSha: "abcdef0")
         XCTAssertEqual(request["note"] as? String, "please look")
-        let review = TeamReviewPost.verdictBody(verdict: "commented", text: "looks fine", mirror: true)
+        XCTAssertEqual(request["headSha"] as? String, "abcdef0")
+        let review = TeamReviewPost.verdictBody(verdict: "commented", text: "looks fine", mirror: true, headSha: "abcdef0")
         XCTAssertEqual(review["verdict"] as? String, "commented")
         XCTAssertEqual(review["mirror"] as? Bool, true)
+        XCTAssertEqual(review["headSha"] as? String, "abcdef0")
         let named = try JSONDecoder().decode(CaseDetail.self, from: Data(#"{"sessionId":"w_2","reporterName":"Pat","reporterId":"member-1"}"#.utf8))
         XCTAssertEqual(named.displayReporter, "Pat")
         let idOnly = try JSONDecoder().decode(CaseDetail.self, from: Data(#"{"sessionId":"w_2","reporterId":"member-1"}"#.utf8))
         XCTAssertEqual(idOnly.displayReporter, "member-1")
         let related = try JSONDecoder().decode(RelatedCase.self, from: Data(#"{"caseKey":"PROJ-2","title":"Retry loop","phase":"investigate","inbound":true}"#.utf8))
         XCTAssertEqual(related.displayLine, "PROJ-2 · references this · investigate · Retry loop")
+    }
+
+    func testPR11sCloseReviewHeadReviewerUpdateAndOpenPR() throws {
+        XCTAssertEqual(CaseClosePost.body(note: "shipped", resolution: "fixed")["resolution"] as? String, "fixed")
+        XCTAssertEqual(CaseClosePost.body(note: "", resolution: "nope")["resolution"] as? String, "answered")
+        XCTAssertTrue(PRWriteGate.isOpen("OPEN"))
+        XCTAssertFalse(PRWriteGate.isOpen("MERGED"))
+        XCTAssertFalse(PRWriteGate.isOpen("CLOSED"))
+        XCTAssertEqual(UpdateBranchPost.body(method: "rebase")["method"] as? String, "rebase")
+        XCTAssertEqual(UpdateBranchPost.body(method: "")["method"] as? String, "merge")
+        let named = try JSONDecoder().decode(TeamReview.self, from: Data(#"{"id":"r1","reviewerName":"Ada","reviewerId":"member-1"}"#.utf8))
+        XCTAssertEqual(named.displayReviewer, "Ada")
+        let idOnly = try JSONDecoder().decode(TeamReview.self, from: Data(#"{"id":"r1","reviewerId":"member-1"}"#.utf8))
+        XCTAssertEqual(idOnly.displayReviewer, "member-1")
+        let pr = try JSONDecoder().decode(PRDetail.self, from: Data(#"{"state":"OPEN","headSha":"abcdef0"}"#.utf8))
+        XCTAssertEqual(pr.headSha, "abcdef0")
     }
 
     func testPR11iListGetOpenFieldsDecode() throws {

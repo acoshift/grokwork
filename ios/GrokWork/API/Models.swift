@@ -1082,10 +1082,17 @@ struct TeamReview: Decodable, Hashable, Identifiable {
     var id: String
     var verdict: String?
     var body: String?
+    var reviewerId: String?
     var reviewerName: String?
     var at: String?
     var headSha: String?
     var ghCommentUrl: String?
+
+    var displayReviewer: String {
+        let name = (reviewerName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !name.isEmpty { return name }
+        return (reviewerId ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
 
     func freshness(currentHead: String?) -> String {
         let reviewHead = (headSha ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -2596,17 +2603,44 @@ enum SessionAbandon {
 }
 
 enum TeamReviewPost {
-    static func verdictBody(verdict: String, text: String, mirror: Bool?) -> [String: Any] {
+    static func verdictBody(verdict: String, text: String, mirror: Bool?, headSha: String?) -> [String: Any] {
         var body: [String: Any] = ["verdict": verdict, "body": text]
         if let mirror { body["mirror"] = mirror }
+        let sha = (headSha ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !sha.isEmpty { body["headSha"] = sha }
         return body
     }
 
-    static func requestBody(reviewerId: String, note: String) -> [String: Any] {
+    static func requestBody(reviewerId: String, note: String, headSha: String?) -> [String: Any] {
         var body: [String: Any] = ["reviewerId": reviewerId]
         let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty { body["note"] = trimmed }
+        let sha = (headSha ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !sha.isEmpty { body["headSha"] = sha }
         return body
+    }
+}
+
+enum CaseClosePost {
+    static let resolutions = ["answered", "fixed", "duplicate", "wontfix", "escalated_external"]
+
+    static func body(note: String, resolution: String) -> [String: Any] {
+        let value = resolutions.contains(resolution) ? resolution : "answered"
+        return ["note": note, "resolution": value]
+    }
+}
+
+enum PRWriteGate {
+    /// Web PR rail shows Team review, GitHub review, Close, and Merge only when state is OPEN.
+    static func isOpen(_ state: String?) -> Bool {
+        (state ?? "").trimmingCharacters(in: .whitespacesAndNewlines).uppercased() == "OPEN"
+    }
+}
+
+enum UpdateBranchPost {
+    static func body(method: String) -> [String: Any] {
+        let value = method == "rebase" ? "rebase" : "merge"
+        return ["method": value]
     }
 }
 
