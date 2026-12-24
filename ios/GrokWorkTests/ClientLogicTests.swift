@@ -23,6 +23,7 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertEqual(UserAPI.path("config", "project-verify-generate"), "/api/user/v1/config/project-verify-generate")
         XCTAssertEqual(UserAPI.path("config", "project-errors-deploys-generate-token"), "/api/user/v1/config/project-errors-deploys-generate-token")
         XCTAssertEqual(UserAPI.path("config", "model-rates", "official"), "/api/user/v1/config/model-rates/official")
+        XCTAssertEqual(UserAPI.path("config", "projects", "app", "grok-origin"), "/api/user/v1/config/projects/app/grok-origin")
     }
 
     func testHostURLRequiresHTTPS() throws {
@@ -739,5 +740,38 @@ final class ClientLogicTests: XCTestCase {
         let text = SessionElapsed.display(startedAt: iso.string(from: start), fallback: "server", now: start.addingTimeInterval(75))
         XCTAssertEqual(text, "1:15")
         XCTAssertEqual(SessionElapsed.display(startedAt: "", fallback: "server"), "server")
+    }
+
+    func testProjectAgentOlderQueryAndDecode() throws {
+        XCTAssertEqual(ProjectAgentQuery.all(false), [:])
+        XCTAssertEqual(ProjectAgentQuery.all(true), ["all": "1"])
+        let json = """
+        {"project":"app","started":true,"older":5,"turns":[{"n":1,"prompt":"hi","response":"ok"}]}
+        """.data(using: .utf8)!
+        let chat = try JSONDecoder().decode(ProjectAgentChat.self, from: json)
+        XCTAssertEqual(chat.older, 5)
+        XCTAssertEqual(chat.turns?.count, 1)
+    }
+
+    func testFilesListDecodesDriveFolderURL() throws {
+        let json = """
+        {"files":[{"name":"brief.pdf","key":"brief.pdf"}],"configured":true,"folderOpenURL":"https://drive.google.com/drive/folders/abc"}
+        """.data(using: .utf8)!
+        let list = try JSONDecoder().decode(FileList.self, from: json)
+        XCTAssertEqual(list.folderOpenURL, "https://drive.google.com/drive/folders/abc")
+        XCTAssertEqual(DriveFolderOpen.url(list.folderOpenURL)?.absoluteString, "https://drive.google.com/drive/folders/abc")
+        XCTAssertNil(DriveFolderOpen.url("http://drive.google.com/drive/folders/abc"))
+        XCTAssertNil(DriveFolderOpen.url(""))
+        XCTAssertNil(DriveFolderOpen.url(nil))
+    }
+
+    func testGrokOriginStatusLabelsMatchWeb() throws {
+        let connected = try JSONDecoder().decode(GrokOriginStatus.self, from: Data(#"{"state":"connected","label":"connected"}"#.utf8))
+        XCTAssertEqual(connected.displayLabel, "connected")
+        let failed = try JSONDecoder().decode(GrokOriginStatus.self, from: Data(#"{"state":"failed","label":"not connected","detail":"origin remote is not available"}"#.utf8))
+        XCTAssertEqual(failed.displayLabel, "not connected")
+        XCTAssertEqual(failed.detail, "origin remote is not available")
+        let unset = try JSONDecoder().decode(GrokOriginStatus.self, from: Data(#"{"state":"unconfigured"}"#.utf8))
+        XCTAssertEqual(unset.displayLabel, "not configured")
     }
 }

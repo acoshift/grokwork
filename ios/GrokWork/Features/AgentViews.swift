@@ -49,6 +49,7 @@ struct ProjectAgentView: View {
     @State private var draft = ""
     @State private var error: String?
     @State private var busySend = false
+    @State private var showAll = false
 
     var body: some View {
         Group {
@@ -122,6 +123,12 @@ struct ProjectAgentView: View {
                     }
                     if let turns = chat.turns, !turns.isEmpty {
                         Section("Chat") {
+                            if let older = chat.older, older > 0 {
+                                Button("Show \(older) older") {
+                                    showAll = true
+                                    Task { await load() }
+                                }
+                            }
                             ForEach(turns) { turn in
                                 turnRow(turn)
                             }
@@ -200,7 +207,7 @@ struct ProjectAgentView: View {
     private func load(silent: Bool = false) async {
         if !silent { state = .loading }
         do {
-            let chat: ProjectAgentChat = try await model.get(UserAPI.path("projects", project, "agent"))
+            let chat: ProjectAgentChat = try await model.get(UserAPI.path("projects", project, "agent"), query: ProjectAgentQuery.all(showAll))
             state = .loaded(chat)
         } catch {
             if !silent {
@@ -236,6 +243,7 @@ struct ProjectAgentView: View {
     private func startNew() async {
         do {
             _ = try await model.post(UserAPI.path("projects", project, "agent", "new")) as OKResponse
+            showAll = false
             await load()
         } catch {
             self.error = error.localizedDescription

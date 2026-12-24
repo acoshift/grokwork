@@ -868,6 +868,40 @@ struct FileList: Decodable {
     var files: [StorageFile]
     var configured: Bool?
     var prefix: String?
+    var folderOpenURL: String?
+}
+
+enum DriveFolderOpen {
+    /// Drive folder links are https. Anything else is dropped so a bad
+    /// listing cannot become an in-app URL open.
+    static func url(_ raw: String?) -> URL? {
+        guard let raw, !raw.isEmpty, let url = URL(string: raw), url.scheme?.lowercased() == "https" else {
+            return nil
+        }
+        return url
+    }
+}
+
+struct GrokOriginStatus: Decodable {
+    var project: String?
+    var state: String?
+    var label: String?
+    var detail: String?
+
+    var displayLabel: String {
+        if let label, !label.isEmpty { return label }
+        switch state {
+        case "connected": return "connected"
+        case "failed": return "not connected"
+        default: return "not configured"
+        }
+    }
+}
+
+enum ProjectAgentQuery {
+    static func all(_ showAll: Bool) -> [String: String] {
+        showAll ? ["all": "1"] : [:]
+    }
 }
 
 struct StorageFile: Decodable, Hashable, Identifiable {
