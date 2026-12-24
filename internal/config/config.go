@@ -97,7 +97,8 @@ type Config struct {
 	AskModel string `json:"askModel,omitempty"`
 	// ProjectAgentModel is the model every project-agent chat runs on. The chat is
 	// claude-only, so this takes a claude model. Empty → Model when that is a
-	// claude model, else the claude CLI's default. See ProjectAgentCLI.
+	// claude model, else the claude CLI's default. See ProjectAgentCLI. A change
+	// reaches existing chats on their next message, unless it leaves no model named.
 	ProjectAgentModel string `json:"projectAgentModel,omitempty"`
 	// ModelRates prices token usage per model, in dollars per million tokens,
 	// keyed by normalized model name (see ModelRateKey). Absent or partial rates

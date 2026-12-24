@@ -309,7 +309,7 @@ func TestProjectAgentNewConversation(t *testing.T) {
 		t.Fatal(err)
 	}
 	e, _ := b.sessions.Get(id)
-	if e.SessionID != "" || e.Model != "claude-opus-5-6" || b.FindProjectAgent("app", "u1") != id {
+	if e.SessionID != "" || b.FindProjectAgent("app", "u1") != id {
 		t.Fatalf("entry=%+v", e)
 	}
 	th, err := b.history.Get(id)
@@ -324,8 +324,109 @@ func TestProjectAgentNewConversation(t *testing.T) {
 	}
 	sendChat(t, b, "what number?")
 	WaitIdleForTest(b, 10*time.Second)
-	if args := readChatFile(t, dir, "args.3"); strings.Contains(args, "--resume") {
-		t.Fatalf("a new conversation resumed the old one: %q", args)
+	if args := readChatFile(t, dir, "args.3"); strings.Contains(args, "--resume") || !strings.Contains(args, "--model\nclaude-opus-5-6\n") {
+		t.Fatalf("a new conversation must start over on the current model: %q", args)
+	}
+	if again, _ := b.history.Get(id); len(again.Turns) != 4 {
+		t.Fatalf("a new conversation has no old model to announce leaving: %+v", again.Turns)
+	}
+}
+
+// A chat has no end, so a changed model must reach the conversation in progress
+// on its next message: not the turn already running, and without a new session.
+func TestProjectAgentModelChangeReachesTheChat(t *testing.T) {
+	b, dir := projectAgentBot(t)
+	setModel := func(chat, task string) {
+		t.Helper()
+		if err := b.cfg.SetAgentSettings(config.AgentSettings{Agent: "claude", Model: task, ProjectAgentModel: chat, ClaudeBin: b.cfg.ClaudeBin, GrokBin: b.cfg.GrokBin}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setModel("claude-opus-5-6-low", "")
+	id := sendChat(t, b, "one").ThreadID
+	WaitIdleForTest(b, 10*time.Second)
+
+	if err := os.WriteFile(filepath.Join(dir, "hold"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sendChat(t, b, "two")
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		if _, err := os.Stat(filepath.Join(dir, "env.2")); err == nil {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	setModel("claude-sonnet-5-6-medium", "")
+	sendChat(t, b, "three")
+	if err := os.Remove(filepath.Join(dir, "hold")); err != nil {
+		t.Fatal(err)
+	}
+	WaitIdleForTest(b, 10*time.Second)
+
+	// Nothing names a model any more, so claude resumes on the last one.
+	setModel("", "")
+	sendChat(t, b, "four")
+	WaitIdleForTest(b, 10*time.Second)
+
+	if err := b.ResetProjectAgent("app", "u1"); err != nil {
+		t.Fatal(err)
+	}
+	sendChat(t, b, "five")
+	WaitIdleForTest(b, 10*time.Second)
+
+	for name, want := range map[string][2]string{
+		"args.2": {"claude-opus-5-6", "low"},
+		"args.3": {"claude-sonnet-5-6", "medium"},
+		"args.4": {"claude-sonnet-5-6", "medium"},
+	} {
+		args := strings.Fields(readChatFile(t, dir, name))
+		if !argPair(args, "--model", want[0]) || !argPair(args, "--effort", want[1]) || !argPair(args, "--resume", "sess-chat") {
+			t.Errorf("%s=%q, want %v resuming the same conversation", name, args, want)
+		}
+	}
+	if args := strings.Fields(readChatFile(t, dir, "args.5")); slices.Contains(args, "--model") || slices.Contains(args, "--resume") {
+		t.Errorf("a new conversation must start on the CLI's default: %q", args)
+	}
+	th, err := b.history.Get(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, turn := range th.Turns {
+		if turn.RunKind == RunKindNotice {
+			got = append(got, turn.Response)
+			continue
+		}
+		got = append(got, turn.Prompt+" on "+turn.Model)
+	}
+	want := []string{
+		"one on claude-opus-5-6-low",
+		"two on claude-opus-5-6-low",
+		"The agent now runs on claude-sonnet-5-6-medium.",
+		"three on claude-sonnet-5-6-medium",
+		"four on claude-sonnet-5-6-medium",
+		"New conversation. The agent does not remember the messages before this.",
+		"five on ",
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("transcript:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// Only the chat follows config: a coding session keeps the model it started on.
+func TestProjectAgentModelLeavesOtherSessionsAlone(t *testing.T) {
+	b, _ := projectAgentBot(t)
+	b.cfg.ProjectAgentModel = "claude-sonnet-5-6-medium"
+	if err := b.sessions.Set("work", sessionstore.Entry{SessionID: "s", Agent: "claude", Model: "claude-opus-5-6-low", Project: "app"}); err != nil {
+		t.Fatal(err)
+	}
+	b.refreshProjectAgentModel("work")
+	if e, _ := b.sessions.Get("work"); e.Model != "claude-opus-5-6-low" {
+		t.Fatalf("model=%q", e.Model)
+	}
+	if th, _ := b.history.Get("work"); len(th.Turns) != 0 {
+		t.Fatalf("turns=%+v", th.Turns)
 	}
 }
 
@@ -391,31 +492,6 @@ func TestProjectAgentStoppedTurnKeepsPartialReply(t *testing.T) {
 func TestProjectAgentHasNoPhaseChips(t *testing.T) {
 	if lane := phaseLaneFor(projectAgentRunPolicy().PrefixKind, false); len(lane.labels) != 0 {
 		t.Fatalf("labels=%v", lane.labels)
-	}
-}
-
-// A new setting reaches a conversation only when it is started over: the stamp is
-// what lets --resume find the old one.
-func TestProjectAgentModelAppliesToNewConversation(t *testing.T) {
-	b, dir := projectAgentBot(t)
-	b.cfg.ProjectAgentModel = "claude-sonnet-5-6-low"
-	id := sendChat(t, b, "hi").ThreadID
-	WaitIdleForTest(b, 10*time.Second)
-	if args := strings.Fields(readChatFile(t, dir, "args.1")); !argPair(args, "--model", "claude-sonnet-5-6") || !argPair(args, "--effort", "low") {
-		t.Fatalf("args=%q", args)
-	}
-
-	b.cfg.ProjectAgentModel = "claude-opus-5-6-high"
-	sendChat(t, b, "still there?")
-	WaitIdleForTest(b, 10*time.Second)
-	if args := strings.Fields(readChatFile(t, dir, "args.2")); !argPair(args, "--effort", "low") {
-		t.Fatalf("a running conversation changed model: %q", args)
-	}
-	if err := b.ResetProjectAgent("app", "u1"); err != nil {
-		t.Fatal(err)
-	}
-	if e, _ := b.sessions.Get(id); e.Model != "claude-opus-5-6-high" {
-		t.Fatalf("model=%q", e.Model)
 	}
 }
 

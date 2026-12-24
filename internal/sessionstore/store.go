@@ -118,7 +118,8 @@ type Entry struct {
 	// agent cannot move; the model is pinned with it so a thread's turns stay
 	// consistent and editing global config never alters a live session. Set from
 	// global config, or from a builder's pick on a web dispatch — Discord has no
-	// command for it.
+	// command for it. The exception is a project-agent chat, whose Model follows
+	// config from turn to turn; its Agent is always claude.
 	//
 	// Agent empty on an entry that already has a SessionID is pre-agent data,
 	// which ran on grok. Model empty means the CLI chooses.

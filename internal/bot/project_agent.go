@@ -136,10 +136,37 @@ func (b *Bot) FindProjectAgent(project, actorID string) string {
 	return best
 }
 
+// refreshProjectAgentModel moves a chat to the configured model as a turn starts,
+// keeping its memory. Other sessions keep the model they were created with, but a
+// chat has no end, so it would never leave its first one. It stamps rather than
+// letting threadCLI read config, because config can change during the turn and
+// history must record the model that ran. If the stamp fails, the turn runs on
+// the old model.
+func (b *Bot) refreshProjectAgentModel(threadID string) {
+	e, ok := b.session(threadID)
+	if !ok || !e.IsProjectAgent() {
+		return
+	}
+	cli := b.cfg.ProjectAgentCLI()
+	if cli.Model == e.Model {
+		return
+	}
+	// With no model named, claude resumes a conversation on the one it last used,
+	// so the stamp must keep naming that one.
+	if cli.Model == "" && e.SessionID != "" {
+		return
+	}
+	if err := b.stampSessionCLI(threadID, cli); err != nil {
+		log.Printf("warn: change chat model thread=%s: %v", threadID, err)
+		return
+	}
+	if e.SessionID != "" {
+		b.appendChatNotice(threadID, fmt.Sprintf("The agent now runs on %s.", cli.Model))
+	}
+}
+
 // ResetProjectAgent starts a new conversation: the agent forgets the old one,
 // and the transcript stays, with a line marking where the agent's memory starts.
-// The CLI is stamped again because no session id is left to bind the chat to the
-// old one, so it picks up the current model.
 func (b *Bot) ResetProjectAgent(project, actorID string) error {
 	unitID := b.FindProjectAgent(project, actorID)
 	if unitID == "" {
@@ -158,7 +185,7 @@ func (b *Bot) ResetProjectAgent(project, actorID string) error {
 	if remembered {
 		b.appendChatNotice(unitID, "New conversation. The agent does not remember the messages before this.")
 	}
-	return b.stampNewSessionCLI(unitID, b.cfg.ProjectAgentCLI())
+	return nil
 }
 
 // appendChatNotice writes a line into the chat without running the agent.

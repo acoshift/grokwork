@@ -21,7 +21,7 @@
       The ask model is the default for in-page PR questions.
       Blank title and review fields fall back to the task model; a blank ask field falls back to the review model, then the task model.
       The project agent model is for everyone's chat with a project's agent. That chat only runs on Claude, so a blank field follows the task model only when that is a Claude model.
-      A chat already started keeps its model until <strong>New conversation</strong>.
+      Chats already started switch to it on their next message and keep their memory. When neither field names a Claude model, they stay on the one they have.
     </p>
     {{/* .inline bottom-aligns by default, which staggers labels as soon
          as one field's note wraps to a second line. */}}

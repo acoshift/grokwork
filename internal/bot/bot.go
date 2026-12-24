@@ -2214,6 +2214,7 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 	b.bindThreadOwnerActor(threadID, proj.Name, actor)
 	// Stamp sticky ShipMode from project config on first run (thread-sticky thereafter).
 	shipMode := b.ensureShipMode(threadID, proj.Name)
+	b.refreshProjectAgentModel(threadID)
 	// Resolve the agent once, before anything derived from it. Two things depend on
 	// getting this before the run rather than after: investigate tool names are
 	// agent-specific vocabulary, and the stamp is what makes the choice survive a
