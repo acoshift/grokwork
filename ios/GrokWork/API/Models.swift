@@ -1408,11 +1408,19 @@ struct DeployLane: Decodable, Hashable, Identifiable {
     var latestStatus: String?
     var runId: String?
     var sha: String?
+    var shortSha: String?
     var subject: String?
     var actor: String?
     var age: String?
     var id: String { "\(project)/\(repo ?? "")/\(service ?? "")/\(env ?? "")" }
     var openRunId: String { (hasCurrent == true ? runId : nil) ?? latestRunId ?? runId ?? "" }
+
+    var displaySHA: String {
+        let short = (shortSha ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !short.isEmpty { return short }
+        let full = (sha ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return full.count > 7 ? String(full.prefix(7)) : full
+    }
 
     var liveLabel: String {
         if hasCurrent == true { return "live" }

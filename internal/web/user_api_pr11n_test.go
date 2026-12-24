@@ -50,6 +50,58 @@ func TestUserAPIDeploysBoardIncludesSummaryAndLaneFields(t *testing.T) {
 	}
 }
 
+func TestUserAPIDeploysBoardIncludesShortSHA(t *testing.T) {
+	f := newAuthFixture(t, func(cfg *config.Config) {
+		cfg.WebAuth.Features.Deploy = true
+	})
+	enableUserAPI(t, f.cfg)
+	seedDeployRun(t, f.srv, deploy.Run{
+		Project: "proj", Service: "api", Env: "prod", Repo: "acme/app",
+		SHA: "abcdef0123456789", ShortSHA: "abcdef0", Subject: "ship api",
+		ActorID: "member-1", ActorName: "Member",
+		Status: deploy.StatusSucceeded, QueuedAt: "2026-12-24T01:00:00Z",
+		EndedAt: "2026-12-24T01:05:00Z",
+	})
+	got := userAPIReq(t, f.srv, http.MethodGet, "/api/user/v1/deploys", mintMemberLoginToken(t, f.srv), "", "")
+	if got.Code != http.StatusOK {
+		t.Fatalf("board status=%d body=%s", got.Code, got.Body.String())
+	}
+	out := userAPIDecodeMap(t, got.Body)
+	lanes, _ := out["lanes"].([]any)
+	if len(lanes) != 1 {
+		t.Fatalf("lanes=%v", out["lanes"])
+	}
+	lane, _ := lanes[0].(map[string]any)
+	if lane["shortSha"] != "abcdef0" {
+		t.Fatalf("shortSha=%v lane=%v", lane["shortSha"], lane)
+	}
+	if lane["sha"] != "abcdef0123456789" {
+		t.Fatalf("sha=%v", lane["sha"])
+	}
+
+	seedDeployRun(t, f.srv, deploy.Run{
+		Project: "proj", Service: "web", Env: "dev", Repo: "acme/app",
+		SHA:    "1234567890abcdef",
+		Status: deploy.StatusSucceeded, QueuedAt: "2026-12-24T02:00:00Z",
+		EndedAt: "2026-12-24T02:05:00Z",
+	})
+	derived := userAPIReq(t, f.srv, http.MethodGet, "/api/user/v1/deploys", mintMemberLoginToken(t, f.srv), "", "")
+	dout := userAPIDecodeMap(t, derived.Body)
+	found := false
+	for _, raw := range dout["lanes"].([]any) {
+		row, _ := raw.(map[string]any)
+		if row["service"] == "web" {
+			found = true
+			if row["shortSha"] != "1234567" {
+				t.Fatalf("derived shortSha=%v", row["shortSha"])
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("web lane missing: %v", dout["lanes"])
+	}
+}
+
 func TestUserAPIDeploysBoardMarksCurrentUnknownOnClippedScan(t *testing.T) {
 	f := newAuthFixture(t, func(cfg *config.Config) {
 		cfg.WebAuth.Features.Deploy = true

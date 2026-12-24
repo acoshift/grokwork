@@ -715,6 +715,11 @@ func (s *Server) userAPIDeploysBoard(w http.ResponseWriter, r *http.Request, p u
 			}
 			row["runId"] = cur.ID
 			row["sha"] = cur.SHA
+			short := strings.TrimSpace(cur.ShortSHA)
+			if short == "" {
+				short = shortSHA(cur.SHA)
+			}
+			row["shortSha"] = short
 			row["subject"] = cur.Subject
 			row["actor"] = actor
 			row["age"] = relativeAge(deployRunStamp(cur))

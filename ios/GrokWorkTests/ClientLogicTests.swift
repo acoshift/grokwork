@@ -1466,6 +1466,19 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertEqual(req.id, "q1")
     }
 
+    func testDeploysLayoutShortSHAAndManifestPath() throws {
+        let named = try JSONDecoder().decode(DeployLane.self, from: Data(#"{"project":"demo","sha":"423eb88b519769cceec221d7644177bb0","shortSha":"423eb88","actor":"Admin","age":"1h ago"}"#.utf8))
+        XCTAssertEqual(named.displaySHA, "423eb88")
+        XCTAssertEqual(named.actor, "Admin")
+        XCTAssertEqual(named.age, "1h ago")
+        let fullOnly = try JSONDecoder().decode(DeployLane.self, from: Data(#"{"project":"demo","sha":"f98f54d6923c0a0a652b3dd312ae1adc0b54e738"}"#.utf8))
+        XCTAssertEqual(fullOnly.displaySHA, "f98f54d")
+        let list = try JSONDecoder().decode(DeployList.self, from: Data(#"{"runs":[],"manifestPath":".grokwork/deploy.yaml"}"#.utf8))
+        XCTAssertEqual(list.manifestPath, ".grokwork/deploy.yaml")
+        XCTAssertEqual(DeployListChrome.recentRunsHeading, "Recent runs")
+        XCTAssertEqual(TabBarInset.bottom(focused: true), TabBarInset.listBottom + TabBarInset.focusBanner)
+    }
+
     func testPR11iListGetOpenFieldsDecode() throws {
         let sessions = try JSONDecoder().decode(SessionList.self, from: Data(#"{"sessions":[{"sessionId":"w_1"}],"total":1,"unfilteredTotal":4}"#.utf8))
         XCTAssertEqual(sessions.unfilteredTotal, 4)

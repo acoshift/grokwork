@@ -31,9 +31,16 @@ struct DeploysView: View {
             List {
                 if let project {
                     Section {
-                        CatalogRepoPicker(repos: repos, owner: $owner, repo: $repo)
-                        if !manifestPath.isEmpty {
-                            Text(manifestPath).font(.caption.monospaced()).foregroundStyle(.secondary)
+                        if repos.count > 1 || !manifestPath.isEmpty {
+                            VStack(alignment: .leading, spacing: 2) {
+                                CatalogRepoPicker(repos: repos, owner: $owner, repo: $repo)
+                                if !manifestPath.isEmpty {
+                                    Text(manifestPath)
+                                        .font(.caption.monospaced())
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                }
+                            }
                         }
                         if let pipelineError, !pipelineError.isEmpty {
                             Text(pipelineError).font(.caption).foregroundStyle(.red)
@@ -43,9 +50,11 @@ struct DeploysView: View {
                         }
                         ForEach(rows) { row in
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(row.service).font(.headline)
-                                if let dir = row.dir, !dir.isEmpty {
-                                    Text(dir).font(.caption.monospaced()).foregroundStyle(.secondary)
+                                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                    Text(row.service).font(.headline)
+                                    if let dir = row.dir, !dir.isEmpty {
+                                        Text(dir).font(.caption.monospaced()).foregroundStyle(.secondary)
+                                    }
                                 }
                                 HStack {
                                     ForEach(row.cells ?? [], id: \.env) { cell in
@@ -250,12 +259,18 @@ struct DeploysView: View {
             if let subject = lane.subject, !subject.isEmpty {
                 Text(subject).font(.caption).foregroundStyle(.secondary)
             }
+            if !lane.displaySHA.isEmpty {
+                Text(lane.displaySHA)
+                    .font(.caption.monospaced())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
             HStack {
-                Text(lane.liveLabel)
-                if let status = lane.latestStatus, !status.isEmpty { Text(status) }
-                if let sha = lane.sha, !sha.isEmpty { Text(sha).font(.caption.monospaced()) }
-                if let actor = lane.actor, !actor.isEmpty { Text(actor) }
-                if let age = lane.age, !age.isEmpty { Text(age) }
+                Text(lane.liveLabel).lineLimit(1)
+                if let status = lane.latestStatus, !status.isEmpty { Text(status).lineLimit(1) }
+                Spacer(minLength: 8)
+                if let actor = lane.actor, !actor.isEmpty { Text(actor).lineLimit(1) }
+                if let age = lane.age, !age.isEmpty { Text(age).lineLimit(1) }
             }
             .font(.caption)
             .foregroundStyle(.secondary)
