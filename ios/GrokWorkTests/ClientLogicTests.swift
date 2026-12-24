@@ -1522,14 +1522,21 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertTrue(PRWriteGate.isOpen("OPEN"))
         XCTAssertFalse(PRWriteGate.isOpen("MERGED"))
         XCTAssertFalse(PRWriteGate.isOpen("CLOSED"))
-        XCTAssertEqual(UpdateBranchPost.body(method: "rebase")["method"] as? String, "rebase")
-        XCTAssertEqual(UpdateBranchPost.body(method: "")["method"] as? String, "merge")
+        XCTAssertEqual(UpdateBranchPost.body(method: "rebase", expectedHead: "abcdef0")["method"] as? String, "rebase")
+        XCTAssertEqual(UpdateBranchPost.body(method: "", expectedHead: nil)["method"] as? String, "merge")
+        XCTAssertEqual(UpdateBranchPost.body(method: "merge", expectedHead: "abcdef0")["expectedHead"] as? String, "abcdef0")
         let named = try JSONDecoder().decode(TeamReview.self, from: Data(#"{"id":"r1","reviewerName":"Ada","reviewerId":"member-1"}"#.utf8))
         XCTAssertEqual(named.displayReviewer, "Ada")
         let idOnly = try JSONDecoder().decode(TeamReview.self, from: Data(#"{"id":"r1","reviewerId":"member-1"}"#.utf8))
         XCTAssertEqual(idOnly.displayReviewer, "member-1")
         let pr = try JSONDecoder().decode(PRDetail.self, from: Data(#"{"state":"OPEN","headSha":"abcdef0"}"#.utf8))
         XCTAssertEqual(pr.headSha, "abcdef0")
+    }
+
+    func testPR11tTeamChangesRequestedAndExpectedHead() {
+        XCTAssertEqual(TeamReviewPost.verdictBody(verdict: "changes_requested", text: "needs work", mirror: nil, headSha: "abcdef0")["verdict"] as? String, "changes_requested")
+        XCTAssertEqual(UpdateBranchPost.body(method: "rebase", expectedHead: "abcdef0")["expectedHead"] as? String, "abcdef0")
+        XCTAssertNil(UpdateBranchPost.body(method: "merge", expectedHead: "  ")["expectedHead"])
     }
 
     func testPR11iListGetOpenFieldsDecode() throws {

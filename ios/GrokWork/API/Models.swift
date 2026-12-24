@@ -2638,9 +2638,12 @@ enum PRWriteGate {
 }
 
 enum UpdateBranchPost {
-    static func body(method: String) -> [String: Any] {
+    static func body(method: String, expectedHead: String?) -> [String: Any] {
         let value = method == "rebase" ? "rebase" : "merge"
-        return ["method": value]
+        var body: [String: Any] = ["method": value]
+        let sha = (expectedHead ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !sha.isEmpty { body["expectedHead"] = sha }
+        return body
     }
 }
 

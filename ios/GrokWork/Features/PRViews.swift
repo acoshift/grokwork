@@ -268,7 +268,7 @@ struct PRDetailView: View {
                     Text("Merge base into branch").tag("merge")
                     Text("Rebase onto base").tag("rebase")
                 }
-                Button("Update branch") { Task { await post("update-branch", UpdateBranchPost.body(method: updateMethod)) } }
+                Button("Update branch") { Task { await post("update-branch", UpdateBranchPost.body(method: updateMethod, expectedHead: pr.headSha)) } }
                 if PRWriteGate.isOpen(pr.state) {
                     TextField("GitHub review body", text: $reviewBody, axis: .vertical)
                     ConfirmButton(title: "Approve on GitHub", message: "This files a real GitHub approval as the host gh user.", role: nil) {
@@ -287,7 +287,7 @@ struct PRDetailView: View {
             Section("Team review actions") {
                 TextField("Team review message", text: $reviewBody, axis: .vertical)
                 Button("Team approve") { Task { await post("reviews", teamReviewBody("approve")) } }
-                Button("Team request changes") { Task { await post("reviews", teamReviewBody("request-changes")) } }
+                Button("Team request changes") { Task { await post("reviews", teamReviewBody("changes_requested")) } }
                 Button("Comment only") { Task { await post("reviews", teamReviewBody("commented")) } }
                 if model.gates?.canMirrorTeamReview() == true {
                     Toggle("Mirror to GitHub as a PR comment", isOn: $mirrorReview)
