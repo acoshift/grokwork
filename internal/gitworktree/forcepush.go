@@ -12,6 +12,12 @@ type ForcePushOpts struct {
 	Target           string // short branch name
 	SHA              string
 	PreferredPrimary string // config primary; empty = heuristic
+	// FastForwardOnly refuses to move an existing branch to a SHA that does
+	// not contain its current tip. A missing branch is still created.
+	FastForwardOnly bool
+	// ExpectFrom, when set, is the full SHA the target must be at after a
+	// successful fetch. A moved or missing target is refused.
+	ExpectFrom string
 }
 
 // ForcePushResult is the outcome of ForcePush.
@@ -44,6 +50,11 @@ func ForcePush(ctx context.Context, opts ForcePushOpts) (ForcePushResult, error)
 	sha, err := normalizeForcePushSHA(opts.SHA)
 	if err != nil {
 		return out, err
+	}
+
+	expectFrom := strings.ToLower(strings.TrimSpace(opts.ExpectFrom))
+	if expectFrom != "" && (len(expectFrom) != 40 || !IsHexSHA(expectFrom)) {
+		return out, fmt.Errorf("expected target sha must be a full 40-character commit sha")
 	}
 
 	unlock := lockCherryPickRepo(repo)
@@ -95,6 +106,17 @@ func ForcePush(ctx context.Context, opts ForcePushOpts) (ForcePushResult, error)
 		}
 		return out, fmt.Errorf("cannot resolve origin/%s", target)
 	}
+	if expectFrom != "" {
+		if !fetchedOK {
+			return out, scrubCherryPickErr(fmt.Errorf("fetch origin: %w", fetchErr), repo)
+		}
+		if !present {
+			return out, fmt.Errorf("%s does not exist on origin; expected it at %s", target, shortSHA(expectFrom))
+		}
+		if fromSHA != expectFrom {
+			return out, fmt.Errorf("%s moved: it is at %s, expected %s", target, fromSHA, expectFrom)
+		}
+	}
 	if !present {
 		if !fetchedOK {
 			return out, scrubCherryPickErr(fmt.Errorf("fetch origin: %w", fetchErr), repo)
@@ -116,6 +138,9 @@ func ForcePush(ctx context.Context, opts ForcePushOpts) (ForcePushResult, error)
 	}
 
 	ff := runGit(ctx, repo, "merge-base", "--is-ancestor", fromSHA, full) == nil
+	if !ff && opts.FastForwardOnly {
+		return out, fmt.Errorf("refuse to move %s from %s to %s: not a fast-forward", target, shortSHA(fromSHA), shortSHA(full))
+	}
 	if err := pushTarget(ctx, repo, full, target, fromSHA, ff); err != nil {
 		kind := "non-fast-forward or protected"
 		if !ff {

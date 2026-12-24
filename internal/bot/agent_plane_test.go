@@ -238,7 +238,7 @@ func TestAgentMCPPromptContractInvestigateOmitsWrites(t *testing.T) {
 	if !strings.Contains(p, "read-only") {
 		t.Fatalf("want read-only note:\n%s", p)
 	}
-	for _, name := range []string{"ops_deploy", "ops_dispatch", "ops_cherry_pick"} {
+	for _, name := range []string{"ops_deploy", "ops_dispatch", "ops_cherry_pick", "ops_fast_forward"} {
 		if strings.Contains(p, name) {
 			t.Fatalf("investigate prompt must not name %q:\n%s", name, p)
 		}
@@ -250,7 +250,7 @@ func TestAgentMCPPromptContractOperate(t *testing.T) {
 	caps := agentauth.DefaultInvestigateCaps()
 	caps.Operate = true
 	p := agentMCPPromptContract(caps, "")
-	for _, name := range []string{"ops_catalog", "ops_workflows", "ops_log", "ops_deploy", "ops_dispatch", "ops_cherry_pick", "SESSION_DONE"} {
+	for _, name := range []string{"ops_catalog", "ops_workflows", "ops_log", "ops_deploy", "ops_dispatch", "ops_cherry_pick", "ops_fast_forward", "SESSION_DONE"} {
 		if !strings.Contains(p, name) {
 			t.Fatalf("missing %q in\n%s", name, p)
 		}

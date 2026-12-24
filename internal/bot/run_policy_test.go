@@ -202,7 +202,7 @@ func TestBuildRunPolicyOperateSessionRejectsFix(t *testing.T) {
 
 func TestOperatePromptNoPR(t *testing.T) {
 	p := operatePromptPrefix("grokwork/1")
-	for _, need := range []string{"OPERATE", "ops_deploy", "ops_cherry_pick", "expectSha", "do not push", "SESSION_DONE"} {
+	for _, need := range []string{"OPERATE", "ops_deploy", "ops_cherry_pick", "ops_fast_forward", "expectSha", "do not push", "SESSION_DONE"} {
 		if !strings.Contains(p, need) {
 			t.Fatalf("missing %q in\n%s", need, p)
 		}

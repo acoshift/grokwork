@@ -8,7 +8,7 @@ import (
 	"github.com/acoshift/grokwork/internal/audit"
 )
 
-// OperateHost runs deploy, Actions dispatch, and cherry-pick for one session.
+// OperateHost runs deploy, Actions dispatch, cherry-pick, and fast-forward for one session.
 // The project is the credential's project. Callers do not pass a project name.
 type OperateHost interface {
 	OpsCatalog(ctx context.Context, cred agentauth.Cred, owner, repo string) (OpsCatalogResult, error)
@@ -17,6 +17,7 @@ type OperateHost interface {
 	OpsDeploy(ctx context.Context, cred agentauth.Cred, req OpsDeployRequest) (OpsDeployResult, error)
 	OpsDispatch(ctx context.Context, cred agentauth.Cred, req OpsDispatchRequest) (OpsDispatchResult, error)
 	OpsCherryPick(ctx context.Context, cred agentauth.Cred, req OpsCherryPickRequest) (OpsCherryPickResult, error)
+	OpsFastForward(ctx context.Context, cred agentauth.Cred, req OpsFastForwardRequest) (OpsFastForwardResult, error)
 }
 
 // OpsRepo is one GitHub repo the project can operate on. No local path.
@@ -42,7 +43,8 @@ type OpsDeployInfo struct {
 	Services     []string `json:"services,omitempty"`
 }
 
-// OpsCherryInfo is the cherry-pick half of the catalog.
+// OpsCherryInfo is the target-branch half of the catalog. ForcePush means the
+// project points Targets at one SHA (OpsFastForward) instead of cherry-picking.
 type OpsCherryInfo struct {
 	Targets   []string `json:"targets,omitempty"`
 	ForcePush bool     `json:"forcePush"`
@@ -173,6 +175,24 @@ type OpsCherryPickResult struct {
 	Existing bool     `json:"existing,omitempty"`
 }
 
+// OpsFastForwardRequest moves an allowlisted branch forward to one SHA.
+// ExpectFrom is optional: the full SHA the branch must be at now.
+type OpsFastForwardRequest struct {
+	Target     string
+	SHA        string
+	ExpectFrom string
+	Owner      string
+	Repo       string
+}
+
+// OpsFastForwardResult is pushed, created, or noop.
+type OpsFastForwardResult struct {
+	Status string `json:"status"`
+	Target string `json:"target"`
+	From   string `json:"from,omitempty"`
+	To     string `json:"to"`
+}
+
 func (s *Service) operateCred(token, action string, auditDeny bool) (agentauth.Cred, error) {
 	cred, err := s.verify(token)
 	if err != nil {
@@ -247,4 +267,13 @@ func (s *Service) OpsCherryPick(ctx context.Context, token string, req OpsCherry
 		return OpsCherryPickResult{}, err
 	}
 	return s.Operate.OpsCherryPick(ctx, cred, req)
+}
+
+// OpsFastForward moves an allowlisted branch forward to an exact SHA.
+func (s *Service) OpsFastForward(ctx context.Context, token string, req OpsFastForwardRequest) (OpsFastForwardResult, error) {
+	cred, err := s.operateCred(token, audit.ActionGitForcePush, true)
+	if err != nil {
+		return OpsFastForwardResult{}, err
+	}
+	return s.Operate.OpsFastForward(ctx, cred, req)
 }

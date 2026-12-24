@@ -23,7 +23,7 @@ import (
 	"github.com/acoshift/grokwork/internal/gitworktree"
 )
 
-// Operate runs deploys, Actions dispatches, and cherry-picks through the same
+// Operate runs deploys, Actions dispatches, cherry-picks, and fast-forwards through the same
 // engines as the web UI. The coding CLI is file-read only: shell and GH_TOKEN
 // stay off so a prompt cannot bypass cherry-pick allowlists, Actions branch
 // locks, or a gated deploy's expectSha check.
@@ -166,6 +166,12 @@ func (b *Bot) OpsLog(ctx context.Context, cred agentauth.Cred, ref, owner, repo 
 	}
 	if ref == "" {
 		ref = gitworktree.PrimaryStartRef(ctx, repoPath, b.cfg.ProjectPrimaryBranch(cred.Project))
+	} else if remote := "origin/" + ref; gitworktree.IsRepo(repoPath) {
+		// The shared checkout's local branches are stale or absent. A branch
+		// name means the branch on origin, as it does for every operation.
+		if sha, rerr := gitworktree.ResolveRefSHA(ctx, repoPath, "refs/remotes/"+remote); rerr == nil && sha != "" {
+			ref = remote
+		}
 	}
 	rows, err := ghpr.ListCommitsWith(ctx, b.ghRun(), repoPath, ghpr.CommitListOpts{Ref: ref, Limit: opsLogLimit(limit)})
 	if err != nil {
@@ -343,7 +349,7 @@ func (b *Bot) OpsCherryPick(ctx context.Context, cred agentauth.Cred, req agenta
 		return fail(fmt.Errorf("cherry-pick target is not allowlisted"))
 	}
 	if b.cfg.ProjectForcePushTargets(cred.Project) {
-		return fail(fmt.Errorf("this project force-pushes onto target branches; cherry-pick is refused"))
+		return fail(fmt.Errorf("this project force-pushes onto target branches; cherry-pick is refused (ops_fast_forward moves a target to one commit)"))
 	}
 	repoPath, _, gotOwner, gotRepo, err := b.operateRepo(ctx, cred.Project, req.Owner, req.Repo)
 	if err != nil {
@@ -438,6 +444,77 @@ func (b *Bot) OpsCherryPick(ctx context.Context, cred agentauth.Cred, req agenta
 		Picked:  slices.Clone(res.Picked),
 		Skipped: slices.Clone(res.Skipped),
 	}, nil
+}
+
+// OpsFastForward is the web UI's point-a-branch-at-one-SHA operation without
+// its lease path: an agent never discards commits from a target branch.
+func (b *Bot) OpsFastForward(ctx context.Context, cred agentauth.Cred, req agentapi.OpsFastForwardRequest) (agentapi.OpsFastForwardResult, error) {
+	target := strings.TrimSpace(req.Target)
+	sha := strings.TrimSpace(req.SHA)
+	detail := map[string]any{"target": target, "ffOnly": true}
+	fail := func(err error, extra ...string) (agentapi.OpsFastForwardResult, error) {
+		b.auditOperate(audit.ActionGitForcePush, cred, err, detail)
+		return agentapi.OpsFastForwardResult{}, b.scrubProject(cred.Project, err, extra...)
+	}
+	if b == nil || b.cfg == nil {
+		return fail(fmt.Errorf("operations are not available"))
+	}
+	if target == "" {
+		return fail(fmt.Errorf("fast-forward target is required"))
+	}
+	if sha == "" {
+		return fail(fmt.Errorf("commit sha is required"))
+	}
+	if !b.cfg.ResolveCapabilities(cred.Project, cred.ActorID).CanShip() {
+		return fail(fmt.Errorf("not allowed to update target branches for this project"))
+	}
+	if !slices.Contains(b.cfg.ProjectCherryPickTargets(cred.Project), target) {
+		return fail(fmt.Errorf("fast-forward target is not allowlisted"))
+	}
+	if !b.cfg.ProjectForcePushTargets(cred.Project) {
+		return fail(fmt.Errorf("this project cherry-picks onto target branches; fast-forward is refused (use ops_cherry_pick)"))
+	}
+	repoPath, _, gotOwner, gotRepo, err := b.operateRepo(ctx, cred.Project, req.Owner, req.Repo)
+	if err != nil {
+		return fail(err)
+	}
+	detail["owner"] = gotOwner
+	detail["repo"] = gotRepo
+	if !slices.Contains(b.operateCherryTargets(ctx, cred.Project, repoPath), target) {
+		return fail(fmt.Errorf("refuse to fast-forward project primary %q", target), repoPath)
+	}
+	if open, ok := gitworktree.OpenJobForTarget(strings.TrimSpace(b.cfg.DataDir), cred.Project, repoPath, target); ok {
+		return fail(fmt.Errorf("a cherry-pick onto %s is waiting for conflict resolution: %s",
+			target, b.operateURL(cred.Project, "/cherrypick/"+url.PathEscape(open.ID))), repoPath)
+	}
+	res, err := gitworktree.ForcePush(ctx, gitworktree.ForcePushOpts{
+		Repo:             repoPath,
+		Target:           target,
+		SHA:              sha,
+		PreferredPrimary: b.cfg.ProjectPrimaryBranch(cred.Project),
+		FastForwardOnly:  true,
+		ExpectFrom:       req.ExpectFrom,
+	})
+	if res.FromSHA != "" {
+		detail["from"] = operateShort(res.FromSHA)
+	}
+	if res.ToSHA != "" {
+		detail["to"] = operateShort(res.ToSHA)
+	}
+	detail["noop"] = res.Noop
+	detail["created"] = res.Created
+	if err != nil {
+		return fail(err, repoPath)
+	}
+	b.auditOperate(audit.ActionGitForcePush, cred, nil, detail)
+	status := "pushed"
+	switch {
+	case res.Noop:
+		status = "noop"
+	case res.Created:
+		status = "created"
+	}
+	return agentapi.OpsFastForwardResult{Status: status, Target: target, From: res.FromSHA, To: res.ToSHA}, nil
 }
 
 // normalizeDispatchInputs matches the web form: unknown names are dropped,

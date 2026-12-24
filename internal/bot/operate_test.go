@@ -91,6 +91,77 @@ func TestOpsCherryPickRefusesPrimary(t *testing.T) {
 	}
 }
 
+func TestOpsFastForwardGates(t *testing.T) {
+	dir := initEmptyRepo(t)
+	cred := agentauth.Cred{ActorID: "u", Project: "app"}
+	sha := strings.Repeat("a", 40)
+	for _, tc := range []struct {
+		name, target, sha, want string
+		force                   bool
+	}{
+		{"unlisted", "other", sha, "allowlisted", true},
+		{"cherry-pick project", "staging", sha, "ops_cherry_pick", false},
+		{"primary", "main", sha, "primary", true},
+		{"no sha", "staging", "", "sha is required", true},
+	} {
+		b := &Bot{cfg: cherryCfg(dir, []string{"main", "staging"}, tc.force)}
+		b.cfg.DataDir = t.TempDir()
+		_, err := b.OpsFastForward(t.Context(), cred, agentapi.OpsFastForwardRequest{Target: tc.target, SHA: tc.sha})
+		if err == nil || !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), dir) {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+	}
+}
+
+func TestOpsFastForwardMovesTarget(t *testing.T) {
+	dir := initEmptyRepo(t)
+	git := func(args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	remote := t.TempDir()
+	git("init", "--bare", "-b", "main", remote)
+	git("remote", "add", "origin", remote)
+	old := git("rev-parse", "HEAD")
+	git("push", "origin", "main", "main:staging")
+	git("-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "--allow-empty", "-m", "next")
+	next := git("rev-parse", "HEAD")
+	git("push", "origin", "main")
+	git("reset", "--hard", old) // the shared checkout's local branch is stale
+
+	b := &Bot{cfg: cherryCfg(dir, []string{"staging"}, true)}
+	b.cfg.DataDir = t.TempDir()
+	cred := agentauth.Cred{ActorID: "u", Project: "app"}
+	req := agentapi.OpsFastForwardRequest{Target: "staging", SHA: next, ExpectFrom: old}
+	res, err := b.OpsFastForward(t.Context(), cred, req)
+	if err != nil || res.Status != "pushed" || res.From != old || res.To != next {
+		t.Fatalf("%+v %v", res, err)
+	}
+	if got := git("ls-remote", "origin", "refs/heads/staging"); !strings.HasPrefix(got, next) {
+		t.Fatalf("staging=%s want %s", got, next)
+	}
+	for _, ref := range []string{"main", "staging"} {
+		log, err := b.OpsLog(t.Context(), cred, ref, "", "", 1)
+		if err != nil || log.Ref != "origin/"+ref || len(log.Commits) != 1 || log.Commits[0].SHA != next {
+			t.Fatalf("log %s: %+v %v", ref, log, err)
+		}
+	}
+	req.ExpectFrom = ""
+	if res, err = b.OpsFastForward(t.Context(), cred, req); err != nil || res.Status != "noop" {
+		t.Fatalf("%+v %v", res, err)
+	}
+	req.SHA = old
+	if _, err = b.OpsFastForward(t.Context(), cred, req); err == nil || !strings.Contains(err.Error(), "not a fast-forward") {
+		t.Fatalf("rewind: %v", err)
+	}
+}
+
 func TestOpsLogRejectsOptionRef(t *testing.T) {
 	b := &Bot{cfg: cherryCfg(t.TempDir(), nil, false)}
 	cred := agentauth.Cred{ActorID: "u", Project: "app"}

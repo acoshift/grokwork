@@ -39,7 +39,7 @@
         {{end}}
       </select>
       {{if .CanStartFixMode}}
-      <p class="rail-note" style="margin-top:0.4rem">Investigate never opens PRs or ships. Plan reads the repo, asks if needed, then opens a GitHub issue labelled <span class="mono">plan</span> — no code edits, no PR. Operate triggers deploys, GitHub Actions, and cherry-picks through the same gates as the web UI — no code edits, no PR.</p>
+      <p class="rail-note" style="margin-top:0.4rem">Investigate never opens PRs or ships. Plan reads the repo, asks if needed, then opens a GitHub issue labelled <span class="mono">plan</span> — no code edits, no PR. Operate triggers deploys, GitHub Actions, cherry-picks, and branch fast-forwards through the same gates as the web UI — no code edits, no PR.</p>
       {{else}}
       <p class="rail-note" style="margin-top:0.4rem">Fix &amp; ship, Plan, and Operate require builder-class project caps (<span class="mono">startSessions</span> + <span class="mono">githubWrites</span>). Investigate never opens PRs or ships.</p>
       {{end}}

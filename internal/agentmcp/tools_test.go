@@ -150,7 +150,7 @@ func TestToolDefsForInvestigateOmitsWrites(t *testing.T) {
 			t.Fatalf("missing read tool %s: %+v", name, defs)
 		}
 	}
-	for _, name := range []string{ToolSessionDone, ToolSessionAbandon, ToolReviewRequest, ToolReviewersList, ToolStoragePut, ToolStorageDelete, ToolOpsCatalog, ToolOpsDeploy, ToolOpsDispatch, ToolOpsCherryPick} {
+	for _, name := range []string{ToolSessionDone, ToolSessionAbandon, ToolReviewRequest, ToolReviewersList, ToolStoragePut, ToolStorageDelete, ToolOpsCatalog, ToolOpsDeploy, ToolOpsDispatch, ToolOpsCherryPick, ToolOpsFastForward} {
 		if got[name] {
 			t.Fatalf("investigate catalog must not list %s", name)
 		}
@@ -159,7 +159,7 @@ func TestToolDefsForInvestigateOmitsWrites(t *testing.T) {
 	for _, d := range ToolDefsFor(agentauth.DefaultShipCaps()) {
 		ship[d.Name] = true
 	}
-	if ship[ToolOpsDeploy] || ship[ToolOpsCherryPick] {
+	if ship[ToolOpsDeploy] || ship[ToolOpsCherryPick] || ship[ToolOpsFastForward] {
 		t.Fatal("ship catalog must not list ops tools")
 	}
 }
@@ -280,6 +280,7 @@ type stubOperate struct {
 	deploy   agentapi.OpsDeployRequest
 	dispatch agentapi.OpsDispatchRequest
 	cherry   agentapi.OpsCherryPickRequest
+	ff       agentapi.OpsFastForwardRequest
 }
 
 func (s *stubOperate) OpsCatalog(context.Context, agentauth.Cred, string, string) (agentapi.OpsCatalogResult, error) {
@@ -302,6 +303,10 @@ func (s *stubOperate) OpsDispatch(_ context.Context, _ agentauth.Cred, req agent
 func (s *stubOperate) OpsCherryPick(_ context.Context, _ agentauth.Cred, req agentapi.OpsCherryPickRequest) (agentapi.OpsCherryPickResult, error) {
 	s.cherry = req
 	return agentapi.OpsCherryPickResult{Status: "pushed", Target: req.Target}, nil
+}
+func (s *stubOperate) OpsFastForward(_ context.Context, _ agentauth.Cred, req agentapi.OpsFastForwardRequest) (agentapi.OpsFastForwardResult, error) {
+	s.ff = req
+	return agentapi.OpsFastForwardResult{Status: "pushed", Target: req.Target}, nil
 }
 
 func TestOpsToolsRequireOperateCap(t *testing.T) {
@@ -353,6 +358,12 @@ func TestOpsToolsRequireOperateCap(t *testing.T) {
 	}
 	if host.cherry.Target != "staging" || len(host.cherry.SHAs) != 2 || host.cherry.SHAs[0] != "aaa" || host.cherry.SHAs[1] != "bbb" {
 		t.Fatalf("shas=%v", host.cherry.SHAs)
+	}
+	if _, err := Call(t.Context(), svc, raw, ToolOpsFastForward, map[string]any{"target": "staging", "sha": "aaa", "expectFrom": "bbb", "owner": "o", "repo": "r"}); err != nil {
+		t.Fatal(err)
+	}
+	if want := (agentapi.OpsFastForwardRequest{Target: "staging", SHA: "aaa", ExpectFrom: "bbb", Owner: "o", Repo: "r"}); host.ff != want {
+		t.Fatalf("ff=%+v", host.ff)
 	}
 	if _, err := Call(t.Context(), svc, raw, ToolOpsDispatch, map[string]any{
 		"workflow": "deploy.yml", "ref": "main", "inputs": map[string]any{"env": "prod", "dry": true},

@@ -276,3 +276,40 @@ func TestForcePushSourceHasLeaseNotBareForce(t *testing.T) {
 		t.Fatal("forcepush.go must not mention bare --force")
 	}
 }
+
+func TestForcePushFastForwardOnly(t *testing.T) {
+	ctx := t.Context()
+	_, main := setupCherryPickFixture(t)
+	old := originSHA(t, main, "staging")
+	b := commitOnMain(t, main, "b.txt", "b\n", "add b")
+	opts := ForcePushOpts{Repo: main, Target: "staging", SHA: b, PreferredPrimary: "main", FastForwardOnly: true}
+
+	opts.ExpectFrom = b
+	if _, err := ForcePush(ctx, opts); err == nil || !strings.Contains(err.Error(), "moved") {
+		t.Fatalf("moved target: %v", err)
+	}
+	opts.ExpectFrom = old[:7]
+	if _, err := ForcePush(ctx, opts); err == nil || !strings.Contains(err.Error(), "40-character") {
+		t.Fatalf("short expectation: %v", err)
+	}
+	if got := originSHA(t, main, "staging"); got != old {
+		t.Fatalf("refusal moved staging to %s", got)
+	}
+	opts.ExpectFrom = old
+	res, err := ForcePush(ctx, opts)
+	if err != nil || res.Forced || res.FromSHA != old || res.ToSHA != b {
+		t.Fatalf("%+v %v", res, err)
+	}
+	opts.SHA, opts.ExpectFrom = old, ""
+	if _, err := ForcePush(ctx, opts); err == nil || !strings.Contains(err.Error(), "not a fast-forward") {
+		t.Fatalf("rewind: %v", err)
+	}
+	if got := originSHA(t, main, "staging"); got != b {
+		t.Fatalf("staging=%s want %s", got, b)
+	}
+	opts.Target, opts.SHA, opts.ExpectFrom = "production", b, old
+	if _, err := ForcePush(ctx, opts); err == nil || !strings.Contains(err.Error(), "does not exist") {
+		t.Fatalf("missing target: %v", err)
+	}
+	assertMainCleanOnMain(t, main)
+}

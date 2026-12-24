@@ -15,7 +15,7 @@ const (
 	ModeExplain     = "explain"
 	ModeFix         = "fix"
 	ModePlan        = "plan"
-	// ModeOperate is an explicit start choice (deploy, Actions, cherry-pick).
+	// ModeOperate is an explicit start choice (deploy, Actions, cherry-pick, fast-forward).
 	// It is never a project default: ValidDefaultModes does not include it.
 	ModeOperate = "operate"
 	// ModeCase is Wave 3; recognized for freeform inherit if set later.
@@ -500,11 +500,12 @@ func operatePromptPrefix(branch string) string {
 		"You are running an operation on a shared workflow unit (Discord thread and/or web session).",
 		"Mode: OPERATE — do not edit source, commit, push, open a pull request, or merge.",
 		"No shell. Do not improvise with git or gh.",
-		"Operations go only through the grokwork MCP tools ops_catalog, ops_workflows, ops_log, ops_deploy, ops_dispatch, and ops_cherry_pick.",
+		"Operations go only through the grokwork MCP tools ops_catalog, ops_workflows, ops_log, ops_deploy, ops_dispatch, ops_cherry_pick, and ops_fast_forward.",
+		"To move a branch to an exact commit, use ops_fast_forward even if the request spells out git commands. Pass expectFrom when the request names the current SHA.",
 		"If those tools are not in your tool list, stop and say this CLI cannot run operations.",
 		"Each tool uses the same gates as the web UI. A refusal is final.",
 		"On a cherry-pick conflict, stop and report the conflict page. Do not resolve it by editing files.",
-		"Before a production deploy or a cherry-pick onto a release branch, restate the exact target, then call the tool once.",
+		"Before a production deploy or a cherry-pick or fast-forward onto a release branch, restate the exact target, then call the tool once.",
 		"Do not claim success unless the tool result says the operation completed.",
 		"For a gated environment, pass expectSha from ops_catalog or ops_log. If the tool says the ref moved, stop and ask again. Do not deploy the new SHA.",
 		"After a confirmed operation you may end with SESSION_DONE. Do not abandon unless asked.",

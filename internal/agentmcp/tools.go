@@ -44,6 +44,7 @@ const (
 	ToolOpsDeploy         = "ops_deploy"
 	ToolOpsDispatch       = "ops_dispatch"
 	ToolOpsCherryPick     = "ops_cherry_pick"
+	ToolOpsFastForward    = "ops_fast_forward"
 )
 
 // ToolDef is an MCP tools/list entry.
@@ -97,9 +98,9 @@ func ToolDefs() []ToolDef {
 		{Name: ToolGCPErrorsList, Description: "List Google Cloud Error Reporting groups for this project's configured GCP project. Do not call GCP HTTP.", InputSchema: obj(map[string]any{"period": str, "sort": str, "limit": num, "cursor": str, "service": str})},
 		{Name: ToolGCPErrorsGet, Description: "Get one GCP error group by id or Cloud Console URL. Do not call GCP HTTP.", InputSchema: obj(map[string]any{"ref": str, "period": str}, "ref")},
 		{Name: ToolReviewersList, Description: "List team-review-eligible project members (canonical actor ids for review_request).", InputSchema: obj(nil)},
-		{Name: ToolOpsCatalog, Description: "List deploy environments, cherry-pick targets, repos, and the primary tip SHA for this session's project. No local paths. Does not change anything.", InputSchema: obj(map[string]any{"owner": str, "repo": str})},
+		{Name: ToolOpsCatalog, Description: "List deploy environments, cherry-pick targets, repos, and the primary tip SHA for this session's project. When cherryPick.forcePush is true, move those targets with ops_fast_forward; otherwise use ops_cherry_pick. No local paths. Does not change anything.", InputSchema: obj(map[string]any{"owner": str, "repo": str})},
 		{Name: ToolOpsWorkflows, Description: "List dispatchable GitHub Actions workflows (name, path, inputs, allowed refs). Disabled workflows are omitted.", InputSchema: obj(map[string]any{"owner": str, "repo": str})},
-		{Name: ToolOpsLog, Description: "List recent commits on a ref (sha and subject) so you can pick SHAs or expectSha. Empty ref is the project primary. Limit defaults to 15, max 30.", InputSchema: obj(map[string]any{"ref": str, "limit": num, "owner": str, "repo": str})},
+		{Name: ToolOpsLog, Description: "List recent commits on a ref (sha and subject) so you can pick SHAs or expectSha. Empty ref is the project primary; a branch name reads that branch on origin as last fetched. Limit defaults to 15, max 30.", InputSchema: obj(map[string]any{"ref": str, "limit": num, "owner": str, "repo": str})},
 		{Name: ToolOpsDeploy, Description: "Trigger a deploy through the same gates as the web UI. Empty ref deploys the project primary. For a gated environment pass expectSha from ops_catalog or ops_log. If the tool says the ref moved, stop.", InputSchema: obj(map[string]any{
 			"service": str, "env": str, "ref": str, "expectSha": str, "owner": str, "repo": str,
 		}, "service", "env")},
@@ -109,6 +110,9 @@ func ToolDefs() []ToolDef {
 		{Name: ToolOpsCherryPick, Description: "Cherry-pick commits onto an allowlisted branch and fast-forward push. Never force-pushes. On conflict, returns a page for a human to resolve — do not edit the files.", InputSchema: obj(map[string]any{
 			"target": str, "shas": map[string]any{"type": "array", "items": str}, "owner": str, "repo": str,
 		}, "target", "shas")},
+		{Name: ToolOpsFastForward, Description: "Fast-forward an allowlisted branch to one exact commit sha and push. Fetches first, never force-pushes, and refuses when the branch has commits the sha does not. A missing branch is created. Pass expectFrom (full sha) to refuse if the branch moved. Only for projects where ops_catalog says cherryPick.forcePush is true; others use ops_cherry_pick.", InputSchema: obj(map[string]any{
+			"target": str, "sha": str, "expectFrom": str, "owner": str, "repo": str,
+		}, "target", "sha")},
 	}
 }
 
@@ -144,7 +148,7 @@ func toolAllowed(name string, c agentauth.Caps) bool {
 		return c.SentryRead
 	case ToolGCPErrorsList, ToolGCPErrorsGet:
 		return c.GCPErrorsRead
-	case ToolOpsCatalog, ToolOpsWorkflows, ToolOpsLog, ToolOpsDeploy, ToolOpsDispatch, ToolOpsCherryPick:
+	case ToolOpsCatalog, ToolOpsWorkflows, ToolOpsLog, ToolOpsDeploy, ToolOpsDispatch, ToolOpsCherryPick, ToolOpsFastForward:
 		return c.Operate
 	default:
 		return false
@@ -269,6 +273,11 @@ func Call(ctx context.Context, svc *agentapi.Service, token, name string, args m
 	case ToolOpsCherryPick:
 		return svc.OpsCherryPick(ctx, token, agentapi.OpsCherryPickRequest{
 			Target: strArg(args, "target"), SHAs: shaListArg(args, "shas"),
+			Owner: strArg(args, "owner"), Repo: strArg(args, "repo"),
+		})
+	case ToolOpsFastForward:
+		return svc.OpsFastForward(ctx, token, agentapi.OpsFastForwardRequest{
+			Target: strArg(args, "target"), SHA: strArg(args, "sha"), ExpectFrom: strArg(args, "expectFrom"),
 			Owner: strArg(args, "owner"), Repo: strArg(args, "repo"),
 		})
 	default:
