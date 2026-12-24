@@ -24,6 +24,8 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertEqual(UserAPI.path("config", "project-errors-deploys-generate-token"), "/api/user/v1/config/project-errors-deploys-generate-token")
         XCTAssertEqual(UserAPI.path("config", "model-rates", "official"), "/api/user/v1/config/model-rates/official")
         XCTAssertEqual(UserAPI.path("config", "projects", "app", "grok-origin"), "/api/user/v1/config/projects/app/grok-origin")
+        XCTAssertEqual(UserAPI.path("config", "project-discord"), "/api/user/v1/config/project-discord")
+        XCTAssertEqual(UserAPI.path("config", "project-storage"), "/api/user/v1/config/project-storage")
     }
 
     func testHostURLRequiresHTTPS() throws {
@@ -502,14 +504,22 @@ final class ClientLogicTests: XCTestCase {
             enabled: true, workspaceId: "w", listId: "l", customIdPrefix: "", prefixLoaded: false, apiKey: ""
         )
         XCTAssertNil(omitted["customIdPrefix"])
+        XCTAssertNil(omitted["apiKey"])
+        XCTAssertNil(omitted["clearApiKey"])
         let typed = ClickUpConfigSave.body(
-            enabled: true, workspaceId: "w", listId: "l", customIdPrefix: "DEV", prefixLoaded: false, apiKey: ""
+            enabled: true, workspaceId: "w", listId: "l", customIdPrefix: "DEV", prefixLoaded: false, apiKey: "typed-key"
         )
         XCTAssertEqual(typed["customIdPrefix"] as? String, "DEV")
+        XCTAssertEqual(typed["apiKey"] as? String, "typed-key")
         let cleared = ClickUpConfigSave.body(
             enabled: true, workspaceId: "w", listId: "l", customIdPrefix: "", prefixLoaded: true, apiKey: ""
         )
         XCTAssertEqual(cleared["customIdPrefix"] as? String, "")
+        let clearKey = ClickUpConfigSave.body(
+            enabled: true, workspaceId: "w", listId: "l", customIdPrefix: "DEV", prefixLoaded: true, apiKey: "", clearApiKey: true
+        )
+        XCTAssertEqual(clearKey["clearApiKey"] as? Bool, true)
+        XCTAssertNil(clearKey["apiKey"])
     }
 
     func testConfigProjectReadsClickUpPrefixWhenPresent() throws {
@@ -731,6 +741,71 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertEqual(item?["deploysErrorsDeployment"]?.string, "api")
         XCTAssertNil(item?["apiToken"])
         XCTAssertNil(item?["authToken"])
+    }
+
+    func testSecretConfigSaveOmitsBlankSecretsAndSendsClearFlags() {
+        let sentryKeep = SecretConfigSave.sentry(
+            enabled: true, org: "acme", sentryProject: "app", baseURL: "https://sentry.example", authToken: ""
+        )
+        XCTAssertNil(sentryKeep["authToken"])
+        XCTAssertNil(sentryKeep["clearToken"])
+        let sentrySet = SecretConfigSave.sentry(
+            enabled: true, org: "acme", sentryProject: "app", baseURL: "", authToken: "typed-token"
+        )
+        XCTAssertEqual(sentrySet["authToken"] as? String, "typed-token")
+        let sentryClear = SecretConfigSave.sentry(
+            enabled: true, org: "acme", sentryProject: "app", baseURL: "", authToken: "", clearToken: true
+        )
+        XCTAssertEqual(sentryClear["clearToken"] as? Bool, true)
+        XCTAssertNil(sentryClear["authToken"])
+
+        let deploysKeep = SecretConfigSave.deploys(
+            enabled: true, deploysProject: "acme", location: "gke", deployment: "api", apiToken: "  "
+        )
+        XCTAssertNil(deploysKeep["apiToken"])
+        XCTAssertNil(deploysKeep["clearToken"])
+        let deploysSet = SecretConfigSave.deploys(
+            enabled: true, deploysProject: "acme", location: "gke", deployment: "api", apiToken: "pasted-token"
+        )
+        XCTAssertEqual(deploysSet["apiToken"] as? String, "pasted-token")
+        let deploysClear = SecretConfigSave.deploys(
+            enabled: true, deploysProject: "acme", location: "", deployment: "", apiToken: "", clearToken: true
+        )
+        XCTAssertEqual(deploysClear["clearToken"] as? Bool, true)
+        XCTAssertNil(deploysClear["apiToken"])
+
+        let linearKeep = SecretConfigSave.linear(enabled: true, teamKey: "ENG", apiKey: "")
+        XCTAssertNil(linearKeep["apiKey"])
+        XCTAssertNil(linearKeep["clearApiKey"])
+        let linearClear = SecretConfigSave.linear(enabled: true, teamKey: "ENG", apiKey: "", clearApiKey: true)
+        XCTAssertEqual(linearClear["clearApiKey"] as? Bool, true)
+
+        let figmaKeep = SecretConfigSave.figma(enabled: true, accountLabel: "acme", apiKey: "")
+        XCTAssertNil(figmaKeep["apiKey"])
+        let figmaClear = SecretConfigSave.figma(enabled: false, accountLabel: "acme", apiKey: "", clearApiKey: true)
+        XCTAssertEqual(figmaClear["clearApiKey"] as? Bool, true)
+    }
+
+    func testStorageAndDiscordAdminSaveBodies() throws {
+        XCTAssertEqual(SecretConfigSave.storageAction("disable")["action"] as? String, "disable")
+        XCTAssertEqual(SecretConfigSave.storageAction("clear")["action"] as? String, "clear")
+        let discord = SecretConfigSave.discord(channelId: "ch", guildId: "guild-1")
+        XCTAssertEqual(discord["channelId"] as? String, "ch")
+        XCTAssertEqual(discord["guildId"] as? String, "guild-1")
+        let json = """
+        {"channels":[{"channelId":"ch","project":"app"},{"channelId":"other","project":"else"}],"storage":{"configured":true},"projects":[{"discordChannelID":"ch","discordGuildID":"guild-1","storageSource":"disabled","linearAPIKeySet":true,"sentryAuthTokenSet":true}]}
+        """.data(using: .utf8)!
+        let snap = try JSONDecoder().decode(JSONValue.self, from: json)
+        XCTAssertEqual(SecretConfigSave.mappedChannels(snap["channels"]?.array ?? [], project: "app"), ["ch"])
+        XCTAssertEqual(snap["storage"]?["configured"]?.bool, true)
+        let item = snap["projects"]?.array?.first
+        XCTAssertEqual(item?["discordChannelID"]?.string, "ch")
+        XCTAssertEqual(item?["discordGuildID"]?.string, "guild-1")
+        XCTAssertEqual(item?["storageSource"]?.string, "disabled")
+        XCTAssertEqual(item?["linearAPIKeySet"]?.bool, true)
+        XCTAssertEqual(item?["sentryAuthTokenSet"]?.bool, true)
+        XCTAssertNil(item?["authToken"])
+        XCTAssertNil(item?["apiKey"])
     }
 
     func testElapsedUsesStartedAtWhenPresent() {

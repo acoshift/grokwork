@@ -977,11 +977,38 @@ func (s *Server) userAPIApplyConfig(p userMCPPrincipal, action string, args map[
 		)
 		return map[string]any{"ok": err == nil}, err
 	case "project-storage":
-		item, _ := s.userMCPProjectConfigItem(project)
-		err := s.cfg.SetProjectStorage(project, storageInputFromArgs(args, config.StorageInput{
-			Backend: item.StorageBackend, GCSBucket: item.StorageBucket, Prefix: item.StoragePrefix,
-			DriveFolderID: item.StorageDriveFolderID, CredentialsFile: item.StorageCredentialsFile,
-		}))
+		// Same actions as POST /config/projects/storage: save (default), disable, clear.
+		// Empty identity on save is still rejected; clear re-inherits or unlinks.
+		action := strings.ToLower(strings.TrimSpace(argString(args, "action")))
+		if action == "" {
+			action = "save"
+		}
+		var err error
+		switch action {
+		case "clear":
+			err = s.cfg.ClearProjectStorage(project)
+		case "disable":
+			err = s.cfg.SetProjectStorageDisabled(project)
+		case "save":
+			item, _ := s.userMCPProjectConfigItem(project)
+			err = s.cfg.SetProjectStorage(project, storageInputFromArgs(args, config.StorageInput{
+				Backend: item.StorageBackend, GCSBucket: item.StorageBucket, Prefix: item.StoragePrefix,
+				DriveFolderID: item.StorageDriveFolderID, CredentialsFile: item.StorageCredentialsFile,
+			}))
+		default:
+			err = fmt.Errorf("unknown storage action %q", action)
+		}
+		return map[string]any{"ok": err == nil, "action": action}, err
+	case "project-discord":
+		// Same write as POST /config/projects/channel: preferred channel + project guild.
+		// Channel map/unmap stay on channel-add / channel-remove.
+		item, ok := s.userMCPProjectConfigItem(project)
+		if !ok {
+			return nil, fmt.Errorf("project %q not found", project)
+		}
+		channelID := argStringOrStored(args, "channelId", item.DiscordChannelID)
+		guildID := argStringOrStored(args, "guildId", item.DiscordGuildID)
+		err := s.cfg.SetProjectDiscord(project, channelID, guildID)
 		return map[string]any{"ok": err == nil}, err
 	case "storage":
 		snap := s.cfg.Snapshot()
