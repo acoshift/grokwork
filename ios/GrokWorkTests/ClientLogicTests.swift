@@ -156,6 +156,44 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertTrue(file.gated)
     }
 
+    func testDiffFileBodyDecodesStringHunkLines() throws {
+        let json = """
+        {"path":"AGENTS.md","hunks":[{"header":"@@ -1,3 +1,3 @@","lines":[" keep","-old line","+new line","\\\\ No newline at end of file"]}],"truncated":false}
+        """.data(using: .utf8)!
+        let body = try JSONDecoder().decode(DiffFileBody.self, from: json)
+        XCTAssertEqual(body.path, "AGENTS.md")
+        XCTAssertEqual(body.hunks?.first?.header, "@@ -1,3 +1,3 @@")
+        let lines = body.hunks?.first?.lines ?? []
+        XCTAssertEqual(lines.map(\.text), [" keep", "-old line", "+new line", "\\ No newline at end of file"])
+        XCTAssertEqual(lines.map(\.kind), ["ctx", "del", "add", "meta"])
+        XCTAssertEqual(DiffLine.kind(fromUnifiedLine: "+added"), "add")
+        XCTAssertEqual(DiffLine.kind(fromUnifiedLine: "-removed"), "del")
+        XCTAssertEqual(DiffLine.kind(fromUnifiedLine: " context"), "ctx")
+    }
+
+    func testDiffFileLoadIgnoresCancellationAndKeepsRealFailures() {
+        XCTAssertTrue(DiffFileLoad.isCancellation(CancellationError()))
+        XCTAssertTrue(DiffFileLoad.isCancellation(URLError(.cancelled)))
+        XCTAssertTrue(DiffFileLoad.isCancellation(APIClientError.transport("cancelled")))
+        XCTAssertTrue(DiffFileLoad.isCancellation(APIClientError.transport("Canceled")))
+        XCTAssertFalse(DiffFileLoad.isCancellation(APIClientError.transport("The request timed out.")))
+        XCTAssertFalse(DiffFileLoad.isCancellation(APIClientError.decoding))
+        XCTAssertFalse(DiffFileLoad.isCancellation(APIClientError.http(500, "boom")))
+    }
+
+    func testDiffFileBodyDecodesObjectHunkLines() throws {
+        let json = """
+        {"path":"main.go","hunks":[{"Header":"@@ -2 +2 @@","Lines":[{"Old":2,"New":2,"Kind":"ctx","Text":" keep"},{"Old":0,"New":3,"Kind":"add","Text":"+added"}]}]}
+        """.data(using: .utf8)!
+        let body = try JSONDecoder().decode(DiffFileBody.self, from: json)
+        let lines = body.hunks?.first?.lines ?? []
+        XCTAssertEqual(body.hunks?.first?.header, "@@ -2 +2 @@")
+        XCTAssertEqual(lines.map(\.kind), ["ctx", "add"])
+        XCTAssertEqual(lines.map(\.text), [" keep", "+added"])
+        XCTAssertEqual(lines.first?.old, 2)
+        XCTAssertEqual(lines.last?.new, 3)
+    }
+
     func testLiveActivityContentStateDecodesBackendKeys() throws {
         let json = """
         {"project":"app","goal":"ship it","caseKey":"APP-1","phase":"fixing","activity":"edit","elapsed":"0:12","startedAt":"2026-12-23T00:00:00Z","queueLen":1,"label":"running","state":"queued","stale":false}

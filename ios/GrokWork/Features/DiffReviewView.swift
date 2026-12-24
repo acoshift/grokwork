@@ -14,40 +14,44 @@ struct DiffReviewView: View {
 
     var body: some View {
         LoadBox(state: state, retry: { Task { await load() } }) { index in
-            List(index.files) { file in
-                VStack(alignment: .leading, spacing: 8) {
-                    Button {
-                        if opened.contains(file.path) {
-                            opened.remove(file.path)
-                        } else {
-                            opened.insert(file.path)
-                        }
-                    } label: {
-                        HStack {
-                            Text(file.path).font(.subheadline.monospaced())
-                            if file.generated == true {
-                                Text("generated")
-                                    .font(.caption2)
+            List {
+                ForEach(index.files) { file in
+                    VStack(alignment: .leading, spacing: 8) {
+                        Button {
+                            if opened.contains(file.path) {
+                                opened.remove(file.path)
+                            } else {
+                                opened.insert(file.path)
+                            }
+                        } label: {
+                            HStack {
+                                Text(file.path).font(.subheadline.monospaced())
+                                if file.generated == true {
+                                    Text("generated")
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Text("+\(file.adds ?? 0) −\(file.dels ?? 0)")
+                                    .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
-                            Spacer()
-                            Text("+\(file.adds ?? 0) −\(file.dels ?? 0)")
+                        }
+                        if file.gated && !opened.contains(file.path) {
+                            Text(gateReason(file))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
-                    }
-                    if file.gated && !opened.contains(file.path) {
-                        Text(gateReason(file))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    if opened.contains(file.path) {
-                        DiffFilePane(kind: kind, path: file.path, oldPath: file.oldPath)
+                        if opened.contains(file.path) {
+                            DiffFilePane(kind: kind, path: file.path, oldPath: file.oldPath)
+                        }
                     }
                 }
+                Color.clear
+                    .frame(height: TabBarInset.bottom(focused: model.focusedSessionId != nil))
+                    .accessibilityHidden(true)
             }
         }
-        .clearsFloatingTabBar()
         .navigationTitle("Diff")
         .task { await load() }
     }
@@ -80,6 +84,22 @@ struct DiffReviewView: View {
     }
 }
 
+enum DiffFileLoad {
+    /// A cancelled file request is not a load failure and must not stick as
+    /// a red "cancelled" label after the row leaves the screen.
+    static func isCancellation(_ error: Error) -> Bool {
+        if error is CancellationError { return true }
+        if let url = error as? URLError, url.code == .cancelled { return true }
+        let ns = error as NSError
+        if ns.domain == NSURLErrorDomain && ns.code == NSURLErrorCancelled { return true }
+        if case APIClientError.transport(let message) = error {
+            let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            return trimmed == "cancelled" || trimmed == "canceled"
+        }
+        return false
+    }
+}
+
 struct DiffFilePane: View {
     @Environment(AppModel.self) private var model
     let kind: DiffKind
@@ -87,6 +107,7 @@ struct DiffFilePane: View {
     let oldPath: String?
     @State private var bodyText: DiffFileBody?
     @State private var error: String?
+    @State private var inFlight = false
 
     var body: some View {
         Group {
@@ -116,7 +137,7 @@ struct DiffFilePane: View {
                 ProgressView()
             }
         }
-        .task { await load() }
+        .onAppear { startLoadIfNeeded() }
     }
 
     private func color(_ kind: String?) -> Color {
@@ -127,19 +148,34 @@ struct DiffFilePane: View {
         }
     }
 
+    private func startLoadIfNeeded() {
+        guard bodyText == nil, error == nil, !inFlight else { return }
+        inFlight = true
+        Task {
+            await load()
+            inFlight = false
+        }
+    }
+
     private func load() async {
         do {
             var query = ["path": path]
             if let oldPath { query["old"] = oldPath }
+            let loaded: DiffFileBody
             switch kind {
             case .session(let id):
-                bodyText = try await model.get(UserAPI.path("sessions", id, "diff"), query: query)
+                loaded = try await model.get(UserAPI.path("sessions", id, "diff"), query: query)
             case .pr(let o, let r, let n):
-                bodyText = try await model.get(UserAPI.path("prs", o, r, String(n), "diff"), query: query)
+                loaded = try await model.get(UserAPI.path("prs", o, r, String(n), "diff"), query: query)
             case .commit(let p, let sha):
-                bodyText = try await model.get(UserAPI.path("projects", p, "commits", sha, "diff"), query: query)
+                loaded = try await model.get(UserAPI.path("projects", p, "commits", sha, "diff"), query: query)
             }
+            bodyText = loaded
+            error = nil
         } catch {
+            if DiffFileLoad.isCancellation(error) || Task.isCancelled {
+                return
+            }
             self.error = error.localizedDescription
         }
     }
