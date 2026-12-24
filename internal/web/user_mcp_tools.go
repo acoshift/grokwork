@@ -14,6 +14,8 @@ import (
 	"github.com/acoshift/grokwork/internal/grokrun"
 	"github.com/acoshift/grokwork/internal/history"
 	"github.com/acoshift/grokwork/internal/sessionstore"
+	"github.com/acoshift/grokwork/internal/spend"
+	"github.com/acoshift/grokwork/internal/timeline"
 	"github.com/acoshift/grokwork/internal/usermcp"
 )
 
@@ -157,6 +159,7 @@ func (s *Server) userMCPWhoami(p userMCPPrincipal) map[string]any {
 			"investigate":        c.Investigate,
 			"draftCustomerReply": c.DraftCustomerReply,
 			"fileEscalation":     c.FileEscalation,
+			"safeOps":            c.SafeOps,
 			"startSessions":      c.StartSessions,
 			"githubWrites":       c.GithubWrites,
 			"merge":              c.Merge,
@@ -185,14 +188,117 @@ func (s *Server) userMCPWhoami(p userMCPPrincipal) map[string]any {
 
 func (s *Server) userMCPProjectsList(p userMCPPrincipal) map[string]any {
 	names := s.cfg.ProjectsVisibleTo(p.ActorID, p.Role)
-	type row struct {
-		Name string `json:"name"`
+	type card struct {
+		label                                   string
+		running, queued, openPRs, checksFailing int
+		sessions                                int
+		lastActivity                            string
+		inactive                                bool
 	}
-	list := make([]row, 0, len(names))
-	for _, n := range names {
-		list = append(list, row{Name: n})
+	idx := make(map[string]int, len(names))
+	cards := make([]card, len(names))
+	for i, n := range names {
+		idx[n] = i
+		cards[i].label = n
+		cards[i].inactive = s.cfg.ProjectDisabled(n)
 	}
-	return map[string]any{"projects": list}
+	runs := []map[string]any{}
+	if s.bot != nil {
+		snap := s.dropPrivateRuns(s.bot.StatusSnapshot(), p.ActorID)
+		visible := make([]bot.ActiveRun, 0, len(snap.ActiveRuns))
+		for _, r := range snap.ActiveRuns {
+			i, ok := idx[r.Project]
+			if !ok {
+				continue
+			}
+			visible = append(visible, r)
+			cards[i].running++
+			cards[i].queued += r.QueueLen
+		}
+		runs = userMCPActiveRunsJSON(visible)
+		for _, r := range s.bot.ListShipBoard("", "all").Rows {
+			i, ok := idx[r.Project]
+			if !ok {
+				continue
+			}
+			switch r.State {
+			case "OPEN", "DRAFT":
+				cards[i].openPRs++
+				if r.ChecksFailing {
+					cards[i].checksFailing++
+				}
+			}
+		}
+	}
+	if s.history != nil {
+		if threads, err := s.history.List(); err == nil {
+			if s.sessions != nil {
+				threads = mergeSessionRows(threads, s.sessions.List())
+			}
+			threads = dropOwnerOnlyRows(threads)
+			lastAt := make([]string, len(names))
+			for _, t := range threads {
+				i, ok := idx[t.Project]
+				if !ok {
+					continue
+				}
+				cards[i].sessions++
+				if t.UpdatedAt > lastAt[i] {
+					lastAt[i] = t.UpdatedAt
+				}
+			}
+			for i := range cards {
+				cards[i].lastActivity = relativeAge(lastAt[i])
+			}
+		}
+	}
+	list := make([]map[string]any, 0, len(cards))
+	for _, c := range cards {
+		list = append(list, map[string]any{
+			"name": c.label, "running": c.running, "queued": c.queued,
+			"openPRs": c.openPRs, "checksFailing": c.checksFailing,
+			"sessions": c.sessions, "lastActivity": c.lastActivity, "inactive": c.inactive,
+		})
+	}
+	return map[string]any{"projects": list, "runs": runs}
+}
+
+func userMCPActiveRunsJSON(runs []bot.ActiveRun) []map[string]any {
+	out := make([]map[string]any, 0, len(runs))
+	for _, r := range runs {
+		out = append(out, map[string]any{
+			"sessionId": r.ThreadID,
+			"project":   r.Project,
+			"elapsed":   r.Elapsed,
+			"queueLen":  r.QueueLen,
+			"activity":  r.Activity,
+		})
+	}
+	return out
+}
+
+func userMCPSessionStateJSON(row map[string]any, t history.Summary) {
+	row["phase"] = t.Phase
+	row["resolution"] = t.Resolution
+	row["sessionKind"] = t.SessionKind
+}
+
+func userMCPSessionListPRs(prs []history.SummaryPR) []map[string]any {
+	out := make([]map[string]any, 0, len(prs))
+	for _, pr := range prs {
+		out = append(out, map[string]any{
+			"number": pr.Number, "url": pr.URL, "state": pr.State,
+			"owner": pr.Owner, "repo": pr.Repo, "failing": pr.Failing,
+		})
+	}
+	return out
+}
+
+func userMCPTimeJSON(t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	return t.UTC().Format(time.RFC3339)
 }
 
 func (s *Server) userMCPSessionsList(p userMCPPrincipal, args map[string]any) (map[string]any, error) {
@@ -218,6 +324,13 @@ func (s *Server) userMCPSessionsList(p userMCPPrincipal, args map[string]any) (m
 	}
 	threads = s.filterThreadsVisibleFor(p.ActorID, p.Role, threads)
 	threads = dropOwnerOnlyRows(threads)
+	if project != "" {
+		threads = filterThreadsProject(threads, project)
+	}
+	// unfilteredTotal is the visible count before state, owner, and query,
+	// matching the web "shown of Total" line. total stays the match count
+	// before limit.
+	unfilteredTotal := len(threads)
 	annotateSessionRunning(threads, s.bot)
 	threads = filterSessionRows(threads, f, time.Now())
 	total := len(threads)
@@ -238,7 +351,7 @@ func (s *Server) userMCPSessionsList(p userMCPPrincipal, args map[string]any) (m
 				watching = ent.IsWatcher(p.ActorID)
 			}
 		}
-		rows = append(rows, map[string]any{
+		row := map[string]any{
 			"sessionId":  t.ThreadID,
 			"project":    t.Project,
 			"goal":       t.Goal,
@@ -250,11 +363,17 @@ func (s *Server) userMCPSessionsList(p userMCPPrincipal, args map[string]any) (m
 			"url":        s.sessionPublicURL(t.ThreadID),
 			"watcherIds": watchers,
 			"watching":   watching,
-		})
+			"turnCount":  t.TurnCount,
+			"lastUser":   t.LastUser,
+			"lastPrompt": t.LastPrompt,
+			"prs":        userMCPSessionListPRs(t.PRs),
+		}
+		userMCPSessionStateJSON(row, t)
+		rows = append(rows, row)
 	}
 	// total is the match count before limit, so a cut list does not read as all
-	// of them.
-	return map[string]any{"sessions": rows, "total": total}, nil
+	// of them. unfilteredTotal is the count before that filter.
+	return map[string]any{"sessions": rows, "total": total, "unfilteredTotal": unfilteredTotal}, nil
 }
 
 // userMCPSessionFilters reads the optional sessions_list narrowing. No arguments
@@ -264,6 +383,8 @@ func (s *Server) userMCPSessionsList(p userMCPPrincipal, args map[string]any) (m
 func userMCPSessionFilters(p userMCPPrincipal, args map[string]any) (f sessionFilters, limit int, err error) {
 	f = sessionFilters{State: "all", ViewerID: p.ActorID, Query: strings.TrimSpace(argString(args, "q"))}
 	if mine, _ := opsArgBool(args, "mine"); mine {
+		f.Owner = sessionOwnerMine
+	} else if strings.EqualFold(strings.TrimSpace(argString(args, "owner")), "mine") {
 		f.Owner = sessionOwnerMine
 	}
 	switch state := strings.ToLower(strings.TrimSpace(argString(args, "state"))); state {
@@ -347,7 +468,34 @@ func (s *Server) userMCPSessionGet(p userMCPPrincipal, sessionID string) (map[st
 	out := s.userMCPSessionJSON(sessionID, project, ent)
 	out["turns"] = s.userMCPRecentTurns(sessionID)
 	out["watching"] = ent.IsWatcher(p.ActorID)
+	if spendJSON := s.userMCPSessionSpendJSON(sessionID); spendJSON != nil {
+		out["spend"] = spendJSON
+	}
 	return out, nil
+}
+
+func (s *Server) userMCPSessionSpendJSON(sessionID string) map[string]any {
+	if s.history == nil {
+		return nil
+	}
+	th, err := s.history.Get(sessionID)
+	if err != nil {
+		return nil
+	}
+	row := spend.ForThread(th, s.cfg)
+	if row.Turns == 0 {
+		return nil
+	}
+	return map[string]any{
+		"turns":    row.Turns,
+		"tokens":   row.TotalTokens(),
+		"dollars":  row.Dollars,
+		"hasCost":  row.HasCost(),
+		"partial":  row.Partial(),
+		"unpriced": row.Unpriced,
+		"priced":   row.Priced,
+		"models":   row.Models,
+	}
 }
 
 func (s *Server) userMCPSessionStatus(p userMCPPrincipal, sessionID string) (map[string]any, error) {
@@ -398,9 +546,13 @@ func (s *Server) userMCPSessionJSON(id, project string, ent sessionstore.Entry) 
 	var prs []map[string]any
 	for _, pr := range ent.PRs {
 		prs = append(prs, map[string]any{
-			"number": pr.Number,
-			"url":    pr.URL,
-			"state":  pr.State,
+			"number":  pr.Number,
+			"url":     pr.URL,
+			"state":   pr.State,
+			"isDraft": pr.IsDraft,
+			"title":   pr.Title,
+			"owner":   pr.Owner,
+			"repo":    pr.Repo,
 		})
 	}
 	if prs == nil {
@@ -448,7 +600,97 @@ func (s *Server) userMCPSessionJSON(id, project string, ent sessionstore.Entry) 
 		qs = append(qs, row)
 	}
 	live["openQuestions"] = qs
+	queue := []map[string]any{}
+	if s.bot != nil {
+		queue = userMCPQueueJSON(s.bot.QueueItems(id))
+	}
+	live["queue"] = queue
+	live["phase"] = ent.CasePhase()
+	live["closed"] = ent.IsCaseClosed()
+	live["agent"] = ent.Agent
+	live["model"] = ent.Model
+	if ent.LastVerify != nil {
+		live["lastVerify"] = map[string]any{
+			"name":     ent.LastVerify.Name,
+			"ok":       ent.LastVerify.OK,
+			"exitCode": ent.LastVerify.ExitCode,
+			"at":       ent.LastVerify.At,
+			"summary":  ent.LastVerify.Summary,
+			"logTail":  ent.LastVerify.LogTail,
+		}
+	}
+	if completion := s.userMCPCompletionJSON(id); completion != nil {
+		live["completion"] = completion
+	}
+	live["origin"] = ent.Origin
+	live["labelManual"] = ent.LabelManual
+	hasWorktree := s.userMCPSessionHasWorktree(ent, id)
+	live["hasWorktree"] = hasWorktree
+	lab := ent.EffectiveLabel()
+	live["worktreeCleaned"] = !hasWorktree && (ent.IsCaseClosed() || lab == sessionstore.LabelDone || lab == sessionstore.LabelAbandoned || ent.AllPRsTerminal())
+	issues := make([]map[string]any, 0, len(ent.Issues))
+	for _, iss := range ent.Issues {
+		issues = append(issues, map[string]any{
+			"displayRef": iss.DisplayRef(),
+			"keyword":    iss.EffectiveKeyword(),
+			"url":        iss.URL,
+			"owner":      iss.Owner,
+			"repo":       iss.Repo,
+			"number":     iss.Number,
+			"provider":   iss.Provider,
+			"title":      iss.Title,
+			"identifier": iss.Identifier,
+			"customId":   iss.CustomID,
+			"clickUpId":  iss.ClickUpID,
+		})
+	}
+	live["issues"] = issues
 	return live
+}
+
+// userMCPSessionHasWorktree reports whether the session worktree is still on
+// disk. The path stays on the server; the phone only gets the boolean.
+func (s *Server) userMCPSessionHasWorktree(ent sessionstore.Entry, sessionID string) bool {
+	cwd, _ := s.resolveSessionDiffCwd(context.Background(), ent, sessionID)
+	return cwd != ""
+}
+
+// userMCPCompletionJSON is the session-page Last completion card without cwd,
+// branch, or live text. Status, file counts, uncommitted, and risky paths only.
+func (s *Server) userMCPCompletionJSON(sessionID string) map[string]any {
+	if s.bot == nil {
+		return nil
+	}
+	events := s.bot.Events()
+	if events == nil {
+		return nil
+	}
+	evs, err := events.Read(sessionID)
+	if err != nil {
+		return nil
+	}
+	for i := len(evs) - 1; i >= 0; i-- {
+		if evs[i].Kind != timeline.KindCompletion {
+			continue
+		}
+		var c bot.CompletionCardInput
+		if err := evs[i].DecodeData(&c); err != nil {
+			return nil
+		}
+		risky := slices.Clone(c.Diff.Risky)
+		if risky == nil {
+			risky = []string{}
+		}
+		return map[string]any{
+			"status":      c.Status,
+			"fileCount":   c.Diff.FileCount,
+			"insertions":  c.Diff.Insertions,
+			"deletions":   c.Diff.Deletions,
+			"uncommitted": c.ShowUncommitted(),
+			"risky":       risky,
+		}
+	}
+	return nil
 }
 
 func (s *Server) userMCPRecentTurns(sessionID string) []map[string]any {
@@ -468,15 +710,19 @@ func (s *Server) userMCPRecentTurns(sessionID string) []map[string]any {
 	}
 	for i, t := range turns {
 		out = append(out, map[string]any{
-			"n":        start + i + 1,
-			"kind":     t.RunKind,
-			"at":       t.At,
-			"user":     t.User,
-			"prompt":   t.Prompt,
-			"response": t.Response,
-			"status":   t.Status,
-			"error":    t.Error,
-			"files":    userMCPAttachmentJSON(t.Attachments),
+			"n":         start + i + 1,
+			"kind":      t.RunKind,
+			"at":        t.At,
+			"user":      t.User,
+			"prompt":    t.Prompt,
+			"response":  t.Response,
+			"status":    t.Status,
+			"error":     t.Error,
+			"elapsed":   t.Elapsed,
+			"exitCode":  t.ExitCode,
+			"sessionId": t.SessionID,
+			"files":     userMCPAttachmentJSON(t.Attachments),
+			"artifacts": userMCPAttachmentJSON(t.Artifacts),
 		})
 	}
 	return out
@@ -545,18 +791,27 @@ func (s *Server) userMCPSessionStart(p userMCPPrincipal, args map[string]any) (m
 	if err != nil {
 		return nil, err
 	}
+	paths, cleanup, stageErr := s.userMCPStageAttachments(args)
+	if stageErr != nil {
+		files.finish(stageErr)
+		s.auditUserP(p, audit.ActionSessionStart, stageErr, map[string]any{
+			"project": project, "origin": "user-mcp",
+		})
+		return nil, stageErr
+	}
+	attach := append(append([]string{}, files.paths...), paths...)
 	res, startErr := s.bot.StartWebTask(bot.StartWebTaskOpts{
-		Project: project,
-		Prompt:  prompt,
-		Title:   title,
-		Mode:    mode,
-		Model:   model,
-		Actor:   bot.Actor{ID: p.ActorID, DisplayName: p.DisplayName},
+		Project:         project,
+		Prompt:          prompt,
+		Title:           title,
+		Mode:            mode,
+		Model:           model,
+		Actor:           bot.Actor{ID: p.ActorID, DisplayName: p.DisplayName},
+		AttachmentPaths: attach,
 		// Discord-prefer: do not set WebNative.
-		AttachmentPaths: files.paths,
 	})
 	files.finish(startErr)
-	detail := map[string]any{"project": project, "mode": mode, "origin": "user-mcp", "attachments": len(files.paths)}
+	detail := map[string]any{"project": project, "mode": mode, "origin": "user-mcp", "attachments": len(attach)}
 	if startErr == nil {
 		detail["threadId"] = res.ThreadID
 		detail["status"] = string(res.Status)
@@ -564,6 +819,7 @@ func (s *Server) userMCPSessionStart(p userMCPPrincipal, args map[string]any) (m
 	}
 	s.auditUserP(p, audit.ActionSessionStart, startErr, detail)
 	if startErr != nil {
+		cleanup()
 		return nil, startErr
 	}
 	return map[string]any{
@@ -596,16 +852,28 @@ func (s *Server) userMCPSessionContinue(p userMCPPrincipal, args map[string]any)
 	if err != nil {
 		return nil, err
 	}
+	paths, cleanup, stageErr := s.userMCPStageAttachments(args)
+	if stageErr != nil {
+		files.finish(stageErr)
+		return nil, stageErr
+	}
+	attach := append(append([]string{}, files.paths...), paths...)
+	kind := userMCPContinueKind(args)
+	auditKind := "continue"
+	if kind == bot.KindStartFix {
+		auditKind = "start_fix"
+	}
 	res, startErr := s.bot.StartContinue(bot.ContinueOpts{
 		ThreadID: sessionID, Project: project, Prompt: prompt,
-		Actor:           bot.Actor{ID: p.ActorID, DisplayName: p.DisplayName},
-		AttachmentPaths: files.paths,
+		Actor: bot.Actor{ID: p.ActorID, DisplayName: p.DisplayName},
+		Kind:  kind, AttachmentPaths: attach,
 	})
 	files.finish(startErr)
 	s.auditUserP(p, audit.ActionSessionStart, startErr, map[string]any{
-		"kind": "continue", "attachments": len(files.paths), "threadId": sessionID, "project": project, "origin": "user-mcp",
+		"kind": auditKind, "attachments": len(attach), "threadId": sessionID, "project": project, "origin": "user-mcp",
 	})
 	if startErr != nil {
+		cleanup()
 		return nil, startErr
 	}
 	return map[string]any{

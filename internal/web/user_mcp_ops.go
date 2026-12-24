@@ -236,6 +236,7 @@ func userMCPDeployRunJSON(run deploy.Run) map[string]any {
 			"endedAt":   st.EndedAt,
 			"exitCode":  st.ExitCode,
 			"timeoutMs": st.TimeoutMs,
+			"logTrunc":  st.LogTrunc,
 			"error":     st.Error,
 		})
 	}
@@ -297,6 +298,7 @@ func (s *Server) userMCPDeployList(p userMCPPrincipal, args map[string]any) (map
 		if r.Project != project {
 			continue
 		}
+		s.fillDeployActorName(&r)
 		out = append(out, userMCPDeployRunJSON(r))
 		if len(out) >= userMCPDeployListCap {
 			break
@@ -316,7 +318,7 @@ func (s *Server) userMCPDeployList(p userMCPPrincipal, args map[string]any) (map
 		gated[env] = needSHA
 		envRows = append(envRows, map[string]any{"name": env, "gated": needSHA, "expectSha": needSHA})
 	}
-	return map[string]any{
+	result := map[string]any{
 		"project":          project,
 		"deployEnabled":    s.cfg.ProjectDeployEnabled(project),
 		"featureOn":        s.cfg.FeatureDeploy(),
@@ -324,7 +326,113 @@ func (s *Server) userMCPDeployList(p userMCPPrincipal, args map[string]any) (map
 		"environmentGates": envRows,
 		"gated":            gated,
 		"runs":             out,
-	}, nil
+		"canGenerate": s.cfg.FeatureStartSessions() &&
+			config.RoleAtLeast(p.Role, config.WebRoleMember) &&
+			s.cfg.ResolveCapabilities(project, p.ActorID).CanShip(),
+	}
+	s.userMCPAttachDeployPipeline(p, project, args, result)
+	return result, nil
+}
+
+// userMCPAttachDeployPipeline fills the selected catalog repo's service ×
+// environment board, shown commit, and repo picker. Paths stay off the JSON.
+func (s *Server) userMCPAttachDeployPipeline(p userMCPPrincipal, project string, args map[string]any, result map[string]any) {
+	result["repos"] = []map[string]any{}
+	result["rows"] = []map[string]any{}
+	result["notConfigured"] = false
+	result["manifestPath"] = userMCPDeployManifestPath(s.cfg, project)
+	owner := strings.TrimSpace(argString(args, "owner"))
+	repo := strings.TrimSpace(argString(args, "repo"))
+	catalog, catErr := s.cfg.ProjectRepoCatalogWith(userMCPCtx(), project, nil)
+	if catErr == nil && len(catalog) > 0 {
+		result["repos"] = userMCPCatalogReposJSON(catalog)
+	}
+	repoPath, slug, repoErr := s.userMCPDeployRepo(p, project, owner, repo)
+	if repoErr != nil {
+		result["pipelineError"] = audit.ScrubPaths(repoErr.Error())
+		return
+	}
+	if o, r, ok := strings.Cut(slug, "/"); ok {
+		result["owner"] = o
+		result["repo"] = r
+	}
+	if mins := s.cfg.ProjectRepoFetchIntervalMinutes(project); mins > 0 {
+		g := s.cfg.ProjectGrokOriginSettings(project)
+		opts := gitworktree.FetchOpts{PreferGrokOrigin: g.Prefer, GrokOriginRepo: g.Repo}
+		_, _ = gitworktree.MaybeFetchOpts(userMCPCtx(), repoPath, time.Duration(mins)*time.Minute, opts)
+	}
+	pref := s.cfg.ProjectPrimaryBranch(project)
+	ref := gitworktree.PrimaryStartRef(userMCPCtx(), repoPath, pref)
+	result["ref"] = ref
+	if sha, err := gitworktree.ResolveRefSHA(userMCPCtx(), repoPath, ref); err == nil {
+		result["sha"] = sha
+	}
+	manifestPath := s.cfg.ProjectDeployManifestPath(project)
+	m, err := deploy.LoadAt(userMCPCtx(), deploy.Runner(s.ghRun()), repoPath, ref, manifestPath)
+	switch {
+	case errors.Is(err, deploy.ErrNoManifest):
+		result["notConfigured"] = true
+		return
+	case err != nil:
+		result["pipelineError"] = audit.ScrubPaths(err.Error())
+		return
+	}
+	if len(m.Environments) > 0 {
+		result["environments"] = m.Environments
+		gated := map[string]bool{}
+		envRows := make([]map[string]any, 0, len(m.Environments))
+		for _, env := range m.Environments {
+			needSHA := false
+			if envCfg, ok := s.cfg.ProjectDeployEnv(project, env); ok && envCfg.RequireCapability != "" {
+				needSHA = true
+			}
+			gated[env] = needSHA
+			envRows = append(envRows, map[string]any{"name": env, "gated": needSHA, "expectSha": needSHA})
+		}
+		result["gated"] = gated
+		result["environmentGates"] = envRows
+	}
+	rows := make([]map[string]any, 0, len(m.Services))
+	for _, name := range m.ServiceNames() {
+		cells := make([]map[string]any, 0, len(m.Environments))
+		for _, env := range m.Environments {
+			cell := map[string]any{"env": env, "deployable": false}
+			steps, resErr := m.Resolve(name, env)
+			if resErr != nil {
+				cell["reason"] = resErr.Error()
+			} else {
+				cell["deployable"] = true
+				cell["steps"] = len(steps)
+				planned := make([]map[string]any, 0, len(steps))
+				for _, step := range steps {
+					planned = append(planned, map[string]any{
+						"name":      step.Name,
+						"timeoutMs": step.TimeoutMs,
+						"command":   step.Command,
+					})
+				}
+				cell["planned"] = planned
+			}
+			cells = append(cells, cell)
+		}
+		rows = append(rows, map[string]any{"service": name, "dir": m.Dir(name), "cells": cells})
+	}
+	result["rows"] = rows
+}
+
+// userMCPDeployManifestPath is the repo-relative pipeline file the web Deploys
+// subtitle prints. An absolute checkout path is dropped.
+func userMCPDeployManifestPath(cfg *config.Config, project string) string {
+	path := deploy.DefaultManifestPath
+	if cfg != nil {
+		if p := strings.TrimSpace(cfg.ProjectDeployManifestPath(project)); p != "" {
+			path = p
+		}
+	}
+	if filepath.IsAbs(path) {
+		return deploy.DefaultManifestPath
+	}
+	return path
 }
 
 func (s *Server) userMCPDeployGet(p userMCPPrincipal, args map[string]any) (map[string]any, error) {
@@ -332,7 +440,49 @@ func (s *Server) userMCPDeployGet(p userMCPPrincipal, args map[string]any) (map[
 	if err != nil {
 		return nil, err
 	}
+	s.fillDeployRunDisplay(p, &run)
 	return userMCPDeployRunJSON(run), nil
+}
+
+// fillDeployRunDisplay copies the commit subject and actor display name onto a
+// run the engine stored without them. Trigger records the SHA and actor id;
+// the phone title row is blank when subject is the empty string.
+func (s *Server) fillDeployRunDisplay(p userMCPPrincipal, run *deploy.Run) {
+	if run == nil {
+		return
+	}
+	if strings.TrimSpace(run.Subject) == "" && strings.TrimSpace(run.SHA) != "" {
+		owner, repo := "", ""
+		if o, r, ok := strings.Cut(run.Repo, "/"); ok {
+			owner, repo = o, r
+		}
+		if path, _, err := s.userMCPDeployRepo(p, run.Project, owner, repo); err == nil {
+			if detail, showErr := ghpr.ShowCommitMetaWith(userMCPCtx(), s.ghRun(), path, run.SHA); showErr == nil {
+				run.Subject = strings.TrimSpace(detail.Subject)
+			}
+		}
+	}
+	s.fillDeployActorName(run)
+}
+
+// fillDeployActorName replaces a missing actor name, or a name that is only
+// the actor id, with the signed-in display name. List rows used to print 111
+// for older runs whose records never stored Admin.
+func (s *Server) fillDeployActorName(run *deploy.Run) {
+	if run == nil {
+		return
+	}
+	id := strings.TrimSpace(run.ActorID)
+	name := strings.TrimSpace(run.ActorName)
+	if id == "" {
+		return
+	}
+	if name != "" && name != id {
+		return
+	}
+	if resolved := s.displayNameFor(id); resolved != "" {
+		run.ActorName = resolved
+	}
 }
 
 func (s *Server) userMCPDeployLog(p userMCPPrincipal, args map[string]any) (map[string]any, error) {
@@ -348,9 +498,17 @@ func (s *Server) userMCPDeployLog(p userMCPPrincipal, args map[string]any) (map[
 	if idx >= 0 && idx < len(run.Steps) {
 		name = run.Steps[idx].Name
 	}
-	chunk, clipped, err := s.deploys.Store().ReadStepLogTail(run.ID, idx, name, deploy.LiveLogTailBytes)
-	if err != nil {
-		return nil, err
+	full, _ := opsArgBool(args, "full")
+	var chunk []byte
+	clipped := false
+	var logErr error
+	if full {
+		chunk, _, logErr = s.deploys.Store().ReadStepLog(run.ID, idx, name, 0)
+	} else {
+		chunk, clipped, logErr = s.deploys.Store().ReadStepLogTail(run.ID, idx, name, deploy.LiveLogTailBytes)
+	}
+	if logErr != nil {
+		return nil, logErr
 	}
 	return map[string]any{
 		"runId":   run.ID,
@@ -359,6 +517,7 @@ func (s *Server) userMCPDeployLog(p userMCPPrincipal, args map[string]any) (map[
 		"name":    name,
 		"log":     string(chunk),
 		"clipped": clipped,
+		"full":    full,
 	}, nil
 }
 
@@ -535,10 +694,15 @@ func (s *Server) userMCPActionsList(p userMCPPrincipal, args map[string]any) (ma
 	if wfErr != nil {
 		return nil, wfErr
 	}
-	runs, runErr := s.cachedListRuns(userMCPCtx(), project, active.Owner, active.Repo, cwd, ghpr.RunListOpts{})
+	workflowID := userMCPActionsWorkflowID(workflows, argString(args, "workflow"))
+	runs, runErr := s.cachedListRuns(userMCPCtx(), project, active.Owner, active.Repo, cwd, ghpr.RunListOpts{
+		WorkflowID: workflowID,
+		Branch:     strings.TrimSpace(argString(args, "branch")),
+	})
 	if runErr != nil {
 		return nil, runErr
 	}
+	remoteBranches, _ := ghpr.ListRemoteBranchesWith(userMCPCtx(), s.ghRun(), cwd)
 	wfRows := make([]map[string]any, 0, len(workflows))
 	pref := s.cfg.ProjectPrimaryBranch(project)
 	primaryRef, refErr := ghpr.ResolveOriginPrimaryRef(userMCPCtx(), s.ghRun(), cwd, pref)
@@ -550,9 +714,13 @@ func (s *Server) userMCPActionsList(p userMCPPrincipal, args map[string]any) (ma
 			if raw, readErr := ghpr.WorkflowFileAtRefWith(userMCPCtx(), s.ghRun(), cwd, primaryRef, wf.Path); readErr == nil {
 				if spec, parseErr := ghpr.ParseWorkflowDispatch(raw); parseErr == nil && spec.Dispatchable {
 					row["dispatchable"] = true
+					row["inputs"] = userMCPDispatchInputsJSON(spec.Inputs)
 				}
 			}
 		}
+		branches, locked := s.cfg.ActionsDispatchBranches(project, active.Owner, active.Repo, wf.Path)
+		row["locked"] = locked
+		row["branches"] = userMCPActionsWorkflowBranches(locked, branches, remoteBranches)
 		wfRows = append(wfRows, row)
 	}
 	runRows := make([]map[string]any, 0, len(runs))
@@ -583,12 +751,7 @@ func (s *Server) userMCPActionsRun(p userMCPPrincipal, args map[string]any) (map
 	if err != nil {
 		return nil, err
 	}
-	jobs := make([]map[string]any, 0, len(detail.Jobs))
-	for _, j := range detail.Jobs {
-		jobs = append(jobs, map[string]any{
-			"id": j.ID, "name": j.Name, "status": j.Status, "conclusion": j.Conclusion, "url": j.URL,
-		})
-	}
+	jobs := userMCPActionJobsJSON(detail.Jobs)
 	out := map[string]any{
 		"project": project, "owner": active.Owner, "repo": active.Repo,
 		"id": detail.ID, "attempt": detail.Attempt, "title": detail.Title,
@@ -607,6 +770,23 @@ func (s *Server) userMCPActionsRun(p userMCPPrincipal, args map[string]any) (map
 		out["jobLogClipped"] = len([]rune(logText)) >= actionsJobLogMaxRunes
 	}
 	return out, nil
+}
+
+func userMCPActionJobsJSON(jobs []ghpr.RunJob) []map[string]any {
+	out := make([]map[string]any, 0, len(jobs))
+	for _, j := range jobs {
+		steps := make([]map[string]any, 0, len(j.Steps))
+		for _, st := range j.Steps {
+			steps = append(steps, map[string]any{
+				"name": st.Name, "status": st.Status, "conclusion": st.Conclusion, "number": st.Number,
+			})
+		}
+		out = append(out, map[string]any{
+			"id": j.ID, "name": j.Name, "status": j.Status, "conclusion": j.Conclusion, "url": j.URL,
+			"steps": steps,
+		})
+	}
+	return out
 }
 
 func (s *Server) userMCPActionsDispatch(p userMCPPrincipal, args map[string]any) (map[string]any, error) {
@@ -719,6 +899,51 @@ func (s *Server) userMCPActionsDispatch(p userMCPPrincipal, args map[string]any)
 	}, nil
 }
 
+func userMCPActionsWorkflowID(workflows []ghpr.WorkflowInfo, raw string) int64 {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return 0
+	}
+	if id, err := strconv.ParseInt(raw, 10, 64); err == nil && id > 0 {
+		return id
+	}
+	base := filepath.Base(raw)
+	for _, wf := range workflows {
+		if wf.Path == raw || wf.Name == raw || filepath.Base(wf.Path) == base || strings.EqualFold(filepath.Base(wf.Path), base) {
+			return wf.ID
+		}
+	}
+	return 0
+}
+
+func userMCPActionsWorkflowBranches(locked bool, ruleBranches, remote []string) []string {
+	if locked {
+		if ruleBranches == nil {
+			return []string{}
+		}
+		return ruleBranches
+	}
+	if remote == nil {
+		return []string{}
+	}
+	return remote
+}
+
+func userMCPDispatchInputsJSON(inputs []ghpr.DispatchInput) []map[string]any {
+	rows := make([]map[string]any, 0, len(inputs))
+	for _, inp := range inputs {
+		row := map[string]any{
+			"name": inp.Name, "description": inp.Description, "required": inp.Required,
+			"default": inp.Default, "type": inp.Type,
+		}
+		if len(inp.Options) > 0 {
+			row["options"] = inp.Options
+		}
+		rows = append(rows, row)
+	}
+	return rows
+}
+
 func userMCPDispatchInputs(args map[string]any, spec ghpr.DispatchSpec) (map[string]string, error) {
 	if len(spec.Inputs) == 0 {
 		return nil, nil
@@ -805,9 +1030,17 @@ func (s *Server) userMCPFilesList(p userMCPPrincipal, args map[string]any) (map[
 			return nil, fmt.Errorf("invalid path: %w", err)
 		}
 	}
+	raw := s.cfg.ProjectStorage(project)
+	global := s.cfg.GlobalStorage()
 	st := s.cfg.EffectiveStorage(project)
+	disabled := raw != nil && raw.Disabled
+	inherited := raw == nil && global != nil && !disabled
+	notConfigured := st == nil && !disabled
 	if st == nil {
-		return map[string]any{"project": project, "configured": false, "files": []map[string]any{}}, nil
+		return map[string]any{
+			"project": project, "configured": false, "files": []map[string]any{},
+			"storageDisabled": disabled, "storageNotConfigured": notConfigured,
+		}, nil
 	}
 	be, err := s.filesBackend(storageTarget(st))
 	if err != nil {
@@ -826,8 +1059,21 @@ func (s *Server) userMCPFilesList(p userMCPPrincipal, args map[string]any) (map[
 	}
 	rows := make([]map[string]any, 0, len(entries))
 	for _, e := range entries {
+		native := isGoogleNativeMIME(e.ContentType)
+		downloadable := false
+		if !e.IsDir {
+			downloadable = !native || driveExportsPDF(st.Backend, e.ContentType)
+		}
+		_, kind := fileIconKind(e.Name, e.ContentType, e.IsDir)
 		row := map[string]any{
 			"name": e.Name, "isDir": e.IsDir, "size": e.Size, "contentType": e.ContentType,
+			"kindLabel": kind, "nativeGoogle": native, "downloadable": downloadable,
+		}
+		if native && !downloadable {
+			row["cannotDownload"] = true
+		}
+		if e.OpenURL != "" {
+			row["openURL"] = e.OpenURL
 		}
 		if e.IsDir {
 			row["path"] = filestore.AppendName(prefix, e.Name)
@@ -842,6 +1088,20 @@ func (s *Server) userMCPFilesList(p userMCPPrincipal, args map[string]any) (map[
 	out := map[string]any{
 		"project": project, "configured": true, "prefix": prefix,
 		"files": rows, "total": total, "clipped": clipped,
+		"storageBackend": st.Backend, "storageInherited": inherited,
+		"storageDisabled": false, "storageNotConfigured": false,
+	}
+	if st.GCSBucket != "" {
+		out["storageBucket"] = st.GCSBucket
+	}
+	if st.Prefix != "" {
+		out["storagePrefix"] = st.Prefix
+	}
+	if st.DriveFolderID != "" {
+		out["storageDriveFolderId"] = st.DriveFolderID
+	}
+	if st.IsolationSegment != "" {
+		out["storageIsolation"] = st.IsolationSegment
 	}
 	if listing.FolderOpenURL != "" {
 		out["folderOpenURL"] = listing.FolderOpenURL

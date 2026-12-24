@@ -17,6 +17,7 @@ import (
 	"github.com/acoshift/grokwork/internal/audit"
 	"github.com/acoshift/grokwork/internal/bot"
 	"github.com/acoshift/grokwork/internal/config"
+	"github.com/acoshift/grokwork/internal/deploy"
 	"github.com/acoshift/grokwork/internal/errsrc/deploys"
 	"github.com/acoshift/grokwork/internal/gitworktree"
 	"github.com/acoshift/grokwork/internal/grokrun"
@@ -195,7 +196,26 @@ func (s *Server) userAPIAccount(w http.ResponseWriter, r *http.Request, p userMC
 			out["githubId"] = id
 		}
 	}
+	out["logins"] = s.userAPIAccountLogins(p)
 	writeUserAPIJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) userAPIAccountLogins(p userMCPPrincipal) []map[string]any {
+	rows := s.accountIdentities(p.ActorID, p.DisplayName)
+	out := make([]map[string]any, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, map[string]any{
+			"actorId":          row.ActorID,
+			"provider":         row.Provider,
+			"label":            row.Label,
+			"subject":          row.Subject,
+			"name":             row.Name,
+			"linkedAt":         row.LinkedAt,
+			"handleUnverified": row.HandleStale,
+			"canonical":        row.Canonical,
+		})
+	}
+	return out
 }
 
 func (s *Server) userAPIInboxRead(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
@@ -244,6 +264,9 @@ func (s *Server) userAPIHistoryDetail(w http.ResponseWriter, r *http.Request, p 
 		turns = append(turns, map[string]any{
 			"n": i + 1, "at": t.At, "user": t.User, "prompt": t.Prompt,
 			"response": t.Response, "status": t.Status, "error": t.Error, "elapsed": t.Elapsed,
+			"exitCode": t.ExitCode, "sessionId": t.SessionID,
+			"files":     userMCPAttachmentJSON(t.Attachments),
+			"artifacts": userMCPAttachmentJSON(t.Artifacts),
 		})
 	}
 	arts := make([]map[string]any, 0, len(th.Artifacts))
@@ -252,6 +275,7 @@ func (s *Server) userAPIHistoryDetail(w http.ResponseWriter, r *http.Request, p 
 	}
 	writeUserAPIJSON(w, http.StatusOK, map[string]any{
 		"sessionId": sessionID, "project": th.Project, "turns": turns, "artifacts": arts,
+		"turnCount": len(th.Turns),
 	})
 }
 
@@ -296,8 +320,10 @@ func spendReportJSON(rep spend.Report) map[string]any {
 	row := func(r spend.Row) map[string]any {
 		return map[string]any{
 			"key": r.Key, "label": r.Label, "project": r.Project, "turns": r.Turns,
-			"tokens": r.Tokens.Total(), "dollars": r.Dollars, "priced": r.Priced,
-			"unpriced": r.Unpriced, "models": r.Models, "lastAt": r.LastAt,
+			"tokens": r.Tokens.Total(), "input": r.Tokens.Input, "cacheRead": r.Tokens.CacheRead,
+			"cacheCreation": r.Tokens.CacheCreation, "output": r.Tokens.Output,
+			"dollars": r.Dollars, "priced": r.Priced, "unpriced": r.Unpriced,
+			"models": r.Models, "lastAt": r.LastAt,
 		}
 	}
 	rows := func(in []spend.Row) []map[string]any {
@@ -643,11 +669,17 @@ func (s *Server) userAPICherryPickSuggest(w http.ResponseWriter, r *http.Request
 }
 
 func (s *Server) userAPIDeploysBoard(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
+	limit := s.deployScanLimit
+	if limit <= 0 {
+		limit = deploy.DefaultLaneScanLimit
+	}
 	if s.deploys == nil {
-		writeUserAPIJSON(w, http.StatusOK, map[string]any{"lanes": []any{}, "truncated": false})
+		writeUserAPIJSON(w, http.StatusOK, map[string]any{
+			"lanes": []any{}, "truncated": false, "projects": 0, "live": 0, "attention": 0,
+			"scanLimit": limit,
+		})
 		return
 	}
-	limit := s.deployScanLimit
 	states, truncated, err := s.deploys.Store().LaneStates(limit)
 	if err != nil {
 		writeUserAPIError(w, http.StatusInternalServerError, "internal", "deploy board failed")
@@ -655,23 +687,55 @@ func (s *Server) userAPIDeploysBoard(w http.ResponseWriter, r *http.Request, p u
 	}
 	visible := s.visibleProjectSetFor(p.ActorID, p.Role)
 	rows := make([]map[string]any, 0, len(states))
+	seen := map[string]struct{}{}
+	live, attention := 0, 0
 	for _, st := range states {
 		if visible != nil {
 			if _, ok := visible[st.Project]; !ok {
 				continue
 			}
 		}
+		boardRow := deployBoardRow{
+			Project:        st.Project,
+			HasCurrent:     st.HasCurrent,
+			CurrentUnknown: truncated && !st.HasCurrent,
+			LatestStatus:   string(st.Latest.Status),
+		}
 		row := map[string]any{
 			"project": st.Project, "repo": st.Repo, "service": st.Service, "env": st.Env,
-			"hasCurrent": st.HasCurrent, "latestRunId": st.Latest.ID, "latestStatus": st.Latest.Status,
+			"hasCurrent": st.HasCurrent, "currentUnknown": boardRow.CurrentUnknown,
+			"latestRunId": st.Latest.ID, "latestStatus": st.Latest.Status,
 		}
 		if st.HasCurrent {
-			row["runId"] = st.Current.ID
-			row["sha"] = st.Current.SHA
+			cur := st.Current
+			s.fillDeployActorName(&cur)
+			actor := strings.TrimSpace(cur.ActorName)
+			if actor == "" {
+				actor = strings.TrimSpace(cur.ActorID)
+			}
+			row["runId"] = cur.ID
+			row["sha"] = cur.SHA
+			short := strings.TrimSpace(cur.ShortSHA)
+			if short == "" {
+				short = shortSHA(cur.SHA)
+			}
+			row["shortSha"] = short
+			row["subject"] = cur.Subject
+			row["actor"] = actor
+			row["age"] = relativeAge(deployRunStamp(cur))
+			live++
 		}
+		if boardRow.NeedsAttention() {
+			attention++
+		}
+		seen[st.Project] = struct{}{}
 		rows = append(rows, row)
 	}
-	writeUserAPIJSON(w, http.StatusOK, map[string]any{"lanes": rows, "truncated": truncated})
+	writeUserAPIJSON(w, http.StatusOK, map[string]any{
+		"lanes": rows, "truncated": truncated,
+		"projects": len(seen), "live": live, "attention": attention,
+		"scanLimit": limit,
+	})
 }
 
 func (s *Server) userAPIDevicePut(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {

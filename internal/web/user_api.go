@@ -156,6 +156,7 @@ func (s *Server) registerUserAPI(mux *http.ServeMux) {
 	mux.Handle("GET /api/user/v1/projects/{project}/issues", h(s.userAPIIssues))
 	mux.Handle("GET /api/user/v1/projects/{project}/issues/{n}", h(s.userAPIIssueGet))
 	mux.Handle("POST /api/user/v1/projects/{project}/issues", h(s.userAPIIssueCreate))
+	mux.Handle("POST /api/user/v1/projects/{project}/issues/fix", h(s.userAPIIssuesBulkFix))
 	mux.Handle("POST /api/user/v1/projects/{project}/issues/{n}/comments", h(s.userAPIIssueComment))
 	mux.Handle("POST /api/user/v1/projects/{project}/issues/{n}/close", h(s.userAPIIssueClose))
 	mux.Handle("POST /api/user/v1/projects/{project}/issues/{n}/fix", h(s.userAPIIssueFix))
@@ -405,8 +406,17 @@ func (s *Server) writeUserAPIResult(w http.ResponseWriter, err error, out any) {
 }
 
 func userAPIBodyLimit(r *http.Request) int64 {
-	if r != nil && r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/files/upload") {
-		return userAPIUploadLimit
+	if r != nil && r.Method == http.MethodPost {
+		path := r.URL.Path
+		if strings.HasSuffix(path, "/files/upload") {
+			return userAPIUploadLimit
+		}
+		// Start, continue, and case create may carry the same staged attachments
+		// as the web multipart forms. 50 MiB decoded plus base64 framing.
+		if strings.HasSuffix(path, "/continue") ||
+			(strings.Contains(path, "/projects/") && (strings.HasSuffix(path, "/sessions") || strings.HasSuffix(path, "/cases"))) {
+			return userAPIUploadLimit
+		}
 	}
 	return userAPIJSONLimit
 }

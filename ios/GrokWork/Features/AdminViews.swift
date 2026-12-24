@@ -78,7 +78,7 @@ struct ConfigView: View {
     @State private var riskyUseDefault = false
     @State private var resume = false
     @State private var storageBackend = ""
-    @State private var skills: JSONValue?
+    @State private var skills: SkillList?
     @State private var rateModel = ""
     @State private var rateInput = ""
     @State private var rateOutput = ""
@@ -238,8 +238,15 @@ struct ConfigView: View {
                             }
                         }
                         Section("Skills") {
-                            if let skills {
-                                Text(skills.display).font(.footnote.monospaced())
+                            if let rows = skills?.skills, !rows.isEmpty {
+                                ForEach(rows) { skill in
+                                    VStack(alignment: .leading) {
+                                        Text(skill.name)
+                                        Text("\(skill.source ?? "") \(skill.description ?? "")")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
                             } else {
                                 Text("No skills loaded")
                             }
@@ -380,7 +387,7 @@ struct ConfigView: View {
             riskyUseDefault = snap.riskyPathUseDefault ?? false
             state = .loaded(snap)
             tokens = try? await model.get(UserAPI.path("config", "api-tokens"))
-            skills = try? await model.client?.getJSON(UserAPI.path("config", "skills"))
+            skills = try? await model.get(UserAPI.path("config", "skills"))
         } catch {
             state = .failed(error.localizedDescription)
         }
@@ -550,6 +557,7 @@ struct ConfigProjectView: View {
     let project: String
     @State private var state: LoadState<JSONValue> = .idle
     @State private var memberId = ""
+    @State private var memberTemplate = ""
     @State private var teamKey = ""
     @State private var teamLabel = ""
     @State private var teamLabelLoaded = false
@@ -694,7 +702,10 @@ struct ConfigProjectView: View {
                             }
                             TextField("Actor id", text: $memberId)
                                 .accessibilityLabel("Actor id")
-                            Button("Add member") { Task { await post("project-members-add", ["id": memberId]) } }
+                            TextField("Role template (optional)", text: $memberTemplate)
+                                .textInputAutocapitalization(.never)
+                                .accessibilityLabel("Role template")
+                            Button("Add member") { Task { await post("project-members-add", ConfigFieldSave.addMember(id: memberId, template: memberTemplate)) } }
                                 .accessibilityLabel("Add member")
                             Button("Remove member") { Task { await post("project-members-remove", ["id": memberId]) } }
                                 .accessibilityLabel("Remove member")

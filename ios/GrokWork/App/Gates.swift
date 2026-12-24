@@ -50,8 +50,21 @@ struct Gates: Equatable, Sendable {
         caps(project).canShip ?? false
     }
 
+    func canStartFixMode(_ project: String) -> Bool {
+        canStart(project) && canShip(project)
+    }
+
+    func canGenerateDeploy(_ project: String) -> Bool {
+        canStart(project) && canShip(project)
+    }
+
     func canGitHubWrite(_ project: String) -> Bool {
         isMember && features.githubWrites && (caps(project).githubWrites ?? false)
+    }
+
+    /// Web team-review mirror checkbox: CanGitHubWrite is feature + member.
+    func canMirrorTeamReview() -> Bool {
+        isMember && features.githubWrites
     }
 
     func canTeamReview() -> Bool {
@@ -67,7 +80,8 @@ struct Gates: Equatable, Sendable {
     }
 
     func canStorageWrite(_ project: String) -> Bool {
-        isMember && features.storage && canShip(project)
+        let c = caps(project)
+        return isMember && features.storage && ((c.fileEscalation ?? false) || (c.safeOps ?? false) || canShip(project))
     }
 
     func canWatch() -> Bool { isMember }

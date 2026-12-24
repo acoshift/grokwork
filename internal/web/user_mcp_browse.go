@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -126,6 +127,7 @@ func (s *Server) userMCPProjectGet(p userMCPPrincipal, project string) (map[stri
 	if s.bot != nil {
 		status = statusForProject(s.dropPrivateRuns(s.bot.StatusSnapshot(), p.ActorID), project)
 	}
+	runs := userMCPActiveRunsJSON(status.ActiveRuns)
 	ship := bot.ShipBoard{}
 	cases := bot.CaseBoard{}
 	if s.bot != nil {
@@ -139,21 +141,28 @@ func (s *Server) userMCPProjectGet(p userMCPPrincipal, project string) (map[stri
 	annotateSessionRunning(threads, s.bot)
 	recent := make([]map[string]any, 0, len(threads))
 	for _, t := range threads {
-		recent = append(recent, map[string]any{
-			"sessionId": t.ThreadID,
-			"project":   t.Project,
-			"goal":      t.Goal,
-			"label":     t.Label,
-			"mode":      t.Mode,
-			"running":   t.Running,
-			"updatedAt": t.UpdatedAt,
-			"url":       s.sessionPublicURL(t.ThreadID),
-		})
+		row := map[string]any{
+			"sessionId":  t.ThreadID,
+			"project":    t.Project,
+			"goal":       t.Goal,
+			"label":      t.Label,
+			"mode":       t.Mode,
+			"running":    t.Running,
+			"updatedAt":  t.UpdatedAt,
+			"url":        s.sessionPublicURL(t.ThreadID),
+			"turnCount":  t.TurnCount,
+			"lastUser":   t.LastUser,
+			"lastPrompt": t.LastPrompt,
+			"prs":        userMCPSessionListPRs(t.PRs),
+		}
+		userMCPSessionStateJSON(row, t)
+		recent = append(recent, row)
 	}
 	out := map[string]any{
 		"project":          project,
 		"running":          status.ActiveCount,
 		"queued":           status.QueuedTotal,
+		"runs":             runs,
 		"openPRs":          ship.Open,
 		"checksFailing":    ship.ChecksFailing,
 		"casesOpen":        cases.OpenTotal,
@@ -166,7 +175,11 @@ func (s *Server) userMCPProjectGet(p userMCPPrincipal, project string) (map[stri
 		"fixing":           cases.Fixing,
 		"shipping":         cases.Shipping,
 		"recent":           recent,
+		"recentShown":      len(recent),
 		"forcePushTargets": s.cfg.ProjectForcePushTargets(project),
+		"defaultMode":      s.cfg.ProjectDefaultMode(project),
+		"githubRepos":      s.userMCPProjectReposJSON(project),
+		"errorSources":     s.userMCPErrorSourcesJSON(project),
 	}
 	if s.cfg.FeatureProjectAgent() {
 		if id := s.bot.FindProjectAgent(project, p.ActorID); id != "" {
@@ -174,6 +187,14 @@ func (s *Server) userMCPProjectGet(p userMCPPrincipal, project string) (map[stri
 		}
 	}
 	return out, nil
+}
+
+func (s *Server) userMCPProjectReposJSON(project string) []map[string]any {
+	catalog, err := s.cfg.ProjectRepoCatalogWith(context.Background(), project, nil)
+	if err != nil || len(catalog) == 0 {
+		return []map[string]any{}
+	}
+	return userMCPCatalogReposJSON(catalog)
 }
 
 func (s *Server) userMCPSessionDiff(p userMCPPrincipal, args map[string]any) (map[string]any, error) {
@@ -682,11 +703,33 @@ func (s *Server) userMCPCommitsList(p userMCPPrincipal, args map[string]any) (ma
 		"page":    page,
 		"hasNext": hasNext,
 		"commits": rows,
+		"refs":    commitsRefOptions(context.Background(), repoPath, ref),
 	}
 	if listErr != nil {
 		out["error"] = listErr.Error()
 	}
+	if job, ok := s.userMCPOpenCherryPickJob(project); ok {
+		out["openCherryPickJob"] = map[string]any{"id": job.ID, "target": job.Target}
+	}
 	return out, nil
+}
+
+// userMCPOpenCherryPickJob is the commits-page conflict flash. Paths stay off
+// the payload; the phone only needs the job id and target to open Resolve.
+func (s *Server) userMCPOpenCherryPickJob(project string) (gitworktree.Job, bool) {
+	if s.cfg == nil {
+		return gitworktree.Job{}, false
+	}
+	list, err := gitworktree.ListJobs(s.cfg.DataDir)
+	if err != nil {
+		return gitworktree.Job{}, false
+	}
+	for _, job := range list {
+		if job.Open() && job.Project == project {
+			return job, true
+		}
+	}
+	return gitworktree.Job{}, false
 }
 
 func (s *Server) userMCPCommitGet(p userMCPPrincipal, args map[string]any) (map[string]any, error) {
@@ -924,9 +967,15 @@ func (s *Server) userMCPCodeList(p userMCPPrincipal, args map[string]any) (map[s
 		if e.Size >= 0 {
 			row["size"] = e.Size
 		}
+		switch e.Kind() {
+		case codetree.KindSubmodule:
+			row["meta"] = "submodule " + shortOID(e.OID)
+		case codetree.KindSymlink:
+			row["meta"] = "symlink"
+		}
 		entries = append(entries, row)
 	}
-	return map[string]any{
+	out := map[string]any{
 		"project": project,
 		"owner":   active.Owner,
 		"repo":    active.Repo,
@@ -936,7 +985,77 @@ func (s *Server) userMCPCodeList(p userMCPPrincipal, args map[string]any) (map[s
 		"entries": entries,
 		"total":   total,
 		"clipped": clipped,
-	}, nil
+	}
+	s.userMCPAttachCodePicker(out, repoPath, ref, treeOID)
+	s.userMCPAttachCodeQuery(out, repoPath, treeOID, argString(args, "q"))
+	return out, nil
+}
+
+// userMCPAttachCodeQuery is the web Open file search. q matches path fragments
+// and returns a capped match list beside the directory listing.
+func (s *Server) userMCPAttachCodeQuery(out map[string]any, repoPath, treeOID, q string) {
+	q = strings.TrimSpace(q)
+	if q == "" {
+		return
+	}
+	out["query"] = q
+	paths, err := codetree.ListPaths(context.Background(), s.codeRun(), repoPath, treeOID)
+	if err != nil {
+		if errors.Is(err, codetree.ErrOutputCapped) {
+			out["queryNote"] = "This tree is too large to search."
+			return
+		}
+		out["queryNote"] = "Could not list this revision."
+		return
+	}
+	shown, total := filterCodePaths(paths, q)
+	matches := make([]map[string]any, 0, len(shown))
+	for _, p := range shown {
+		matches = append(matches, map[string]any{"name": p, "path": p})
+	}
+	out["matches"] = matches
+	out["queryTotal"] = total
+	out["queryShown"] = len(shown)
+	out["queryClipped"] = total > len(shown)
+}
+
+func (s *Server) userMCPAttachCodePicker(out map[string]any, repoPath, ref, treeOID string) {
+	ctx := context.Background()
+	branches, _ := gitworktree.OriginTrackingRefs(ctx, repoPath)
+	if branches == nil {
+		branches = []string{}
+	}
+	if ref != "" && !slices.Contains(branches, ref) {
+		branches = append(branches, ref)
+	}
+	tags, _ := codetree.TagRefs(ctx, s.codeRun(), repoPath)
+	tagRows := make([]map[string]any, 0, len(tags))
+	for _, tag := range tags {
+		tagRows = append(tagRows, map[string]any{
+			"ref": tag, "label": strings.TrimPrefix(tag, "refs/tags/"),
+		})
+	}
+	list, _ := ghpr.ListCommitsWith(ctx, s.ghRun(), repoPath, ghpr.CommitListOpts{
+		Ref:   ref,
+		Limit: ghpr.DefaultCommitListLimit,
+	})
+	commits := make([]map[string]any, 0, len(list))
+	for _, c := range list {
+		short := c.ShortSHA
+		if short == "" {
+			short = c.SHA
+			if len(short) > 7 {
+				short = short[:7]
+			}
+		}
+		commits = append(commits, map[string]any{
+			"sha": c.SHA, "short": short, "subject": c.Subject,
+		})
+	}
+	out["branches"] = branches
+	out["tags"] = tagRows
+	out["commits"] = commits
+	out["tip"] = treeOID
 }
 
 func (s *Server) userMCPCodeRead(p userMCPPrincipal, args map[string]any) (map[string]any, error) {
@@ -952,6 +1071,13 @@ func (s *Server) userMCPCodeRead(p userMCPPrincipal, args map[string]any) (map[s
 		if errors.Is(readErr, codetree.ErrNotFound) {
 			return nil, errUserMCPNotFound
 		}
+		// git ls-tree -l prints BAD when the blob is not in this clone.
+		if strings.Contains(readErr.Error(), `parsing "BAD"`) {
+			return map[string]any{
+				"project": project, "owner": active.Owner, "repo": active.Repo,
+				"ref": ref, "commit": treeOID, "path": clean, "missingObject": true,
+			}, nil
+		}
 		return nil, readErr
 	}
 	if node.Dir {
@@ -966,6 +1092,7 @@ func (s *Server) userMCPCodeRead(p userMCPPrincipal, args map[string]any) (map[s
 		"path":      clean,
 		"size":      node.Entry.Size,
 		"mode":      node.Entry.Mode,
+		"blob":      node.Entry.OID,
 		"symlink":   node.Symlink,
 		"submodule": node.Submodule,
 	}
@@ -982,7 +1109,8 @@ func (s *Server) userMCPCodeRead(p userMCPPrincipal, args map[string]any) (map[s
 		return out, nil
 	}
 	if blobErr != nil {
-		return nil, blobErr
+		out["missingObject"] = true
+		return out, nil
 	}
 	if node.Symlink {
 		if !codetree.Binary(body) {
@@ -1149,35 +1277,44 @@ func (s *Server) userMCPTodayList(p userMCPPrincipal, project string) (map[strin
 			reasons = append(reasons, string(reason))
 		}
 		waitRows = append(waitRows, map[string]any{
-			"kind":      r.Kind,
-			"sessionId": r.ThreadID,
-			"project":   r.Project,
-			"title":     r.Title,
-			"caseKey":   r.CaseKey,
-			"url":       r.URL,
-			"reasons":   reasons,
-			"updatedAt": r.UpdatedAt,
-			"prNumber":  r.PRNumber,
-			"prUrl":     r.PRURL,
+			"kind":         r.Kind,
+			"sessionId":    r.ThreadID,
+			"project":      r.Project,
+			"title":        r.Title,
+			"caseKey":      r.CaseKey,
+			"url":          r.URL,
+			"reasons":      reasons,
+			"updatedAt":    r.UpdatedAt,
+			"decisionText": r.DecisionText,
+			"prNumber":     r.PRNumber,
+			"prUrl":        r.PRURL,
 		})
 	}
 	sessions, matched := s.userMCPTodaySessions(p, waiting.Project)
 	sessRows := make([]map[string]any, 0, len(sessions))
 	for _, t := range sessions {
-		sessRows = append(sessRows, map[string]any{
-			"sessionId": t.ThreadID,
-			"project":   t.Project,
-			"goal":      t.Goal,
-			"label":     t.Label,
-			"running":   t.Running,
-			"updatedAt": t.UpdatedAt,
-			"url":       s.sessionPublicURL(t.ThreadID),
-		})
+		row := map[string]any{
+			"sessionId":  t.ThreadID,
+			"project":    t.Project,
+			"goal":       t.Goal,
+			"label":      t.Label,
+			"mode":       t.Mode,
+			"running":    t.Running,
+			"updatedAt":  t.UpdatedAt,
+			"url":        s.sessionPublicURL(t.ThreadID),
+			"turnCount":  t.TurnCount,
+			"lastUser":   t.LastUser,
+			"lastPrompt": t.LastPrompt,
+			"prs":        userMCPSessionListPRs(t.PRs),
+		}
+		userMCPSessionStateJSON(row, t)
+		sessRows = append(sessRows, row)
 	}
 	return map[string]any{
 		"project":        project,
 		"waiting":        waitRows,
 		"waitingMatched": waiting.Matched,
+		"waitingShown":   waiting.Shown,
 		"sessions":       sessRows,
 		"sessionMatched": matched,
 		"sessionShown":   len(sessRows),
@@ -1223,41 +1360,51 @@ func (s *Server) userMCPShipList(p userMCPPrincipal, project, state string) (map
 	rows := make([]map[string]any, 0, len(board.Rows))
 	for _, r := range board.Rows {
 		rows = append(rows, map[string]any{
-			"sessionId":     r.ThreadID,
-			"project":       r.Project,
-			"ownerId":       r.OwnerID,
-			"ownerName":     r.OwnerName,
-			"goal":          r.Goal,
-			"label":         r.Label,
-			"running":       r.Running,
-			"queue":         r.Queue,
-			"updatedAt":     r.UpdatedAt,
-			"url":           r.URL,
-			"number":        r.Number,
-			"state":         r.State,
-			"title":         r.Title,
-			"checks":        r.Checks,
-			"review":        r.Review,
-			"headRef":       r.HeadRef,
-			"headSha":       r.HeadSHA,
-			"isDraft":       r.IsDraft,
-			"ghOwner":       r.GHOwner,
-			"ghRepo":        r.GHRepo,
-			"checksFailing": r.ChecksFailing,
-			"fromCase":      r.FromCase,
-			"sessionCount":  r.SessionCount,
+			"sessionId":         r.ThreadID,
+			"project":           r.Project,
+			"ownerId":           r.OwnerID,
+			"ownerName":         r.OwnerName,
+			"goal":              r.Goal,
+			"label":             r.Label,
+			"running":           r.Running,
+			"queue":             r.Queue,
+			"updatedAt":         r.UpdatedAt,
+			"url":               r.URL,
+			"number":            r.Number,
+			"state":             r.State,
+			"title":             r.Title,
+			"checks":            r.Checks,
+			"review":            r.Review,
+			"headRef":           r.HeadRef,
+			"headSha":           r.HeadSHA,
+			"isDraft":           r.IsDraft,
+			"ghOwner":           r.GHOwner,
+			"ghRepo":            r.GHRepo,
+			"checksFailing":     r.ChecksFailing,
+			"fromCase":          r.FromCase,
+			"sessionCount":      r.SessionCount,
+			"createdAt":         userMCPTimeJSON(r.CreatedAt),
+			"mergeState":        r.MergeState,
+			"teamRollup":        r.TeamRollup,
+			"imported":          r.Imported,
+			"teamReviewSummary": r.TeamReviewSummary,
+			"caseTitle":         r.CaseTitle,
+			"casePhase":         r.CasePhase,
+			"labelManual":       r.LabelManual,
 		})
 	}
 	return map[string]any{
-		"project":       board.ProjectFilter,
-		"state":         board.StateFilter,
-		"rows":          rows,
-		"open":          board.Open,
-		"draft":         board.Draft,
-		"checksFailing": board.ChecksFailing,
-		"merged":        board.Merged,
-		"closed":        board.Closed,
-		"total":         board.Total,
+		"project":          board.ProjectFilter,
+		"state":            board.StateFilter,
+		"rows":             rows,
+		"open":             board.Open,
+		"draft":            board.Draft,
+		"checksFailing":    board.ChecksFailing,
+		"changesRequested": board.ChangesRequested,
+		"approved":         board.Approved,
+		"merged":           board.Merged,
+		"closed":           board.Closed,
+		"total":            board.Total,
 	}, nil
 }
 
@@ -1284,21 +1431,23 @@ func (s *Server) userMCPReviewsList(p userMCPPrincipal, project, status string) 
 			bucket := store.ListForPR(req.Owner, req.Repo, req.Number)
 			head := bucket.LastHeadSHA
 			rows = append(rows, map[string]any{
-				"id":          req.ID,
-				"owner":       req.Owner,
-				"repo":        req.Repo,
-				"number":      req.Number,
-				"project":     req.Project,
-				"sessionId":   req.ThreadID,
-				"status":      req.Status,
-				"requesterId": req.RequesterID,
-				"reviewerId":  req.ReviewerID,
-				"note":        req.Note,
-				"headSha":     req.HeadSHA,
-				"headNow":     head,
-				"state":       bucket.LastState,
-				"stale":       req.HeadSHA != "" && head != "" && !strings.EqualFold(req.HeadSHA, head),
-				"prUrl":       fmt.Sprintf("https://github.com/%s/%s/pull/%d", req.Owner, req.Repo, req.Number),
+				"id":            req.ID,
+				"owner":         req.Owner,
+				"repo":          req.Repo,
+				"number":        req.Number,
+				"project":       req.Project,
+				"sessionId":     req.ThreadID,
+				"status":        req.Status,
+				"requesterId":   req.RequesterID,
+				"requesterName": req.RequesterName,
+				"reviewerId":    req.ReviewerID,
+				"note":          req.Note,
+				"headSha":       req.HeadSHA,
+				"headNow":       head,
+				"state":         bucket.LastState,
+				"stale":         req.HeadSHA != "" && head != "" && !strings.EqualFold(req.HeadSHA, head),
+				"createdAt":     userMCPTimeJSON(req.CreatedAt),
+				"prUrl":         fmt.Sprintf("https://github.com/%s/%s/pull/%d", req.Owner, req.Repo, req.Number),
 			})
 		}
 		for _, req := range store.ListForReviewerAny(s.reviewerLookupIDs(p.ActorID), project, reviewstore.StatusPending) {

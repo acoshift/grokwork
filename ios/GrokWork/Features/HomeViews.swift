@@ -6,11 +6,47 @@ struct HomeView: View {
 
     var body: some View {
         LoadBox(state: state, retry: { Task { await load() } }) { list in
-            List(list.projects) { project in
-                NavigationLink(value: Route.project(project.name)) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(project.name).font(.headline)
-                        Text("Open workspace").font(.caption).foregroundStyle(.secondary)
+            List {
+                Section("Now running") {
+                    if let runs = list.runs, !runs.isEmpty {
+                        ForEach(runs) { run in
+                            NavigationLink(value: Route.session(run.sessionId)) {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(run.sessionId).font(.headline.monospaced())
+                                    HStack {
+                                        if let project = run.project, !project.isEmpty { Text(project) }
+                                        if let elapsed = run.elapsed, !elapsed.isEmpty { Text(elapsed) }
+                                        if let queue = run.queueLen, queue > 0 {
+                                            StatusChip(text: "\(queue) queued")
+                                        } else {
+                                            StatusChip(text: "live")
+                                        }
+                                    }
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                    } else {
+                        Text("No active runs").foregroundStyle(.secondary)
+                    }
+                }
+                Section("Projects") {
+                    ForEach(list.projects) { project in
+                        NavigationLink(value: Route.project(project.name)) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                HStack {
+                                    Text(project.name).font(.headline)
+                                    if project.inactive == true { StatusChip(text: "inactive") }
+                                }
+                                Text("running \(project.running ?? 0) · queued \(project.queued ?? 0) · open PRs \(project.openPRs ?? 0) · CI failing \(project.checksFailing ?? 0)")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                Text("\(project.sessions ?? 0) session\((project.sessions ?? 0) == 1 ? "" : "s") · \((project.lastActivity?.isEmpty == false) ? (project.lastActivity ?? "no activity yet") : "no activity yet")")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
                     }
                 }
             }
@@ -62,8 +98,37 @@ struct ProjectHomeView: View {
                         metric("Failing", overview.checksFailing)
                         metric("Cases", overview.casesOpen)
                         metric("Intake", overview.intake)
+                        metric("Looking into it", overview.investigate)
+                        metric("With engineering", overview.engineering)
+                        metric("Draft", overview.draft)
+                        metric("Closed", overview.closed)
+                        metric("Answered", overview.answered)
+                        metric("Fixing", overview.fixing)
+                        metric("Shipping", overview.shipping)
                     }
                     .listRowBackground(Color.clear)
+                }
+                if let runs = overview.runs, !runs.isEmpty {
+                    Section("Running") {
+                        ForEach(runs) { run in
+                            NavigationLink(value: Route.session(run.sessionId)) {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(run.sessionId).font(.headline.monospaced())
+                                    HStack {
+                                        if let elapsed = run.elapsed, !elapsed.isEmpty { Text(elapsed) }
+                                        if let activity = run.activity, !activity.isEmpty { Text(activity) }
+                                        if let queue = run.queueLen, queue > 0 {
+                                            StatusChip(text: "\(queue) queued")
+                                        } else {
+                                            StatusChip(text: "live")
+                                        }
+                                    }
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                    }
                 }
                 Section("Workspace") {
                     if model.gates?.canStart(project) == true {
@@ -93,6 +158,9 @@ struct ProjectHomeView: View {
                 }
                 if let recent = overview.recent, !recent.isEmpty {
                     Section("Recent") {
+                        Text("\(overview.recentShown ?? recent.count) shown")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                         ForEach(recent) { row in
                             NavigationLink(value: Route.session(row.sessionId)) {
                                 SessionRowLabel(row: row)
@@ -149,12 +217,55 @@ struct SessionRowLabel: View {
                 .font(.body)
                 .lineLimit(2)
             HStack {
+                Text(row.sessionId).font(.caption.monospaced())
                 if let project = row.project { Text(project) }
-                if let label = row.label { StatusChip(text: label) }
-                if row.running == true { StatusChip(text: "running") }
+                SessionRowState(row: row)
             }
             .font(.caption)
             .foregroundStyle(.secondary)
+            HStack {
+                if let turns = row.turnCount { Text("\(turns) turns") }
+                if let user = row.lastUser, !user.isEmpty { Text(user) }
+                if let updated = row.updatedAt, !updated.isEmpty { Text(updated) }
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            if let prompt = row.lastPrompt, !prompt.isEmpty {
+                Text(prompt)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            }
+            if let prs = row.prs, !prs.isEmpty {
+                HStack {
+                    ForEach(prs) { pr in
+                        StatusChip(text: pr.failing == true ? "#\(pr.number ?? 0) CI failing" : "#\(pr.number ?? 0) \(pr.state ?? "")")
+                    }
+                }
+            }
+        }
+    }
+}
+
+struct SessionRowState: View {
+    let row: SessionRow
+    var body: some View {
+        HStack {
+            if row.mode == "case", row.phase == "closed" {
+                StatusChip(text: "closed")
+                if let resolution = row.resolution, !resolution.isEmpty {
+                    StatusChip(text: resolution)
+                }
+            } else if let label = row.label, !label.isEmpty {
+                StatusChip(text: label)
+            } else if let phase = row.phase, !phase.isEmpty {
+                StatusChip(text: phase)
+            }
+            if row.mode == "case", row.phase != "closed", let phase = row.phase, !phase.isEmpty {
+                StatusChip(text: phase)
+            }
+            if row.running == true { StatusChip(text: "running") }
+            if row.sessionKind == "imported_pr" { StatusChip(text: "imported") }
         }
     }
 }

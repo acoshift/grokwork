@@ -171,11 +171,7 @@ func (s *Server) userMCPPRGet(p userMCPPrincipal, args map[string]any) (map[stri
 		out["teamRollup"] = label
 		reviews := make([]map[string]any, 0, len(bucket.Reviews))
 		for _, r := range bucket.Reviews {
-			reviews = append(reviews, map[string]any{
-				"id": r.ID, "verdict": string(r.Verdict), "body": r.Body,
-				"reviewerId": r.ReviewerID, "reviewerName": r.ReviewerName,
-				"headSha": r.HeadSHA, "at": r.At,
-			})
+			reviews = append(reviews, userMCPTeamReviewJSON(r))
 		}
 		out["teamReviews"] = reviews
 		pending := []map[string]any{}
@@ -183,29 +179,42 @@ func (s *Server) userMCPPRGet(p userMCPPrincipal, args map[string]any) (map[stri
 			if req.Status != reviewstore.StatusPending {
 				continue
 			}
-			pending = append(pending, map[string]any{
-				"id": req.ID, "reviewerId": req.ReviewerID, "reviewerName": req.ReviewerName,
-				"requesterId": req.RequesterID, "note": req.Note, "headSha": req.HeadSHA,
-			})
+			pending = append(pending, userMCPPendingReviewJSON(req))
 		}
 		out["pendingReviewRequests"] = pending
 	}
 	sessions := []map[string]any{}
+	fixHits := []map[string]any{}
 	if s.bot != nil && ref.Project != "" {
-		for _, h := range s.bot.FindPRSessions(ref.Project, ref.Owner, ref.Repo, ref.Number) {
-			sessions = append(sessions, map[string]any{
-				"sessionId": h.ThreadID, "goal": h.Goal, "label": h.Label,
-				"ownerId": h.OwnerID, "sessionKind": h.SessionKind,
-				"url": s.sessionPublicURL(h.ThreadID),
-			})
-		}
+		sessions = s.userMCPBoundSessionsJSON(s.bot.FindPRSessions(ref.Project, ref.Owner, ref.Repo, ref.Number))
+		fixHits = s.userMCPBoundSessionsJSON(s.bot.FindByPR(ref.Project, ref.Owner, ref.Repo, ref.Number, false))
 		if job, ok := s.bot.MergeJobFor(ref.Owner, ref.Repo, ref.Number); ok {
 			out["mergeJob"] = userMCPMergeJobJSON(job)
 		}
 	}
 	out["sessions"] = sessions
+	out["fixHits"] = fixHits
+	if githubURL, _ := out["url"].(string); githubURL != "" {
+		out["githubUrl"] = githubURL
+	}
 	out["url"] = fmt.Sprintf("/prs/%s/%s/%d", ref.Owner, ref.Repo, ref.Number)
 	return out, nil
+}
+
+func userMCPPendingReviewJSON(req reviewstore.Request) map[string]any {
+	return map[string]any{
+		"id": req.ID, "reviewerId": req.ReviewerID, "reviewerName": req.ReviewerName,
+		"requesterId": req.RequesterID, "requesterName": req.RequesterName,
+		"note": req.Note, "headSha": req.HeadSHA,
+	}
+}
+
+func userMCPTeamReviewJSON(r reviewstore.Review) map[string]any {
+	return map[string]any{
+		"id": r.ID, "verdict": string(r.Verdict), "body": r.Body,
+		"reviewerId": r.ReviewerID, "reviewerName": r.ReviewerName,
+		"headSha": r.HeadSHA, "at": r.At, "ghCommentUrl": r.GHCommentURL,
+	}
 }
 
 func userMCPPRJSON(ref userMCPPRRef, d ghpr.PRDetail) map[string]any {
@@ -239,6 +248,7 @@ func userMCPPRJSON(ref userMCPPRRef, d ghpr.PRDetail) map[string]any {
 		"changedFiles":     d.ChangedFiles,
 		"comments":         comments,
 		"commentsOmitted":  d.CommentsOmitted,
+		"truncated":        d.Truncated,
 	}
 }
 

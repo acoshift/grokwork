@@ -204,26 +204,34 @@ func (s *Server) userMCPCasesList(p userMCPPrincipal, args map[string]any) (map[
 
 func userMCPCaseRowJSON(r bot.CaseRow, url string) map[string]any {
 	return map[string]any{
-		"sessionId":     r.ThreadID,
-		"project":       r.Project,
-		"caseKey":       r.CaseKey,
-		"phase":         r.Phase,
-		"severity":      r.Severity,
-		"title":         r.Title,
-		"customerRef":   r.CustomerRef,
-		"ownerId":       r.OwnerID,
-		"ownerName":     r.OwnerName,
-		"engineerName":  r.EngineerName,
-		"needsEngineer": r.NeedsEngineer,
-		"reporterName":  r.ReporterName,
-		"origin":        r.Origin,
-		"discordUrl":    r.DiscordURL,
-		"running":       r.Running,
-		"queue":         r.Queue,
-		"updatedAt":     r.UpdatedAt,
-		"slaBreached":   r.SLABreached,
-		"slaBadge":      r.SLABadge,
-		"url":           url,
+		"sessionId":       r.ThreadID,
+		"project":         r.Project,
+		"caseKey":         r.CaseKey,
+		"phase":           r.Phase,
+		"severity":        r.Severity,
+		"title":           r.Title,
+		"customerRef":     r.CustomerRef,
+		"ownerId":         r.OwnerID,
+		"ownerName":       r.OwnerName,
+		"engineerName":    r.EngineerName,
+		"needsEngineer":   r.NeedsEngineer,
+		"reporterName":    r.ReporterName,
+		"origin":          r.Origin,
+		"discordUrl":      r.DiscordURL,
+		"running":         r.Running,
+		"queue":           r.Queue,
+		"customerUpdate":  r.CustomerUpdate,
+		"dossierSummary":  r.DossierSummary,
+		"resolution":      r.Resolution,
+		"updatedAt":       r.UpdatedAt,
+		"slaBreached":     r.SLABreached,
+		"slaHeld":         r.SLAHeld,
+		"slaBadge":        r.SLABadge,
+		"slaDetail":       r.SLADetail,
+		"prNumber":        r.PRNumber,
+		"prState":         r.PRState,
+		"prChecksFailing": r.PRChecksFailing,
+		"url":             url,
 	}
 }
 
@@ -266,11 +274,25 @@ func (s *Server) userMCPCaseJSON(threadID string, ent sessionstore.Entry) map[st
 	out["customerRef"] = ent.CustomerRef
 	out["customerUpdate"] = ent.CustomerUpdate
 	out["resolution"] = ent.Resolution
+	out["resolutionNote"] = ent.ResolutionNote
 	out["reporterId"] = ent.ReporterID
 	out["reporterName"] = ent.ReporterName
 	out["engineerId"] = ent.EngineerID
 	out["engineerName"] = ent.EngineerName
 	out["closed"] = ent.IsCaseClosed()
+	out["intakeSource"] = ent.IntakeSource
+	if ent.Dossier != nil {
+		out["dossier"] = map[string]any{
+			"summary":      ent.Dossier.Summary,
+			"reproSteps":   ent.Dossier.ReproSteps,
+			"environment":  ent.Dossier.Environment,
+			"evidence":     ent.Dossier.Evidence,
+			"hypotheses":   ent.Dossier.Hypotheses,
+			"knownBugHits": ent.Dossier.KnownBugHits,
+			"nextActions":  ent.Dossier.NextActions,
+			"updatedAt":    ent.Dossier.UpdatedAt,
+		}
+	}
 	if s.bot != nil {
 		sla := s.bot.CaseSLAFor(ent)
 		out["sla"] = map[string]any{
@@ -350,15 +372,24 @@ func (s *Server) userMCPCaseCreate(p userMCPPrincipal, args map[string]any) (map
 	if err != nil {
 		return nil, err
 	}
+	paths, cleanup, stageErr := s.userMCPStageAttachments(args)
+	if stageErr != nil {
+		files.finish(stageErr)
+		s.auditUserP(p, audit.ActionSessionStart, stageErr, map[string]any{
+			"project": project, "origin": "user-mcp", "severity": severity,
+		})
+		return nil, stageErr
+	}
+	attach := append(append([]string{}, files.paths...), paths...)
+	investigate := notes != "" || len(attach) > 0
 	res, startErr := s.bot.StartCase(bot.StartCaseOpts{
 		Project: project, Title: title, Severity: severity, Ref: ref, Notes: notes,
-		Actor:           s.userMCPCasesActor(p),
-		AttachmentPaths: files.paths,
+		Actor: s.userMCPCasesActor(p), AttachmentPaths: attach,
 	})
 	files.finish(startErr)
 	detail := map[string]any{
 		"project": project, "origin": "user-mcp", "severity": severity, "ref": ref,
-		"investigate": notes != "" || len(files.paths) > 0, "attachments": len(files.paths),
+		"investigate": investigate, "attachments": len(attach),
 	}
 	if startErr == nil {
 		detail["threadId"] = res.ThreadID
@@ -367,6 +398,7 @@ func (s *Server) userMCPCaseCreate(p userMCPPrincipal, args map[string]any) (map
 	}
 	s.auditUserP(p, audit.ActionSessionStart, startErr, detail)
 	if startErr != nil {
+		cleanup()
 		return nil, startErr
 	}
 	out := map[string]any{
@@ -644,8 +676,19 @@ func userMCPIssueJSON(iss ghpr.IssueInfo, detail bool) map[string]any {
 	if iss.Labels == nil {
 		out["labels"] = []string{}
 	}
+	out["createdAt"] = userMCPTimeJSON(iss.CreatedAt)
+	out["updatedAt"] = userMCPTimeJSON(iss.UpdatedAt)
+	linked := make([]map[string]any, 0, len(iss.LinkedPRs))
+	for _, pr := range iss.LinkedPRs {
+		linked = append(linked, map[string]any{
+			"number": pr.Number, "url": pr.URL, "title": pr.Title,
+			"state": pr.State, "isDraft": pr.IsDraft, "owner": pr.Owner, "repo": pr.Repo,
+		})
+	}
+	out["linkedPRs"] = linked
 	if detail {
 		out["body"] = iss.Body
+		out["truncated"] = iss.Truncated
 		comments := make([]map[string]any, 0, len(iss.Comments))
 		for _, c := range iss.Comments {
 			comments = append(comments, map[string]any{
@@ -679,26 +722,36 @@ func (s *Server) userMCPIssueGet(p userMCPPrincipal, args map[string]any) (map[s
 	out["project"] = project
 	out["owner"] = ref.Owner
 	out["repo"] = ref.Repo
-	sessions := []map[string]any{}
+	var history, fixHits []bot.IssueSessionHit
 	if s.bot != nil {
-		for _, hit := range s.bot.FindByIssue(project, ref.Owner, ref.Repo, n, true) {
-			sessions = append(sessions, map[string]any{
-				"sessionId": hit.ThreadID, "goal": hit.Goal, "label": hit.Label,
-				"ownerId": hit.OwnerID, "url": s.sessionPublicURL(hit.ThreadID),
-			})
-		}
+		history = s.bot.FindByIssue(project, ref.Owner, ref.Repo, n, true)
+		fixHits = s.bot.FindByIssue(project, ref.Owner, ref.Repo, n, false)
 	}
-	out["sessions"] = sessions
+	out["sessions"] = s.userMCPBoundSessionsJSON(history)
+	out["fixHits"] = s.userMCPBoundSessionsJSON(fixHits)
 	items := bot.ParseTasklist(info.Body)
 	tasklist := make([]map[string]any, 0, len(items))
 	for _, it := range items {
 		tasklist = append(tasklist, map[string]any{
-			"text": it.Text, "checked": it.Checked, "rawLine": it.RawLine, "sessionUrl": it.SessionURL,
+			"text": it.Text, "checked": it.Checked, "rawLine": it.RawLine, "sessionUrl": it.SessionURL, "threadId": it.ThreadID,
 		})
 	}
 	out["tasklist"] = tasklist
+	done, total := userMCPTasklistCounts(items)
+	out["tasklistDone"] = done
+	out["tasklistTotal"] = total
 	out["plan"] = bot.HasPlanLabel(info.Labels)
 	return out, nil
+}
+
+func userMCPTasklistCounts(items []bot.TasklistItem) (done, total int) {
+	total = len(items)
+	for _, it := range items {
+		if it.Checked {
+			done++
+		}
+	}
+	return done, total
 }
 
 func (s *Server) userMCPIssueCreate(p userMCPPrincipal, args map[string]any) (map[string]any, error) {
@@ -1033,7 +1086,16 @@ func (s *Server) userMCPLinearGet(p userMCPPrincipal, args map[string]any) (map[
 	}
 	out := userMCPLinearJSON(issue)
 	out["project"] = project
+	out["sessions"] = s.userMCPBoundSessionsJSON(s.botFindLinear(project, issue.Identifier, true))
+	out["fixHits"] = s.userMCPBoundSessionsJSON(s.botFindLinear(project, issue.Identifier, false))
 	return out, nil
+}
+
+func (s *Server) botFindLinear(project, identifier string, includeTerminal bool) []bot.IssueSessionHit {
+	if s.bot == nil {
+		return nil
+	}
+	return s.bot.FindByLinearIssue(project, identifier, includeTerminal)
 }
 
 func (s *Server) userMCPLinearFix(p userMCPPrincipal, args map[string]any) (map[string]any, error) {
@@ -1142,7 +1204,30 @@ func (s *Server) userMCPClickUpGet(p userMCPPrincipal, args map[string]any) (map
 	}
 	out := userMCPClickUpJSON(task)
 	out["project"] = project
+	out["sessions"] = s.userMCPBoundSessionsJSON(s.botFindClickUp(project, task, true))
+	out["fixHits"] = s.userMCPBoundSessionsJSON(s.botFindClickUp(project, task, false))
 	return out, nil
+}
+
+func (s *Server) botFindClickUp(project string, task clickup.Task, includeTerminal bool) []bot.IssueSessionHit {
+	if s.bot == nil {
+		return nil
+	}
+	return s.bot.FindByClickUpIssue(project, task.ID, task.CustomID, task.CustomID, includeTerminal)
+}
+
+func (s *Server) userMCPBoundSessionsJSON(hits []bot.IssueSessionHit) []map[string]any {
+	sessions := make([]map[string]any, 0, len(hits))
+	for _, hit := range hits {
+		sessions = append(sessions, map[string]any{
+			"sessionId": hit.ThreadID, "goal": hit.Goal, "label": hit.Label,
+			"ownerId": hit.OwnerID, "ownerName": hit.OwnerName,
+			"busy": hit.Busy, "queueLen": hit.QueueLen,
+			"sessionKind": hit.SessionKind,
+			"url":         s.sessionPublicURL(hit.ThreadID),
+		})
+	}
+	return sessions
 }
 
 func (s *Server) userMCPClickUpFix(p userMCPPrincipal, args map[string]any) (map[string]any, error) {
@@ -1211,14 +1296,11 @@ func (s *Server) userMCPErrorSrc(p userMCPPrincipal, project, src string) (strin
 	src = strings.ToLower(strings.TrimSpace(src))
 	if src == "" {
 		tabs := s.errorTabs(project, "")
-		switch len(tabs) {
-		case 0:
+		if len(tabs) == 0 {
 			return "", errUserMCPErrorsDisabled
-		case 1:
-			src = tabs[0].Src
-		default:
-			return "", errors.New("src is required")
 		}
+		// Same default as the web errors landing: the first enabled tab.
+		src = tabs[0].Src
 	}
 	if !validErrorSrc(src) || !s.errorSrcEnabled(project, src) {
 		return "", errUserMCPErrorsDisabled
@@ -1292,7 +1374,19 @@ func (s *Server) userMCPErrorsList(p userMCPPrincipal, args map[string]any) (map
 	for _, g := range groups {
 		rows = append(rows, userMCPErrorGroupJSON(g))
 	}
-	return map[string]any{"project": project, "src": src, "errors": rows, "nextCursor": next}, nil
+	return map[string]any{
+		"project": project, "src": src, "errors": rows, "nextCursor": next,
+		"sources": s.userMCPErrorSourcesJSON(project),
+	}, nil
+}
+
+func (s *Server) userMCPErrorSourcesJSON(project string) []map[string]any {
+	tabs := s.errorTabs(project, "")
+	out := make([]map[string]any, 0, len(tabs))
+	for _, tab := range tabs {
+		out = append(out, map[string]any{"src": tab.Src, "label": tab.Label})
+	}
+	return out
 }
 
 func userMCPErrorGroupJSON(g errsrc.Group) map[string]any {
@@ -1331,16 +1425,25 @@ func (s *Server) userMCPErrorGet(p userMCPPrincipal, args map[string]any) (map[s
 	out["project"] = project
 	out["src"] = src
 	out["sample"] = got.Sample
-	sessions := []map[string]any{}
+	out["recent"] = userMCPErrorRecentJSON(got.Recent)
+	var hits []bot.IssueSessionHit
 	if s.bot != nil {
-		for _, hit := range s.bot.FindByError(project, src, id, loc, name) {
-			sessions = append(sessions, map[string]any{
-				"sessionId": hit.ThreadID, "goal": hit.Goal, "url": s.sessionPublicURL(hit.ThreadID),
-			})
-		}
+		hits = s.bot.FindByError(project, src, id, loc, name)
 	}
-	out["sessions"] = sessions
+	out["sessions"] = s.userMCPBoundSessionsJSON(hits)
 	return out, nil
+}
+
+func userMCPErrorRecentJSON(events []errsrc.Event) []map[string]any {
+	rows := make([]map[string]any, 0, len(events))
+	for _, ev := range events {
+		row := map[string]any{"message": ev.Message, "culprit": ev.Culprit, "extra": ev.Extra}
+		if !ev.Timestamp.IsZero() {
+			row["timestamp"] = ev.Timestamp.UTC().Format(time.RFC3339)
+		}
+		rows = append(rows, row)
+	}
+	return rows
 }
 
 func (s *Server) userMCPFetchError(project, src, id, loc, name, period string) (errsrc.GroupDetail, error) {

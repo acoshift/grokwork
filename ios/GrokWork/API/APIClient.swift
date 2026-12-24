@@ -107,9 +107,9 @@ final class APIClient {
         if let body {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             let data = try JSONSerialization.data(withJSONObject: body, options: [])
-            let limit = path.hasSuffix("/files/upload") ? UserAPILimit.uploadRequestBytes : UserAPILimit.requestBytes
+            let limit = UserAPILimit.bodyLimit(for: path)
             if data.count > limit {
-                throw APIClientError.http(413, path.hasSuffix("/files/upload")
+                throw APIClientError.http(413, limit == UserAPILimit.uploadRequestBytes
                     ? "Upload body exceeds the limit for a 50 MiB file."
                     : "JSON body exceeds 1 MiB.")
             }

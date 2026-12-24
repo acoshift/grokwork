@@ -31,6 +31,7 @@ struct WhoAmI: Decodable, Hashable {
         var investigate: Bool?
         var draftCustomerReply: Bool?
         var fileEscalation: Bool?
+        var safeOps: Bool?
         var startSessions: Bool?
         var githubWrites: Bool?
         var merge: Bool?
@@ -42,10 +43,27 @@ struct WhoAmI: Decodable, Hashable {
 
 struct ProjectList: Decodable {
     var projects: [ProjectName]
+    var runs: [ActiveRun]?
     struct ProjectName: Decodable, Hashable, Identifiable {
         var name: String
+        var running: Int?
+        var queued: Int?
+        var openPRs: Int?
+        var checksFailing: Int?
+        var sessions: Int?
+        var lastActivity: String?
+        var inactive: Bool?
         var id: String { name }
     }
+}
+
+struct ActiveRun: Decodable, Hashable, Identifiable {
+    var sessionId: String
+    var project: String?
+    var elapsed: String?
+    var queueLen: Int?
+    var activity: String?
+    var id: String { sessionId }
 }
 
 struct ProjectOverview: Decodable, Hashable {
@@ -63,8 +81,36 @@ struct ProjectOverview: Decodable, Hashable {
     var answered: Int?
     var fixing: Int?
     var shipping: Int?
+    var runs: [ActiveRun]?
     var recent: [SessionRow]?
+    var recentShown: Int?
     var forcePushTargets: Bool?
+    var defaultMode: String?
+    var githubRepos: [GitHubRepoRef]?
+    var errorSources: [ErrorSource]?
+}
+
+struct ErrorSource: Decodable, Hashable, Identifiable {
+    var src: String
+    var label: String?
+    var id: String { src }
+}
+
+struct GitHubRepoRef: Decodable, Hashable, Identifiable {
+    var owner: String
+    var repo: String
+    var id: String { "\(owner)/\(repo)" }
+    var slug: String { id }
+}
+
+struct QueueItem: Decodable, Hashable, Identifiable {
+    var taskId: String
+    var authorId: String?
+    var authorName: String?
+    var mode: String?
+    var intent: String?
+    var position: Int?
+    var id: String { taskId }
 }
 
 struct SessionRow: Decodable, Hashable, Identifiable {
@@ -81,6 +127,13 @@ struct SessionRow: Decodable, Hashable, Identifiable {
     var watcherIds: [String]?
     var watching: Bool?
     var caseKey: String?
+    var turnCount: Int?
+    var lastUser: String?
+    var lastPrompt: String?
+    var prs: [TrackedPR]?
+    var phase: String?
+    var resolution: String?
+    var sessionKind: String?
     var id: String { sessionId }
 
     var displayTitle: String {
@@ -158,6 +211,66 @@ enum SessionTitle {
 
 struct SessionList: Decodable {
     var sessions: [SessionRow]
+    var total: Int?
+    var unfilteredTotal: Int?
+}
+
+struct SessionSpend: Decodable, Hashable {
+    var turns: Int?
+    var tokens: Int?
+    var dollars: Double?
+    var hasCost: Bool?
+    var partial: Bool?
+    var unpriced: Int?
+
+    var strip: String {
+        let billed = turns ?? 0
+        guard billed > 0 else { return "" }
+        let tokenText = "\(tokens ?? 0) tokens"
+        let cost: String
+        if hasCost == true {
+            let amount = String(format: "$%.2f", dollars ?? 0)
+            cost = partial == true ? "≥ \(amount)" : amount
+        } else {
+            cost = "—"
+        }
+        let turnsText = billed == 1 ? "1 billed turn" : "\(billed) billed turns"
+        return "\(tokenText) · \(cost) · \(turnsText)"
+    }
+}
+
+struct BoundSession: Decodable, Hashable, Identifiable {
+    var sessionId: String
+    var goal: String?
+    var label: String?
+    var ownerId: String?
+    var ownerName: String? = nil
+    var sessionKind: String?
+    var busy: Bool? = nil
+    var queueLen: Int? = nil
+    var id: String { sessionId }
+
+    var displayOwner: String? {
+        let name = (ownerName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !name.isEmpty { return name }
+        let id = (ownerId ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return id.isEmpty ? nil : id
+    }
+
+    var kindBadge: String? {
+        switch sessionKind {
+        case "pr_review": return "review"
+        case "imported_pr": return "imported"
+        default: return nil
+        }
+    }
+
+    var reuseLabel: String {
+        let goal = (goal ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        var text = goal.isEmpty ? sessionId : "\(label ?? sessionId) — \(goal)"
+        if busy == true { text += " · busy" }
+        return text
+    }
 }
 
 struct SessionDetail: Decodable, Hashable {
@@ -177,6 +290,8 @@ struct SessionDetail: Decodable, Hashable {
     var turns: [Turn]?
     var caseKey: String?
     var phase: String?
+    var casePhase: String?
+    var closed: Bool?
     var watcherIds: [String]?
     var watching: Bool?
     var coOwnerIds: [String]?
@@ -188,8 +303,26 @@ struct SessionDetail: Decodable, Hashable {
     var files: [SessionFile]?
     var runFiles: [SessionFile]?
     var artifacts: [SessionFile]?
+    var queue: [QueueItem]?
+    var spend: SessionSpend?
+    var agent: String?
+    var model: String?
+    var lastVerify: LastVerify?
+    var completion: SessionCompletion?
+    var turnCount: Int?
+    var origin: String?
+    var hasWorktree: Bool?
+    var worktreeCleaned: Bool?
+    var labelManual: Bool?
+    var issues: [BoundIssue]?
 
     /// Files the session GET already lists. Empty means this session has none.
+    var isClosedCase: Bool {
+        if closed == true { return true }
+        let value = (phase ?? casePhase ?? "").lowercased()
+        return value == "closed"
+    }
+
     var listedFiles: [SessionListedFile] {
         var out: [SessionListedFile] = []
         for file in artifacts ?? files ?? [] {
@@ -202,6 +335,9 @@ struct SessionDetail: Decodable, Hashable {
             guard let n = turn.n else { continue }
             for file in turn.files ?? [] {
                 out.append(SessionListedFile(file: file, source: .turn(n)))
+            }
+            for file in turn.artifacts ?? [] {
+                out.append(SessionListedFile(file: file, source: .artifact))
             }
         }
         return out
@@ -251,7 +387,108 @@ struct TrackedPR: Decodable, Hashable, Identifiable {
     var state: String?
     var owner: String?
     var repo: String?
+    var failing: Bool?
+    var isDraft: Bool?
+    var title: String?
     var id: String { "\(owner ?? "")/\(repo ?? "")#\(number ?? 0)" }
+}
+
+struct BoundIssue: Decodable, Hashable, Identifiable {
+    var displayRef: String?
+    var keyword: String?
+    var url: String?
+    var owner: String?
+    var repo: String?
+    var number: Int?
+    var provider: String?
+    var title: String?
+    var identifier: String?
+    var customId: String?
+    var clickUpId: String?
+    var id: String { displayRef ?? url ?? "\(owner ?? "")/\(repo ?? "")#\(number ?? 0)" }
+
+    var label: String {
+        "\(displayRef ?? title ?? "issue") (\(keyword ?? "Refs"))"
+    }
+}
+
+enum BoundIssueOpen {
+    enum Target: Equatable {
+        case issue(number: Int, owner: String, repo: String)
+        case linear(String)
+        case clickup(String)
+        case external(String)
+        case none
+    }
+
+    /// Same order as web `trackedIssueHref`, then the provider URL.
+    static func target(project: String?, issue: BoundIssue) -> Target {
+        let project = (project ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !project.isEmpty {
+            switch (issue.provider ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+            case "clickup":
+                if let ref = clickUpRef(issue) { return .clickup(ref) }
+            case "linear":
+                if let id = linearRef(issue) { return .linear(id) }
+            default:
+                if let number = issue.number, number > 0 {
+                    return .issue(number: number, owner: issue.owner ?? "", repo: issue.repo ?? "")
+                }
+            }
+        }
+        if let url = issue.url?.trimmingCharacters(in: .whitespacesAndNewlines), !url.isEmpty {
+            return .external(url)
+        }
+        return .none
+    }
+
+    private static func clickUpRef(_ issue: BoundIssue) -> String? {
+        for value in [issue.customId, issue.clickUpId, issue.displayRef] {
+            let trimmed = (value ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty, !trimmed.contains("://") { return trimmed }
+        }
+        return nil
+    }
+
+    private static func linearRef(_ issue: BoundIssue) -> String? {
+        for value in [issue.identifier, issue.displayRef] {
+            let trimmed = (value ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty, !trimmed.contains("://") { return trimmed }
+        }
+        return nil
+    }
+}
+
+enum WorktreeDiff {
+    /// Web disables Worktree diff when the worktree is gone.
+    static func enabled(hasWorktree: Bool?) -> Bool {
+        hasWorktree != false
+    }
+}
+
+enum QueuePosition {
+    static func label(_ position: Int?) -> String? {
+        guard let position else { return nil }
+        return "#\(position)"
+    }
+}
+
+struct SessionCompletion: Decodable, Hashable {
+    var status: String?
+    var fileCount: Int?
+    var insertions: Int?
+    var deletions: Int?
+    var uncommitted: Bool?
+    var risky: [String]?
+}
+
+struct LastVerify: Decodable, Hashable {
+    var name: String?
+    var ok: Bool?
+    var exitCode: Int?
+    var at: String?
+    var summary: String?
+    var logTail: String?
 }
 
 struct Turn: Decodable, Hashable, Identifiable {
@@ -262,7 +499,11 @@ struct Turn: Decodable, Hashable, Identifiable {
     var response: String?
     var status: String?
     var error: String?
+    var elapsed: String?
+    var exitCode: Int?
+    var sessionId: String?
     var files: [SessionFile]?
+    var artifacts: [SessionFile]?
     var id: String { n.map(String.init) ?? "\(at ?? "")-\(user ?? "")-\(prompt?.prefix(24) ?? "")" }
 }
 
@@ -375,6 +616,10 @@ struct TodayBoard: Decodable {
     var project: String?
     var waiting: [TodayItem]?
     var sessions: [SessionRow]?
+    var waitingMatched: Int?
+    var waitingShown: Int?
+    var sessionMatched: Int?
+    var sessionShown: Int?
 }
 
 struct TodayItem: Decodable, Hashable, Identifiable {
@@ -385,6 +630,8 @@ struct TodayItem: Decodable, Hashable, Identifiable {
     var caseKey: String?
     var url: String?
     var reasons: [String]?
+    var updatedAt: String?
+    var decisionText: String?
     var prNumber: Int?
     var prUrl: String?
     var id: String { "\(kind ?? "")-\(sessionId ?? "")-\(title ?? "")-\(prNumber ?? 0)" }
@@ -398,6 +645,30 @@ struct SearchResponse: Decodable {
     var query: String?
     var redirect: SearchRedirect?
     var groups: [SearchGroup]?
+    var shown: Int?
+    var total: Int?
+    var kindCap: Int?
+    var commitScan: Int?
+    var commitsSearched: Bool?
+    var commitRepo: String?
+    var commitRef: String?
+    var commitNote: String?
+
+    var boundsNote: String {
+        var parts: [String] = []
+        if let kindCap {
+            parts.append("Each kind returns at most \(kindCap) matches, newest first.")
+        }
+        if commitsSearched == true {
+            var commit = "Commits: the newest \(commitScan ?? 0)"
+            if let commitRef, !commitRef.isEmpty { commit += " on \(commitRef)" }
+            if let commitRepo, !commitRepo.isEmpty { commit += " in \(commitRepo)" }
+            parts.append(commit + ".")
+        } else if let commitNote, !commitNote.isEmpty {
+            parts.append("Commits: not searched — \(commitNote)")
+        }
+        return parts.joined(separator: " ")
+    }
 }
 
 struct SearchRedirect: Decodable {
@@ -432,6 +703,15 @@ struct SearchHit: Decodable, Hashable, Identifiable {
 
 struct CaseList: Decodable {
     var cases: [CaseRow]
+    var shown: Int?
+    var openTotal: Int?
+    var total: Int?
+    var intake: Int?
+    var investigate: Int?
+    var answered: Int?
+    var fixing: Int?
+    var shipping: Int?
+    var closed: Int?
     var mine: Int?
     var unassigned: Int?
     var breached: Int?
@@ -447,10 +727,23 @@ struct CaseRow: Decodable, Hashable, Identifiable {
     var customerRef: String?
     var ownerName: String?
     var engineerName: String?
+    var reporterName: String?
+    var origin: String?
+    var discordUrl: String?
+    var updatedAt: String?
     var needsEngineer: Bool?
     var slaBreached: Bool?
+    var slaHeld: Bool?
     var slaBadge: String?
+    var slaDetail: String?
+    var prNumber: Int?
+    var prState: String?
+    var prChecksFailing: Bool?
     var running: Bool?
+    var queue: Int?
+    var customerUpdate: String?
+    var dossierSummary: String?
+    var resolution: String?
     var id: String { sessionId }
 }
 
@@ -464,6 +757,7 @@ struct CaseDetail: Decodable, Hashable {
     var customerRef: String?
     var customerUpdate: String?
     var resolution: String?
+    var reporterId: String?
     var reporterName: String?
     var engineerName: String?
     var ownerId: String?
@@ -472,6 +766,25 @@ struct CaseDetail: Decodable, Hashable {
     var goal: String?
     var related: [RelatedCase]?
     var sla: CaseSLA?
+    var resolutionNote: String?
+    var dossier: CaseDossier?
+    var intakeSource: String?
+
+    var isClosed: Bool {
+        ClosedCaseGate.isClosed(closed: closed, phase: phase)
+    }
+
+    var isShipPhase: Bool {
+        let value = (phase ?? "").lowercased()
+        return value == "fixing" || value == "shipping"
+    }
+
+    var displayReporter: String? {
+        let name = (reporterName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !name.isEmpty { return name }
+        let id = (reporterId ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return id.isEmpty ? nil : id
+    }
 }
 
 struct RelatedCase: Decodable, Hashable, Identifiable {
@@ -481,6 +794,15 @@ struct RelatedCase: Decodable, Hashable, Identifiable {
     var phase: String?
     var inbound: Bool?
     var id: String { caseKey ?? sessionId ?? UUID().uuidString }
+
+    var displayLine: String {
+        var parts: [String] = []
+        if let caseKey, !caseKey.isEmpty { parts.append(caseKey) }
+        if inbound == true { parts.append("references this") }
+        if let phase, !phase.isEmpty { parts.append(phase) }
+        if let title, !title.isEmpty { parts.append(title) }
+        return parts.joined(separator: " · ")
+    }
 }
 
 struct CaseSLA: Decodable, Hashable {
@@ -489,6 +811,17 @@ struct CaseSLA: Decodable, Hashable {
     var held: Bool?
     var badge: String?
     var detail: String?
+}
+
+struct CaseDossier: Decodable, Hashable {
+    var summary: String?
+    var reproSteps: [String]?
+    var environment: String?
+    var evidence: [String]?
+    var hypotheses: [String]?
+    var knownBugHits: [String]?
+    var nextActions: [String]?
+    var updatedAt: String?
 }
 
 struct IssueList: Decodable {
@@ -507,7 +840,50 @@ struct IssueRow: Decodable, Hashable, Identifiable {
     var body: String?
     var labels: [String]?
     var comments: [CommentRow]?
+    var sessions: [BoundSession]?
+    var fixHits: [BoundSession]?
+    var tasklist: [TasklistItem]?
+    var tasklistDone: Int?
+    var tasklistTotal: Int?
+    var plan: Bool?
+    var linkedPRs: [IssueLinkedPR]?
+    var truncated: Bool?
+    var createdAt: String?
+    var updatedAt: String?
     var id: Int { number }
+
+    var breakdownHeading: String {
+        let total = tasklistTotal ?? tasklist?.count ?? 0
+        let done = tasklistDone ?? (tasklist ?? []).filter { $0.checked == true }.count
+        return "Breakdown \(done)/\(total)"
+    }
+}
+
+struct IssueLinkedPR: Decodable, Hashable, Identifiable {
+    var number: Int
+    var url: String?
+    var title: String?
+    var state: String?
+    var isDraft: Bool?
+    var owner: String?
+    var repo: String?
+    var id: String { "\(owner ?? "")/\(repo ?? "")#\(number)" }
+}
+
+struct TasklistItem: Decodable, Hashable, Identifiable {
+    var text: String?
+    var checked: Bool?
+    var rawLine: String?
+    var sessionUrl: String?
+    var threadId: String?
+    var id: String { rawLine ?? text ?? "" }
+
+    var sessionId: String? {
+        if let threadId, !threadId.isEmpty { return threadId }
+        guard let sessionUrl, !sessionUrl.isEmpty else { return nil }
+        if case .session(let id) = DeepLink.parse(sessionUrl) { return id }
+        return nil
+    }
 }
 
 struct CommentRow: Decodable, Hashable, Identifiable {
@@ -520,6 +896,7 @@ struct CommentRow: Decodable, Hashable, Identifiable {
 
 struct LinearList: Decodable {
     var issues: [LinearIssue]
+    var team: String?
 }
 
 struct LinearIssue: Decodable, Hashable, Identifiable {
@@ -528,13 +905,17 @@ struct LinearIssue: Decodable, Hashable, Identifiable {
     var state: String?
     var url: String?
     var description: String?
+    var teamKey: String?
     var workState: String?
+    var sessions: [BoundSession]?
+    var fixHits: [BoundSession]?
     var id: String { identifier }
 }
 
 struct ClickUpList: Decodable {
     var tasks: [ClickUpTask]?
     var issues: [ClickUpTask]?
+    var listId: String?
     var items: [ClickUpTask] { tasks ?? issues ?? [] }
 }
 
@@ -544,28 +925,72 @@ struct ClickUpTask: Decodable, Hashable, Identifiable {
     var name: String?
     var status: String?
     var url: String?
+    var description: String?
+    var customId: String?
+    var workState: String?
+    var sessions: [BoundSession]?
+    var fixHits: [BoundSession]?
     var displayTitle: String { title ?? name ?? id }
+    var displayId: String {
+        if let customId, !customId.isEmpty { return customId }
+        return id
+    }
 }
 
 struct ErrorList: Decodable {
     var errors: [ErrorRow]?
     var groups: [ErrorRow]?
+    var nextCursor: String?
+    var src: String?
+    var sources: [ErrorSource]?
     var items: [ErrorRow] { errors ?? groups ?? [] }
 }
 
+struct ErrorEvent: Decodable, Hashable, Identifiable {
+    var timestamp: String?
+    var message: String?
+    var culprit: String?
+    var extra: String?
+    var id: String { "\(timestamp ?? "")|\(culprit ?? "")|\(extra ?? "")|\(message ?? "")" }
+}
+
 struct ErrorRow: Decodable, Hashable, Identifiable {
-    var id: String
+    var errorId: String
     var title: String?
     var name: String?
     var src: String?
+    var provider: String?
+    var location: String?
+    var resource: String?
     var count: Int?
-    var displayTitle: String { title ?? name ?? id }
+    var status: String?
+    var url: String?
+    var culprit: String?
+    var lastSeen: String?
+    var sample: String?
+    var recent: [ErrorEvent]?
+    var sessions: [BoundSession]?
+    var id: String { "\(errorId)|\(location ?? "")|\(resource ?? name ?? "")" }
+    var displayTitle: String { title ?? name ?? errorId }
+    var locatorName: String { resource ?? name ?? "" }
+    var isResolved: Bool { (status ?? "").lowercased() == "resolved" }
+
+    enum CodingKeys: String, CodingKey {
+        case errorId = "id"
+        case title, name, src, provider, location, resource, count, status, url, culprit, lastSeen, sample, recent, sessions
+    }
 }
 
 struct ShipBoard: Decodable {
     var rows: [ShipRow]
     var open: Int?
+    var draft: Int?
     var checksFailing: Int?
+    var changesRequested: Int?
+    var approved: Int?
+    var merged: Int?
+    var closed: Int?
+    var total: Int?
 }
 
 struct ShipRow: Decodable, Hashable, Identifiable {
@@ -580,7 +1005,44 @@ struct ShipRow: Decodable, Hashable, Identifiable {
     var ghRepo: String?
     var checksFailing: Bool?
     var isDraft: Bool?
+    var ownerId: String?
+    var ownerName: String?
+    var goal: String?
+    var createdAt: String?
+    var mergeState: String?
+    var teamRollup: String?
+    var fromCase: Bool?
+    var imported: Bool?
+    var sessionCount: Int?
+    var running: Bool?
+    var label: String?
+    var queue: Int?
+    var teamReviewSummary: String?
+    var caseTitle: String?
+    var casePhase: String?
+    var labelManual: Bool?
     var id: String { "\(ghOwner ?? "")/\(ghRepo ?? "")#\(number ?? 0)-\(sessionId ?? "")" }
+
+    var displayOwner: String? {
+        let name = (ownerName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !name.isEmpty { return name }
+        let id = (ownerId ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return id.isEmpty ? nil : id
+    }
+
+    var displayTitle: String {
+        let titled = (title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !titled.isEmpty { return titled }
+        let goalText = (goal ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !goalText.isEmpty { return goalText }
+        let owner = (ghOwner ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let repo = (ghRepo ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !owner.isEmpty, !repo.isEmpty, let number {
+            return "\(owner)/\(repo)#\(number)"
+        }
+        if let number { return "#\(number)" }
+        return "PR"
+    }
 }
 
 struct PRDetail: Decodable, Hashable {
@@ -601,35 +1063,88 @@ struct PRDetail: Decodable, Hashable {
     var checks: String?
     var mergeable: String?
     var mergeStateStatus: String?
+    var githubUrl: String?
+    var additions: Int?
+    var deletions: Int?
+    var changedFiles: Int?
+    var commentsOmitted: Int?
+    var truncated: Bool?
     var comments: [CommentRow]?
     var teamRollup: String?
     var teamReviews: [TeamReview]?
     var pendingReviewRequests: [ReviewRequest]?
     var mergeJob: MergeJob?
+    var sessions: [BoundSession]?
+    var fixHits: [BoundSession]?
 }
 
 struct TeamReview: Decodable, Hashable, Identifiable {
     var id: String
     var verdict: String?
     var body: String?
+    var reviewerId: String?
     var reviewerName: String?
+    var at: String?
+    var headSha: String?
+    var ghCommentUrl: String?
+
+    var displayReviewer: String {
+        let name = (reviewerName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !name.isEmpty { return name }
+        return (reviewerId ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    func freshness(currentHead: String?) -> String {
+        let reviewHead = (headSha ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let now = (currentHead ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !reviewHead.isEmpty, !now.isEmpty, reviewHead.caseInsensitiveCompare(now) == .orderedSame {
+            return "fresh"
+        }
+        if (verdict ?? "") == "changes_requested" {
+            return "blocking"
+        }
+        return "stale"
+    }
+
+    var headShort: String {
+        let sha = headSha ?? ""
+        return sha.count > 7 ? String(sha.prefix(7)) : sha
+    }
 }
 
 struct ReviewRequest: Decodable, Hashable, Identifiable {
     var id: String
+    var reviewerId: String?
     var reviewerName: String?
+    var requesterId: String?
+    var requesterName: String?
     var note: String?
+
+    var reviewerLabel: String {
+        let name = (reviewerName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !name.isEmpty { return name }
+        let id = (reviewerId ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return id.isEmpty ? self.id : id
+    }
+
+    var fromLabel: String {
+        let name = (requesterName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !name.isEmpty { return name }
+        return (requesterId ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
 }
 
 struct MergeJob: Decodable, Hashable {
     var status: String?
     var phase: String?
     var error: String?
+    var fixThreadId: String?
 }
 
 struct ReviewList: Decodable {
     var reviews: [ReviewRow]?
     var items: [ReviewRow]?
+    var pending: Int?
     var rows: [ReviewRow] { reviews ?? items ?? [] }
 }
 
@@ -642,6 +1157,12 @@ struct ReviewRow: Decodable, Hashable, Identifiable {
     var status: String?
     var note: String?
     var stale: Bool?
+    var requesterId: String?
+    var requesterName: String?
+    var createdAt: String?
+    var headSha: String?
+    var headNow: String?
+    var state: String?
 }
 
 struct DiffIndex: Decodable {
@@ -746,6 +1267,14 @@ struct CommitList: Decodable {
     var commits: [CommitRow]
     var hasNext: Bool?
     var ref: String?
+    var page: Int?
+    var refs: [String]?
+    var openCherryPickJob: CherryPickJobRef?
+}
+
+struct CherryPickJobRef: Decodable, Hashable {
+    var id: String
+    var target: String?
 }
 
 struct CommitRow: Decodable, Hashable, Identifiable {
@@ -753,9 +1282,12 @@ struct CommitRow: Decodable, Hashable, Identifiable {
     var shortSha: String?
     var subject: String?
     var authorName: String?
+    var authorEmail: String?
     var authorDate: String?
     var body: String?
     var files: [DiffFile]?
+    var totalAdds: Int?
+    var totalDels: Int?
     var id: String { sha }
 }
 
@@ -763,12 +1295,48 @@ struct CodeList: Decodable {
     var entries: [CodeEntry]?
     var files: [CodeEntry]?
     var items: [CodeEntry] { entries ?? files ?? [] }
+    var owner: String?
+    var repo: String?
+    var ref: String?
+    var commit: String?
+    var branches: [String]?
+    var tags: [CodeTag]?
+    var commits: [CodeCommitChoice]?
+    var total: Int?
+    var clipped: Bool?
+    var query: String?
+    var matches: [CodeMatch]?
+    var queryShown: Int?
+    var queryTotal: Int?
+    var queryClipped: Bool?
+    var queryNote: String?
+}
+
+struct CodeMatch: Decodable, Hashable, Identifiable {
+    var name: String?
+    var path: String?
+    var id: String { path ?? name ?? UUID().uuidString }
+}
+
+struct CodeTag: Decodable, Hashable, Identifiable {
+    var ref: String
+    var label: String?
+    var id: String { ref }
+}
+
+struct CodeCommitChoice: Decodable, Hashable, Identifiable {
+    var sha: String
+    var short: String?
+    var subject: String?
+    var id: String { sha }
 }
 
 struct CodeEntry: Decodable, Hashable, Identifiable {
     var name: String?
     var path: String?
     var kind: String?
+    var size: Int?
+    var meta: String?
     var id: String { path ?? name ?? UUID().uuidString }
 }
 
@@ -779,6 +1347,20 @@ struct CodeRead: Decodable {
     var tooBig: Bool?
     var binary: Bool?
     var linkText: String?
+    var mode: String?
+    var size: Int?
+    var commit: String?
+    var blob: String?
+    var symlink: Bool?
+    var submodule: Bool?
+    var lfs: Bool?
+    var empty: Bool?
+    var missingObject: Bool?
+
+    var blobShort: String {
+        let oid = blob ?? ""
+        return oid.count > 7 ? String(oid.prefix(7)) : oid
+    }
 }
 
 struct FileDownload: Decodable {
@@ -807,6 +1389,148 @@ enum UserAPILimit {
     static let decodedUploadBytes = 50 << 20
     /// `userAPIUploadLimit`: 50 MiB plus base64 expansion and JSON framing.
     static let uploadRequestBytes = decodedUploadBytes + decodedUploadBytes / 3 + (1 << 20)
+
+    /// Start, continue, and case create may carry the same staged attachments as
+    /// the web multipart forms, so those writes use the upload body limit.
+    static func bodyLimit(for path: String) -> Int {
+        if path.hasSuffix("/files/upload") { return uploadRequestBytes }
+        if path.hasSuffix("/continue") { return uploadRequestBytes }
+        if path.contains("/projects/") && (path.hasSuffix("/sessions") || path.hasSuffix("/cases")) {
+            return uploadRequestBytes
+        }
+        return requestBytes
+    }
+}
+
+struct SpendReport: Decodable, Hashable {
+    var total: SpendReportRow
+    var byProject: [SpendReportRow]?
+    var byActor: [SpendReportRow]?
+    var bySession: [SpendReportRow]?
+    var byMonth: [SpendReportRow]?
+    var unpricedModels: [String]?
+    var partial: Bool?
+}
+
+struct SpendReportRow: Decodable, Hashable, Identifiable {
+    var key: String?
+    var label: String?
+    var project: String?
+    var turns: Int?
+    var tokens: Int?
+    var dollars: Double?
+    var priced: Int?
+    var unpriced: Int?
+    var input: Int?
+    var cacheRead: Int?
+    var cacheCreation: Int?
+    var output: Int?
+    var models: [String]?
+    var lastAt: String?
+    var id: String { key ?? label ?? project ?? lastAt ?? "row" }
+
+    var costText: String {
+        guard let dollars else { return "—" }
+        return String(format: "$%.2f", dollars)
+    }
+}
+
+struct DeployBoard: Decodable, Hashable {
+    var lanes: [DeployLane]
+    var truncated: Bool?
+    var projects: Int?
+    var live: Int?
+    var attention: Int?
+    var scanLimit: Int?
+}
+
+struct DeployLane: Decodable, Hashable, Identifiable {
+    var project: String
+    var repo: String?
+    var service: String?
+    var env: String?
+    var hasCurrent: Bool?
+    var currentUnknown: Bool?
+    var latestRunId: String?
+    var latestStatus: String?
+    var runId: String?
+    var sha: String?
+    var shortSha: String?
+    var subject: String?
+    var actor: String?
+    var age: String?
+    var id: String { "\(project)/\(repo ?? "")/\(service ?? "")/\(env ?? "")" }
+    var openRunId: String { (hasCurrent == true ? runId : nil) ?? latestRunId ?? runId ?? "" }
+
+    var displaySHA: String {
+        let short = (shortSha ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !short.isEmpty { return short }
+        let full = (sha ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return full.count > 7 ? String(full.prefix(7)) : full
+    }
+
+    var liveLabel: String {
+        if hasCurrent == true { return "live" }
+        if currentUnknown == true { return "no deploy in window" }
+        return "never deployed"
+    }
+}
+
+struct CherryPickJob: Decodable, Hashable {
+    var id: String
+    var project: String?
+    var target: String?
+    var status: String?
+    var current: String?
+    var files: [CherryPickFile]?
+}
+
+struct CherryPickFile: Decodable, Hashable, Identifiable {
+    var path: String
+    var content: String?
+    var tooBig: Bool?
+    var binary: Bool?
+    var id: String { path }
+}
+
+enum DeployListChrome {
+    /// Web project Deploys prints this heading above the run table.
+    static let recentRunsHeading = "Recent runs"
+    /// Web project Deploys prints this heading when the manifest is missing.
+    static let noPipelineHeading = "No pipeline yet"
+    /// Web project Deploys prints this when the project deploy flag is off.
+    static let deploysOffNotice = "Deploys are not enabled for this project"
+
+    static func showTrigger(canDeploy: Bool, deployEnabled: Bool?, notConfigured: Bool?) -> Bool {
+        canDeploy && deployEnabled == true && notConfigured != true
+    }
+
+    static func stepCountLabel(_ steps: Int?) -> String {
+        let n = steps ?? 0
+        return n == 1 ? "1 step" : "\(n) steps"
+    }
+
+    static func timeoutLabel(_ ms: Int?) -> String {
+        guard let ms, ms > 0 else { return "" }
+        if ms % 60_000 == 0 { return "\(ms / 60_000)m" }
+        if ms % 1_000 == 0 { return "\(ms / 1_000)s" }
+        return "\(ms)ms"
+    }
+
+    static let clippedTailNotice = "Showing the tail only"
+    static let defaultManifestPath = ".grokwork/deploy.yaml"
+}
+
+enum DeployBoardChrome {
+    static func lanesHint(projects: Int?) -> String {
+        let n = projects ?? 0
+        return n == 1 ? "across 1 project" : "across \(n) projects"
+    }
+
+    static func truncatedNotice(scanLimit: Int?) -> String {
+        let n = scanLimit ?? 0
+        return "Showing lanes seen in the \(n) most recently updated deploy runs. A service that has not been deployed in a long time may be missing here, and a lane whose last success is older than that window shows no deploy in window rather than a commit — its project's own Deploys page still lists every run."
+    }
 }
 
 struct DeployList: Decodable {
@@ -814,13 +1538,48 @@ struct DeployList: Decodable {
     var deployEnabled: Bool?
     var featureOn: Bool?
     var environments: [String]?
+    var gated: [String: Bool]?
     var runs: [DeployRun]
+    var owner: String?
+    var repo: String?
+    var sha: String?
+    var ref: String?
+    var canGenerate: Bool?
+    var notConfigured: Bool?
+    var pipelineError: String?
+    var manifestPath: String?
+    var repos: [GitHubRepoRef]?
+    var rows: [DeployPipelineRow]?
 }
 
-struct DeployBoard: Decodable {
-    var lanes: [JSONValue]?
-    var runs: [DeployRun]?
-    var projects: [JSONValue]?
+struct DeployPipelineRow: Decodable, Hashable, Identifiable {
+    var service: String
+    var dir: String?
+    var cells: [DeployPipelineCell]?
+    var id: String { service }
+}
+
+struct DeployPipelineCell: Decodable, Hashable {
+    var env: String?
+    var deployable: Bool?
+    var reason: String?
+    var steps: Int?
+    var planned: [DeployPlannedStep]?
+
+    var cellLabel: String {
+        let envName = env ?? ""
+        if deployable == true {
+            return "\(envName) · \(DeployListChrome.stepCountLabel(steps))"
+        }
+        return "\(envName) · \(reason ?? "unavailable")"
+    }
+}
+
+struct DeployPlannedStep: Decodable, Hashable, Identifiable {
+    var name: String?
+    var timeoutMs: Int?
+    var command: String?
+    var id: String { "\(name ?? "")|\(timeoutMs ?? 0)|\(command ?? "")" }
 }
 
 struct DeployRun: Decodable, Hashable, Identifiable {
@@ -834,6 +1593,35 @@ struct DeployRun: Decodable, Hashable, Identifiable {
     var status: String?
     var error: String?
     var currentStep: Int?
+    var service: String?
+    var actorName: String?
+    var actorId: String?
+    var steps: [DeployStep]?
+    var redeployOf: String?
+    var refCheck: String?
+    var queuedAt: String?
+    var supersededBy: String?
+
+    var displayTitle: String {
+        let trimmed = (subject ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? id : trimmed
+    }
+
+    var displayActor: String? {
+        let name = (actorName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !name.isEmpty { return name }
+        let id = (actorId ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return id.isEmpty ? nil : id
+    }
+}
+
+struct DeployStep: Decodable, Hashable, Identifiable {
+    var name: String?
+    var status: String?
+    var error: String?
+    var exitCode: Int?
+    var logTrunc: Bool?
+    var id: String { "\(name ?? "")|\(status ?? "")|\(exitCode ?? 0)" }
 }
 
 struct DeployLog: Decodable {
@@ -848,11 +1636,29 @@ struct ActionsList: Decodable {
 }
 
 struct WorkflowRow: Decodable, Hashable, Identifiable {
-    var id: Int?
+    var workflowId: Int?
     var name: String?
     var path: String?
     var dispatchable: Bool?
-    var ident: String { path ?? name ?? String(id ?? 0) }
+    var inputs: [DispatchInput]?
+    var branches: [String]?
+    var locked: Bool?
+    var id: String { path ?? name ?? String(workflowId ?? 0) }
+
+    enum CodingKeys: String, CodingKey {
+        case workflowId = "id"
+        case name, path, dispatchable, inputs, branches, locked
+    }
+}
+
+struct DispatchInput: Decodable, Hashable, Identifiable {
+    var name: String
+    var description: String?
+    var required: Bool?
+    var `default`: String?
+    var type: String?
+    var options: [String]?
+    var id: String { name }
 }
 
 struct ActionRun: Decodable, Hashable, Identifiable {
@@ -862,6 +1668,74 @@ struct ActionRun: Decodable, Hashable, Identifiable {
     var status: String?
     var conclusion: String?
     var branch: String?
+    var headSha: String?
+    var event: String?
+    var attempt: Int?
+    var url: String?
+    var createdAt: String?
+}
+
+struct ActionJobStep: Decodable, Hashable, Identifiable {
+    var name: String?
+    var status: String?
+    var conclusion: String?
+    var number: Int?
+    var id: String { "\(number ?? 0)-\(name ?? "")" }
+}
+
+struct ActionJob: Decodable, Hashable, Identifiable {
+    var id: Int
+    var name: String?
+    var status: String?
+    var conclusion: String?
+    var url: String?
+    var steps: [ActionJobStep]?
+}
+
+struct ActionRunDetail: Decodable, Hashable {
+    var id: Int?
+    var title: String?
+    var workflowName: String?
+    var status: String?
+    var conclusion: String?
+    var branch: String?
+    var headSha: String?
+    var event: String?
+    var attempt: Int?
+    var url: String?
+    var jobs: [ActionJob]?
+}
+
+struct AccountPage: Decodable, Hashable {
+    var actorId: String?
+    var displayName: String?
+    var role: String?
+    var githubLogin: String?
+    var aliases: [String]?
+    var logins: [AccountLogin]?
+}
+
+struct AccountLogin: Decodable, Hashable, Identifiable {
+    var actorId: String?
+    var provider: String?
+    var label: String?
+    var subject: String?
+    var name: String?
+    var linkedAt: String?
+    var handleUnverified: Bool?
+    var canonical: Bool?
+    var id: String { actorId ?? subject ?? provider ?? "login" }
+}
+
+struct SkillList: Decodable {
+    var skills: [SkillRow]?
+}
+
+struct SkillRow: Decodable, Hashable, Identifiable {
+    var name: String
+    var source: String?
+    var description: String?
+    var id: String { "\(name)|\(source ?? "")" }
 }
 
 struct FileList: Decodable {
@@ -869,6 +1743,78 @@ struct FileList: Decodable {
     var configured: Bool?
     var prefix: String?
     var folderOpenURL: String?
+    var total: Int?
+    var clipped: Bool?
+    var storageBackend: String?
+    var storageBucket: String?
+    var storagePrefix: String?
+    var storageDriveFolderId: String?
+    var storageIsolation: String?
+    var storageInherited: Bool?
+    var storageDisabled: Bool?
+    var storageNotConfigured: Bool?
+
+    var sourceLine: String? {
+        FilesStorageSource.line(
+            backend: storageBackend,
+            bucket: storageBucket,
+            prefix: storagePrefix,
+            driveFolderId: storageDriveFolderId,
+            isolation: storageIsolation,
+            inherited: storageInherited == true
+        )
+    }
+
+    var notice: String? {
+        if storageDisabled == true { return "Storage disabled for this project" }
+        if storageNotConfigured == true || configured == false { return "No file storage linked" }
+        return nil
+    }
+}
+
+enum FilesStorageSource {
+    /// Same chrome as web files.tmpl: Drive folder or GCS bucket, prefix, inherited.
+    static func line(backend: String?, bucket: String?, prefix: String?, driveFolderId: String?, isolation: String?, inherited: Bool) -> String? {
+        let backend = (backend ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if backend == "gdrive", let folder = driveFolderId?.trimmingCharacters(in: .whitespacesAndNewlines), !folder.isEmpty {
+            var parts = ["Drive", "folder \(folder)"]
+            if let isolation, !isolation.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                parts.append("prefix \(isolation)")
+            }
+            if inherited { parts.append("via global default") }
+            return parts.joined(separator: " · ")
+        }
+        if let bucket, !bucket.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            var parts = ["GCS", "Bucket \(bucket)"]
+            if let prefix, !prefix.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                parts.append("prefix \(prefix)")
+            }
+            if inherited { parts.append("via global default") }
+            return parts.joined(separator: " · ")
+        }
+        return nil
+    }
+}
+
+enum FilesUpload {
+    static func body(key: String, content: String, overwrite: Bool) -> [String: Any] {
+        ["key": key, "content": content, "encoding": "base64", "overwrite": overwrite]
+    }
+}
+
+enum FilesRowMeta {
+    static func subtitle(file: StorageFile) -> String {
+        if file.cannotDownload == true { return "Cannot download" }
+        var parts: [String] = []
+        if file.isDir == true {
+            parts.append("Folder")
+        } else if let kind = file.kindLabel, !kind.isEmpty {
+            parts.append(kind)
+        }
+        if let size = file.size, file.isDir != true { parts.append("\(size)") }
+        if let updated = file.updated, !updated.isEmpty { parts.append(updated) }
+        return parts.joined(separator: " · ")
+    }
 }
 
 enum DriveFolderOpen {
@@ -911,6 +1857,12 @@ struct StorageFile: Decodable, Hashable, Identifiable {
     var isDir: Bool?
     var size: Int?
     var contentType: String?
+    var updated: String?
+    var openURL: String?
+    var kindLabel: String?
+    var nativeGoogle: Bool?
+    var downloadable: Bool?
+    var cannotDownload: Bool?
     var id: String { key ?? path ?? name ?? UUID().uuidString }
 }
 
@@ -924,22 +1876,20 @@ struct WorktreeRow: Decodable, Hashable, Identifiable {
     var threadId: String
     var project: String?
     var branch: String?
+    var idleFor: String?
     var busy: Bool?
+    var onDisk: Bool?
     var idlePastTTL: Bool?
+    var lastActiveAt: String?
+    var hasSession: Bool?
     var id: String { threadId }
+    var canPrune: Bool { busy != true }
 }
 
 struct HistoryList: Decodable {
     var threads: [SessionRow]?
     var sessions: [SessionRow]?
     var items: [SessionRow] { threads ?? sessions ?? [] }
-}
-
-struct SpendReport: Decodable {
-    var total: JSONValue?
-    var projects: JSONValue?
-    var actors: JSONValue?
-    var sessions: JSONValue?
 }
 
 struct ConfigSnapshot: Decodable {
@@ -1286,6 +2236,13 @@ enum ConfigFieldSave {
         }
         return match["secret"]?.bool ?? false
     }
+
+    static func addMember(id: String, template: String) -> [String: Any] {
+        var body: [String: Any] = ["id": id]
+        let trimmed = template.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty { body["template"] = trimmed }
+        return body
+    }
 }
 
 enum ClickUpConfigSave {
@@ -1393,5 +2350,487 @@ enum SecretConfigSave {
             let id = row["channelId"]?.string ?? ""
             return id.isEmpty ? nil : id
         }
+    }
+}
+
+enum StartMode {
+    static let shipModes = ["fix", "investigate", "explain", "plan", "operate"]
+    static let limitedModes = ["investigate", "explain"]
+
+    static func visible(canShip: Bool) -> [String] {
+        canShip ? shipModes : limitedModes
+    }
+
+    /// Investigators never see the empty project-default choice. Empty default
+    /// is Fix & ship on the server, which they cannot start.
+    static func initial(canShip: Bool) -> String {
+        canShip ? "" : "investigate"
+    }
+
+    static func showsProjectDefault(canShip: Bool) -> Bool {
+        canShip
+    }
+
+    static func label(_ mode: String, defaultMode: String) -> String {
+        switch mode {
+        case "":
+            let shown = defaultMode.isEmpty ? "fix" : defaultMode
+            return shown == "fix" ? "Fix & ship (default)" : "Project default (\(shown))"
+        case "fix": return "Fix & ship"
+        case "investigate": return "Investigate"
+        case "explain": return "Explain"
+        case "plan": return "Plan"
+        case "operate": return "Operate"
+        default: return mode
+        }
+    }
+}
+
+enum IssueListFilter {
+    static let `default` = "active"
+    static let segments = ["active", "open", "fixing", "closed", "all"]
+}
+
+enum SessionListFilter {
+    static let `default` = "active"
+    static let options: [(value: String, label: String)] = [
+        ("active", "Active"),
+        ("running", "Running"),
+        ("all", "All"),
+        ("open", "Open"),
+        ("in_progress", "In progress"),
+        ("blocked", "Blocked"),
+        ("needs_review", "Needs review"),
+        ("done", "Done"),
+        ("abandoned", "Abandoned"),
+        ("closed", "Case closed"),
+    ]
+}
+
+enum SessionListQuery {
+    /// Web `/sessions` defaults Owner to Mine when a viewer is signed in.
+    static let signedInDefaultMine = true
+
+    static func build(project: String?, state: String, mine: Bool, q: String) -> [String: String] {
+        var query: [String: String] = [:]
+        if let project, !project.isEmpty { query["project"] = project }
+        let trimmedState = state.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedState.isEmpty { query["state"] = trimmedState }
+        if mine { query["mine"] = "1" }
+        let trimmedQ = q.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedQ.isEmpty { query["q"] = trimmedQ }
+        return query
+    }
+}
+
+enum RepoQuery {
+    static func build(owner: String, repo: String) -> [String: String] {
+        var query: [String: String] = [:]
+        let o = owner.trimmingCharacters(in: .whitespacesAndNewlines)
+        let r = repo.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !o.isEmpty { query["owner"] = o }
+        if !r.isEmpty { query["repo"] = r }
+        return query
+    }
+
+    static func put(_ body: inout [String: Any], owner: String, repo: String) {
+        let o = owner.trimmingCharacters(in: .whitespacesAndNewlines)
+        let r = repo.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !o.isEmpty { body["owner"] = o }
+        if !r.isEmpty { body["repo"] = r }
+    }
+}
+
+enum DispatchBody {
+    static func build(extra: String, model: String, forceNew: Bool, canShip: Bool, threadId: String = "") -> [String: Any] {
+        var body: [String: Any] = [:]
+        let trimmedExtra = extra.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedExtra.isEmpty { body["extra"] = trimmedExtra }
+        let trimmedModel = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        if canShip && !trimmedModel.isEmpty { body["model"] = trimmedModel }
+        if forceNew {
+            body["forceNew"] = true
+        } else {
+            let picked = threadId.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !picked.isEmpty { body["threadId"] = picked }
+        }
+        return body
+    }
+}
+
+enum ReusePick {
+    static func defaultThreadId(_ sessions: [BoundSession]?) -> String {
+        sessions?.first?.sessionId ?? ""
+    }
+
+    /// Prefer the server picker list. Fall back to history with terminal and
+    /// PR-review units removed, matching the web Address / Fix pickers.
+    static func pickerSessions(fixHits: [BoundSession]?, sessions: [BoundSession]?) -> [BoundSession] {
+        if let fixHits { return fixHits }
+        return (sessions ?? []).filter { hit in
+            if (hit.sessionKind ?? "") == "pr_review" { return false }
+            let label = (hit.label ?? "").lowercased()
+            return label != "done" && label != "abandoned"
+        }
+    }
+}
+
+enum WorkState {
+    static func isFixing(_ value: String?) -> Bool {
+        (value ?? "").uppercased() == "FIXING"
+    }
+}
+
+enum CatalogBrowse {
+    static func reset(ref: inout String, page: inout Int) {
+        ref = ""
+        page = 1
+    }
+
+    static func reset(ref: inout String, commit: inout String, path: inout String) {
+        ref = ""
+        commit = ""
+        path = ""
+    }
+}
+
+enum ErrorListFilter {
+    static func statuses(for src: String) -> [(id: String, label: String)] {
+        switch src.lowercased() {
+        case "sentry":
+            return [("", "Any"), ("is:unresolved", "Unresolved"), ("is:resolved", "Resolved"), ("is:ignored", "Ignored")]
+        case "gcp":
+            return [("", "Any")]
+        default:
+            return [("", "Any"), ("open", "Open"), ("resolved", "Resolved")]
+        }
+    }
+
+    static func sorts(for src: String) -> [(id: String, label: String)] {
+        switch src.lowercased() {
+        case "sentry":
+            return [("", "Default"), ("date", "Last seen"), ("new", "Newest"), ("freq", "Frequency"), ("user", "Users")]
+        case "gcp":
+            return [("", "Default"), ("COUNT_DESC", "Count"), ("LAST_SEEN_DESC", "Last seen")]
+        default:
+            return [("", "Default"), ("last_seen", "Last seen"), ("count", "Count")]
+        }
+    }
+
+    static func firstSrc(_ sources: [ErrorSource]?, current: String) -> String {
+        let trimmed = current.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty { return trimmed }
+        return sources?.first?.src ?? ""
+    }
+}
+
+enum SessionContinue {
+    static func visible(canContinue: Bool, closed: Bool) -> Bool {
+        canContinue && !closed
+    }
+}
+
+enum ClosedCaseGate {
+    static func isClosed(closed: Bool?, phase: String?) -> Bool {
+        if closed == true { return true }
+        return (phase ?? "").lowercased() == "closed"
+    }
+
+    static func showEscalate(canEscalate: Bool, closed: Bool, shipPhase: Bool) -> Bool {
+        canEscalate && !closed && !shipPhase
+    }
+
+    static func showAnswer(canDraft: Bool, closed: Bool, shipPhase: Bool) -> Bool {
+        canDraft && !closed && !shipPhase
+    }
+
+    static func showCustomerUpdate(canDraft: Bool, closed: Bool) -> Bool {
+        canDraft && !closed
+    }
+
+    static func showClose(canClose: Bool, closed: Bool) -> Bool {
+        canClose && !closed
+    }
+
+    static func showReopen(canReopen: Bool, closed: Bool) -> Bool {
+        canReopen && closed
+    }
+
+    static func showLink(canLink: Bool) -> Bool {
+        canLink
+    }
+
+    static func showLabelGoal(canControl: Bool, closed: Bool) -> Bool {
+        canControl && !closed
+    }
+
+    static func showDecisionAnswer(canAnswer: Bool, closed: Bool) -> Bool {
+        canAnswer && !closed
+    }
+}
+
+enum SessionTerminal {
+    /// Web session rail hides Claim and Close out when the label is done or abandoned.
+    static func isTerminal(_ label: String?) -> Bool {
+        switch (label ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "done", "abandoned":
+            return true
+        default:
+            return false
+        }
+    }
+}
+
+enum SessionClaim {
+    static func visible(label: String?) -> Bool {
+        !SessionTerminal.isTerminal(label)
+    }
+}
+
+enum SessionAbandon {
+    /// Web session rail hides Abandon on a terminal label and disables it while a run is busy.
+    static func visible(label: String?) -> Bool {
+        !SessionTerminal.isTerminal(label)
+    }
+
+    static func enabled(running: Bool?) -> Bool {
+        running != true
+    }
+
+    static func enabled(running: Bool?, label: String?) -> Bool {
+        visible(label: label) && enabled(running: running)
+    }
+}
+
+enum TeamReviewPost {
+    static func verdictBody(verdict: String, text: String, mirror: Bool?, headSha: String?) -> [String: Any] {
+        var body: [String: Any] = ["verdict": verdict, "body": text]
+        if let mirror { body["mirror"] = mirror }
+        let sha = (headSha ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !sha.isEmpty { body["headSha"] = sha }
+        return body
+    }
+
+    static func requestBody(reviewerId: String, note: String, headSha: String?) -> [String: Any] {
+        var body: [String: Any] = ["reviewerId": reviewerId]
+        let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty { body["note"] = trimmed }
+        let sha = (headSha ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !sha.isEmpty { body["headSha"] = sha }
+        return body
+    }
+}
+
+enum CaseClosePost {
+    static let resolutions = ["answered", "fixed", "duplicate", "wontfix", "escalated_external"]
+
+    static func body(note: String, resolution: String) -> [String: Any] {
+        let value = resolutions.contains(resolution) ? resolution : "answered"
+        return ["note": note, "resolution": value]
+    }
+}
+
+enum PRWriteGate {
+    /// Web PR rail shows Team review, GitHub review, Close, and Merge only when state is OPEN.
+    static func isOpen(_ state: String?) -> Bool {
+        (state ?? "").trimmingCharacters(in: .whitespacesAndNewlines).uppercased() == "OPEN"
+    }
+}
+
+enum UpdateBranchPost {
+    static func body(method: String, expectedHead: String?) -> [String: Any] {
+        let value = method == "rebase" ? "rebase" : "merge"
+        var body: [String: Any] = ["method": value]
+        let sha = (expectedHead ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !sha.isEmpty { body["expectedHead"] = sha }
+        return body
+    }
+}
+
+enum DeployRunGate {
+    static func terminal(_ status: String?) -> Bool {
+        switch (status ?? "").lowercased() {
+        case "succeeded", "failed", "cancelled", "interrupted", "blocked":
+            return true
+        default:
+            return false
+        }
+    }
+
+    static func showCancel(canDeploy: Bool, status: String?) -> Bool {
+        canDeploy && !terminal(status)
+    }
+
+    static func showRedeploy(canDeploy: Bool, status: String?) -> Bool {
+        canDeploy && terminal(status)
+    }
+}
+
+enum ActionsFilterChoices {
+    static func workflows(_ list: ActionsList) -> [String] {
+        var seen: [String] = []
+        for row in list.workflows ?? [] {
+            let value = row.path ?? row.name ?? ""
+            if !value.isEmpty && !seen.contains(value) { seen.append(value) }
+        }
+        return seen
+    }
+
+    static func branches(_ list: ActionsList) -> [String] {
+        var seen: [String] = []
+        for row in list.workflows ?? [] {
+            for branch in row.branches ?? [] where !branch.isEmpty && !seen.contains(branch) {
+                seen.append(branch)
+            }
+        }
+        for run in list.runs ?? [] {
+            if let branch = run.branch, !branch.isEmpty, !seen.contains(branch) {
+                seen.append(branch)
+            }
+        }
+        return seen
+    }
+}
+
+enum ErrorsListQuery {
+    static func build(src: String, cursor: String, status: String, sort: String) -> [String: String] {
+        var query: [String: String] = [:]
+        let trimmedSrc = src.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedSrc.isEmpty { query["src"] = trimmedSrc }
+        let trimmedCursor = cursor.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedCursor.isEmpty { query["cursor"] = trimmedCursor }
+        let trimmedStatus = status.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedStatus.isEmpty { query["status"] = trimmedStatus }
+        let trimmedSort = sort.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedSort.isEmpty { query["sort"] = trimmedSort }
+        return query
+    }
+}
+
+enum ErrorResolveBody {
+    static func build(status: String, location: String, name: String) -> [String: Any] {
+        var body: [String: Any] = ["status": status]
+        ErrorLocator.put(&body, location: location, name: name)
+        return body
+    }
+}
+
+enum ActionsListQuery {
+    static func build(owner: String, repo: String, branch: String, workflow: String) -> [String: String] {
+        var query = RepoQuery.build(owner: owner, repo: repo)
+        let trimmedBranch = branch.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedBranch.isEmpty { query["branch"] = trimmedBranch }
+        let trimmedWorkflow = workflow.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedWorkflow.isEmpty { query["workflow"] = trimmedWorkflow }
+        return query
+    }
+}
+
+enum QueuePick {
+    /// Remove the chosen queued item. Index 0 is the first item, so a last-item
+    /// request must send that item's taskId.
+    static func dequeueBody(taskId: String) -> [String: Any] {
+        ["taskId": taskId]
+    }
+
+    /// Session owners can drop any item. The item author can drop their own
+    /// follow-up even when they do not own the session.
+    static func canRemove(authorId: String?, actorId: String?, canControl: Bool) -> Bool {
+        if canControl { return true }
+        guard let actorId, !actorId.isEmpty, let authorId, !authorId.isEmpty else { return false }
+        return authorId == actorId
+    }
+}
+
+enum ErrorLocator {
+    static func query(location: String, name: String) -> [String: String] {
+        var query: [String: String] = [:]
+        let loc = location.trimmingCharacters(in: .whitespacesAndNewlines)
+        let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !loc.isEmpty { query["location"] = loc }
+        if !n.isEmpty { query["name"] = n }
+        return query
+    }
+
+    static func put(_ body: inout [String: Any], location: String, name: String) {
+        let loc = location.trimmingCharacters(in: .whitespacesAndNewlines)
+        let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !loc.isEmpty { body["location"] = loc }
+        if !n.isEmpty { body["name"] = n }
+    }
+}
+
+enum CodeQuery {
+    static func build(owner: String, repo: String, ref: String, commit: String, path: String, q: String = "") -> [String: String] {
+        var query = RepoQuery.build(owner: owner, repo: repo)
+        let trimmedRef = ref.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedCommit = commit.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedRef.isEmpty { query["ref"] = trimmedRef }
+        if !trimmedCommit.isEmpty { query["commit"] = trimmedCommit }
+        query["path"] = path
+        let trimmedQ = q.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedQ.isEmpty { query["q"] = trimmedQ }
+        return query
+    }
+
+    static func fetchBody(owner: String, repo: String, ref: String, commit: String) -> [String: Any] {
+        var body: [String: Any] = [:]
+        RepoQuery.put(&body, owner: owner, repo: repo)
+        let trimmedRef = ref.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedCommit = commit.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedRef.isEmpty { body["ref"] = trimmedRef }
+        if !trimmedCommit.isEmpty { body["commit"] = trimmedCommit }
+        return body
+    }
+}
+
+enum CommitsQuery {
+    static func build(owner: String, repo: String, ref: String, page: Int) -> [String: String] {
+        var query = RepoQuery.build(owner: owner, repo: repo)
+        let trimmedRef = ref.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedRef.isEmpty { query["ref"] = trimmedRef }
+        if page > 1 { query["page"] = String(page) }
+        return query
+    }
+}
+
+enum ActionsDispatchBody {
+    static func build(workflow: String, ref: String, owner: String, repo: String, inputs: [String: String]) -> [String: Any] {
+        var body: [String: Any] = ["workflow": workflow, "ref": ref]
+        RepoQuery.put(&body, owner: owner, repo: repo)
+        let filled = inputs.filter { !$0.key.isEmpty }
+        if !filled.isEmpty { body["inputs"] = filled }
+        return body
+    }
+}
+
+struct AttachmentDraft: Hashable, Identifiable {
+    var name: String
+    var data: Data
+    var id: String { name }
+
+    var json: [String: Any] {
+        ["name": name, "content": data.base64EncodedString(), "encoding": "base64"]
+    }
+
+    static func put(_ body: inout [String: Any], files: [AttachmentDraft]) {
+        if !files.isEmpty {
+            body["attachments"] = files.map(\.json)
+        }
+    }
+}
+
+enum DeployTriggerBody {
+    static func build(service: String, env: String, ref: String, owner: String, repo: String, expectSha: String, gated: Bool) -> [String: Any]? {
+        let sha = expectSha.trimmingCharacters(in: .whitespacesAndNewlines)
+        if gated && sha.isEmpty { return nil }
+        var body: [String: Any] = [
+            "service": service,
+            "env": env,
+            "ref": ref,
+        ]
+        RepoQuery.put(&body, owner: owner, repo: repo)
+        if !sha.isEmpty { body["expectSha"] = sha }
+        return body
     }
 }

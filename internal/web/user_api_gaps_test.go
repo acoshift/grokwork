@@ -241,7 +241,7 @@ func TestUserAPIUploadAcceptsOverJSONLimit(t *testing.T) {
 	}
 	secret := mintMemberLoginToken(t, f.srv)
 	big := strings.Repeat("a", (1<<20)+4096)
-	ordinary := userAPIReq(t, f.srv, http.MethodPost, "/api/user/v1/sessions/w_missing/continue", secret, "", `{"prompt":"`+big+`"}`)
+	ordinary := userAPIReq(t, f.srv, http.MethodPost, "/api/user/v1/sessions/w_missing/label", secret, "", `{"label":"`+big+`"}`)
 	if ordinary.Code != http.StatusRequestEntityTooLarge {
 		t.Fatalf("ordinary write status=%d body=%s", ordinary.Code, ordinary.Body.String())
 	}
