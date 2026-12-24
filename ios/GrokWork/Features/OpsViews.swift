@@ -158,7 +158,7 @@ struct DeploysView: View {
                             }
                         }
                         if board.truncated == true {
-                            Text("Showing the most recently updated lanes.")
+                            Text(DeployBoardChrome.truncatedNotice(scanLimit: board.scanLimit))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }

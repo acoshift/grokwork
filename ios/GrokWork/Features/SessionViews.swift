@@ -86,9 +86,30 @@ struct ReusePicker: View {
     }
 
     private func label(_ hit: BoundSession) -> String {
-        let goal = (hit.goal ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        if goal.isEmpty { return hit.sessionId }
-        return "\(hit.label ?? hit.sessionId) — \(goal)"
+        hit.reuseLabel
+    }
+}
+
+struct BoundSessionTableRow: View {
+    let hit: BoundSession
+    var showKind: Bool = false
+
+    var body: some View {
+        VStack(alignment: .leading) {
+            HStack {
+                Text("\(hit.label ?? hit.sessionId) \(hit.goal ?? "")")
+                if showKind, let badge = hit.kindBadge {
+                    StatusChip(text: badge)
+                }
+            }
+            HStack {
+                if hit.busy == true { Text("running") }
+                if let n = hit.queueLen, n > 0 { Text("queued (\(n))") }
+                if let owner = hit.displayOwner { Text(owner) }
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        }
     }
 }
 

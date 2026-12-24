@@ -1429,6 +1429,24 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertEqual(DeployListChrome.defaultManifestPath, ".grokwork/deploy.yaml")
     }
 
+    func testPR11oBoundSessionBoardAndErrorFields() throws {
+        let hit = try JSONDecoder().decode(BoundSession.self, from: Data(#"{"sessionId":"w_1","goal":"fix api","label":"open","ownerId":"member-1","ownerName":"Member","busy":true,"queueLen":2,"sessionKind":"pr_review"}"#.utf8))
+        XCTAssertEqual(hit.displayOwner, "Member")
+        XCTAssertEqual(hit.kindBadge, "review")
+        XCTAssertEqual(hit.busy, true)
+        XCTAssertEqual(hit.queueLen, 2)
+        XCTAssertTrue(hit.reuseLabel.contains("busy"))
+        let idOnly = try JSONDecoder().decode(BoundSession.self, from: Data(#"{"sessionId":"w_2","ownerId":"member-1"}"#.utf8))
+        XCTAssertEqual(idOnly.displayOwner, "member-1")
+        let imported = try JSONDecoder().decode(BoundSession.self, from: Data(#"{"sessionId":"w_3","sessionKind":"imported_pr"}"#.utf8))
+        XCTAssertEqual(imported.kindBadge, "imported")
+        let board = try JSONDecoder().decode(DeployBoard.self, from: Data(#"{"lanes":[],"truncated":true,"scanLimit":500}"#.utf8))
+        XCTAssertEqual(board.scanLimit, 500)
+        XCTAssertTrue(DeployBoardChrome.truncatedNotice(scanLimit: 500).contains("500"))
+        XCTAssertEqual(hit.sessionId, "w_1")
+        XCTAssertEqual(hit.label, "open")
+    }
+
     func testPR11iListGetOpenFieldsDecode() throws {
         let sessions = try JSONDecoder().decode(SessionList.self, from: Data(#"{"sessions":[{"sessionId":"w_1"}],"total":1,"unfilteredTotal":4}"#.utf8))
         XCTAssertEqual(sessions.unfilteredTotal, 4)

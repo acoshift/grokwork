@@ -244,8 +244,33 @@ struct BoundSession: Decodable, Hashable, Identifiable {
     var goal: String?
     var label: String?
     var ownerId: String?
+    var ownerName: String? = nil
     var sessionKind: String?
+    var busy: Bool? = nil
+    var queueLen: Int? = nil
     var id: String { sessionId }
+
+    var displayOwner: String? {
+        let name = (ownerName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !name.isEmpty { return name }
+        let id = (ownerId ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return id.isEmpty ? nil : id
+    }
+
+    var kindBadge: String? {
+        switch sessionKind {
+        case "pr_review": return "review"
+        case "imported_pr": return "imported"
+        default: return nil
+        }
+    }
+
+    var reuseLabel: String {
+        let goal = (goal ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        var text = goal.isEmpty ? sessionId : "\(label ?? sessionId) — \(goal)"
+        if busy == true { text += " · busy" }
+        return text
+    }
 }
 
 struct SessionDetail: Decodable, Hashable {
@@ -1344,6 +1369,7 @@ struct DeployBoard: Decodable, Hashable {
     var projects: Int?
     var live: Int?
     var attention: Int?
+    var scanLimit: Int?
 }
 
 struct DeployLane: Decodable, Hashable, Identifiable {
@@ -1419,6 +1445,11 @@ enum DeployBoardChrome {
     static func lanesHint(projects: Int?) -> String {
         let n = projects ?? 0
         return n == 1 ? "across 1 project" : "across \(n) projects"
+    }
+
+    static func truncatedNotice(scanLimit: Int?) -> String {
+        let n = scanLimit ?? 0
+        return "Showing lanes seen in the \(n) most recently updated deploy runs. A service that has not been deployed in a long time may be missing here, and a lane whose last success is older than that window shows no deploy in window rather than a commit — its project's own Deploys page still lists every run."
     }
 }
 

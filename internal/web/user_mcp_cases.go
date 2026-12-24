@@ -1208,8 +1208,10 @@ func (s *Server) userMCPBoundSessionsJSON(hits []bot.IssueSessionHit) []map[stri
 	for _, hit := range hits {
 		sessions = append(sessions, map[string]any{
 			"sessionId": hit.ThreadID, "goal": hit.Goal, "label": hit.Label,
-			"ownerId": hit.OwnerID, "sessionKind": hit.SessionKind,
-			"url": s.sessionPublicURL(hit.ThreadID),
+			"ownerId": hit.OwnerID, "ownerName": hit.OwnerName,
+			"busy": hit.Busy, "queueLen": hit.QueueLen,
+			"sessionKind": hit.SessionKind,
+			"url":         s.sessionPublicURL(hit.ThreadID),
 		})
 	}
 	return sessions

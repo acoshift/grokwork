@@ -223,7 +223,7 @@ struct PRDetailView: View {
                     Section("Sessions") {
                         ForEach(sessions) { hit in
                             NavigationLink(value: Route.session(hit.sessionId)) {
-                                Text("\(hit.label ?? hit.sessionId) \(hit.goal ?? "")")
+                                BoundSessionTableRow(hit: hit, showKind: true)
                             }
                         }
                     }

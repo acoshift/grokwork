@@ -233,7 +233,7 @@ struct IssueDetailView: View {
                     Section("Sessions") {
                         ForEach(sessions) { hit in
                             NavigationLink(value: Route.session(hit.sessionId)) {
-                                Text("\(hit.label ?? hit.sessionId) \(hit.goal ?? "")")
+                                BoundSessionTableRow(hit: hit)
                             }
                         }
                     }
@@ -715,7 +715,15 @@ struct ErrorDetailView: View {
                     Section("Sessions") {
                         ForEach(sessions) { hit in
                             NavigationLink(value: Route.session(hit.sessionId)) {
-                                Text("\(hit.label ?? hit.sessionId) \(hit.goal ?? "")")
+                                VStack(alignment: .leading) {
+                                    Text(hit.sessionId).font(.caption.monospaced())
+                                    if let goal = hit.goal, !goal.isEmpty {
+                                        Text(goal).font(.caption).foregroundStyle(.secondary)
+                                    }
+                                    if let label = hit.label, !label.isEmpty {
+                                        Text(label).font(.caption).foregroundStyle(.secondary)
+                                    }
+                                }
                             }
                         }
                     }

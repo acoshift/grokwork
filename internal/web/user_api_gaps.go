@@ -17,6 +17,7 @@ import (
 	"github.com/acoshift/grokwork/internal/audit"
 	"github.com/acoshift/grokwork/internal/bot"
 	"github.com/acoshift/grokwork/internal/config"
+	"github.com/acoshift/grokwork/internal/deploy"
 	"github.com/acoshift/grokwork/internal/errsrc/deploys"
 	"github.com/acoshift/grokwork/internal/gitworktree"
 	"github.com/acoshift/grokwork/internal/grokrun"
@@ -668,13 +669,17 @@ func (s *Server) userAPICherryPickSuggest(w http.ResponseWriter, r *http.Request
 }
 
 func (s *Server) userAPIDeploysBoard(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
+	limit := s.deployScanLimit
+	if limit <= 0 {
+		limit = deploy.DefaultLaneScanLimit
+	}
 	if s.deploys == nil {
 		writeUserAPIJSON(w, http.StatusOK, map[string]any{
 			"lanes": []any{}, "truncated": false, "projects": 0, "live": 0, "attention": 0,
+			"scanLimit": limit,
 		})
 		return
 	}
-	limit := s.deployScanLimit
 	states, truncated, err := s.deploys.Store().LaneStates(limit)
 	if err != nil {
 		writeUserAPIError(w, http.StatusInternalServerError, "internal", "deploy board failed")
@@ -724,6 +729,7 @@ func (s *Server) userAPIDeploysBoard(w http.ResponseWriter, r *http.Request, p u
 	writeUserAPIJSON(w, http.StatusOK, map[string]any{
 		"lanes": rows, "truncated": truncated,
 		"projects": len(seen), "live": live, "attention": attention,
+		"scanLimit": limit,
 	})
 }
 
