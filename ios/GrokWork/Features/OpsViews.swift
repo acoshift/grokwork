@@ -17,9 +17,13 @@ struct DeploysView: View {
     @State private var rows: [DeployPipelineRow] = []
     @State private var shownSha = ""
     @State private var pipelineError: String?
+    @State private var notConfigured = false
+    @State private var deployEnabled: Bool?
     @State private var requirements = ""
     @State private var modelName = ""
     @State private var message: String?
+    @State private var plannedCell: DeployPipelineCell?
+    @State private var plannedService = ""
 
     var body: some View {
         VStack(spacing: 0) {
@@ -30,25 +34,43 @@ struct DeploysView: View {
                         if let pipelineError, !pipelineError.isEmpty {
                             Text(pipelineError).font(.caption).foregroundStyle(.red)
                         }
+                        if notConfigured {
+                            Text(DeployListChrome.noPipelineHeading).font(.headline)
+                        }
                         ForEach(rows) { row in
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(row.service).font(.headline)
+                                if let dir = row.dir, !dir.isEmpty {
+                                    Text(dir).font(.caption.monospaced()).foregroundStyle(.secondary)
+                                }
                                 HStack {
                                     ForEach(row.cells ?? [], id: \.env) { cell in
-                                        Button {
-                                            service = row.service
-                                            env = cell.env ?? env
-                                            if !shownSha.isEmpty { expectSha = shownSha }
-                                        } label: {
-                                            Text("\(cell.env ?? "") · \(cell.deployable == true ? "deployable" : (cell.reason ?? "unavailable"))")
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Button {
+                                                service = row.service
+                                                env = cell.env ?? env
+                                                if !shownSha.isEmpty { expectSha = shownSha }
+                                            } label: {
+                                                Text(cell.cellLabel)
+                                                    .font(.caption)
+                                            }
+                                            .disabled(cell.deployable != true)
+                                            if cell.deployable == true, let planned = cell.planned, !planned.isEmpty {
+                                                Button("Planned steps") {
+                                                    plannedService = row.service
+                                                    plannedCell = cell
+                                                }
                                                 .font(.caption)
+                                            }
                                         }
-                                        .disabled(cell.deployable != true)
                                     }
                                 }
                             }
                         }
-                        if model.gates?.canDeploy() == true {
+                        if model.gates?.canDeploy() == true, deployEnabled == false {
+                            Text(DeployListChrome.deploysOffNotice).font(.caption).foregroundStyle(.secondary)
+                        }
+                        if DeployListChrome.showTrigger(canDeploy: model.gates?.canDeploy() == true, deployEnabled: deployEnabled, notConfigured: notConfigured) {
                             if environments.isEmpty {
                                 TextField("Environment", text: $env)
                             } else {
@@ -142,6 +164,34 @@ struct DeploysView: View {
         .task { await load() }
         .onChange(of: repo) { _, _ in Task { await load() } }
         .refreshable { await load() }
+        .sheet(isPresented: Binding(
+            get: { plannedCell != nil },
+            set: { if !$0 { plannedCell = nil } }
+        )) {
+            NavigationStack {
+                List {
+                    ForEach(plannedCell?.planned ?? []) { step in
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                Text(step.name ?? "").font(.headline)
+                                if !DeployListChrome.timeoutLabel(step.timeoutMs).isEmpty {
+                                    Text(DeployListChrome.timeoutLabel(step.timeoutMs)).font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                            if let command = step.command, !command.isEmpty {
+                                Text(command).font(.caption.monospaced()).textSelection(.enabled)
+                            }
+                        }
+                    }
+                }
+                .navigationTitle("\(plannedService) → \(plannedCell?.env ?? "")")
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Done") { plannedCell = nil }
+                    }
+                }
+            }
+        }
     }
 
     private func load() async {
@@ -155,6 +205,8 @@ struct DeploysView: View {
                 rows = list.rows ?? []
                 shownSha = list.sha ?? ""
                 pipelineError = list.pipelineError
+                notConfigured = list.notConfigured == true
+                deployEnabled = list.deployEnabled
                 if owner.isEmpty { owner = list.owner ?? owner }
                 if repo.isEmpty { repo = list.repo ?? repo }
                 if ref.isEmpty { ref = list.ref ?? ref }

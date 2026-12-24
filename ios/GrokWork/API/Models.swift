@@ -1377,6 +1377,26 @@ struct CherryPickFile: Decodable, Hashable, Identifiable {
 enum DeployListChrome {
     /// Web project Deploys prints this heading above the run table.
     static let recentRunsHeading = "Recent runs"
+    /// Web project Deploys prints this heading when the manifest is missing.
+    static let noPipelineHeading = "No pipeline yet"
+    /// Web project Deploys prints this when the project deploy flag is off.
+    static let deploysOffNotice = "Deploys are not enabled for this project"
+
+    static func showTrigger(canDeploy: Bool, deployEnabled: Bool?, notConfigured: Bool?) -> Bool {
+        canDeploy && deployEnabled == true && notConfigured != true
+    }
+
+    static func stepCountLabel(_ steps: Int?) -> String {
+        let n = steps ?? 0
+        return n == 1 ? "1 step" : "\(n) steps"
+    }
+
+    static func timeoutLabel(_ ms: Int?) -> String {
+        guard let ms, ms > 0 else { return "" }
+        if ms % 60_000 == 0 { return "\(ms / 60_000)m" }
+        if ms % 1_000 == 0 { return "\(ms / 1_000)s" }
+        return "\(ms)ms"
+    }
 }
 
 struct DeployList: Decodable {
@@ -1399,6 +1419,7 @@ struct DeployList: Decodable {
 
 struct DeployPipelineRow: Decodable, Hashable, Identifiable {
     var service: String
+    var dir: String?
     var cells: [DeployPipelineCell]?
     var id: String { service }
 }
@@ -1408,6 +1429,22 @@ struct DeployPipelineCell: Decodable, Hashable {
     var deployable: Bool?
     var reason: String?
     var steps: Int?
+    var planned: [DeployPlannedStep]?
+
+    var cellLabel: String {
+        let envName = env ?? ""
+        if deployable == true {
+            return "\(envName) · \(DeployListChrome.stepCountLabel(steps))"
+        }
+        return "\(envName) · \(reason ?? "unavailable")"
+    }
+}
+
+struct DeployPlannedStep: Decodable, Hashable, Identifiable {
+    var name: String?
+    var timeoutMs: Int?
+    var command: String?
+    var id: String { "\(name ?? "")|\(timeoutMs ?? 0)|\(command ?? "")" }
 }
 
 struct DeployRun: Decodable, Hashable, Identifiable {

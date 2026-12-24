@@ -401,10 +401,19 @@ func (s *Server) userMCPAttachDeployPipeline(p userMCPPrincipal, project string,
 			} else {
 				cell["deployable"] = true
 				cell["steps"] = len(steps)
+				planned := make([]map[string]any, 0, len(steps))
+				for _, step := range steps {
+					planned = append(planned, map[string]any{
+						"name":      step.Name,
+						"timeoutMs": step.TimeoutMs,
+						"command":   step.Command,
+					})
+				}
+				cell["planned"] = planned
 			}
 			cells = append(cells, cell)
 		}
-		rows = append(rows, map[string]any{"service": name, "cells": cells})
+		rows = append(rows, map[string]any{"service": name, "dir": m.Dir(name), "cells": cells})
 	}
 	result["rows"] = rows
 }

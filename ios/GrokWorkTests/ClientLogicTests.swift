@@ -961,6 +961,7 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertEqual(deploys.gated?["prod"], true)
         XCTAssertEqual(deploys.rows?.first?.service, "api")
         XCTAssertEqual(deploys.rows?.first?.cells?.first?.steps, 2)
+        XCTAssertEqual(deploys.rows?.first?.dir, nil)
         XCTAssertEqual(UserAPI.path("projects", "app", "issues", "fix"), "/api/user/v1/projects/app/issues/fix")
     }
 
@@ -1378,6 +1379,29 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertEqual(TabBarInset.bottom(focused: true), TabBarInset.listBottom + TabBarInset.focusBanner)
         XCTAssertGreaterThan(TabBarInset.bottom(focused: true), TabBarInset.listBottom)
         XCTAssertEqual(DeployListChrome.recentRunsHeading, "Recent runs")
+    }
+
+    func testPR11mDeployPipelineDirStepsPlannedAndGates() throws {
+        let deploys = try JSONDecoder().decode(DeployList.self, from: Data(#"{"runs":[],"deployEnabled":true,"notConfigured":false,"rows":[{"service":"api","dir":"services/api","cells":[{"env":"prod","deployable":true,"steps":2,"planned":[{"name":"build","timeoutMs":1200000,"command":"docker build ."},{"name":"rollout","timeoutMs":60000,"command":"kubectl apply"}]}]}]}"#.utf8))
+        XCTAssertEqual(deploys.deployEnabled, true)
+        XCTAssertEqual(deploys.notConfigured, false)
+        XCTAssertEqual(deploys.rows?.first?.dir, "services/api")
+        XCTAssertEqual(deploys.rows?.first?.cells?.first?.steps, 2)
+        XCTAssertEqual(deploys.rows?.first?.cells?.first?.cellLabel, "prod · 2 steps")
+        XCTAssertEqual(deploys.rows?.first?.cells?.first?.planned?.count, 2)
+        XCTAssertEqual(deploys.rows?.first?.cells?.first?.planned?.first?.name, "build")
+        XCTAssertEqual(deploys.rows?.first?.cells?.first?.planned?.first?.timeoutMs, 1_200_000)
+        XCTAssertEqual(deploys.rows?.first?.cells?.first?.planned?.first?.command, "docker build .")
+        XCTAssertEqual(DeployListChrome.stepCountLabel(1), "1 step")
+        XCTAssertEqual(DeployListChrome.timeoutLabel(1_200_000), "20m")
+        XCTAssertEqual(DeployListChrome.noPipelineHeading, "No pipeline yet")
+        XCTAssertEqual(DeployListChrome.deploysOffNotice, "Deploys are not enabled for this project")
+        XCTAssertTrue(DeployListChrome.showTrigger(canDeploy: true, deployEnabled: true, notConfigured: false))
+        XCTAssertFalse(DeployListChrome.showTrigger(canDeploy: true, deployEnabled: false, notConfigured: false))
+        XCTAssertFalse(DeployListChrome.showTrigger(canDeploy: true, deployEnabled: true, notConfigured: true))
+        let missing = try JSONDecoder().decode(DeployList.self, from: Data(#"{"runs":[],"notConfigured":true,"deployEnabled":false}"#.utf8))
+        XCTAssertEqual(missing.notConfigured, true)
+        XCTAssertEqual(missing.deployEnabled, false)
     }
 
     func testPR11iListGetOpenFieldsDecode() throws {
