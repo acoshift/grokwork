@@ -28,6 +28,17 @@ JSON-RPC MCP (`initialize`, `tools/list`, `tools/call`, `ping`). GET is 405.
 
 `session_start` prefers a Discord thread when the gateway is up and a channel is mapped, same as the web composer. Otherwise it allocates a web-native `w_*` unit.
 
+## Hand work to a project's agent
+
+`project_agent_send` posts a message to your own chat with a project's agent, the same chat as `/projects/{project}/agent`. Use it to hand over a plan: the agent starts and follows the sessions. It needs `webAuth.features.projectAgent` and the member role.
+
+- The agent sees that chat and your `message`, not the conversation you are sending from, and it cannot open files. Put the whole plan in the message and say what to do with it.
+- There is no confirm step. If the message asks for a merge or a deploy, the agent does it with your permissions.
+- The call returns at once with the chat's `sessionId`. Poll `session_status` until it is idle, then read the reply with `session_get`. A turn whose `kind` is `notice` is a status line from grokwork, not a reply. `project_get` also returns the id, as `agentSessionId`.
+- The agent does not wait for the sessions it starts. Its reply names them: follow each one with `session_status` and `session_get`, or send the agent another message later.
+- `session_cancel` stops the agent and `session_dequeue` drops a waiting message. The other session and case tools refuse a chat.
+- A message sent while the agent works is queued. While it works **on Grok** the message is refused instead: a Grok chat can reach the MCP servers in the host's Grok login, and if this server is one of them, the agent could keep messaging itself.
+
 ## Attach files
 
 `session_start`, `session_continue`, and `case_create` take `uploads`, a list of up to 10 upload ids. File bytes do not go through the MCP call (its body is capped at 1 MiB, and base64 would fill the model's context):

@@ -88,6 +88,7 @@ func TestProjectAgentCatalogFollowsRoleAndCapability(t *testing.T) {
 		usermcp.ToolPRGitHubReview, usermcp.ToolPRTeamReview, usermcp.ToolCommitsCherryPick, usermcp.ToolActionsDispatch,
 		usermcp.ToolSessionReset, usermcp.ToolSessionClaim, usermcp.ToolPRAsk, usermcp.ToolFilesUpload, usermcp.ToolFilesDelete,
 		usermcp.ToolConfigGet, usermcp.ToolConfigProjectMembersAdd, usermcp.ToolAPITokensMint, usermcp.ToolWorktreesPrune,
+		usermcp.ToolProjectAgentSend,
 	}
 	for _, tt := range []struct {
 		actor     string

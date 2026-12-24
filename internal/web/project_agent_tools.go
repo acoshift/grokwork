@@ -38,7 +38,8 @@ const (
 // projectAgentTools is every tool the agent may call. A tool added to the user
 // MCP is not offered here until it is listed. Left out on purpose: GitHub and
 // team review verdicts, which are a person's to give; cherry-pick and workflow
-// dispatch; abandoning or claiming a session; files; config, members, and tokens.
+// dispatch; abandoning or claiming a session; files; config, members, and tokens;
+// and messaging a project agent, which would be itself.
 var projectAgentTools = map[string]projectAgentNeed{
 	usermcp.ToolProjectGet:    needsNothingMore,
 	usermcp.ToolSessionsList:  needsNothingMore,

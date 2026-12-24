@@ -49,6 +49,7 @@ func (s *Server) userMCPGates(p userMCPPrincipal) usermcp.Gates {
 		PRReviews:     s.cfg.FeaturePRReviews(),
 		Deploy:        s.cfg.FeatureDeploy(),
 		Storage:       s.cfg.FeatureStorage(),
+		ProjectAgent:  s.cfg.FeatureProjectAgent(),
 	}
 }
 

@@ -32,6 +32,8 @@ const (
 	ToolSessionWatch    = "session_watch"
 	ToolSessionUnwatch  = "session_unwatch"
 
+	ToolProjectAgentSend = "project_agent_send"
+
 	ToolCasesList             = "cases_list"
 	ToolCaseGet               = "case_get"
 	ToolCaseCreate            = "case_create"
@@ -145,6 +147,7 @@ type Gates struct {
 	PRReviews     bool
 	Deploy        bool
 	Storage       bool
+	ProjectAgent  bool
 }
 
 // ToolDefs returns the full first-cut grokwork-user catalog.
@@ -163,7 +166,7 @@ func ToolDefs() []ToolDef {
 	return []ToolDef{
 		{Name: ToolWhoami, Description: "Signed-in identity: actor id, display name, web role, visible projects, feature flags, and per-project capabilities. No secrets.", InputSchema: obj(nil)},
 		{Name: ToolProjectsList, Description: "List projects the caller may see.", InputSchema: obj(nil)},
-		{Name: ToolProjectGet, Description: "Project overview counts for one visible project.", InputSchema: obj(map[string]any{"project": str}, "project")},
+		{Name: ToolProjectGet, Description: "Project overview counts for one visible project. agentSessionId is the caller's chat with the project's agent, once there is one.", InputSchema: obj(map[string]any{"project": str}, "project")},
 		{Name: ToolSessionsList, Description: "List visible sessions. Optional filters: project, mine (sessions the caller owns or co-owns), state (all, active, running, closed, or a board label), q (text in the goal, last prompt, user, or id). limit returns the newest N; total is the count before limit. Hidden projects are omitted.", InputSchema: obj(map[string]any{
 			"project": str, "mine": boolean, "state": str, "q": str, "limit": num,
 		})},
@@ -186,6 +189,10 @@ func ToolDefs() []ToolDef {
 		{Name: ToolSessionDequeue, Description: "Remove a queued follow-up. index is the queue position.", InputSchema: obj(map[string]any{"sessionId": str, "index": num}, "sessionId")},
 		{Name: ToolSessionWatch, Description: "Watch a session for run-finished pings.", InputSchema: obj(map[string]any{"sessionId": str}, "sessionId")},
 		{Name: ToolSessionUnwatch, Description: "Stop watching a session.", InputSchema: obj(map[string]any{"sessionId": str}, "sessionId")},
+
+		{Name: ToolProjectAgentSend, Description: "Send a message to the caller's own chat with a project's agent, for example to hand over a plan. The agent starts and follows sessions on that project as the caller. It merges, closes, and deploys with no confirm step when the message asks for it. It sees its own chat and this message, not your conversation, and it cannot open files: put the whole plan in message and say what to do with it. Returns at once with the chat's sessionId; a message sent while the agent works is queued. When session_status shows idle, read the reply with session_get, where a turn of kind notice is a status line and not a reply. The agent does not wait for the sessions it starts, so do not ask it to report back: its reply names them, and session_status and session_get follow them.", InputSchema: obj(map[string]any{
+			"project": str, "message": str,
+		}, "project", "message")},
 
 		{Name: ToolCasesList, Description: "List visible cases. Optional project, phase, owner, and severity filters.", InputSchema: obj(map[string]any{"project": str, "phase": str, "owner": str, "severity": str})},
 		{Name: ToolCaseGet, Description: "Open one case by session id or case key. Forbidden and missing look the same.", InputSchema: obj(map[string]any{"sessionId": str, "key": str})},
@@ -326,6 +333,8 @@ func ToolAllowed(name string, g Gates) bool {
 		return g.PRReviews && member(g)
 	case ToolPRMerge:
 		return g.Merge && member(g)
+	case ToolProjectAgentSend:
+		return g.ProjectAgent && member(g)
 	case ToolDeployTrigger, ToolDeployCancel, ToolDeployRedeploy:
 		return g.Deploy && member(g)
 	case ToolFilesUpload, ToolFilesDelete:

@@ -150,7 +150,7 @@ func (s *Server) userMCPProjectGet(p userMCPPrincipal, project string) (map[stri
 			"url":       s.sessionPublicURL(t.ThreadID),
 		})
 	}
-	return map[string]any{
+	out := map[string]any{
 		"project":          project,
 		"running":          status.ActiveCount,
 		"queued":           status.QueuedTotal,
@@ -167,7 +167,13 @@ func (s *Server) userMCPProjectGet(p userMCPPrincipal, project string) (map[stri
 		"shipping":         cases.Shipping,
 		"recent":           recent,
 		"forcePushTargets": s.cfg.ProjectForcePushTargets(project),
-	}, nil
+	}
+	if s.cfg.FeatureProjectAgent() {
+		if id := s.bot.FindProjectAgent(project, p.ActorID); id != "" {
+			out["agentSessionId"] = id
+		}
+	}
+	return out, nil
 }
 
 func (s *Server) userMCPSessionDiff(p userMCPPrincipal, args map[string]any) (map[string]any, error) {

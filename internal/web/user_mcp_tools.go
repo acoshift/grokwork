@@ -11,6 +11,7 @@ import (
 	"github.com/acoshift/grokwork/internal/audit"
 	"github.com/acoshift/grokwork/internal/bot"
 	"github.com/acoshift/grokwork/internal/config"
+	"github.com/acoshift/grokwork/internal/grokrun"
 	"github.com/acoshift/grokwork/internal/history"
 	"github.com/acoshift/grokwork/internal/sessionstore"
 	"github.com/acoshift/grokwork/internal/usermcp"
@@ -40,6 +41,12 @@ func (s *Server) callUserMCPTool(ctx context.Context, p userMCPPrincipal, name s
 		})
 		return nil, errUserMCPForbidden
 	}
+	if err := s.userMCPChatRefusal(p, name, args); err != nil {
+		s.auditUserP(p, audit.ActionAccessDeny, err, map[string]any{
+			"tool": name, "reason": "project_agent_chat",
+		})
+		return nil, err
+	}
 	switch name {
 	case usermcp.ToolWhoami:
 		return s.userMCPWhoami(p), nil
@@ -59,6 +66,8 @@ func (s *Server) callUserMCPTool(ctx context.Context, p userMCPPrincipal, name s
 		return s.userMCPSessionCancel(p, argString(args, "sessionId"))
 	case usermcp.ToolSessionStatus:
 		return s.userMCPSessionStatus(p, argString(args, "sessionId"))
+	case usermcp.ToolProjectAgentSend:
+		return s.userMCPProjectAgentSend(p, args)
 	default:
 		if out, err, ok := s.callUserMCPBrowse(p, name, args); ok {
 			return out, err
@@ -76,6 +85,33 @@ func (s *Server) callUserMCPTool(ctx context.Context, p userMCPPrincipal, name s
 	}
 }
 
+// userMCPChatTools are the tools that may name a project-agent chat. The others
+// take it for a unit of work. session_reset, for one, would label it abandoned and
+// drop its conversation without the marker ResetProjectAgent leaves.
+var userMCPChatTools = map[string]bool{
+	usermcp.ToolSessionGet:     true,
+	usermcp.ToolSessionStatus:  true,
+	usermcp.ToolSessionCancel:  true,
+	usermcp.ToolSessionDequeue: true,
+}
+
+func (s *Server) userMCPChatRefusal(p userMCPPrincipal, name string, args map[string]any) error {
+	if userMCPChatTools[name] || s.sessions == nil {
+		return nil
+	}
+	for _, key := range []string{"sessionId", "threadId"} {
+		e, ok := s.sessions.Get(strings.TrimSpace(argString(args, key)))
+		if !ok || !e.IsProjectAgent() {
+			continue
+		}
+		if !e.ReadableBy(p.ActorID) {
+			return errUserMCPNotFound
+		}
+		return fmt.Errorf("%s does not work on a chat with a project's agent: write to it with %s", name, usermcp.ToolProjectAgentSend)
+	}
+	return nil
+}
+
 func userMCPFeatureOff(name string, g usermcp.Gates) bool {
 	switch name {
 	case usermcp.ToolUploadCreate, usermcp.ToolSessionStart, usermcp.ToolSessionContinue, usermcp.ToolSessionCancel, usermcp.ToolSessionClaim, usermcp.ToolSessionLabel, usermcp.ToolSessionGoal, usermcp.ToolSessionReset, usermcp.ToolSessionDequeue,
@@ -89,6 +125,8 @@ func userMCPFeatureOff(name string, g usermcp.Gates) bool {
 		return !g.PRReviews
 	case usermcp.ToolPRMerge:
 		return !g.Merge
+	case usermcp.ToolProjectAgentSend:
+		return !g.ProjectAgent
 	case usermcp.ToolDeployTrigger, usermcp.ToolDeployCancel, usermcp.ToolDeployRedeploy:
 		return !g.Deploy
 	case usermcp.ToolFilesUpload, usermcp.ToolFilesDelete:
@@ -431,6 +469,7 @@ func (s *Server) userMCPRecentTurns(sessionID string) []map[string]any {
 	for i, t := range turns {
 		out = append(out, map[string]any{
 			"n":        start + i + 1,
+			"kind":     t.RunKind,
 			"at":       t.At,
 			"user":     t.User,
 			"prompt":   t.Prompt,
@@ -574,6 +613,49 @@ func (s *Server) userMCPSessionContinue(p userMCPPrincipal, args map[string]any)
 		"status":    string(res.Status),
 		"queuePos":  res.QueuePos,
 		"url":       s.sessionPublicURL(sessionID),
+	}, nil
+}
+
+// errProjectAgentBusyOnGrok stops the agent from messaging itself. On grok a chat
+// also reaches the MCP servers in the host's grok login, and this one is often
+// among them. Its own call always arrives while its turn runs.
+var errProjectAgentBusyOnGrok = errors.New("the agent is still working, and while it runs on Grok it takes no messages over MCP: send this again when session_status shows idle")
+
+// userMCPProjectAgentSend is postProjectAgent for an external agent.
+func (s *Server) userMCPProjectAgentSend(p userMCPPrincipal, args map[string]any) (map[string]any, error) {
+	project := strings.TrimSpace(argString(args, "project"))
+	message := strings.TrimSpace(argString(args, "message"))
+	res, err := func() (res bot.FixStartResult, err error) {
+		if project == "" || !s.cfg.CanAccessProject(project, p.ActorID, p.Role) {
+			return res, errUserMCPNotFound
+		}
+		if message == "" {
+			return res, errors.New("message is required")
+		}
+		if chatID := s.bot.FindProjectAgent(project, p.ActorID); chatID != "" && s.bot.SessionRuntime(chatID).Running {
+			if e, _ := s.sessions.Get(chatID); e.Agent == grokrun.AgentGrok.String() {
+				return res, errProjectAgentBusyOnGrok
+			}
+		}
+		if err := s.checkStartRateActor(p.ActorID); err != nil {
+			return res, err
+		}
+		return s.bot.StartProjectAgent(bot.ProjectAgentOpts{
+			Project: project, Prompt: message,
+			Actor: bot.Actor{ID: p.ActorID, DisplayName: p.DisplayName},
+		})
+	}()
+	s.auditUserP(p, audit.ActionProjectAgentMessage, err, map[string]any{
+		"project": project, "threadId": res.ThreadID, "status": string(res.Status), "queuePos": res.QueuePos,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{
+		"sessionId": res.ThreadID,
+		"status":    string(res.Status),
+		"queuePos":  res.QueuePos,
+		"url":       s.sessionPublicURL(res.ThreadID),
 	}, nil
 }
 
