@@ -110,6 +110,8 @@ struct PRDetailView: View {
     @State private var comment = ""
     @State private var reviewBody = ""
     @State private var reviewerId = ""
+    @State private var reviewNote = ""
+    @State private var mirrorReview = true
     @State private var ask = ""
     @State private var extra = ""
     @State private var modelName = ""
@@ -274,10 +276,16 @@ struct PRDetailView: View {
         }
         if model.gates?.canTeamReview() == true {
             Section("Team review actions") {
-                Button("Team approve") { Task { await post("reviews", ["verdict": "approve", "body": reviewBody]) } }
-                Button("Team request changes") { Task { await post("reviews", ["verdict": "request-changes", "body": reviewBody]) } }
+                TextField("Team review message", text: $reviewBody, axis: .vertical)
+                Button("Team approve") { Task { await post("reviews", teamReviewBody("approve")) } }
+                Button("Team request changes") { Task { await post("reviews", teamReviewBody("request-changes")) } }
+                Button("Comment only") { Task { await post("reviews", teamReviewBody("commented")) } }
+                if model.gates?.canMirrorTeamReview() == true {
+                    Toggle("Mirror to GitHub as a PR comment", isOn: $mirrorReview)
+                }
                 TextField("Reviewer id", text: $reviewerId)
-                Button("Request review") { Task { await post("review-requests", ["reviewerId": reviewerId]) } }
+                TextField("Note (optional)", text: $reviewNote)
+                Button("Request review") { Task { await post("review-requests", TeamReviewPost.requestBody(reviewerId: reviewerId, note: reviewNote)) } }
             }
         }
         if model.gates?.canStart(project) == true {
@@ -311,6 +319,11 @@ struct PRDetailView: View {
         } catch {
             state = .failed(error.localizedDescription)
         }
+    }
+
+    private func teamReviewBody(_ verdict: String) -> [String: Any] {
+        let mirror: Bool? = model.gates?.canMirrorTeamReview() == true ? mirrorReview : nil
+        return TeamReviewPost.verdictBody(verdict: verdict, text: reviewBody, mirror: mirror)
     }
 
     private func post(_ suffix: String, _ body: [String: Any] = [:]) async {

@@ -439,7 +439,9 @@ struct SessionDetailView: View {
                     }
                     Section("Control") {
                         if let project = detail.project, model.gates?.canControl(project) == true {
-                            Button("Claim") { Task { await act("claim") } }
+                            if SessionClaim.visible(label: detail.label) {
+                                Button("Claim") { Task { await act("claim") } }
+                            }
                             if ClosedCaseGate.showLabelGoal(canControl: true, closed: detail.isClosedCase) {
                                 TextField("Label", text: $label)
                                 Button("Set label") { Task { await setLabel() } }
@@ -455,11 +457,13 @@ struct SessionDetailView: View {
                                 .buttonStyle(.glass)
                                 .accessibilityLabel("Cancel run")
                             }
-                            ConfirmButton(title: "Abandon", message: "Reset and abandon this session?") {
-                                Task { await act("reset") }
+                            if SessionAbandon.visible(label: detail.label) {
+                                ConfirmButton(title: "Abandon", message: "Reset and abandon this session?") {
+                                    Task { await act("reset") }
+                                }
+                                .disabled(!SessionAbandon.enabled(running: detail.running, label: detail.label))
+                                .accessibilityHint(SessionAbandon.enabled(running: detail.running) ? "" : "Cancel the active run before abandoning")
                             }
-                            .disabled(!SessionAbandon.enabled(running: detail.running))
-                            .accessibilityHint(SessionAbandon.enabled(running: detail.running) ? "" : "Cancel the active run before abandoning")
                         }
                         if WorktreeDiff.enabled(hasWorktree: detail.hasWorktree) {
                             NavigationLink("Diff", value: Route.sessionDiff(sessionId))
@@ -633,7 +637,10 @@ struct SessionDetailView: View {
     }
 
     private func act(_ name: String) async {
-        if name == "reset", case .loaded(let detail) = state, !SessionAbandon.enabled(running: detail.running) {
+        if name == "claim", case .loaded(let detail) = state, !SessionClaim.visible(label: detail.label) {
+            return
+        }
+        if name == "reset", case .loaded(let detail) = state, !SessionAbandon.enabled(running: detail.running, label: detail.label) {
             return
         }
         do {

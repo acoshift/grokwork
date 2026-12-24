@@ -62,6 +62,11 @@ struct Gates: Equatable, Sendable {
         isMember && features.githubWrites && (caps(project).githubWrites ?? false)
     }
 
+    /// Web team-review mirror checkbox: CanGitHubWrite is feature + member.
+    func canMirrorTeamReview() -> Bool {
+        isMember && features.githubWrites
+    }
+
     func canTeamReview() -> Bool {
         isMember && features.prReviews
     }

@@ -757,6 +757,7 @@ struct CaseDetail: Decodable, Hashable {
     var customerRef: String?
     var customerUpdate: String?
     var resolution: String?
+    var reporterId: String?
     var reporterName: String?
     var engineerName: String?
     var ownerId: String?
@@ -777,6 +778,13 @@ struct CaseDetail: Decodable, Hashable {
         let value = (phase ?? "").lowercased()
         return value == "fixing" || value == "shipping"
     }
+
+    var displayReporter: String? {
+        let name = (reporterName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !name.isEmpty { return name }
+        let id = (reporterId ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return id.isEmpty ? nil : id
+    }
 }
 
 struct RelatedCase: Decodable, Hashable, Identifiable {
@@ -786,6 +794,15 @@ struct RelatedCase: Decodable, Hashable, Identifiable {
     var phase: String?
     var inbound: Bool?
     var id: String { caseKey ?? sessionId ?? UUID().uuidString }
+
+    var displayLine: String {
+        var parts: [String] = []
+        if let caseKey, !caseKey.isEmpty { parts.append(caseKey) }
+        if inbound == true { parts.append("references this") }
+        if let phase, !phase.isEmpty { parts.append(phase) }
+        if let title, !title.isEmpty { parts.append(title) }
+        return parts.joined(separator: " · ")
+    }
 }
 
 struct CaseSLA: Decodable, Hashable {
@@ -2545,10 +2562,51 @@ enum ClosedCaseGate {
     }
 }
 
+enum SessionTerminal {
+    /// Web session rail hides Claim and Close out when the label is done or abandoned.
+    static func isTerminal(_ label: String?) -> Bool {
+        switch (label ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "done", "abandoned":
+            return true
+        default:
+            return false
+        }
+    }
+}
+
+enum SessionClaim {
+    static func visible(label: String?) -> Bool {
+        !SessionTerminal.isTerminal(label)
+    }
+}
+
 enum SessionAbandon {
-    /// Web session rail disables Abandon while a run is busy.
+    /// Web session rail hides Abandon on a terminal label and disables it while a run is busy.
+    static func visible(label: String?) -> Bool {
+        !SessionTerminal.isTerminal(label)
+    }
+
     static func enabled(running: Bool?) -> Bool {
         running != true
+    }
+
+    static func enabled(running: Bool?, label: String?) -> Bool {
+        visible(label: label) && enabled(running: running)
+    }
+}
+
+enum TeamReviewPost {
+    static func verdictBody(verdict: String, text: String, mirror: Bool?) -> [String: Any] {
+        var body: [String: Any] = ["verdict": verdict, "body": text]
+        if let mirror { body["mirror"] = mirror }
+        return body
+    }
+
+    static func requestBody(reviewerId: String, note: String) -> [String: Any] {
+        var body: [String: Any] = ["reviewerId": reviewerId]
+        let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty { body["note"] = trimmed }
+        return body
     }
 }
 

@@ -199,7 +199,7 @@ struct CaseDetailView: View {
                     if let ref = detail.customerRef, !ref.isEmpty {
                         Text("ref \(ref)").font(.caption.monospaced())
                     }
-                    if let reporter = detail.reporterName, !reporter.isEmpty {
+                    if let reporter = detail.displayReporter {
                         Text("reporter \(reporter)").font(.caption)
                     }
                     if let engineer = detail.engineerName, !engineer.isEmpty {
@@ -264,7 +264,18 @@ struct CaseDetailView: View {
                     Section("Related") {
                         ForEach(related) { item in
                             if let key = item.caseKey {
-                                NavigationLink(key, value: Route.caseKey(key))
+                                NavigationLink(value: Route.caseKey(key)) {
+                                    VStack(alignment: .leading) {
+                                        Text(key).font(.body.monospaced())
+                                        HStack {
+                                            if item.inbound == true { StatusChip(text: "references this") }
+                                            if let phase = item.phase, !phase.isEmpty { StatusChip(text: phase) }
+                                            if let title = item.title, !title.isEmpty { Text(title) }
+                                        }
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                    }
+                                }
                             }
                         }
                     }

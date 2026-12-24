@@ -1493,6 +1493,27 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertTrue(SessionAbandon.enabled(running: nil))
     }
 
+    func testPR11rTerminalClaimReviewCaseFields() throws {
+        XCTAssertFalse(SessionClaim.visible(label: "done"))
+        XCTAssertFalse(SessionClaim.visible(label: "abandoned"))
+        XCTAssertTrue(SessionClaim.visible(label: "open"))
+        XCTAssertFalse(SessionAbandon.visible(label: "done"))
+        XCTAssertFalse(SessionAbandon.enabled(running: false, label: "abandoned"))
+        XCTAssertFalse(SessionAbandon.enabled(running: true, label: "open"))
+        XCTAssertTrue(SessionAbandon.enabled(running: false, label: "open"))
+        let request = TeamReviewPost.requestBody(reviewerId: "member-1", note: "please look")
+        XCTAssertEqual(request["note"] as? String, "please look")
+        let review = TeamReviewPost.verdictBody(verdict: "commented", text: "looks fine", mirror: true)
+        XCTAssertEqual(review["verdict"] as? String, "commented")
+        XCTAssertEqual(review["mirror"] as? Bool, true)
+        let named = try JSONDecoder().decode(CaseDetail.self, from: Data(#"{"sessionId":"w_2","reporterName":"Pat","reporterId":"member-1"}"#.utf8))
+        XCTAssertEqual(named.displayReporter, "Pat")
+        let idOnly = try JSONDecoder().decode(CaseDetail.self, from: Data(#"{"sessionId":"w_2","reporterId":"member-1"}"#.utf8))
+        XCTAssertEqual(idOnly.displayReporter, "member-1")
+        let related = try JSONDecoder().decode(RelatedCase.self, from: Data(#"{"caseKey":"PROJ-2","title":"Retry loop","phase":"investigate","inbound":true}"#.utf8))
+        XCTAssertEqual(related.displayLine, "PROJ-2 · references this · investigate · Retry loop")
+    }
+
     func testPR11iListGetOpenFieldsDecode() throws {
         let sessions = try JSONDecoder().decode(SessionList.self, from: Data(#"{"sessions":[{"sessionId":"w_1"}],"total":1,"unfilteredTotal":4}"#.utf8))
         XCTAssertEqual(sessions.unfilteredTotal, 4)
