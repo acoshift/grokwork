@@ -15,8 +15,8 @@ import (
 // run starts — Discord cannot choose or change it. The stamp is still required
 // even though nobody picks: session ids are not portable between CLIs, so editing
 // the global model must not reach a thread that is already running on the old one.
-// A project-agent chat is the exception (refreshProjectAgentModel): it only ever
-// runs on claude, which resumes a conversation on any of its models.
+// A project-agent chat is the exception: refreshProjectAgentModel moves it, and a
+// move to the other CLI starts a new conversation from a record of the old one.
 
 // threadCLI returns the CLI for a run on this thread.
 func (b *Bot) threadCLI(threadID string) config.AgentCLI {

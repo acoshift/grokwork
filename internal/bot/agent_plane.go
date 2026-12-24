@@ -299,9 +299,8 @@ func (b *Bot) AgentAPI() *agentapi.Service {
 // attach. Operate attaches even for grok: the ops tools are the only
 // mutation path, and grok cannot allow one named server. Dropping --deny
 // MCPTool also attaches every ambient server in the operator's user config
-// — the same side effect ship already accepts. A project-agent chat has no
-// built-in tools and gets only its own cap; it is claude-only for the reason
-// grok investigate is off.
+// — the same side effect ship already accepts, and so does a project-agent
+// chat, which has no other tools and gets only its own cap.
 func mcpCapsForRun(agent grokrun.Agent, pol RunPolicy, always bool) (agentauth.Caps, bool) {
 	// Explain is file-read, not ticket-digging. A non-empty allowlist would
 	// otherwise attach Claude (and grok when always) the same as investigate.
@@ -309,7 +308,7 @@ func mcpCapsForRun(agent grokrun.Agent, pol RunPolicy, always bool) (agentauth.C
 		return agentauth.Caps{}, false
 	}
 	if pol.PrefixKind == "chat" {
-		return agentauth.Caps{ProjectAgent: true}, agent == grokrun.AgentClaude
+		return agentauth.Caps{ProjectAgent: true}, true
 	}
 	if pol.Mode == ModeOperate || pol.PrefixKind == "operate" {
 		caps := agentauth.DefaultInvestigateCaps()

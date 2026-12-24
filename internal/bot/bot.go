@@ -2505,7 +2505,8 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 	case "operate":
 		prefix = operatePromptPrefix(wtBranch)
 	case "chat":
-		prefix = projectAgentPromptPrefix(proj.Name, actor) + b.agentTaskState(threadID) + "The message:\n\n"
+		prefix = projectAgentPromptPrefix(agentCLI.Agent, proj.Name, actor) +
+			b.projectAgentRecord(threadID) + b.agentTaskState(threadID) + "The message:\n\n"
 	case "none":
 		// Should not reach here (bail above); refuse remote prefix.
 		prefix = investigatePromptPrefix(wtBranch, pol.InvestigateShell)
@@ -2596,8 +2597,11 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 		ForceNewSession: forceNew,
 		Yolo:            pol.Yolo,
 		Tools:           pol.Tools,
+		DisallowedTools: pol.DisallowedTools,
 		AllowMCP:        mcpOK,
 		NoSubagents:     pol.NoSubagents,
+		NoPlan:          pol.NoPlan,
+		NoMemory:        pol.NoMemory,
 		Env:             childEnv,
 		MCPConfigPath:   mcpPath,
 		AgentToken:      agentTok,
@@ -3050,7 +3054,7 @@ func (b *Bot) resolveRunPolicy(threadID, project string, item taskItem, shipMode
 	if b != nil && b.sessions != nil {
 		if e, ok := b.sessions.Get(threadID); ok {
 			if e.IsProjectAgent() {
-				return projectAgentRunPolicy()
+				return projectAgentRunPolicy(agent)
 			}
 			sessionMode = e.Mode
 			if sessionPhase == "" {

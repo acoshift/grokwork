@@ -2633,11 +2633,14 @@ func TestConfigAddsPersist(t *testing.T) {
 	h.ServeHTTP(wAgentPage, httptest.NewRequest(http.MethodGet, "/config/agent", nil))
 	_, picker, _ := strings.Cut(wAgentPage.Body.String(), `name="projectAgentModel"`)
 	picker, rest, _ := strings.Cut(picker, "</select>")
-	if strings.Contains(picker, "grok") || !strings.Contains(picker, `<option value="claude-sonnet-5-6-low" selected`) {
+	if !strings.Contains(picker, `<option value="grok-4.6-high"`) || !strings.Contains(picker, `<option value="claude-sonnet-5-6-low" selected`) {
 		t.Fatalf("project agent picker: %s", picker)
 	}
 	if !strings.Contains(rest, "→ runs on <strong>claude-sonnet-5-6-low</strong>") {
 		t.Fatal("the page must name the model the project agent runs on")
+	}
+	if !strings.Contains(rest, "On Grok, everyone who uses the chat can also reach every server") {
+		t.Fatal("the page must say what grok can reach")
 	}
 	// A model that is not one of the offered options must not be persisted — the
 	// dropdown is the whole allowed set, so a hand-crafted POST cannot widen it.

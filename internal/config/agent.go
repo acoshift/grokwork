@@ -261,11 +261,12 @@ func (c *Config) cliLocked(a grokrun.Agent, model string) AgentCLI {
 	return out
 }
 
-// ProjectAgentCLI is the invocation for a chat with a project's agent. The chat
-// always runs on claude: grok cannot attach one named MCP server without also
-// attaching every server in the operator's own config. It takes the first of
-// projectAgentModel and the task model that is an enabled claude model;
-// otherwise the CLI picks its default.
+// ProjectAgentCLI is the invocation for a chat with a project's agent. It takes
+// the first of projectAgentModel and the task model that is enabled and names a
+// CLI. Otherwise it is claude on its own default model, whatever the fallback
+// agent: grok cannot attach one named MCP server without also attaching every
+// server in the operator's own config, so a chat runs on it only when a model
+// setting says so.
 func (c *Config) ProjectAgentCLI() AgentCLI {
 	if c == nil {
 		return AgentCLI{Agent: grokrun.AgentClaude, Bin: grokrun.AgentClaude.DefaultBin()}
@@ -277,8 +278,8 @@ func (c *Config) ProjectAgentCLI() AgentCLI {
 
 func (c *Config) projectAgentCLILocked() AgentCLI {
 	for _, model := range []string{c.ProjectAgentModel, c.Model} {
-		if owner, _ := grokrun.AgentForModel(model); owner == grokrun.AgentClaude && c.modelAllowedLocked(model) {
-			return c.cliLocked(grokrun.AgentClaude, model)
+		if owner, ok := grokrun.AgentForModel(model); ok && c.modelAllowedLocked(model) {
+			return c.cliLocked(owner, model)
 		}
 	}
 	return c.cliLocked(grokrun.AgentClaude, "")
@@ -380,13 +381,6 @@ func (c *Config) PickerModelGroups(current string) []ModelGroup {
 	return modelGroups(current, deny)
 }
 
-// claudeModelGroups is modelGroups for a setting that only takes claude models.
-func claudeModelGroups(current string, deny []string) []ModelGroup {
-	return slices.DeleteFunc(modelGroups(current, deny), func(g ModelGroup) bool {
-		return g.Agent != grokrun.AgentClaude.String()
-	})
-}
-
 // modelGroups groups the curated models not in deny by agent and marks current as
 // selected. A current that is not curated is appended to its inferred agent's
 // group, so a value written into config.json by hand is offered rather than
@@ -475,8 +469,7 @@ type AgentSettings struct {
 	// AskModel is the default for in-page PR Ask. Empty falls back to ReviewModel
 	// (then Model).
 	AskModel string
-	// ProjectAgentModel is for project-agent chats and must be a claude model.
-	// Empty falls back to Model when that is one.
+	// ProjectAgentModel is for project-agent chats. Empty falls back to Model.
 	ProjectAgentModel   string
 	GrokBin             string
 	ClaudeBin           string
@@ -503,11 +496,6 @@ func (c *Config) SetAgentSettings(in AgentSettings) error {
 	} {
 		if err := c.checkModelChoiceLocked(f.label, f.submitted, f.current); err != nil {
 			return err
-		}
-	}
-	if m := strings.TrimSpace(in.ProjectAgentModel); m != "" && m != strings.TrimSpace(c.ProjectAgentModel) {
-		if owner, _ := grokrun.AgentForModel(m); owner != grokrun.AgentClaude {
-			return fmt.Errorf("project agent model %q is not a Claude model", m)
 		}
 	}
 	c.Agent = name.String()

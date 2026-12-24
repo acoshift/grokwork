@@ -95,10 +95,10 @@ type Config struct {
 	// Empty → ReviewModel (then Model), so adding the field is a no-op until set.
 	// An explicit pick on first create still wins; reuse keeps the stamped session.
 	AskModel string `json:"askModel,omitempty"`
-	// ProjectAgentModel is the model every project-agent chat runs on. The chat is
-	// claude-only, so this takes a claude model. Empty → Model when that is a
-	// claude model, else the claude CLI's default. See ProjectAgentCLI. A change
-	// reaches existing chats on their next message, unless it leaves no model named.
+	// ProjectAgentModel is the model every project-agent chat runs on. Empty →
+	// Model, else the claude CLI's default. See ProjectAgentCLI. A change reaches
+	// existing chats on their next message, except that a chat already on claude
+	// keeps its model when the change leaves none named.
 	ProjectAgentModel string `json:"projectAgentModel,omitempty"`
 	// ModelRates prices token usage per model, in dollars per million tokens,
 	// keyed by normalized model name (see ModelRateKey). Absent or partial rates
@@ -403,11 +403,10 @@ type Snapshot struct {
 	// ModelGroups / SummarizeModelGroups / ReviewModelGroups / AskModelGroups
 	// are the dropdown options for each field: the enabled models grouped by
 	// agent, and the configured value when it is not curated.
-	ModelGroups          []ModelGroup
-	SummarizeModelGroups []ModelGroup
-	ReviewModelGroups    []ModelGroup
-	AskModelGroups       []ModelGroup
-	// ProjectAgentModelGroups offers claude models only.
+	ModelGroups             []ModelGroup
+	SummarizeModelGroups    []ModelGroup
+	ReviewModelGroups       []ModelGroup
+	AskModelGroups          []ModelGroup
 	ProjectAgentModelGroups []ModelGroup
 	// ModelRates is the per-model price table for the config form (curated models
 	// first, then any uncurated name a model setting holds). ModelRatesSet counts the
@@ -1799,7 +1798,7 @@ func (c *Config) Snapshot() Snapshot {
 		SummarizeModelGroups:      modelGroups(c.SummarizeModel, c.DisabledModels),
 		ReviewModelGroups:         modelGroups(c.ReviewModel, c.DisabledModels),
 		AskModelGroups:            modelGroups(c.AskModel, c.DisabledModels),
-		ProjectAgentModelGroups:   claudeModelGroups(c.ProjectAgentModel, c.DisabledModels),
+		ProjectAgentModelGroups:   modelGroups(c.ProjectAgentModel, c.DisabledModels),
 		ModelRates:                rateItems,
 		ModelRatesSet:             ratesSet,
 		ModelAvailability:         avail,

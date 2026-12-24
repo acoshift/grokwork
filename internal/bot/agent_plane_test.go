@@ -132,6 +132,10 @@ func TestMCPCapsForRun(t *testing.T) {
 		if !ok || !caps.Operate || caps.SessionDone || caps.StorageWrite {
 			t.Fatalf("%s operate: %+v ok=%v", agent, caps, ok)
 		}
+		chat, ok := mcpCapsForRun(agent, projectAgentRunPolicy(agent), false)
+		if !ok || chat != (agentauth.Caps{ProjectAgent: true}) {
+			t.Fatalf("%s chat: %+v ok=%v", agent, chat, ok)
+		}
 	}
 }
 

@@ -40,7 +40,10 @@ type RunPolicy struct {
 	AllowDirectShip      bool
 	Yolo                 bool
 	Tools                *string // nil unrestricted; non-nil → allowlist / tools-off
+	DisallowedTools      string  // grok built-ins to remove from Tools
 	NoSubagents          bool
+	NoPlan               bool
+	NoMemory             bool // never on claude: see grokrun.Options.NoMemory
 	IncludeGHToken       bool
 	PrefixKind           string // "remote" | "investigate" | "explain" | "plan" | "operate" | "none"
 	RefreshPR            bool

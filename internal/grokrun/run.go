@@ -44,9 +44,11 @@ type Options struct {
 	// so Grok can attach user/repo MCP servers (including grokwork). Trusted
 	// projects only: repo .grok/config.toml MCP is otherwise RCE on investigate.
 	// Tools-off (pointer to "") still denies MCP even when this is set.
-	AllowMCP         bool
-	NoSubagents      bool
-	NoPlan           bool
+	AllowMCP    bool
+	NoSubagents bool
+	NoPlan      bool
+	// NoMemory turns off grok's cross-session memory. On claude it is --safe-mode,
+	// which also drops the MCP server, so never set it on a claude run that needs one.
 	NoMemory         bool
 	DisableWebSearch bool
 	// JSONSchema, when set, passes --json-schema so the model is constrained to
@@ -80,6 +82,11 @@ const MCPServerName = "grokwork"
 // A real allowlist entry that cannot explore the repo gives tools-off behavior;
 // MCP meta-tools still attach unless denied separately.
 const toolsOffAllowlist = "ask_user_question"
+
+// GrokMCPOnly, set as both Tools and DisallowedTools with AllowMCP, leaves grok
+// with its MCP servers and no built-in tool. An empty Tools cannot say that: for
+// grok it turns MCP off too.
+const GrokMCPOnly = toolsOffAllowlist
 
 // toolFlags maps Options.Tools to CLI args. nil → no flag (unrestricted built-ins
 // and MCP meta-tools may attach from user/repo config). Non-nil denies MCPTool
@@ -211,7 +218,8 @@ type streamEvent struct {
 // against the CLI (exit 1, message on stderr, empty stdout), as was the fact that
 // resuming after the first error recovers the session with its context intact.
 // So run the caller's intent, then flip the guess exactly once on that signal.
-// grok needs none of this: its -s is create-or-attach.
+// grok only needs the second half: its -s is create-or-attach, but --resume fails
+// on an id it has no session for.
 func Run(ctx context.Context, opt Options) Result {
 	res := runOnce(ctx, opt)
 	if strings.TrimSpace(opt.SessionID) == "" || res.Cancelled {

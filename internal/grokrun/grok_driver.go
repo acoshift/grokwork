@@ -76,10 +76,20 @@ func (grokDriver) watchActivity(ctx context.Context, cwd, sessionID string, onAc
 
 func (grokDriver) enrich(res *Result, cwd string) { enrichContext(res, cwd) }
 
-// sessionAlreadyExists and sessionMissing are always false: grok's -s is
-// create-or-attach, so neither state is an error worth retrying.
+// sessionAlreadyExists is always false: grok's -s is create-or-attach.
 func (grokDriver) sessionAlreadyExists(Result) bool { return false }
-func (grokDriver) sessionMissing(Result) bool       { return false }
+
+// sessionMissing matches grok's refusal to resume an id it has no session for.
+// Observed shape (exit 1, stderr and an error event):
+//
+//	Error: No session found with ID: d12b9891-…. Sessions saved to the …
+//
+// A first run that is stopped early or cannot start leaves its prebound id
+// behind without a session, and every later run would fail on it. Only stderr
+// counts: a match runs the turn again, and the reply may quote this very text.
+func (grokDriver) sessionMissing(res Result) bool {
+	return res.Code != 0 && strings.Contains(strings.ToLower(res.Stderr), "no session found with id")
+}
 
 func (grokDriver) decodeLine(line []byte, acc *streamAccum) {
 	var ev streamEvent
