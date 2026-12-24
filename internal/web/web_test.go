@@ -255,6 +255,7 @@ func TestPagesRender(t *testing.T) {
 		{"/config/agent", `name="summarizeModel"`},
 		{"/config/agent", `name="reviewModel"`},
 		{"/config/agent", `name="askModel"`},
+		{"/config/agent", `name="projectAgentModel"`},
 		{"/config/agent", `name="claudeIncludeAnthropicEnv"`},
 		// Models are picked from a grouped dropdown, not typed free-form; the
 		// optgroup label is how the inferred agent shows at the point of choice.
@@ -2594,6 +2595,7 @@ func TestConfigAddsPersist(t *testing.T) {
 		"summarizeModel":            {"claude-haiku-4-5-high"},
 		"reviewModel":               {"claude-sonnet-5-high"},
 		"askModel":                  {"grok-4.6-high"},
+		"projectAgentModel":         {"claude-sonnet-5-6-low"},
 		"claudeIncludeAnthropicEnv": {"1"},
 	}.Encode()))
 	reqAgent.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -2623,6 +2625,19 @@ func TestConfigAddsPersist(t *testing.T) {
 	}
 	if got := cfg.EffectiveAskModel(); got != "grok-4.6-high" {
 		t.Fatalf("effective ask model=%q", got)
+	}
+	if got := cfg.ProjectAgentCLI().Model; got != "claude-sonnet-5-6-low" {
+		t.Fatalf("project agent model=%q", got)
+	}
+	wAgentPage := httptest.NewRecorder()
+	h.ServeHTTP(wAgentPage, httptest.NewRequest(http.MethodGet, "/config/agent", nil))
+	_, picker, _ := strings.Cut(wAgentPage.Body.String(), `name="projectAgentModel"`)
+	picker, rest, _ := strings.Cut(picker, "</select>")
+	if strings.Contains(picker, "grok") || !strings.Contains(picker, `<option value="claude-sonnet-5-6-low" selected`) {
+		t.Fatalf("project agent picker: %s", picker)
+	}
+	if !strings.Contains(rest, "→ runs on <strong>claude-sonnet-5-6-low</strong>") {
+		t.Fatal("the page must name the model the project agent runs on")
 	}
 	// A model that is not one of the offered options must not be persisted — the
 	// dropdown is the whole allowed set, so a hand-crafted POST cannot widen it.

@@ -1202,6 +1202,7 @@ func (s *Server) userMCPConfigGet(p userMCPPrincipal, args map[string]any) (map[
 		"summarizeModel":            snap.SummarizeModel,
 		"reviewModel":               snap.ReviewModel,
 		"askModel":                  snap.AskModel,
+		"projectAgentModel":         snap.ProjectAgentModel,
 		"maxTurns":                  snap.MaxTurns,
 		"timeoutMs":                 snap.TimeoutMs,
 		"maxConcurrentRuns":         snap.MaxConcurrentRuns,

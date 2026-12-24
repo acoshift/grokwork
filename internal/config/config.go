@@ -95,6 +95,10 @@ type Config struct {
 	// Empty → ReviewModel (then Model), so adding the field is a no-op until set.
 	// An explicit pick on first create still wins; reuse keeps the stamped session.
 	AskModel string `json:"askModel,omitempty"`
+	// ProjectAgentModel is the model every project-agent chat runs on. The chat is
+	// claude-only, so this takes a claude model. Empty → Model when that is a
+	// claude model, else the claude CLI's default. See ProjectAgentCLI.
+	ProjectAgentModel string `json:"projectAgentModel,omitempty"`
 	// ModelRates prices token usage per model, in dollars per million tokens,
 	// keyed by normalized model name (see ModelRateKey). Absent or partial rates
 	// report tokens without a dollar figure rather than a wrong one — see
@@ -370,6 +374,10 @@ type Snapshot struct {
 	SummarizeModel string
 	ReviewModel    string
 	AskModel       string
+	// ProjectAgentModel is the raw configured value. ProjectAgentRuns is the model
+	// a new project-agent chat gets, empty when the claude CLI picks.
+	ProjectAgentModel string
+	ProjectAgentRuns  string
 	// ModelAgent / SummarizeModelAgent / ReviewModelAgent / AskModelAgent are
 	// the agents inferred from those model names, and *Known is false when the
 	// name identifies neither. The config page renders these so the derived
@@ -398,6 +406,8 @@ type Snapshot struct {
 	SummarizeModelGroups []ModelGroup
 	ReviewModelGroups    []ModelGroup
 	AskModelGroups       []ModelGroup
+	// ProjectAgentModelGroups offers claude models only.
+	ProjectAgentModelGroups []ModelGroup
 	// ModelRates is the per-model price table for the config form (curated models
 	// first, then any extra name config already carries). ModelRatesSet counts the
 	// rows with at least one figure, which is what the hub row reports — a spend
@@ -984,6 +994,7 @@ func (c *Config) saveLocked() error {
 		SummarizeModel            string               `json:"summarizeModel,omitempty"`
 		ReviewModel               string               `json:"reviewModel,omitempty"`
 		AskModel                  string               `json:"askModel,omitempty"`
+		ProjectAgentModel         string               `json:"projectAgentModel,omitempty"`
 		ModelRates                map[string]ModelRate `json:"modelRates,omitempty"`
 		DisabledModels            []string             `json:"disabledModels,omitempty"`
 		ClaudeExtraArgs           []string             `json:"claudeExtraArgs,omitempty"`
@@ -1038,6 +1049,7 @@ func (c *Config) saveLocked() error {
 		SummarizeModel:            c.SummarizeModel,
 		ReviewModel:               c.ReviewModel,
 		AskModel:                  c.AskModel,
+		ProjectAgentModel:         c.ProjectAgentModel,
 		ModelRates:                cloneModelRates(c.ModelRates),
 		DisabledModels:            slices.Clone(c.DisabledModels),
 		ClaudeExtraArgs:           slices.Clone(c.ClaudeExtraArgs),
@@ -1759,6 +1771,8 @@ func (c *Config) Snapshot() Snapshot {
 		SummarizeModel:            strings.TrimSpace(c.SummarizeModel),
 		ReviewModel:               strings.TrimSpace(c.ReviewModel),
 		AskModel:                  strings.TrimSpace(c.AskModel),
+		ProjectAgentModel:         strings.TrimSpace(c.ProjectAgentModel),
+		ProjectAgentRuns:          c.projectAgentCLILocked().Model,
 		ModelAgent:                modelAgent.String(),
 		ModelAgentKnown:           modelAgentKnown,
 		SummarizeAgent:            summarizeAgent.String(),
@@ -1776,6 +1790,7 @@ func (c *Config) Snapshot() Snapshot {
 		SummarizeModelGroups:      ModelGroups(c.SummarizeModel),
 		ReviewModelGroups:         ModelGroups(c.ReviewModel),
 		AskModelGroups:            ModelGroups(c.AskModel),
+		ProjectAgentModelGroups:   claudeModelGroups(c.ProjectAgentModel),
 		ModelRates:                rateItems,
 		ModelRatesSet:             ratesSet,
 		ModelAvailability:         avail,

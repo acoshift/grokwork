@@ -20,6 +20,8 @@
       The review model is the default for sessions dispatched from a commit or pull request.
       The ask model is the default for in-page PR questions.
       Blank title and review fields fall back to the task model; a blank ask field falls back to the review model, then the task model.
+      The project agent model is for everyone's chat with a project's agent. That chat only runs on Claude, so a blank field follows the task model only when that is a Claude model.
+      A chat already started keeps its model until <strong>New conversation</strong>.
     </p>
     {{/* .inline bottom-aligns by default, which staggers labels as soon
          as one field's note wraps to a second line. */}}
@@ -79,6 +81,17 @@
           {{else}}→ same as the review model{{end}}
         </p>
         <p class="model-limits" id="ask-limits"{{if not .Config.AskLimits}} hidden{{end}}>{{.Config.AskLimits}}</p>
+      </div>
+      <div>
+        <label for="project-agent-model">Project agent model</label>
+        <select id="project-agent-model" name="projectAgentModel">
+          <option value="">Same as task model</option>
+          {{template "model_optgroups" .Config.ProjectAgentModelGroups}}
+        </select>
+        <p class="sub" style="margin:0.35rem 0 0" id="project-agent-runs">
+          {{with .Config.ProjectAgentRuns}}→ runs on <strong>{{.}}</strong>
+          {{else}}→ the Claude CLI picks its own default model{{end}}
+        </p>
       </div>
     </div>
 

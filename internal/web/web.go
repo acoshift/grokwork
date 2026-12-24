@@ -2205,13 +2205,14 @@ func (s *Server) configPageRedirect(ctx *hime.Context, routeName, okMsg string, 
 // binary/model. Sessions already stamped with an agent are unaffected.
 func (s *Server) updateAgentSettings(ctx *hime.Context) error {
 	in := config.AgentSettings{
-		Agent:          strings.TrimSpace(ctx.PostFormValue("agent")),
-		Model:          strings.TrimSpace(ctx.PostFormValue("model")),
-		SummarizeModel: strings.TrimSpace(ctx.PostFormValue("summarizeModel")),
-		ReviewModel:    strings.TrimSpace(ctx.PostFormValue("reviewModel")),
-		AskModel:       strings.TrimSpace(ctx.PostFormValue("askModel")),
-		GrokBin:        strings.TrimSpace(ctx.PostFormValue("grokBin")),
-		ClaudeBin:      strings.TrimSpace(ctx.PostFormValue("claudeBin")),
+		Agent:             strings.TrimSpace(ctx.PostFormValue("agent")),
+		Model:             strings.TrimSpace(ctx.PostFormValue("model")),
+		SummarizeModel:    strings.TrimSpace(ctx.PostFormValue("summarizeModel")),
+		ReviewModel:       strings.TrimSpace(ctx.PostFormValue("reviewModel")),
+		AskModel:          strings.TrimSpace(ctx.PostFormValue("askModel")),
+		ProjectAgentModel: strings.TrimSpace(ctx.PostFormValue("projectAgentModel")),
+		GrokBin:           strings.TrimSpace(ctx.PostFormValue("grokBin")),
+		ClaudeBin:         strings.TrimSpace(ctx.PostFormValue("claudeBin")),
 		IncludeAnthropicEnv: ctx.PostFormValue("claudeIncludeAnthropicEnv") == "1" ||
 			strings.EqualFold(ctx.PostFormValue("claudeIncludeAnthropicEnv"), "on"),
 	}

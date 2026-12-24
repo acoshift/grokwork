@@ -130,6 +130,7 @@
   "summarizeModel": "",
   "reviewModel": "",
   "askModel": "",
+  "projectAgentModel": "",
   "modelRates": {
     "claude-opus-5": {
       "inputPerMTok": null,

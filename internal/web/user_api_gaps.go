@@ -1006,6 +1006,7 @@ func (s *Server) userAPIApplyConfig(p userMCPPrincipal, action string, args map[
 			SummarizeModel:      argStringOrStored(args, "summarizeModel", snap.SummarizeModel),
 			ReviewModel:         argStringOrStored(args, "reviewModel", snap.ReviewModel),
 			AskModel:            argStringOrStored(args, "askModel", snap.AskModel),
+			ProjectAgentModel:   argStringOrStored(args, "projectAgentModel", snap.ProjectAgentModel),
 			GrokBin:             argStringOrStored(args, "grokBin", snap.GrokBin),
 			ClaudeBin:           argStringOrStored(args, "claudeBin", snap.ClaudeBin),
 			IncludeAnthropicEnv: argBoolOrStored(args, "claudeIncludeAnthropicEnv", snap.ClaudeIncludeAnthropicEnv),

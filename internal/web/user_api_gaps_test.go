@@ -1087,6 +1087,7 @@ func TestUserAPIAdminPartialWritesKeepStored(t *testing.T) {
 
 	if err := f.cfg.SetAgentSettings(config.AgentSettings{
 		Agent: "grok", Model: "grok-4.6-high", GrokBin: "/opt/grok", ClaudeBin: "/opt/claude", IncludeAnthropicEnv: true,
+		ProjectAgentModel: "claude-sonnet-5-6-low",
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -1098,13 +1099,23 @@ func TestUserAPIAdminPartialWritesKeepStored(t *testing.T) {
 	if snap.GrokBin != "/opt/grok" || snap.ClaudeBin != "/opt/claude" || !snap.ClaudeIncludeAnthropicEnv {
 		t.Fatalf("agent omit wiped bins: grok=%q claude=%q anthropic=%v", snap.GrokBin, snap.ClaudeBin, snap.ClaudeIncludeAnthropicEnv)
 	}
-	agentWrite := userAPIReq(t, f.srv, http.MethodPost, "/api/user/v1/config/agent", admin, "", `{"agent":"grok","model":"grok-4.6-high","grokBin":"/opt/grok2","claudeBin":"/opt/claude2","claudeIncludeAnthropicEnv":false}`)
+	// A client that predates the field must not clear it.
+	if snap.ProjectAgentModel != "claude-sonnet-5-6-low" {
+		t.Fatalf("agent omit wiped projectAgentModel: %q", snap.ProjectAgentModel)
+	}
+	agentWrite := userAPIReq(t, f.srv, http.MethodPost, "/api/user/v1/config/agent", admin, "", `{"agent":"grok","model":"grok-4.6-high","grokBin":"/opt/grok2","claudeBin":"/opt/claude2","claudeIncludeAnthropicEnv":false,"projectAgentModel":"claude-opus-5-6-high"}`)
 	if agentWrite.Code != http.StatusOK {
 		t.Fatalf("agent write status=%d body=%s", agentWrite.Code, agentWrite.Body.String())
 	}
 	snap = f.cfg.Snapshot()
 	if snap.GrokBin != "/opt/grok2" || snap.ClaudeBin != "/opt/claude2" || snap.ClaudeIncludeAnthropicEnv {
 		t.Fatalf("agent write failed: grok=%q claude=%q anthropic=%v", snap.GrokBin, snap.ClaudeBin, snap.ClaudeIncludeAnthropicEnv)
+	}
+	if snap.ProjectAgentModel != "claude-opus-5-6-high" {
+		t.Fatalf("agent write projectAgentModel=%q", snap.ProjectAgentModel)
+	}
+	if w := userAPIReq(t, f.srv, http.MethodGet, "/api/user/v1/config", admin, "", ""); !strings.Contains(w.Body.String(), `"projectAgentModel":"claude-opus-5-6-high"`) {
+		t.Fatalf("config read lacks projectAgentModel: status=%d body=%s", w.Code, w.Body.String())
 	}
 
 	if err := f.cfg.SetGlobalStorage(config.StorageInput{

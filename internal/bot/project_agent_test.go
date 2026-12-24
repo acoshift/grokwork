@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -391,6 +392,36 @@ func TestProjectAgentHasNoPhaseChips(t *testing.T) {
 	if lane := phaseLaneFor(projectAgentRunPolicy().PrefixKind, false); len(lane.labels) != 0 {
 		t.Fatalf("labels=%v", lane.labels)
 	}
+}
+
+// A new setting reaches a conversation only when it is started over: the stamp is
+// what lets --resume find the old one.
+func TestProjectAgentModelAppliesToNewConversation(t *testing.T) {
+	b, dir := projectAgentBot(t)
+	b.cfg.ProjectAgentModel = "claude-sonnet-5-6-low"
+	id := sendChat(t, b, "hi").ThreadID
+	WaitIdleForTest(b, 10*time.Second)
+	if args := strings.Fields(readChatFile(t, dir, "args.1")); !argPair(args, "--model", "claude-sonnet-5-6") || !argPair(args, "--effort", "low") {
+		t.Fatalf("args=%q", args)
+	}
+
+	b.cfg.ProjectAgentModel = "claude-opus-5-6-high"
+	sendChat(t, b, "still there?")
+	WaitIdleForTest(b, 10*time.Second)
+	if args := strings.Fields(readChatFile(t, dir, "args.2")); !argPair(args, "--effort", "low") {
+		t.Fatalf("a running conversation changed model: %q", args)
+	}
+	if err := b.ResetProjectAgent("app", "u1"); err != nil {
+		t.Fatal(err)
+	}
+	if e, _ := b.sessions.Get(id); e.Model != "claude-opus-5-6-high" {
+		t.Fatalf("model=%q", e.Model)
+	}
+}
+
+func argPair(args []string, name, value string) bool {
+	i := slices.Index(args, name)
+	return i >= 0 && i+1 < len(args) && args[i+1] == value
 }
 
 func TestProjectAgentCLIIsAlwaysClaude(t *testing.T) {

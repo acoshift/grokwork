@@ -263,19 +263,25 @@ func (c *Config) cliLocked(a grokrun.Agent, model string) AgentCLI {
 
 // ProjectAgentCLI is the invocation for a chat with a project's agent. The chat
 // always runs on claude: grok cannot attach one named MCP server without also
-// attaching every server in the operator's own config. The task model applies
-// only when it is a claude model; otherwise the CLI picks its default.
+// attaching every server in the operator's own config. It takes the first of
+// projectAgentModel and the task model that is an enabled claude model;
+// otherwise the CLI picks its default.
 func (c *Config) ProjectAgentCLI() AgentCLI {
 	if c == nil {
 		return AgentCLI{Agent: grokrun.AgentClaude, Bin: grokrun.AgentClaude.DefaultBin()}
 	}
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	model := c.Model
-	if owner, ok := grokrun.AgentForModel(model); !ok || owner != grokrun.AgentClaude || !c.modelAllowedLocked(model) {
-		model = ""
+	return c.projectAgentCLILocked()
+}
+
+func (c *Config) projectAgentCLILocked() AgentCLI {
+	for _, model := range []string{c.ProjectAgentModel, c.Model} {
+		if owner, _ := grokrun.AgentForModel(model); owner == grokrun.AgentClaude && c.modelAllowedLocked(model) {
+			return c.cliLocked(grokrun.AgentClaude, model)
+		}
 	}
-	return c.cliLocked(grokrun.AgentClaude, model)
+	return c.cliLocked(grokrun.AgentClaude, "")
 }
 
 // ResolveSummarizeCLI is the invocation for thread-title summarization.
@@ -385,6 +391,13 @@ func ModelGroups(current string) []ModelGroup {
 	return modelGroups(current, nil)
 }
 
+// claudeModelGroups is ModelGroups for a setting that only takes claude models.
+func claudeModelGroups(current string) []ModelGroup {
+	return slices.DeleteFunc(ModelGroups(current), func(g ModelGroup) bool {
+		return g.Agent != grokrun.AgentClaude.String()
+	})
+}
+
 func modelGroups(current string, deny []string) []ModelGroup {
 	current = strings.TrimSpace(current)
 	groups := []ModelGroup{
@@ -461,7 +474,10 @@ type AgentSettings struct {
 	ReviewModel string
 	// AskModel is the default for in-page PR Ask. Empty falls back to ReviewModel
 	// (then Model).
-	AskModel            string
+	AskModel string
+	// ProjectAgentModel is for project-agent chats and must be a claude model.
+	// Empty falls back to Model when that is one.
+	ProjectAgentModel   string
 	GrokBin             string
 	ClaudeBin           string
 	IncludeAnthropicEnv bool
@@ -490,11 +506,17 @@ func (c *Config) SetAgentSettings(in AgentSettings) error {
 	if !validModelChoice(in.AskModel, c.AskModel) {
 		return fmt.Errorf("ask model %q is not a known model", in.AskModel)
 	}
+	if m := strings.TrimSpace(in.ProjectAgentModel); m != "" && m != strings.TrimSpace(c.ProjectAgentModel) {
+		if owner, _ := grokrun.AgentForModel(m); owner != grokrun.AgentClaude || !grokrun.IsKnownModel(m) {
+			return fmt.Errorf("project agent model %q is not a known Claude model", m)
+		}
+	}
 	c.Agent = name.String()
 	c.Model = strings.TrimSpace(in.Model)
 	c.SummarizeModel = strings.TrimSpace(in.SummarizeModel)
 	c.ReviewModel = strings.TrimSpace(in.ReviewModel)
 	c.AskModel = strings.TrimSpace(in.AskModel)
+	c.ProjectAgentModel = strings.TrimSpace(in.ProjectAgentModel)
 	c.GrokBin = binOrDefault(in.GrokBin, grokrun.AgentGrok)
 	c.ClaudeBin = binOrDefault(in.ClaudeBin, grokrun.AgentClaude)
 	c.ClaudeIncludeAnthropicEnv = &in.IncludeAnthropicEnv
