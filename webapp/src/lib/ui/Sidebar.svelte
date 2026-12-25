@@ -11,6 +11,9 @@
 	const at = $derived(here());
 	const project = $derived((page.params as Record<string, string | undefined>).project ?? page.url.searchParams.get('project') ?? '');
 	const inProject = $derived(at.startsWith('/projects/'));
+	const projects = $derived(shell.projects?.data?.projects ?? []);
+	const active = $derived(projects.filter((p) => !p.inactive));
+	const inactive = $derived(projects.filter((p) => p.inactive));
 	const on = (p: string) => !inProject && (at === p || at.startsWith(p + '/'));
 </script>
 
@@ -39,9 +42,15 @@
 		{@render item('/spend', 'spend', 'Spend')}
 		{@render item('/worktrees', 'worktrees', 'Worktrees')}
 		<h2>Projects</h2>
-		{#each shell.projects?.data?.projects ?? [] as p (p.name)}
+		{#each active as p (p.name)}
 			<SidebarProject {p} current={inProject && project === p.name} />
 		{/each}
+		{#if inactive.length}
+			<h2>Inactive projects</h2>
+			{#each inactive as p (p.name)}
+				<SidebarProject {p} current={inProject && project === p.name} />
+			{/each}
+		{/if}
 	</div>
 	<div class="foot">
 		<a class="item" href={to('/account')} aria-current={on('/account') ? 'page' : undefined}>

@@ -27,7 +27,7 @@
 	const isAt = (suffix: string) => at === base + suffix || (suffix !== '' && at.startsWith(base + suffix + '/'));
 </script>
 
-<button type="button" class={['item folder', { open }]} aria-expanded={open} onclick={toggle}>
+<button type="button" class={['item folder', { open, inactive: p.inactive }]} aria-expanded={open} onclick={toggle}>
 	<span class="tri"><Icon name={open ? 'down' : 'chev'} size={11} weight={2.6} /></span>
 	<Icon name="folder" size={device.mac ? 16 : 19} weight={1.7} />
 	<span class="grow trunc">{p.name}</span>
@@ -42,9 +42,17 @@
 {/if}
 
 <style>
-	.item.folder {
+	/* The sidebar sets its own .item padding per layout. These have to outrank it. */
+	:global(.side) .item.folder,
+	:global([data-ui='mac'] .side) .item.folder {
 		gap: 5px;
 		padding-left: 4px;
+	}
+	.inactive {
+		color: var(--sec);
+	}
+	.inactive.open {
+		font-weight: 500;
 	}
 	.open {
 		font-weight: 600;
@@ -53,8 +61,12 @@
 		display: flex;
 		color: var(--sec);
 	}
-	.item.sub {
-		padding-left: 28px;
+	/* Lines the icons up with the project's name. */
+	:global(.side) .item.sub {
+		padding-left: 44px;
+	}
+	:global([data-ui='mac'] .side) .item.sub {
+		padding-left: 41px;
 	}
 	.run {
 		color: var(--blue);
