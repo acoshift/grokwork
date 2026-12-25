@@ -235,6 +235,8 @@ func New(cfg *config.Config, sessions *sessionstore.Store, hist *history.Store, 
 	s.registerAPI(mux)
 	s.registerUserMCP(mux)
 	s.registerUserAPI(mux)
+	s.registerWebAPI(mux)
+	registerWebApp(mux)
 	mux.Handle("GET /login", hime.Handler(s.loginPage))
 	mux.Handle("GET /login/token", hime.Handler(s.loginTokenPage))
 	mux.Handle("POST /login", hime.Handler(s.loginWithToken))

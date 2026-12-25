@@ -1,0 +1,121 @@
+<script lang="ts">
+	import { path, post, withQuery } from '#lib/api.ts';
+	import { ago, person, plural, sha7 } from '#lib/format.ts';
+	import { me } from '#lib/me.svelte.ts';
+	import { open } from '#lib/nav.ts';
+	import { Resource } from '#lib/query.svelte.ts';
+	import type { DeployList, DeployPipelineCell, DeployRun } from '#lib/types.ts';
+	import { Act, Btn, Field, FormSheet, Row, Section, type Col } from '#lib/ui/index.ts';
+	import DeployRunView from './DeployRunView.svelte';
+	import ModelField from './ModelField.svelte';
+	import RecordBoard from './RecordBoard.svelte';
+	import { repoParam } from './repo';
+	import RepoPick from './RepoPick.svelte';
+	import { start } from './start';
+
+	let { project }: { project: string } = $props();
+	const base = $derived(path('projects', project, 'deploys'));
+	const where = $derived(repoParam());
+	const list = new Resource<DeployList>(() => withQuery(base, where), { live: ['deploy', 'config'] });
+	const d = $derived(list.data);
+	const canTrigger = $derived(me.canDeploy && !!d?.deployEnabled && !d.notConfigured);
+
+	const cols: Col<DeployRun>[] = [
+		{ label: 'Deploy', width: 32, text: (r) => r.subject || r.id },
+		{ label: 'Status', width: 13, status: true, text: (r) => r.status },
+		{ label: 'Service', width: 11, text: (r) => r.service },
+		{ label: 'Environment', width: 13, text: (r) => r.env },
+		{ label: 'Commit', width: 10, mono: true, text: (r) => r.shortSha || sha7(r.sha) },
+		{ label: 'By', width: 10, text: (r) => person(r.actorName, r.actorId) },
+		{ label: 'When', width: 11, text: (r) => ago(r.queuedAt, true), sort: (r) => -Date.parse(r.queuedAt || '1970-01-01') }
+	];
+
+	let sheet = $state(false);
+	let service = $state('');
+	let env = $state('');
+	let ref = $state('');
+	let sha = $state('');
+	const gated = $derived(!!d?.gated?.[env]);
+	function ask(s: string, c: DeployPipelineCell) {
+		service = s;
+		env = c.env ?? '';
+		ref = d?.ref ?? '';
+		// The commit on screen now. A gated environment deploys exactly that one.
+		sha = d?.sha ?? '';
+		sheet = true;
+	}
+	async function deploy() {
+		const r = await post<{ runId?: string }>(base, {
+			service,
+			env,
+			ref: gated ? d?.ref : ref.trim(),
+			owner: d?.owner,
+			repo: d?.repo,
+			...(gated ? { expectSha: sha } : {})
+		});
+		if (r.runId) await open(path('projects', project, 'deploys', r.runId));
+	}
+
+	let writing = $state(false);
+	let needs = $state('');
+	let model = $state('');
+</script>
+
+{#snippet controls()}<RepoPick repos={d?.repos} shown={d?.owner ? `${d.owner}/${d.repo}` : ''} />{/snippet}
+{#snippet actions()}
+	{#if d?.canGenerate && me.canShip(project)}<Act icon="bolt" label={d.notConfigured ? 'Write pipeline' : 'Change pipeline'} quiet={!d.notConfigured} onclick={() => (writing = true)} />{/if}
+{/snippet}
+
+<RecordBoard title="Deploys" one="deploy" icon="deploys" {project} of={list} rows={(x) => x.runs} {cols} key={(r) => r.id} href={(r) => path('projects', project, 'deploys', r.id)} {controls} {actions} empty="Nothing has been deployed yet." min={820}>
+	{#snippet detail(id)}<DeployRunView {project} {id} pane />{/snippet}
+	{#snippet above(x)}
+		<div class="top">
+			{#if x.pipelineError}<p class="del">{x.pipelineError}</p>{/if}
+			{#if x.notConfigured}
+				<Section title="No pipeline yet"><Row sub="Deploys run the steps in {x.manifestPath || '.grokwork/deploy.yaml'}, read from the commit being deployed." /></Section>
+			{:else if x.rows?.length}
+				<Section title="Pipeline" foot={!x.deployEnabled ? 'Deploys are off for this project. An admin can turn them on in Settings.' : undefined}>
+					{#each x.rows as r (r.service)}
+						<Row title={r.service} sub={r.dir}>
+							{#snippet end()}
+								<div class="cells">
+									{#each r.cells ?? [] as c (c.env)}
+										{#if canTrigger && c.deployable}<Btn onclick={() => ask(r.service, c)}>{c.env}…</Btn>
+										{:else}<span class="sec small" title={c.reason}>{c.env}: {c.reason || plural(c.steps, 'step')}</span>{/if}
+									{/each}
+								</div>
+							{/snippet}
+						</Row>
+					{/each}
+				</Section>
+			{/if}
+		</div>
+	{/snippet}
+</RecordBoard>
+
+<FormSheet title="Deploy {service} to {env}" ok="Deploy" bind:open={sheet} submit={deploy}>
+	{#if gated}<p>Deploys <span class="mono">{d?.ref}</span> at <span class="mono">{sha7(sha)}</span>. If the branch has moved since, the deploy is refused.</p>
+	{:else}<Field label="Branch, tag, or commit" mono bind:value={ref} />{/if}
+</FormSheet>
+<FormSheet title="Write the pipeline" ok="Start session" note="An agent writes {d?.manifestPath || '.grokwork/deploy.yaml'} and opens a pull request." bind:open={writing} submit={() => start(base + '/generate', { requirements: needs.trim(), owner: d?.owner, repo: d?.repo, ...(model ? { model } : {}) })}>
+	<Field label="What it should do" rows={5} placeholder="Build the image, run migrations, roll out to staging and prod" bind:value={needs} />
+	<ModelField {project} bind:value={model} />
+</FormSheet>
+
+<style>
+	.cells {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: flex-end;
+		align-items: center;
+		gap: 8px;
+	}
+	.top {
+		display: flex;
+		flex-direction: column;
+		gap: 12px;
+	}
+	:global([data-ui='mac']) .top {
+		padding: 16px 18px;
+	}
+</style>

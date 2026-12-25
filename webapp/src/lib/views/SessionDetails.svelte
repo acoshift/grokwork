@@ -1,0 +1,135 @@
+<script lang="ts">
+	import { path, post } from '#lib/api.ts';
+	import { cost, exact, ago, label, person, plural, tokens } from '#lib/format.ts';
+	import { me } from '#lib/me.svelte.ts';
+	import { prPath, to } from '#lib/nav.ts';
+	import type { BoundIssue, SessionDetail } from '#lib/types.ts';
+	import { Btn, KV, Row, Section, Status } from '#lib/ui/index.ts';
+	import { act } from '#lib/ui/dialogs.svelte.ts';
+	import SessionFiles from './SessionFiles.svelte';
+
+	let { s, controls, changed }: { s: SessionDetail; controls: boolean; changed: () => Promise<void> } = $props();
+	const at = (...rest: string[]) => path('sessions', s.sessionId, ...rest);
+
+	function issueLink(i: BoundIssue): { href?: string; external?: boolean } {
+		const id = [i.customId, i.clickUpId, i.identifier, i.displayRef].find((v) => v && !v.includes('://'));
+		if (s.project) {
+			if (i.provider === 'clickup' && id) return { href: to(path('projects', s.project, 'clickup', id)) };
+			if (i.provider === 'linear' && id) return { href: to(path('projects', s.project, 'linear', id)) };
+			if (!i.provider?.match(/clickup|linear/) && i.number)
+				return { href: to(path('projects', s.project, 'issues', i.number), { repo: i.owner && i.repo ? `${i.owner}/${i.repo}` : '' }) };
+		}
+		return i.url?.startsWith('https://') ? { href: i.url, external: true } : {};
+	}
+	const c = $derived(s.completion);
+	const LABELS = ['open', 'in_progress', 'blocked', 'needs_review', 'done', 'abandoned'];
+</script>
+
+<div class="stack">
+	{#if s.prs?.length}
+		<Section title="Pull requests">
+			{#each s.prs as pr (pr.url ?? pr.number)}
+				<Row href={to(prPath(pr.owner, pr.repo, pr.number))} title={pr.title || `#${pr.number}`}>
+					{#snippet meta()}<span class="mono">#{pr.number}</span><Status text={pr.isDraft ? 'draft' : pr.state} />{#if pr.failing}<Status text="CI failing" />{/if}{/snippet}
+				</Row>
+			{/each}
+			{#if me.canStart(s.project) && s.prs.length === 1 && s.prs[0].failing}
+				<div class="pad">
+					<Btn icon="bolt" onclick={async () => (await post(path('prs', s.prs![0].owner!, s.prs![0].repo!, s.prs![0].number!, 'address-ci'), { threadId: s.sessionId }), changed())}>Fix CI</Btn>
+				</div>
+			{/if}
+		</Section>
+	{/if}
+	{#if s.queue?.length}
+		<Section title="Queue">
+			{#each s.queue as item (item.taskId)}
+				<Row title={person(item.authorName, item.authorId)} sub={[item.position ? `#${item.position}` : '', label(item.mode), item.intent].filter(Boolean).join(' · ')}>
+					{#snippet end()}
+						{#if controls || item.authorId === me.id}
+							<Btn icon="close" plain label="Remove from the queue" onclick={async () => (await post(at('dequeue'), { taskId: item.taskId }), changed())} />
+						{/if}
+					{/snippet}
+				</Row>
+			{/each}
+		</Section>
+	{/if}
+	{#if s.caseKey}
+		<Section title="Case">
+			<Row href={to(path('cases', s.caseKey))} title={s.caseKey} mono>{#snippet meta()}<Status text={s.phase || s.casePhase} />{/snippet}</Row>
+		</Section>
+	{/if}
+	<Section title="Session">
+		<KV label="Owner" value={person(s.ownerName, s.ownerId)} />
+		{#if me.canControl}
+			<KV label="Label">
+				<select
+					aria-label="Label"
+					value={s.label}
+					onchange={(ev) => {
+						const v = ev.currentTarget.value;
+						void act(async () => (await post(at('label'), { label: v }), changed()));
+					}}
+				>
+					{#each LABELS as l (l)}<option value={l}>{label(l)}</option>{/each}
+				</select>
+			</KV>
+		{:else}<KV label="Label" value={label(s.label)} />{/if}
+		<KV label="Mode" value={label(s.mode)} />
+		<KV label="Model" value={s.model || s.agent} />
+		{#if s.startedAt}<KV label="Started"><span title={exact(s.startedAt)}>{ago(s.startedAt)}</span></KV>{/if}
+		{#if s.spend?.turns}<KV label="Spend" value={`${cost(s.spend)} · ${tokens(s.spend.tokens)} tokens`} />{/if}
+		{#if s.origin}<KV label="From" value={label(s.origin)} />{/if}
+		{#if s.discordUrl}<Row href={s.discordUrl} external title="Open in Discord" />{/if}
+	</Section>
+	{#if s.issues?.length}
+		<Section title="Issues">
+			{#each s.issues as i (i.url ?? i.displayRef)}
+				<Row {...issueLink(i)} title={i.title || i.displayRef} sub={[i.keyword, i.title ? i.displayRef : ''].filter(Boolean).join(' ')} />
+			{/each}
+		</Section>
+	{/if}
+	{#if c && (c.status || c.fileCount)}
+		<Section title="Last run">
+			{#if c.status}<KV label="Result"><Status text={c.status} /></KV>{/if}
+			{#if c.fileCount}<KV label="Changes">{plural(c.fileCount, 'file')} <span class="add">+{c.insertions ?? 0}</span> <span class="del">−{c.deletions ?? 0}</span></KV>{/if}
+			{#if c.uncommitted}<KV label="Worktree"><Status text="Uncommitted changes" /></KV>{/if}
+			{#if c.risky?.length}<KV label="Risky paths" value={c.risky.join(', ')} mono />{/if}
+		</Section>
+	{/if}
+	{#if s.lastVerify}
+		<Section title="Last check">
+			<KV label={s.lastVerify.name || 'Verify'}><Status text={s.lastVerify.ok ? 'passed' : `failed, exit ${s.lastVerify.exitCode}`} /></KV>
+			<KV label="When" value={ago(s.lastVerify.at)} />
+			{#if s.lastVerify.logTail && !s.lastVerify.ok}<pre>{s.lastVerify.logTail}</pre>{/if}
+		</Section>
+	{/if}
+	<Section title="Files" padded={!!(s.artifacts?.length || s.runFiles?.length)}>
+		{#if s.artifacts?.length || s.runFiles?.length}
+			<SessionFiles id={s.sessionId} files={s.artifacts} from="artifact" />
+			<SessionFiles id={s.sessionId} files={s.runFiles} from="run" />
+		{:else}<Row sub="Files the agent sends appear here." />{/if}
+	</Section>
+</div>
+
+<style>
+	select {
+		max-width: 100%;
+		padding: 2px 4px;
+		border: 0;
+		border-radius: 6px;
+		background: var(--fill);
+		color: var(--ink);
+	}
+	.pad {
+		padding: 4px 16px 14px;
+	}
+	:global([data-ui='mac']) .pad {
+		padding: 4px 0;
+	}
+	pre {
+		padding: 10px 16px;
+		overflow-x: auto;
+		font-family: var(--mono);
+		font-size: 12px;
+	}
+</style>

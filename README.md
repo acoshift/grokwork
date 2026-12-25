@@ -132,6 +132,17 @@ While the process runs it also serves a small server-rendered admin UI (hime + `
 
 Bind for Tailscale or LAN with `"httpListen": "0.0.0.0:8787"` (or a Tailscale IP).
 
+#### New web app (`/app`, in progress)
+
+A SvelteKit single-page app in `webapp/` that will replace the pages above. Both run side by side for now, and the current UI is unchanged. It looks like a Mac app on a desktop, an iPad app on a tablet, and an iOS app on a phone.
+
+```bash
+cd webapp && npm ci && npm run build   # writes internal/web/app/dist, which go build embeds
+cd .. && go build -o grokwork .
+```
+
+Without that step `go build` still works, and `/app` says the app was not built. To work on it, run the server on `:8787` and `npm run dev` in `webapp/`. Linking logins and login tokens still open the current UI.
+
 #### Web auth (optional OAuth: Discord / Google / GitHub)
 
 By default the UI stays **open on the private network** (no login) so existing configs keep working. To require Discord login:

@@ -1,0 +1,94 @@
+<script lang="ts">
+	import '../app.css';
+	import { afterNavigate, onNavigate } from '$app/navigation';
+	import { updated } from '$app/state';
+	import { device } from '#lib/device.svelte.ts';
+	import { connect } from '#lib/live.ts';
+	import { me } from '#lib/me.svelte.ts';
+	import { BASE, open } from '#lib/nav.ts';
+	import { Resource } from '#lib/query.svelte.ts';
+	import type { InboxList, ProjectList } from '#lib/types.ts';
+	import { Btn, Spinner } from '#lib/ui/index.ts';
+	import Overlays from '#lib/ui/Overlays.svelte';
+	import { shell } from '#lib/ui/shell.svelte.ts';
+	import Sidebar from '#lib/ui/Sidebar.svelte';
+	import TabBar from '#lib/ui/TabBar.svelte';
+	import { page } from '$app/state';
+
+	let { children } = $props();
+
+	void me.load();
+	const ready = $derived(!!me.who);
+	shell.projects = new Resource<ProjectList>(() => (ready ? '/projects' : null), { live: ['dashboard', 'ship', 'history', 'config'] });
+	shell.inbox = new Resource<InboxList>(() => (ready ? '/inbox' : null), { live: ['inbox'] });
+	$effect(() => {
+		if (ready) connect();
+	});
+
+	let width = $state(innerWidth);
+	$effect(() => {
+		shell.narrow = !device.phone && width < (device.pad ? 1000 : 860);
+	});
+
+	// A chat's message box takes the place of the tab bar.
+	const chat = $derived(['/sessions/[id]', '/projects/[project]/agent', '/prs/[owner]/[repo]/[n]/ask'].includes(page.route.id ?? ''));
+
+	onNavigate((nav) => {
+		// After a deploy the running page's code is gone from the server. Moving on
+		// is the moment to pick up the new one.
+		if (updated.current && nav.to) location.href = nav.to.url.href;
+	});
+	afterNavigate((nav) => {
+		shell.sidebar = false;
+		if (nav.from && nav.from.url.pathname !== nav.to?.url.pathname) shell.previous = nav.from.url.pathname.slice(BASE.length) || '/';
+	});
+
+	function key(ev: KeyboardEvent) {
+		if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === 'k') {
+			ev.preventDefault();
+			void open('/search');
+		} else if (ev.key === 'Escape' && shell.sidebar) shell.sidebar = false;
+	}
+</script>
+
+<svelte:window bind:innerWidth={width} onkeydown={key} />
+
+{#if me.who}
+	<div class="shell">
+		{#if !device.phone}<Sidebar />{/if}
+		<main>{@render children()}</main>
+		{#if device.phone && !chat}<TabBar />{/if}
+	</div>
+{:else}
+	<div class="wait">
+		{#if me.error}
+			<p>{me.error}</p>
+			<Btn onclick={me.load}>Try again</Btn>
+		{:else}<Spinner size={26} />{/if}
+	</div>
+{/if}
+<Overlays />
+
+<style>
+	.shell {
+		position: relative;
+		display: flex;
+		height: 100dvh;
+		overflow: hidden;
+	}
+	main {
+		flex: 1;
+		min-width: 0;
+		height: 100%;
+	}
+	.wait {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+		gap: 14px;
+		height: 100dvh;
+		padding: 24px;
+		text-align: center;
+	}
+</style>

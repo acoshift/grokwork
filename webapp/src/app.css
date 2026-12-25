@@ -1,0 +1,298 @@
+/* One set of components, three looks. The root layout sets data-ui on <html>:
+   phone and pad follow iOS (inset grouped cards, floating glass), mac follows
+   AppKit (dense rows, hairlines, a toolbar). */
+
+:root {
+	color-scheme: light dark;
+	--bg: light-dark(#f2f2f7, #000);
+	--cell: light-dark(#fff, #1c1c1e);
+	--ink: light-dark(#1c1c1c, #ebebeb);
+	--onink: light-dark(#fff, #1c1c1c);
+	--sec: light-dark(#66666c, #a1a1a8);
+	--ter: light-dark(#b4b4ba, #5c5c62);
+	--line: light-dark(rgba(60, 60, 67, 0.2), rgba(120, 120, 128, 0.4));
+	--fill: light-dark(rgba(118, 118, 128, 0.13), rgba(118, 118, 128, 0.28));
+	--sel: var(--fill);
+	--ctl: light-dark(#fff, #3a3a3c);
+	--glass: light-dark(rgba(255, 255, 255, 0.78), rgba(44, 44, 46, 0.76));
+	--menu: light-dark(rgba(252, 252, 253, 0.96), rgba(44, 44, 46, 0.97));
+	--green: light-dark(#19722f, #30d158);
+	--blue: light-dark(#0060c7, #5aabff);
+	--orange: light-dark(#9a4a00, #ffb340);
+	--red: light-dark(#c01f2a, #ff7a72);
+	--purple: light-dark(#7f35ad, #d08fff);
+	--mono: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace;
+	--shadow: 0 0 0 0.5px var(--line), 0 6px 24px rgba(0, 0, 0, 0.12);
+	--safe-t: env(safe-area-inset-top, 0px);
+	--safe-b: env(safe-area-inset-bottom, 0px);
+	--text: 17px;
+	--small: 13px;
+	--radius: 24px;
+	--gutter: 16px;
+}
+:root[data-ui='pad'] {
+	--text: 15px;
+	--small: 12px;
+	--radius: 16px;
+}
+:root[data-ui='mac'] {
+	--bg: light-dark(#fff, #1e1e1e);
+	--cell: light-dark(#fff, #1e1e1e);
+	--sidebar: light-dark(#ececee, #29292b);
+	--bar: light-dark(#fbfbfc, #252527);
+	--pane: light-dark(#f8f8f9, #232325);
+	--ctl: light-dark(#fff, #4a4a4d);
+	--sel: light-dark(rgba(0, 0, 0, 0.1), rgba(255, 255, 255, 0.14));
+	--line: light-dark(rgba(0, 0, 0, 0.17), rgba(255, 255, 255, 0.17));
+	--sec: light-dark(#5f5f65, #a9a9af);
+	--text: 13px;
+	--small: 11px;
+	--radius: 8px;
+	--gutter: 18px;
+}
+
+*,
+*::before,
+*::after {
+	box-sizing: border-box;
+}
+html,
+body {
+	height: 100%;
+	margin: 0;
+}
+body {
+	overflow: hidden;
+	background: var(--bg);
+	color: var(--ink);
+	font-family: -apple-system, BlinkMacSystemFont, Inter, system-ui, sans-serif;
+	font-size: var(--text);
+	line-height: 1.35;
+	-webkit-font-smoothing: antialiased;
+	-webkit-text-size-adjust: 100%;
+	overscroll-behavior: none;
+}
+h1,
+h2,
+h3,
+p,
+dl,
+dd,
+ul,
+ol,
+pre {
+	margin: 0;
+}
+button,
+input,
+select,
+textarea {
+	font: inherit;
+	color: inherit;
+	letter-spacing: inherit;
+}
+button {
+	cursor: pointer;
+	-webkit-tap-highlight-color: transparent;
+}
+button:disabled {
+	cursor: default;
+}
+a {
+	color: inherit;
+	-webkit-tap-highlight-color: transparent;
+}
+:focus-visible {
+	outline: 3px solid color-mix(in srgb, var(--blue) 65%, transparent);
+	outline-offset: 1px;
+}
+::placeholder {
+	color: var(--sec);
+	opacity: 1;
+}
+svg {
+	flex: none;
+}
+.mono {
+	font-family: var(--mono);
+	font-size: 0.92em;
+}
+.sec {
+	color: var(--sec);
+}
+.small {
+	font-size: var(--small);
+}
+.nums {
+	font-variant-numeric: tabular-nums;
+}
+.add {
+	color: var(--green);
+}
+.del {
+	color: var(--red);
+}
+.trunc {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.grow {
+	flex: 1;
+	min-width: 0;
+}
+.sr {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+.hrow {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+}
+.stack {
+	display: flex;
+	flex-direction: column;
+	gap: 22px;
+	min-width: 0;
+}
+[data-ui='mac'] .stack {
+	gap: 20px;
+}
+/* Lines up free text with the text inside a card. */
+.inset {
+	padding: 0 var(--gutter);
+}
+[data-ui='mac'] .inset {
+	padding: 0;
+}
+
+/* A record's own page: facts beside the text when there is room for both, one
+   column when there is not, so the same view also fits an inspector. */
+.record {
+	container-type: inline-size;
+}
+.record-grid {
+	display: grid;
+	gap: 22px;
+	grid-template-columns: minmax(0, 1fr);
+}
+@container (min-width: 860px) {
+	.record-grid {
+		grid-template-columns: minmax(0, 1fr) 320px;
+		align-items: start;
+		gap: 28px;
+	}
+}
+
+.record-title {
+	font-size: 22px;
+	line-height: 1.25;
+	font-weight: 700;
+	letter-spacing: -0.01em;
+	overflow-wrap: anywhere;
+}
+[data-ui='mac'] .record-title {
+	font-size: 17px;
+}
+
+/* Markdown */
+.md {
+	overflow-wrap: anywhere;
+	line-height: 1.5;
+}
+[data-ui='mac'] .md {
+	font-size: 14px;
+}
+.md > :first-child {
+	margin-top: 0;
+}
+.md > :last-child {
+	margin-bottom: 0;
+}
+.md p,
+.md ul,
+.md ol,
+.md pre,
+.md blockquote,
+.md table {
+	margin: 0 0 0.75em;
+}
+.md h1,
+.md h2,
+.md h3,
+.md h4 {
+	margin: 1.2em 0 0.4em;
+	font-size: 1.05em;
+	font-weight: 700;
+}
+.md h1 {
+	font-size: 1.2em;
+}
+.md ul,
+.md ol {
+	padding-left: 1.4em;
+}
+.md li + li {
+	margin-top: 0.2em;
+}
+.md code {
+	padding: 1px 4px;
+	border-radius: 4px;
+	background: var(--fill);
+	font-family: var(--mono);
+	font-size: 0.86em;
+}
+.md pre {
+	padding: 10px 12px;
+	border-radius: 10px;
+	background: var(--fill);
+	overflow-x: auto;
+	line-height: 1.45;
+}
+.md pre code {
+	padding: 0;
+	background: none;
+}
+.md blockquote {
+	padding-left: 12px;
+	border-left: 3px solid var(--line);
+	color: var(--sec);
+}
+.md table {
+	display: block;
+	overflow-x: auto;
+	border-collapse: collapse;
+}
+.md th,
+.md td {
+	padding: 5px 10px;
+	border: 0.5px solid var(--line);
+	text-align: left;
+}
+.md img {
+	max-width: 100%;
+	height: auto;
+	border-radius: 8px;
+}
+.md a {
+	color: var(--blue);
+}
+.md hr {
+	border: 0;
+	border-top: 0.5px solid var(--line);
+}
+
+@media (prefers-reduced-motion: reduce) {
+	*,
+	*::before,
+	*::after {
+		animation-duration: 0.01ms !important;
+		transition-duration: 0.01ms !important;
+	}
+}

@@ -1,0 +1,253 @@
+<script lang="ts">
+	import { device } from '#lib/device.svelte.ts';
+	import { bytes } from '#lib/format.ts';
+	import { act } from './dialogs.svelte';
+	import { encodeAll, pickFiles, type Attachment } from './files';
+	import Btn from './Btn.svelte';
+	import Icon from './Icon.svelte';
+	import Spinner from './Spinner.svelte';
+
+	interface Props {
+		label: string;
+		/** Keeps an unsent message under this name until it is sent. */
+		draft: string;
+		attach?: boolean;
+		send: (text: string, attachments: Attachment[]) => Promise<unknown>;
+	}
+	let { label, draft, attach, send }: Props = $props();
+
+	const slot = $derived('draft:' + draft);
+	// svelte-ignore state_referenced_locally
+	let text = $state(sessionStorage.getItem(slot) ?? '');
+	let files = $state.raw<File[]>([]);
+	let sending = $state(false);
+	let over = $state(false);
+	let box: HTMLTextAreaElement;
+	const ready = $derived((text.trim() !== '' || files.length > 0) && !sending);
+
+	$effect(() => {
+		if (text) sessionStorage.setItem(slot, text);
+		else sessionStorage.removeItem(slot);
+		// Grows with the text, up to the CSS maximum.
+		box.style.height = 'auto';
+		box.style.height = `${box.scrollHeight}px`;
+	});
+
+	async function submit() {
+		if (!ready) return;
+		sending = true;
+		const ok = await act(async () => send(text.trim(), await encodeAll(files)));
+		sending = false;
+		if (!ok) return;
+		text = '';
+		files = [];
+		box.focus();
+	}
+	function key(ev: KeyboardEvent) {
+		// A bare Return stays a new line: messages here run to several paragraphs.
+		if (ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey) && !ev.isComposing) {
+			ev.preventDefault();
+			void submit();
+		}
+	}
+	const add = (list: File[]) => (files = pickFiles(files, list));
+	function paste(ev: ClipboardEvent) {
+		const got = [...(ev.clipboardData?.files ?? [])];
+		if (!attach || !got.length) return;
+		ev.preventDefault();
+		add(got);
+	}
+	function drop(ev: DragEvent) {
+		if (!attach) return;
+		ev.preventDefault();
+		over = false;
+		add([...(ev.dataTransfer?.files ?? [])]);
+	}
+</script>
+
+{#snippet attachButton()}
+	{#if attach}
+		<label class="attach">
+			<Icon name={device.mac ? 'clip' : 'plus'} size={device.mac ? 15 : 22} />
+			{#if device.mac}Attach{:else}<span class="sr">Attach files</span>{/if}
+			<input
+				type="file"
+				multiple
+				class="sr"
+				onchange={(ev) => {
+					add([...(ev.currentTarget.files ?? [])]);
+					ev.currentTarget.value = '';
+				}}
+			/>
+		</label>
+	{/if}
+{/snippet}
+
+<form
+	class={{ over }}
+	onsubmit={(ev) => {
+		ev.preventDefault();
+		void submit();
+	}}
+	ondragover={(ev) => {
+		if (attach) {
+			ev.preventDefault();
+			over = true;
+		}
+	}}
+	ondragleave={() => (over = false)}
+	ondrop={drop}
+>
+	{#if files.length}
+		<ul>
+			{#each files as f, i (f.name + i)}
+				<li>
+					<span class="trunc">{f.name}</span><span class="sec">{bytes(f.size)}</span>
+					<button type="button" aria-label="Remove {f.name}" onclick={() => (files = files.toSpliced(i, 1))}><Icon name="close" size={13} weight={2.4} /></button>
+				</li>
+			{/each}
+		</ul>
+	{/if}
+	<div class="line">
+		{#if !device.mac}{@render attachButton()}{/if}
+		<textarea bind:this={box} bind:value={text} rows="1" aria-label={label} placeholder={label} onkeydown={key} onpaste={paste}></textarea>
+		{#if !device.mac}
+			<button type="submit" class="send" disabled={!ready} aria-label="Send">{#if sending}<Spinner size={16} label="Sending" />{:else}<Icon name="up" size={19} weight={2.4} />{/if}</button>
+		{/if}
+	</div>
+	{#if device.mac}
+		<div class="tools">
+			{@render attachButton()}
+			<span class="grow"></span>
+			<span class="small sec">⌘ Return</span>
+			<Btn primary type="submit" disabled={!ready} busy={sending}>Send</Btn>
+		</div>
+	{/if}
+</form>
+
+<style>
+	form {
+		margin: 0 16px calc(12px + var(--safe-b));
+		padding: 5px;
+		border-radius: 26px;
+		background: var(--glass);
+		-webkit-backdrop-filter: blur(20px) saturate(1.6);
+		backdrop-filter: blur(20px) saturate(1.6);
+		box-shadow: var(--shadow);
+	}
+	.over {
+		outline: 3px solid var(--blue);
+	}
+	.line {
+		display: flex;
+		align-items: flex-end;
+		gap: 4px;
+	}
+	textarea {
+		flex: 1;
+		min-width: 0;
+		max-height: 34dvh;
+		padding: 9px 10px;
+		border: 0;
+		outline: 0;
+		resize: none;
+		background: none;
+		font-size: 16px;
+		line-height: 22px;
+	}
+	form:focus-within {
+		box-shadow:
+			0 0 0 1px var(--sec),
+			0 6px 24px rgba(0, 0, 0, 0.12);
+	}
+	.attach {
+		position: relative;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		gap: 5px;
+		width: 40px;
+		height: 40px;
+		border-radius: 99px;
+		cursor: pointer;
+	}
+	.attach:focus-within {
+		outline: 3px solid color-mix(in srgb, var(--blue) 65%, transparent);
+	}
+	.send {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		flex: none;
+		width: 40px;
+		height: 40px;
+		border: 0;
+		border-radius: 50%;
+		background: var(--ink);
+		color: var(--onink);
+	}
+	.send:disabled {
+		opacity: 0.3;
+	}
+	ul {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 6px;
+		padding: 5px 8px 6px;
+		list-style: none;
+	}
+	li {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		max-width: 100%;
+		padding: 4px 4px 4px 10px;
+		border-radius: 10px;
+		background: var(--fill);
+		font-size: 13px;
+	}
+	li button {
+		display: flex;
+		padding: 5px;
+		border: 0;
+		background: none;
+	}
+	:global([data-ui='pad']) form {
+		width: calc(100% - 32px);
+		max-width: 720px;
+		margin-inline: auto;
+	}
+	:global([data-ui='mac']) form {
+		width: calc(100% - 48px);
+		max-width: 632px;
+		margin: 12px auto 16px;
+		padding: 0;
+		border-radius: 10px;
+		background: var(--ctl);
+		-webkit-backdrop-filter: none;
+		backdrop-filter: none;
+	}
+	:global([data-ui='mac']) textarea {
+		min-height: 48px;
+		padding: 10px 12px;
+		font-size: 13px;
+		line-height: 18px;
+	}
+	:global([data-ui='mac']) .tools {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		padding: 0 8px 8px;
+	}
+	:global([data-ui='mac']) .attach {
+		width: auto;
+		height: 24px;
+		padding: 0 6px;
+		border-radius: 6px;
+	}
+	@media (hover: hover) {
+		:global([data-ui='mac']) .attach:hover {
+			background: var(--fill);
+		}
+	}
+</style>

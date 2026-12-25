@@ -1,0 +1,4 @@
+# Build output of webapp/ (npm run build). This file keeps the directory in git
+# so go:embed has something to embed in a checkout that never ran the build.
+*
+!.gitignore

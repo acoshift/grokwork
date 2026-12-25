@@ -1,0 +1,163 @@
+<script lang="ts">
+	import { innerWidth } from 'svelte/reactivity/window';
+	import { path, post, withQuery } from '#lib/api.ts';
+	import { device } from '#lib/device.svelte.ts';
+	import { ago, exact, title } from '#lib/format.ts';
+	import { sessionPath, to } from '#lib/nav.ts';
+	import { Resource } from '#lib/query.svelte.ts';
+	import type { ProjectAgentChat } from '#lib/types.ts';
+	import { Act, Btn, Composer, Empty, Icon, Markdown, Menu, Page, Row, Section, Sheet, State, Status } from '#lib/ui/index.ts';
+	import LiveTurn from './LiveTurn.svelte';
+	import { stick } from './stick.svelte';
+
+	let { project }: { project: string } = $props();
+	const at = $derived(path('projects', project, 'agent'));
+	let all = $state(false);
+	const chat = new Resource<ProjectAgentChat>(() => withQuery(at, { all }), { live: ['history', 'dashboard'], poll: (d) => (d?.busy ? 2000 : 0) });
+	const c = $derived(chat.data);
+	const write = (action: string, body?: Record<string, unknown>) => async () => {
+		await post(at + action, body);
+		await chat.reload();
+	};
+	let scroller = $state<HTMLElement>();
+	const pinned = stick(() => scroller, () => project);
+	// Beside the chat where there is room, and in a sheet where there is not.
+	const wide = $derived(device.mac && innerWidth.current! >= 1180);
+	let sheet = $state(false);
+	let panel = $state(true);
+	const stop = { title: 'Stop the agent?', message: 'Work it already started in other sessions goes on.', ok: 'Stop', danger: true };
+</script>
+
+{#snippet tasks()}
+	<div class="stack">
+		<Section title="Sessions it started" foot={c?.tasks?.length ? undefined : 'Sessions the agent starts for you are listed here.'}>
+			{#each c?.tasks ?? [] as t (t.sessionId)}
+				<Row href={to(sessionPath(t.sessionId))} title={title(t.goal, t.caseKey || t.sessionId)}>{#snippet meta()}<Status text={t.label} />{#if t.caseKey}<span class="mono">{t.caseKey}</span>{/if}{/snippet}</Row>
+			{/each}
+		</Section>
+		{#if c?.queue?.length}
+			<Section title="Queue">
+				{#each c.queue as q (q.taskId)}
+					<Row title={q.intent || 'Message'} sub="Number {q.position}">{#snippet end()}<Btn plain icon="close" label="Remove from the queue" onclick={write('/queue/remove', { taskId: q.taskId })} />{/snippet}</Row>
+				{/each}
+			</Section>
+		{/if}
+	</div>
+{/snippet}
+
+<Page title="Agent" subtitle={project} inline back={device.phone ? path('projects', project) : undefined} bind:scroller inspector={tasks} inspectorOpen={wide && panel}>
+	{#snippet actions()}
+		<Act icon="panel" label="Sessions it started" quiet onclick={() => (wide ? (panel = !panel) : (sheet = true))} />
+		<Menu
+			items={[
+				{
+					label: 'New conversation…',
+					icon: 'plus',
+					disabled: c?.busy || !c?.started,
+					confirm: { title: 'Start a new conversation?', message: 'The agent forgets the messages so far. They stay here for you to read.', ok: 'Start new' },
+					onclick: async () => {
+						await write('/new')();
+						all = false;
+					}
+				},
+				...(c?.busy ? [{ label: 'Stop…', icon: 'stop', danger: true, gap: true, confirm: stop, onclick: write('/cancel') } as const] : [])
+			]}
+		/>
+	{/snippet}
+	{#snippet bottom()}
+		{#if c && !c.off}
+			<Composer
+				label="Message the {project} agent…"
+				draft={'agent:' + project}
+				send={async (prompt) => {
+					await post(at, { prompt });
+					await chat.reload();
+					pinned.now();
+				}}
+			/>
+		{/if}
+	{/snippet}
+	<State of={chat}>
+		{#snippet children(c)}
+			<div class="talk">
+				{#if c.off}<p class="off">{c.off}</p>{/if}
+				{#if c.older && !all}<div class="hrow center"><Btn onclick={() => (all = true)}>Show {c.older} earlier messages</Btn></div>{/if}
+				{#each c.turns ?? [] as t, i (t.n ?? i)}
+					{#if t.runKind === 'notice'}
+						<div class="notice"><Markdown text={t.response} {project} /></div>
+					{:else}
+						<article>
+							{#if t.runKind !== 'report' && t.prompt}<div class="ask"><Markdown text={t.prompt} {project} /></div>{/if}
+							{#if t.response}<Markdown text={t.response} {project} />{/if}
+							{#if t.error}<p class="bad"><Icon name="warn" size={16} />{t.error}</p>{/if}
+							<span class="small sec" title={exact(t.at)}>{ago(t.at)}</span>
+						</article>
+					{/if}
+				{:else}
+					{#if !c.busy && !c.off}
+						<Empty icon="agent" title="Ask it to do something" text="It starts sessions, checks on them, files cases, and tells you what is going on in {project}. Only you see this chat." />
+					{/if}
+				{/each}
+				{#if c.busy}<LiveTurn run={c} {project} onstop={write('/cancel')} {stop} />{/if}
+			</div>
+		{/snippet}
+	</State>
+</Page>
+
+<Sheet title="Sessions it started" bind:open={sheet}>{@render tasks()}</Sheet>
+
+<style>
+	.talk {
+		display: flex;
+		flex-direction: column;
+		gap: 24px;
+		width: 100%;
+		max-width: 680px;
+		margin: 0 auto;
+	}
+	article {
+		display: flex;
+		flex-direction: column;
+		gap: 10px;
+		min-width: 0;
+	}
+	.ask {
+		align-self: flex-end;
+		max-width: 86%;
+		padding: 10px 15px;
+		border-radius: 20px;
+		background: light-dark(#e6e6ec, #26262a);
+	}
+	.notice {
+		text-align: center;
+		color: var(--sec);
+		font-size: 0.86em;
+	}
+	.notice :global(.md) {
+		font-size: inherit;
+	}
+	.center {
+		justify-content: center;
+	}
+	.off,
+	.bad {
+		overflow-wrap: anywhere;
+	}
+	.off {
+		padding: 12px 16px;
+		border-radius: 14px;
+		background: var(--fill);
+	}
+	.bad {
+		display: flex;
+		gap: 7px;
+		color: var(--red);
+	}
+	:global([data-ui='mac']) .talk {
+		max-width: 632px;
+	}
+	:global([data-ui='mac']) .ask {
+		border-radius: 12px;
+		background: var(--fill);
+	}
+</style>

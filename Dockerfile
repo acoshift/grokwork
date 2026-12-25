@@ -1,3 +1,12 @@
+FROM node:24 AS webapp
+
+WORKDIR /workspace/webapp
+COPY webapp/package.json webapp/package-lock.json ./
+RUN npm ci
+COPY webapp ./
+# The build writes to ../internal/web/app/dist, where the Go binary embeds it.
+RUN mkdir -p ../internal/web/app && npm run build
+
 FROM golang:1.27.5 AS build
 
 ENV CGO_ENABLED=0
@@ -5,6 +14,7 @@ WORKDIR /workspace
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
+COPY --from=webapp /workspace/internal/web/app/dist ./internal/web/app/dist
 RUN go build -trimpath -ldflags="-s -w" -o /out/grokwork .
 
 FROM gcr.io/distroless/static-debian12:nonroot

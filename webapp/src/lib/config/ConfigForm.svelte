@@ -1,0 +1,119 @@
+<script lang="ts">
+	import { untrack } from 'svelte';
+	import { post } from '#lib/api.ts';
+	import { Btn, Field, Section, Toggle } from '#lib/ui/index.ts';
+	import { act, dialogs } from '#lib/ui/dialogs.svelte.ts';
+	import type { Conf, FieldSpec, FormSpec } from './schema';
+
+	interface Props {
+		form: FormSpec;
+		conf: Conf;
+		project?: string;
+		models?: { group: string; options: { value: string; label: string }[] }[];
+		saved: () => Promise<unknown>;
+	}
+	let { form, conf, project, models = [], saved }: Props = $props();
+
+	type Values = Record<string, string | boolean>;
+	const stored = $derived.by(() => {
+		const out: Values = {};
+		for (const f of form.fields) {
+			const raw = f.from ? f.from(conf) : conf[f.key];
+			if (f.type === 'toggle') out[f.key] = !!raw;
+			else if (f.type === 'secret') out[f.key] = '';
+			else if (Array.isArray(raw)) out[f.key] = raw.join('\n');
+			else if (f.minutes) out[f.key] = raw ? String(Number(raw) / 60_000) : '';
+			else out[f.key] = raw === undefined || raw === null ? '' : String(raw);
+		}
+		return out;
+	});
+	// Only what was changed here is kept, so a save from somewhere else still
+	// shows up in the other fields.
+	let edits = $state<Values>({});
+	const now = $derived<Values>({ ...stored, ...edits });
+	const dirty = $derived(form.fields.some((f) => now[f.key] !== stored[f.key]));
+	const single = $derived(form.fields.length === 1 && form.fields[0].type === 'toggle');
+	let busy = $state(false);
+
+	function read(f: FieldSpec): unknown {
+		const v = now[f.key];
+		if (typeof v === 'boolean') return v;
+		if (f.type === 'number') {
+			if (!v.trim()) return undefined;
+			const n = Number(v);
+			if (!Number.isFinite(n) || n < 0) throw new Error(`${f.label} must be a number, 0 or more.`);
+			return Math.round(f.minutes ? n * 60_000 : n);
+		}
+		if (f.type === 'secret') return v.trim() || undefined;
+		if (f.type === 'lines') {
+			const lines = v.split('\n').map((x) => x.trim()).filter(Boolean);
+			if (f.key !== 'repos') return lines;
+			return lines.map((line) => {
+				const [owner, repo, more] = line.split('/');
+				if (!owner || !repo || more !== undefined) throw new Error(`“${line}” should be written as owner/name.`);
+				return { owner, repo };
+			});
+		}
+		return v.trim();
+	}
+	async function save(extra: Conf = {}) {
+		if (busy) return;
+		busy = true;
+		const ok = await act(async () => {
+			const body: Conf = { ...form.extra, ...(project ? { project } : {}) };
+			for (const f of form.fields) {
+				const v = read(f);
+				if (v !== undefined) body[f.key] = v;
+			}
+			await post('/config/' + form.action, { ...body, ...extra });
+			await saved();
+		}, 'Saved.');
+		// A switch that did not go through returns to what is stored.
+		if (ok || untrack(() => single)) edits = {};
+		busy = false;
+	}
+	async function clear(f: FieldSpec) {
+		if (await dialogs.confirm({ title: `Remove the stored ${f.label.toLowerCase()}?`, ok: 'Remove', danger: true })) await save({ [f.clear!]: true });
+	}
+</script>
+
+<form
+	onsubmit={(ev) => {
+		ev.preventDefault();
+		void save();
+	}}
+>
+	<Section title={form.title} foot={form.foot} padded>
+		{#each form.fields as f (f.key)}
+			{#if !f.when || f.when(now)}
+				{#if f.type === 'toggle'}
+					<Toggle label={f.label} help={f.help} bind:checked={() => now[f.key] as boolean, (v) => (edits[f.key] = v)} onchange={() => single && void save()} />
+				{:else}
+					<Field
+						label={f.label}
+						bind:value={() => now[f.key] as string, (v) => (edits[f.key] = v)}
+						type={f.type === 'secret' ? 'password' : f.type === 'number' ? 'number' : 'text'}
+						rows={f.type === 'area' || f.type === 'lines' ? 5 : 0}
+						options={f.type === 'model' ? [{ value: '', label: 'Default' }, ...models] : f.options}
+						placeholder={f.type === 'secret' && f.isSet?.(conf) ? 'Stored. Type to replace it.' : f.placeholder}
+						help={f.help}
+						mono={f.mono}
+					/>
+					{#if f.clear && f.isSet?.(conf)}<div><Btn danger onclick={() => clear(f)}>Remove stored {f.label}…</Btn></div>{/if}
+				{/if}
+			{/if}
+		{/each}
+		{#if !single && dirty}
+			<div class="hrow end">
+				<Btn onclick={() => (edits = {})}>Undo changes</Btn>
+				<Btn primary type="submit" {busy}>Save</Btn>
+			</div>
+		{/if}
+	</Section>
+</form>
+
+<style>
+	.end {
+		justify-content: flex-end;
+	}
+</style>

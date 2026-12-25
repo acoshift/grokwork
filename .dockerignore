@@ -6,3 +6,7 @@
 .git
 .gitignore
 README.md
+/webapp/node_modules
+/webapp/.svelte-kit
+/internal/web/app/dist/*
+!/internal/web/app/dist/.gitignore

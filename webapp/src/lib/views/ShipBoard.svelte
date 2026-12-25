@@ -1,0 +1,60 @@
+<script lang="ts">
+	import { path, withQuery } from '#lib/api.ts';
+	import { device } from '#lib/device.svelte.ts';
+	import { ago, person } from '#lib/format.ts';
+	import { param, prPath, setParam } from '#lib/nav.ts';
+	import { Resource } from '#lib/query.svelte.ts';
+	import type { ShipBoard, ShipRow } from '#lib/types.ts';
+	import { Board, Empty, Page, Pop, State, type Col } from '#lib/ui/index.ts';
+	import PRView from './PRView.svelte';
+
+	let { project = '' }: { project?: string } = $props();
+	const show = $derived(param('state') || 'open');
+	const board = new Resource<ShipBoard>(() => withQuery('/ship', { project, state: show }), { live: ['ship', 'dashboard'] });
+	const b = $derived(board.data);
+	const count = (name: string, n?: number) => (n === undefined ? name : `${name} (${n})`);
+	const states = $derived([
+		{ value: 'open', label: count('Open', b?.open) },
+		{ value: 'draft', label: count('Draft', b?.draft) },
+		{ value: 'failing', label: count('CI failing', b?.checksFailing) },
+		{ value: 'needs_team_review', label: 'Needs team review' },
+		{ value: 'team_changes', label: 'Team changes' },
+		{ value: 'team_approved', label: 'Team approved' },
+		{ value: 'merged', label: count('Merged', b?.merged) },
+		{ value: 'closed', label: count('Closed', b?.closed) },
+		{ value: 'all', label: 'All' }
+	]);
+	const id = (r: ShipRow) => `${r.ghOwner}/${r.ghRepo}/${r.number}`;
+	const cols: Col<ShipRow>[] = $derived([
+		{ label: 'Pull request', width: 34, text: (r) => r.title || r.goal || `#${r.number}` },
+		{ label: 'Number', width: 9, mono: true, text: (r) => `#${r.number}`, sort: (r) => r.number ?? 0 },
+		{ label: 'State', width: 10, status: true, text: (r) => (r.running ? 'running' : r.isDraft && r.state === 'OPEN' ? 'draft' : r.state) },
+		{ label: 'Checks', width: 12, status: true, tone: (r) => (r.checksFailing ? 'bad' : undefined), text: (r) => r.checks },
+		{ label: 'Review', width: 15, status: true, text: (r) => r.review },
+		{ label: 'Team', width: 13, status: true, text: (r) => (r.teamRollup && r.teamRollup !== 'none' ? r.teamRollup : undefined), list: false },
+		{ label: 'Owner', width: 10, text: (r) => person(r.ownerName, r.ownerId) },
+		...(project ? [] : [{ label: 'Project', width: 11, text: (r: ShipRow) => r.project }]),
+		{ label: 'Opened', width: 9, text: (r) => ago(r.createdAt, true), sort: (r) => -Date.parse(r.createdAt || '1970-01-01') }
+	]);
+	const sel = $derived(param('sel'));
+	const [owner, repo, n] = $derived(sel.split('/'));
+</script>
+
+{#snippet controls()}
+	<Pop label="Show" options={states} value={show} onpick={(v) => setParam('state', v === 'open' ? undefined : v)} />
+{/snippet}
+
+<Page title="Ship" subtitle={project} back={device.phone ? (project ? path('projects', project) : '/more') : undefined} flush {controls} sideOpen={!!n} status={b ? `${b.rows.length} shown, ${b.open ?? 0} open` : ' '}>
+	{#snippet side()}
+		{#if n}{#key sel}<PRView {owner} {repo} {n} pane />{/key}{:else}<Empty icon="ship" title="No pull request selected" />{/if}
+	{/snippet}
+	<State of={board}>
+		{#snippet children(data)}
+			{#if data.rows.length}
+				<Board label="Pull requests" rows={data.rows} {cols} key={id} href={(r) => prPath(r.ghOwner, r.ghRepo, r.number)} selected={sel} onselect={(k) => setParam('sel', k)} min={1040} />
+			{:else}
+				<Empty icon="ship" title="No pull requests" text="Pull requests that sessions open are tracked here." />
+			{/if}
+		{/snippet}
+	</State>
+</Page>

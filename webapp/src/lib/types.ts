@@ -1,0 +1,1254 @@
+// Response shapes of the signed-in JSON API (docs/user-api.md). The server omits
+// or empties fields freely, so everything that is not an identifier is optional.
+
+export interface WhoAmI {
+	actorId: string;
+	displayName: string;
+	role: string;
+	/** Needed on every write. */
+	csrf: string;
+	/** False when the server runs without logins. */
+	authEnabled: boolean;
+	avatarUrl?: string;
+	projects: string[];
+	features: Features;
+	capabilities: Record<string, Caps>;
+}
+
+export interface Features {
+	githubWrites: boolean;
+	merge: boolean;
+	startSessions: boolean;
+	prReviews: boolean;
+	deploy: boolean;
+	storage: boolean;
+	projectAgent?: boolean;
+}
+
+export interface Caps {
+	investigate?: boolean;
+	draftCustomerReply?: boolean;
+	fileEscalation?: boolean;
+	safeOps?: boolean;
+	startSessions?: boolean;
+	githubWrites?: boolean;
+	merge?: boolean;
+	approve?: boolean;
+	adminProject?: boolean;
+	canShip?: boolean;
+}
+
+export interface ProjectList {
+	projects: ProjectName[];
+	runs?: ActiveRun[];
+}
+
+export interface ProjectName {
+	name: string;
+	running?: number;
+	queued?: number;
+	openPRs?: number;
+	checksFailing?: number;
+	sessions?: number;
+	lastActivity?: string;
+	inactive?: boolean;
+}
+
+export interface ActiveRun {
+	sessionId: string;
+	project?: string;
+	elapsed?: string;
+	queueLen?: number;
+	activity?: string;
+}
+
+export interface ProjectOverview {
+	project: string;
+	running?: number;
+	queued?: number;
+	openPRs?: number;
+	checksFailing?: number;
+	casesOpen?: number;
+	investigate?: number;
+	engineering?: number;
+	draft?: number;
+	closed?: number;
+	intake?: number;
+	answered?: number;
+	fixing?: number;
+	shipping?: number;
+	runs?: ActiveRun[];
+	recent?: SessionRow[];
+	recentShown?: number;
+	forcePushTargets?: boolean;
+	defaultMode?: string;
+	githubRepos?: GitHubRepoRef[];
+	errorSources?: ErrorSource[];
+	linearEnabled?: boolean;
+	clickUpEnabled?: boolean;
+	deployEnabled?: boolean;
+	storageEnabled?: boolean;
+}
+
+export interface ErrorSource {
+	src: string;
+	label?: string;
+}
+
+export interface GitHubRepoRef {
+	owner: string;
+	repo: string;
+}
+
+export interface QueueItem {
+	taskId: string;
+	authorId?: string;
+	authorName?: string;
+	mode?: string;
+	intent?: string;
+	position?: number;
+}
+
+export interface SessionRow {
+	sessionId: string;
+	project?: string;
+	goal?: string;
+	label?: string;
+	mode?: string;
+	ownerId?: string;
+	ownerName?: string;
+	running?: boolean;
+	updatedAt?: string;
+	url?: string;
+	watcherIds?: string[];
+	watching?: boolean;
+	caseKey?: string;
+	turnCount?: number;
+	lastUser?: string;
+	lastPrompt?: string;
+	prs?: TrackedPR[];
+	phase?: string;
+	resolution?: string;
+	sessionKind?: string;
+}
+
+export interface SessionList {
+	sessions: SessionRow[];
+	total?: number;
+	unfilteredTotal?: number;
+}
+
+export interface SessionSpend {
+	turns?: number;
+	tokens?: number;
+	dollars?: number;
+	hasCost?: boolean;
+	partial?: boolean;
+	unpriced?: number;
+}
+
+export interface BoundSession {
+	sessionId: string;
+	goal?: string;
+	label?: string;
+	ownerId?: string;
+	ownerName?: string;
+	sessionKind?: string;
+	busy?: boolean;
+	queueLen?: number;
+}
+
+export interface SessionDetail {
+	sessionId: string;
+	project?: string;
+	goal?: string;
+	mode?: string;
+	label?: string;
+	ownerId?: string;
+	ownerName?: string;
+	running?: boolean;
+	queueLen?: number;
+	activity?: string;
+	prs?: TrackedPR[];
+	url?: string;
+	discordUrl?: string;
+	turns?: Turn[];
+	caseKey?: string;
+	phase?: string;
+	casePhase?: string;
+	closed?: boolean;
+	watcherIds?: string[];
+	watching?: boolean;
+	coOwnerIds?: string[];
+	openQuestions?: OpenQuestion[];
+	openQuestionCount?: number;
+	elapsed?: string;
+	phases?: string;
+	startedAt?: string;
+	files?: SessionFile[];
+	runFiles?: SessionFile[];
+	artifacts?: SessionFile[];
+	queue?: QueueItem[];
+	spend?: SessionSpend;
+	agent?: string;
+	model?: string;
+	lastVerify?: LastVerify;
+	completion?: SessionCompletion;
+	turnCount?: number;
+	origin?: string;
+	hasWorktree?: boolean;
+	worktreeCleaned?: boolean;
+	labelManual?: boolean;
+	issues?: BoundIssue[];
+}
+
+export interface TrackedPR {
+	number?: number;
+	url?: string;
+	state?: string;
+	owner?: string;
+	repo?: string;
+	failing?: boolean;
+	isDraft?: boolean;
+	title?: string;
+}
+
+export interface BoundIssue {
+	displayRef?: string;
+	keyword?: string;
+	url?: string;
+	owner?: string;
+	repo?: string;
+	number?: number;
+	provider?: string;
+	title?: string;
+	identifier?: string;
+	customId?: string;
+	clickUpId?: string;
+}
+
+export interface SessionCompletion {
+	status?: string;
+	fileCount?: number;
+	insertions?: number;
+	deletions?: number;
+	uncommitted?: boolean;
+	risky?: string[];
+}
+
+export interface LastVerify {
+	name?: string;
+	ok?: boolean;
+	exitCode?: number;
+	at?: string;
+	summary?: string;
+	logTail?: string;
+}
+
+export interface Turn {
+	n?: number;
+	at?: string;
+	user?: string;
+	prompt?: string;
+	response?: string;
+	status?: string;
+	error?: string;
+	elapsed?: string;
+	exitCode?: number;
+	sessionId?: string;
+	files?: SessionFile[];
+	artifacts?: SessionFile[];
+}
+
+export interface SessionFile {
+	name: string;
+	kind?: string;
+	contentType?: string;
+	size?: number;
+}
+
+export interface OpenQuestion {
+	id: string;
+	text?: string;
+	status?: string;
+	answer?: string;
+	options?: string[];
+}
+
+export interface StartResult {
+	sessionId: string;
+	status?: string;
+	queuePos?: number;
+	created?: boolean;
+	url?: string;
+	discordUrl?: string;
+}
+
+export interface InboxList {
+	items: InboxItem[];
+}
+
+export interface InboxItem {
+	seq: number;
+	at?: string;
+	kind: string;
+	subject?: string;
+	body?: string;
+	url?: string;
+	unitId?: string;
+	project?: string;
+	unread?: boolean;
+}
+
+export interface TodayBoard {
+	project?: string;
+	waiting?: TodayItem[];
+	sessions?: SessionRow[];
+	waitingMatched?: number;
+	waitingShown?: number;
+	sessionMatched?: number;
+	sessionShown?: number;
+}
+
+export interface TodayItem {
+	kind?: string;
+	sessionId?: string;
+	project?: string;
+	title?: string;
+	caseKey?: string;
+	url?: string;
+	reasons?: string[];
+	updatedAt?: string;
+	decisionText?: string;
+	prNumber?: number;
+	prUrl?: string;
+}
+
+export interface SearchResponse {
+	query?: string;
+	redirect?: SearchRedirect;
+	groups?: SearchGroup[];
+	shown?: number;
+	total?: number;
+	kindCap?: number;
+	commitScan?: number;
+	commitsSearched?: boolean;
+	commitRepo?: string;
+	commitRef?: string;
+	commitNote?: string;
+}
+
+export interface SearchRedirect {
+	sessionId?: string;
+	project?: string;
+	caseKey?: string;
+}
+
+export interface SearchGroup {
+	kind?: string;
+	label?: string;
+	hits?: SearchHit[];
+	total?: number;
+	capped?: boolean;
+}
+
+export interface SearchHit {
+	kind?: string;
+	title?: string;
+	detail?: string;
+	mono?: string;
+	project?: string;
+	badge?: string;
+	href?: string;
+}
+
+export interface CaseList {
+	cases: CaseRow[];
+	shown?: number;
+	openTotal?: number;
+	total?: number;
+	intake?: number;
+	investigate?: number;
+	answered?: number;
+	fixing?: number;
+	shipping?: number;
+	closed?: number;
+	mine?: number;
+	unassigned?: number;
+	breached?: number;
+}
+
+export interface CaseRow {
+	sessionId: string;
+	project?: string;
+	caseKey?: string;
+	phase?: string;
+	severity?: string;
+	title?: string;
+	customerRef?: string;
+	ownerName?: string;
+	engineerName?: string;
+	reporterName?: string;
+	origin?: string;
+	discordUrl?: string;
+	updatedAt?: string;
+	needsEngineer?: boolean;
+	slaBreached?: boolean;
+	slaHeld?: boolean;
+	slaBadge?: string;
+	slaDetail?: string;
+	prNumber?: number;
+	prState?: string;
+	prChecksFailing?: boolean;
+	running?: boolean;
+	queue?: number;
+	customerUpdate?: string;
+	dossierSummary?: string;
+	resolution?: string;
+}
+
+export interface CaseDetail {
+	sessionId: string;
+	project?: string;
+	caseKey?: string;
+	phase?: string;
+	severity?: string;
+	customerTitle?: string;
+	customerRef?: string;
+	customerUpdate?: string;
+	resolution?: string;
+	reporterId?: string;
+	reporterName?: string;
+	engineerName?: string;
+	ownerId?: string;
+	coOwnerIds?: string[];
+	closed?: boolean;
+	goal?: string;
+	related?: RelatedCase[];
+	sla?: CaseSLA;
+	resolutionNote?: string;
+	dossier?: CaseDossier;
+	intakeSource?: string;
+}
+
+export interface RelatedCase {
+	caseKey?: string;
+	sessionId?: string;
+	title?: string;
+	phase?: string;
+	inbound?: boolean;
+}
+
+export interface CaseSLA {
+	active?: boolean;
+	breached?: boolean;
+	held?: boolean;
+	badge?: string;
+	detail?: string;
+}
+
+export interface CaseDossier {
+	summary?: string;
+	reproSteps?: string[];
+	environment?: string;
+	evidence?: string[];
+	hypotheses?: string[];
+	knownBugHits?: string[];
+	nextActions?: string[];
+	updatedAt?: string;
+}
+
+export interface IssueList {
+	issues: IssueRow[];
+	owner?: string;
+	repo?: string;
+}
+
+export interface IssueRow {
+	number: number;
+	title?: string;
+	state?: string;
+	author?: string;
+	workState?: string;
+	url?: string;
+	body?: string;
+	labels?: string[];
+	comments?: CommentRow[];
+	sessions?: BoundSession[];
+	fixHits?: BoundSession[];
+	tasklist?: TasklistItem[];
+	tasklistDone?: number;
+	tasklistTotal?: number;
+	plan?: boolean;
+	linkedPRs?: IssueLinkedPR[];
+	truncated?: boolean;
+	createdAt?: string;
+	updatedAt?: string;
+}
+
+export interface IssueLinkedPR {
+	number: number;
+	url?: string;
+	title?: string;
+	state?: string;
+	isDraft?: boolean;
+	owner?: string;
+	repo?: string;
+}
+
+export interface TasklistItem {
+	text?: string;
+	checked?: boolean;
+	rawLine?: string;
+	sessionUrl?: string;
+	threadId?: string;
+}
+
+export interface CommentRow {
+	author?: string;
+	body?: string;
+	url?: string;
+	createdAt?: string;
+}
+
+export interface LinearList {
+	issues: LinearIssue[];
+	team?: string;
+}
+
+export interface LinearIssue {
+	identifier: string;
+	title?: string;
+	state?: string;
+	url?: string;
+	description?: string;
+	teamKey?: string;
+	workState?: string;
+	sessions?: BoundSession[];
+	fixHits?: BoundSession[];
+}
+
+export interface ClickUpList {
+	tasks?: ClickUpTask[];
+	issues?: ClickUpTask[];
+	listId?: string;
+}
+
+export interface ClickUpTask {
+	id: string;
+	title?: string;
+	name?: string;
+	status?: string;
+	url?: string;
+	description?: string;
+	customId?: string;
+	workState?: string;
+	sessions?: BoundSession[];
+	fixHits?: BoundSession[];
+}
+
+export interface ErrorList {
+	errors?: ErrorRow[];
+	groups?: ErrorRow[];
+	nextCursor?: string;
+	src?: string;
+	sources?: ErrorSource[];
+}
+
+export interface ErrorEvent {
+	timestamp?: string;
+	message?: string;
+	culprit?: string;
+	extra?: string;
+}
+
+export interface ErrorRow {
+	id: string;
+	title?: string;
+	name?: string;
+	src?: string;
+	provider?: string;
+	location?: string;
+	resource?: string;
+	count?: number;
+	status?: string;
+	url?: string;
+	culprit?: string;
+	lastSeen?: string;
+	sample?: string;
+	recent?: ErrorEvent[];
+	sessions?: BoundSession[];
+}
+
+export interface ShipBoard {
+	rows: ShipRow[];
+	open?: number;
+	draft?: number;
+	checksFailing?: number;
+	changesRequested?: number;
+	approved?: number;
+	merged?: number;
+	closed?: number;
+	total?: number;
+}
+
+export interface ShipRow {
+	sessionId?: string;
+	project?: string;
+	number?: number;
+	title?: string;
+	state?: string;
+	checks?: string;
+	review?: string;
+	ghOwner?: string;
+	ghRepo?: string;
+	checksFailing?: boolean;
+	isDraft?: boolean;
+	ownerId?: string;
+	ownerName?: string;
+	goal?: string;
+	createdAt?: string;
+	mergeState?: string;
+	teamRollup?: string;
+	fromCase?: boolean;
+	imported?: boolean;
+	sessionCount?: number;
+	running?: boolean;
+	label?: string;
+	queue?: number;
+	teamReviewSummary?: string;
+	caseTitle?: string;
+	casePhase?: string;
+	labelManual?: boolean;
+}
+
+export interface PRDetail {
+	project?: string;
+	owner?: string;
+	repo?: string;
+	number?: number;
+	title?: string;
+	state?: string;
+	isDraft?: boolean;
+	url?: string;
+	body?: string;
+	author?: string;
+	headSha?: string;
+	headRef?: string;
+	baseRef?: string;
+	reviewDecision?: string;
+	checks?: string;
+	mergeable?: string;
+	mergeStateStatus?: string;
+	githubUrl?: string;
+	additions?: number;
+	deletions?: number;
+	changedFiles?: number;
+	commentsOmitted?: number;
+	truncated?: boolean;
+	comments?: CommentRow[];
+	teamRollup?: string;
+	teamReviews?: TeamReview[];
+	pendingReviewRequests?: ReviewRequest[];
+	mergeJob?: MergeJob;
+	sessions?: BoundSession[];
+	fixHits?: BoundSession[];
+}
+
+export interface TeamReview {
+	id: string;
+	verdict?: string;
+	body?: string;
+	reviewerId?: string;
+	reviewerName?: string;
+	at?: string;
+	headSha?: string;
+	ghCommentUrl?: string;
+}
+
+export interface ReviewRequest {
+	id: string;
+	reviewerId?: string;
+	reviewerName?: string;
+	requesterId?: string;
+	requesterName?: string;
+	note?: string;
+}
+
+export interface MergeJob {
+	status?: string;
+	phase?: string;
+	error?: string;
+	fixThreadId?: string;
+}
+
+export interface ReviewList {
+	reviews?: ReviewRow[];
+	items?: ReviewRow[];
+	pending?: number;
+}
+
+export interface ReviewRow {
+	id: string;
+	owner?: string;
+	repo?: string;
+	number?: number;
+	project?: string;
+	status?: string;
+	note?: string;
+	stale?: boolean;
+	requesterId?: string;
+	requesterName?: string;
+	createdAt?: string;
+	headSha?: string;
+	headNow?: string;
+	state?: string;
+}
+
+export interface DiffIndex {
+	files: DiffFile[];
+	totalAdds?: number;
+	totalDels?: number;
+	truncated?: boolean;
+	base?: string;
+}
+
+export interface DiffFile {
+	path: string;
+	oldPath?: string;
+	status?: string;
+	adds?: number;
+	dels?: number;
+	binary?: boolean;
+	generated?: boolean;
+}
+
+export interface DiffFileBody {
+	path?: string;
+	truncated?: boolean;
+	hunks?: DiffHunk[];
+	error?: string;
+}
+
+export interface DiffHunk {
+	header?: string;
+	lines?: DiffLine[];
+}
+
+export interface DiffLine {
+	old?: number;
+	new?: number;
+	kind?: string;
+	text?: string;
+}
+
+export interface CommitList {
+	commits: CommitRow[];
+	hasNext?: boolean;
+	ref?: string;
+	page?: number;
+	refs?: string[];
+	openCherryPickJob?: CherryPickJobRef;
+	cherryPickTargets?: string[];
+}
+
+export interface CherryPickJobRef {
+	id: string;
+	target?: string;
+}
+
+export interface CommitRow {
+	sha: string;
+	shortSha?: string;
+	subject?: string;
+	authorName?: string;
+	authorEmail?: string;
+	authorDate?: string;
+	body?: string;
+	files?: DiffFile[];
+	totalAdds?: number;
+	totalDels?: number;
+	revertTargets?: RevertTarget[];
+	cherryPickTargets?: string[];
+}
+
+export interface RevertTarget {
+	branch: string;
+	pullRequest?: boolean;
+}
+
+export interface CommitRevertResult {
+	ok?: boolean;
+	project?: string;
+	status?: string;
+	target?: string;
+	sha?: string;
+	from?: string;
+	to?: string;
+	branch?: string;
+	number?: number;
+	url?: string;
+	pullRequest?: string;
+}
+
+export interface CodeList {
+	entries?: CodeEntry[];
+	files?: CodeEntry[];
+	owner?: string;
+	repo?: string;
+	ref?: string;
+	commit?: string;
+	branches?: string[];
+	tags?: CodeTag[];
+	commits?: CodeCommitChoice[];
+	total?: number;
+	clipped?: boolean;
+	query?: string;
+	matches?: CodeMatch[];
+	queryShown?: number;
+	queryTotal?: number;
+	queryClipped?: boolean;
+	queryNote?: string;
+}
+
+export interface CodeMatch {
+	name?: string;
+	path?: string;
+}
+
+export interface CodeTag {
+	ref: string;
+	label?: string;
+}
+
+export interface CodeCommitChoice {
+	sha: string;
+	short?: string;
+	subject?: string;
+}
+
+export interface CodeEntry {
+	name?: string;
+	path?: string;
+	kind?: string;
+	size?: number;
+	meta?: string;
+}
+
+export interface CodeRead {
+	path?: string;
+	content?: string;
+	tooMany?: boolean;
+	tooBig?: boolean;
+	binary?: boolean;
+	linkText?: string;
+	mode?: string;
+	size?: number;
+	commit?: string;
+	blob?: string;
+	symlink?: boolean;
+	submodule?: boolean;
+	lfs?: boolean;
+	empty?: boolean;
+	missingObject?: boolean;
+	tokens?: string[][][];
+}
+
+export interface CodeRaw {
+	path?: string;
+	content?: string;
+	encoding?: string;
+	contentType?: string;
+	binary?: boolean;
+	symlink?: boolean;
+	size?: number;
+}
+
+export interface SpendReport {
+	total: SpendReportRow;
+	byProject?: SpendReportRow[];
+	byActor?: SpendReportRow[];
+	bySession?: SpendReportRow[];
+	byMonth?: SpendReportRow[];
+	unpricedModels?: string[];
+	partial?: boolean;
+}
+
+export interface SpendReportRow {
+	key?: string;
+	label?: string;
+	project?: string;
+	turns?: number;
+	tokens?: number;
+	dollars?: number;
+	priced?: number;
+	unpriced?: number;
+	input?: number;
+	cacheRead?: number;
+	cacheCreation?: number;
+	output?: number;
+	models?: string[];
+	lastAt?: string;
+}
+
+export interface DeployBoard {
+	lanes: DeployLane[];
+	truncated?: boolean;
+	projects?: number;
+	live?: number;
+	attention?: number;
+	scanLimit?: number;
+}
+
+export interface DeployLane {
+	project: string;
+	repo?: string;
+	service?: string;
+	env?: string;
+	hasCurrent?: boolean;
+	currentUnknown?: boolean;
+	latestRunId?: string;
+	latestStatus?: string;
+	runId?: string;
+	sha?: string;
+	shortSha?: string;
+	subject?: string;
+	actor?: string;
+	age?: string;
+}
+
+export interface CherryPickJob {
+	id: string;
+	project?: string;
+	target?: string;
+	status?: string;
+	current?: string;
+	files?: CherryPickFile[];
+}
+
+export interface CherryPickFile {
+	path: string;
+	content?: string;
+	tooBig?: boolean;
+	binary?: boolean;
+}
+
+export interface DeployList {
+	project?: string;
+	deployEnabled?: boolean;
+	featureOn?: boolean;
+	environments?: string[];
+	gated?: Record<string, boolean>;
+	runs: DeployRun[];
+	owner?: string;
+	repo?: string;
+	sha?: string;
+	ref?: string;
+	canGenerate?: boolean;
+	notConfigured?: boolean;
+	pipelineError?: string;
+	manifestPath?: string;
+	repos?: GitHubRepoRef[];
+	rows?: DeployPipelineRow[];
+}
+
+export interface DeployPipelineRow {
+	service: string;
+	dir?: string;
+	cells?: DeployPipelineCell[];
+}
+
+export interface DeployPipelineCell {
+	env?: string;
+	deployable?: boolean;
+	reason?: string;
+	steps?: number;
+	planned?: DeployPlannedStep[];
+}
+
+export interface DeployPlannedStep {
+	name?: string;
+	timeoutMs?: number;
+	command?: string;
+}
+
+export interface DeployRun {
+	id: string;
+	project?: string;
+	env?: string;
+	ref?: string;
+	sha?: string;
+	shortSha?: string;
+	subject?: string;
+	status?: string;
+	error?: string;
+	currentStep?: number;
+	service?: string;
+	actorName?: string;
+	actorId?: string;
+	steps?: DeployStep[];
+	redeployOf?: string;
+	refCheck?: string;
+	queuedAt?: string;
+	supersededBy?: string;
+}
+
+export interface DeployStep {
+	name?: string;
+	status?: string;
+	error?: string;
+	exitCode?: number;
+	logTrunc?: boolean;
+}
+
+export interface DeployLog {
+	log?: string;
+	clipped?: boolean;
+	name?: string;
+}
+
+export interface ActionsList {
+	workflows?: WorkflowRow[];
+	runs?: ActionRun[];
+}
+
+export interface WorkflowRow {
+	id?: number;
+	name?: string;
+	path?: string;
+	dispatchable?: boolean;
+	inputs?: DispatchInput[];
+	branches?: string[];
+	locked?: boolean;
+}
+
+export interface DispatchInput {
+	name: string;
+	description?: string;
+	required?: boolean;
+	default?: string;
+	type?: string;
+	options?: string[];
+}
+
+export interface ActionRun {
+	id: number;
+	title?: string;
+	workflowName?: string;
+	status?: string;
+	conclusion?: string;
+	branch?: string;
+	headSha?: string;
+	event?: string;
+	attempt?: number;
+	url?: string;
+	createdAt?: string;
+}
+
+export interface ActionJobStep {
+	name?: string;
+	status?: string;
+	conclusion?: string;
+	number?: number;
+}
+
+export interface ActionJob {
+	id: number;
+	name?: string;
+	status?: string;
+	conclusion?: string;
+	url?: string;
+	steps?: ActionJobStep[];
+}
+
+export interface ActionRunDetail {
+	id?: number;
+	title?: string;
+	workflowName?: string;
+	status?: string;
+	conclusion?: string;
+	branch?: string;
+	headSha?: string;
+	event?: string;
+	attempt?: number;
+	url?: string;
+	jobs?: ActionJob[];
+}
+
+export interface AccountPage {
+	actorId?: string;
+	displayName?: string;
+	role?: string;
+	githubLogin?: string;
+	aliases?: string[];
+	logins?: AccountLogin[];
+}
+
+export interface AccountSettings {
+	available?: boolean;
+	cursorKeySet?: boolean;
+	cursorKeySavedAt?: string;
+	wakeOn?: boolean;
+}
+
+export interface AccountLogin {
+	actorId?: string;
+	provider?: string;
+	label?: string;
+	subject?: string;
+	name?: string;
+	linkedAt?: string;
+	handleUnverified?: boolean;
+	canonical?: boolean;
+}
+
+export interface SkillList {
+	skills?: SkillRow[];
+}
+
+export interface SkillRow {
+	name: string;
+	source?: string;
+	description?: string;
+}
+
+export interface FileList {
+	files: StorageFile[];
+	configured?: boolean;
+	prefix?: string;
+	folderOpenURL?: string;
+	total?: number;
+	clipped?: boolean;
+	storageBackend?: string;
+	storageBucket?: string;
+	storagePrefix?: string;
+	storageDriveFolderId?: string;
+	storageIsolation?: string;
+	storageInherited?: boolean;
+	storageDisabled?: boolean;
+	storageNotConfigured?: boolean;
+}
+
+export interface GrokOriginStatus {
+	project?: string;
+	state?: string;
+	label?: string;
+	detail?: string;
+}
+
+export interface StorageFile {
+	name?: string;
+	path?: string;
+	key?: string;
+	isDir?: boolean;
+	size?: number;
+	contentType?: string;
+	updated?: string;
+	openURL?: string;
+	kindLabel?: string;
+	nativeGoogle?: boolean;
+	downloadable?: boolean;
+	cannotDownload?: boolean;
+}
+
+export interface WorktreeList {
+	worktrees?: WorktreeRow[];
+	items?: WorktreeRow[];
+}
+
+export interface WorktreeRow {
+	threadId: string;
+	project?: string;
+	branch?: string;
+	idleFor?: string;
+	busy?: boolean;
+	onDisk?: boolean;
+	idlePastTTL?: boolean;
+	lastActiveAt?: string;
+	hasSession?: boolean;
+}
+
+export interface HistoryList {
+	threads?: SessionRow[];
+	sessions?: SessionRow[];
+}
+
+export interface ModelRate {
+	inputPerMTok?: number;
+	outputPerMTok?: number;
+	cacheReadPerMTok?: number;
+	cacheWritePerMTok?: number;
+}
+
+export interface APITokenList {
+	tokens?: APITokenRow[];
+}
+
+export interface APITokenRow {
+	id: string;
+	label?: string;
+}
+
+export interface APITokenMint {
+	id?: string;
+	secret?: string;
+	token?: string;
+}
+
+export interface CherryPickResult {
+	ok?: boolean;
+	conflict?: boolean;
+	jobId?: string;
+	files?: string[];
+}
+
+export interface ProjectAgentChat {
+	project?: string;
+	started?: boolean;
+	off?: string;
+	busy?: boolean;
+	elapsed?: string;
+	activity?: string;
+	prompt?: string;
+	liveText?: string;
+	older?: number;
+	turns?: ProjectAgentTurn[];
+	tasks?: ProjectAgentTask[];
+	queue?: ProjectAgentQueueItem[];
+}
+
+export interface ProjectAgentTurn {
+	n?: number;
+	at?: string;
+	prompt?: string;
+	response?: string;
+	status?: string;
+	error?: string;
+	runKind?: string;
+}
+
+export interface ProjectAgentTask {
+	sessionId: string;
+	project?: string;
+	goal?: string;
+	label?: string;
+	caseKey?: string;
+}
+
+export interface ProjectAgentQueueItem {
+	taskId: string;
+	intent?: string;
+	position?: number;
+}
+/** GET …/live and the same fields on a pull request's Ask thread. */
+export interface LiveRun {
+	sessionId?: string;
+	running?: boolean;
+	busy?: boolean;
+	queueLen?: number;
+	elapsed?: string;
+	activity?: string;
+	prompt?: string;
+	liveText?: string;
+	turns?: Turn[];
+}
