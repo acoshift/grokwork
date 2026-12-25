@@ -88,6 +88,18 @@ struct ProjectOverview: Decodable, Hashable {
     var defaultMode: String?
     var githubRepos: [GitHubRepoRef]?
     var errorSources: [ErrorSource]?
+    var linearEnabled: Bool?
+    var clickUpEnabled: Bool?
+    var deployEnabled: Bool?
+    var storageEnabled: Bool?
+
+    /// Optional screens the project has turned on. A host too old to send a
+    /// flag keeps the row, so nothing that works disappears.
+    var showsLinear: Bool { linearEnabled ?? true }
+    var showsClickUp: Bool { clickUpEnabled ?? true }
+    var showsErrors: Bool { errorSources.map { !$0.isEmpty } ?? true }
+    var showsDeploys: Bool { deployEnabled ?? true }
+    var showsFiles: Bool { storageEnabled ?? true }
 }
 
 struct ErrorSource: Decodable, Hashable, Identifiable {

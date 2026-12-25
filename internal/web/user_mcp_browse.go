@@ -183,6 +183,11 @@ func (s *Server) userMCPProjectGet(p userMCPPrincipal, project string) (map[stri
 		"defaultMode":      s.cfg.ProjectDefaultMode(project),
 		"githubRepos":      s.userMCPProjectReposJSON(project),
 		"errorSources":     s.userMCPErrorSourcesJSON(project),
+		// Which optional screens this project has. Clients hide the others.
+		"linearEnabled":  s.cfg.ProjectLinearEnabled(project),
+		"clickUpEnabled": s.cfg.ProjectClickUpEnabled(project),
+		"deployEnabled":  s.cfg.ProjectDeployEnabled(project),
+		"storageEnabled": s.cfg.EffectiveStorage(project) != nil,
 	}
 	if s.cfg.FeatureProjectAgent() {
 		if id := s.bot.FindProjectAgent(project, p.ActorID); id != "" {

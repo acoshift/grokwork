@@ -706,3 +706,43 @@ func TestUserAPIProjectGetForcePushTargets(t *testing.T) {
 		t.Fatalf("member config GET status=%d body=%s", denied.Code, denied.Body.String())
 	}
 }
+
+func TestUserAPIProjectGetOptionalScreens(t *testing.T) {
+	f := newAuthFixture(t, nil)
+	enableUserAPI(t, f.cfg)
+	secret := mintMemberLoginToken(t, f.srv)
+	check := func(want bool) {
+		t.Helper()
+		w := userAPIReq(t, f.srv, http.MethodGet, "/api/user/v1/projects/proj", secret, "", "")
+		if w.Code != http.StatusOK {
+			t.Fatalf("project get status=%d body=%s", w.Code, w.Body.String())
+		}
+		var out map[string]any
+		if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+			t.Fatal(err)
+		}
+		for _, key := range []string{"linearEnabled", "clickUpEnabled", "deployEnabled", "storageEnabled"} {
+			if out[key] != want {
+				t.Errorf("%s=%v, want %v", key, out[key], want)
+			}
+		}
+		if strings.Contains(w.Body.String(), "lin_secret") || strings.Contains(w.Body.String(), "pk_secret") {
+			t.Fatalf("project GET leaked a key: %s", w.Body.String())
+		}
+	}
+	check(false)
+
+	if err := f.cfg.SetProjectLinear("proj", true, "ENG", "lin_secret", false); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.cfg.SetProjectClickUp("proj", true, "123", "", "", "pk_secret", false); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.cfg.SetProjectDeployEnabled("proj", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.cfg.SetProjectStorageGCS("proj", "bucket", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	check(true)
+}

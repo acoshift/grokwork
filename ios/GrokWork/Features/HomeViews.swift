@@ -95,18 +95,28 @@ struct ProjectHomeView: View {
                 }
                 Section("Trackers") {
                     RouteRow("Issues", "smallcircle.filled.circle", .issues(project))
-                    RouteRow("Linear", "line.diagonal", .linear(project))
-                    RouteRow("ClickUp", "checklist", .clickup(project))
-                    RouteRow("Errors", "exclamationmark.triangle", .errors(project))
+                    if overview.showsLinear {
+                        RouteRow("Linear", "line.diagonal", .linear(project))
+                    }
+                    if overview.showsClickUp {
+                        RouteRow("ClickUp", "checklist", .clickup(project))
+                    }
+                    if overview.showsErrors {
+                        RouteRow("Errors", "exclamationmark.triangle", .errors(project))
+                    }
                 }
                 Section("Code") {
                     RouteRow("Commits", "clock.arrow.circlepath", .commits(project))
                     RouteRow("Code", "chevron.left.forwardslash.chevron.right", .code(project))
-                    RouteRow("Deploys", "paperplane", .deploys(project))
+                    if overview.showsDeploys {
+                        RouteRow("Deploys", "paperplane", .deploys(project))
+                    }
                     RouteRow("Actions", "play.circle", .actions(project))
                 }
                 Section("More") {
-                    RouteRow("Files", "folder", .files(project))
+                    if overview.showsFiles {
+                        RouteRow("Files", "folder", .files(project))
+                    }
                     RouteRow("Worktrees", "arrow.triangle.branch", .worktrees(project))
                     RouteRow("Spend", "chart.bar", .spend(project))
                     if model.gates?.isAdmin == true {

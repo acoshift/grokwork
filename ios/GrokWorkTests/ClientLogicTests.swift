@@ -1811,4 +1811,16 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertEqual(SessionLabels.choices(current: "blocked"), SessionLabels.all)
         XCTAssertEqual(SessionLabels.choices(current: "odd").first, "odd")
     }
+
+    func testProjectHidesScreensThatAreOff() throws {
+        func overview(_ json: String) throws -> ProjectOverview {
+            try JSONDecoder().decode(ProjectOverview.self, from: Data(json.utf8))
+        }
+        let off = try overview(#"{"project":"app","linearEnabled":false,"clickUpEnabled":false,"deployEnabled":false,"storageEnabled":false,"errorSources":[]}"#)
+        XCTAssertEqual([off.showsLinear, off.showsClickUp, off.showsErrors, off.showsDeploys, off.showsFiles], Array(repeating: false, count: 5))
+        let on = try overview(#"{"project":"app","linearEnabled":true,"clickUpEnabled":true,"deployEnabled":true,"storageEnabled":true,"errorSources":[{"src":"sentry","label":"Sentry"}]}"#)
+        XCTAssertEqual([on.showsLinear, on.showsClickUp, on.showsErrors, on.showsDeploys, on.showsFiles], Array(repeating: true, count: 5))
+        let old = try overview(#"{"project":"app"}"#)
+        XCTAssertTrue(old.showsLinear && old.showsClickUp && old.showsErrors && old.showsDeploys && old.showsFiles)
+    }
 }
