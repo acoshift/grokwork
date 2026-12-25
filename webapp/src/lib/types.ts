@@ -60,6 +60,13 @@ export interface ActiveRun {
 	elapsed?: string;
 	queueLen?: number;
 	activity?: string;
+	/** The fields below are on the project list's runs only. */
+	goal?: string;
+	startedById?: string;
+	startedByName?: string;
+	startedAt?: string;
+	sessionKind?: string;
+	askPrKey?: string;
 }
 
 export interface ProjectOverview {

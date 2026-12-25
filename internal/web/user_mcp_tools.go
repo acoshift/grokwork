@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -218,6 +219,9 @@ func (s *Server) userMCPProjectsList(p userMCPPrincipal) map[string]any {
 			cards[i].queued += r.QueueLen
 		}
 		runs = userMCPActiveRunsJSON(visible)
+		for i, r := range visible {
+			s.userMCPDescribeRun(runs[i], r)
+		}
 		for _, r := range s.bot.ListShipBoard("", "all").Rows {
 			i, ok := idx[r.Project]
 			if !ok {
@@ -277,6 +281,30 @@ func userMCPActiveRunsJSON(runs []bot.ActiveRun) []map[string]any {
 		})
 	}
 	return out
+}
+
+// userMCPDescribeRun adds what names a run in a list: its title, who started
+// the session, and when this run began. The caller has checked visibility.
+func (s *Server) userMCPDescribeRun(row map[string]any, r bot.ActiveRun) {
+	var e sessionstore.Entry
+	if s.sessions != nil {
+		e, _ = s.sessions.Get(r.ThreadID)
+	}
+	goal := strings.TrimSpace(e.Goal)
+	if goal == "" && e.IsCase() {
+		goal = strings.TrimSpace(e.CustomerTitle)
+	}
+	if goal == "" {
+		// A first turn has no history yet, so the prompt is all there is.
+		prompt := []rune(strings.TrimSpace(r.Prompt))
+		goal = string(prompt[:min(len(prompt), 200)])
+	}
+	row["goal"] = goal
+	row["startedById"] = cmp.Or(e.CreatedBy, e.OwnerID)
+	row["startedByName"] = cmp.Or(e.CreatedByName, e.OwnerName)
+	row["startedAt"] = userMCPTimeJSON(r.Started)
+	row["sessionKind"] = e.SessionKind
+	row["askPrKey"] = e.AskPRKey
 }
 
 func userMCPSessionStateJSON(row map[string]any, t history.Summary) {

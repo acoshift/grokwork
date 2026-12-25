@@ -34,6 +34,7 @@
 		{@render item('/today', 'today', 'Today')}
 		{@render item('/inbox', 'inbox', 'Inbox', shell.unread ? String(shell.unread) : '')}
 		<h2>All projects</h2>
+		{@render item('/running', 'play', 'Running', shell.running ? String(shell.running) : '')}
 		{@render item('/sessions', 'sessions', 'Sessions')}
 		{@render item('/cases', 'cases', 'Cases')}
 		{@render item('/ship', 'ship', 'Ship')}

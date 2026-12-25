@@ -43,7 +43,7 @@ Discord DMs and thread pings are unchanged.
 
 Every path is prefixed with `/api/user/v1`. Hidden and missing resources both return 404.
 
-Projects: `GET /projects`, `GET /projects/{project}`. The project GET is member-visible and includes `forcePushTargets`.
+Projects: `GET /projects`, `GET /projects/{project}`. The project GET is member-visible and includes `forcePushTargets`. The list also returns `runs`, every run going now in the visible projects (`sessionId`, `project`, `elapsed`, `queueLen`, `activity`, `goal`, `startedById`, `startedByName`, `startedAt`, `sessionKind`, `askPrKey`). The caller's own private conversations are included; nobody else's are.
 
 Project agent: `GET /projects/{project}/agent`, `POST /projects/{project}/agent`, `POST /projects/{project}/agent/cancel`, `POST /projects/{project}/agent/new`, `POST /projects/{project}/agent/queue/remove`. Same gates as the web page: member role and `features.projectAgent`. Feature off returns 404. The chat is looked up by the signed-in actor; the request never names a session id. GET returns the newest 30 turns, live run fields, queue, and the sessions that chat started. When older turns exist, JSON includes `older` (the count left out). `?all=1` returns the full transcript, same as the web "Show N older" link. JSON omits `cwd` and `branch`.
 

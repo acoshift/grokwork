@@ -11,6 +11,12 @@ class Shell {
 	/** Path of the page before this one, for Back. */
 	previous = '';
 
+	/** Runs going now in the projects the viewer may see. The server sends all
+	 * of them, so this and the Running page agree. */
+	get running() {
+		return this.projects?.data?.runs?.length ?? 0;
+	}
+
 	get unread() {
 		return this.inbox?.data?.items.filter((i) => i.unread).length ?? 0;
 	}

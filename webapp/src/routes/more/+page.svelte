@@ -2,10 +2,12 @@
 	import { me } from '#lib/me.svelte.ts';
 	import { to } from '#lib/nav.ts';
 	import { Page, Row, Section } from '#lib/ui/index.ts';
+	import { shell } from '#lib/ui/shell.svelte.ts';
 </script>
 
 <Page title="More">
 	<Section title="Work">
+		<Row icon="play" title="Running" trail={shell.running ? String(shell.running) : undefined} href={to('/running')} />
 		<Row icon="sessions" title="Sessions" href={to('/sessions')} />
 		<Row icon="cases" title="Cases" href={to('/cases')} />
 		<Row icon="ship" title="Ship" href={to('/ship')} />
