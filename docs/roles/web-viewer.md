@@ -18,9 +18,9 @@ Assigned via `webAuth.viewerDiscordIds` (only if not already admin/member — re
 
 - Global launcher `/` and project workspaces they can access  
 - Sessions, ship board, cases (read), commits, issues, Linear (if enabled), worktrees, history, PR detail, reviews (read)  
-- Live SSE status regions  
+- Live updates  
 
-Write CTAs are suppressed: `CanGitHubWrite`, `CanMerge`, `CanStartSession`, `CanPRReview` are forced **false** for roles below member.
+Write actions are hidden, and the server refuses them for roles below member.
 
 **Config** nav and `/config` require web **admin** — viewers get 403 if they hit those routes.
 

@@ -49,7 +49,7 @@ created (gh issue open)
 |---|---|---|
 | GitHub `state` | `open` / `OPEN`, `closed` / `CLOSED` (gh JSON is usually upper) | `ghpr.IssueListOpts.State`, `ghpr.IssueInfo.State` |
 | Overlay | `WorkState = "FIXING"` or empty | `bot.IssueWorkStateFixing` in `internal/bot/find_issue.go` |
-| List filter `?state=` | `active` (default), `open`, `fixing`, `closed`, `all` | `defaultIssueListState` in `internal/web/workflow.go` |
+| List filter `?state=` | `active` (default), `open`, `fixing`, `closed`, `all` | `defaultIssueListState` in `internal/web/issue_lists.go` |
 
 ### Who owns what
 
@@ -122,7 +122,7 @@ Direct-to-primary Fix is different: the bot stamps `Label=done` after a successf
 ### Tests
 
 - `TestActiveFixGitHubIssues` — Fixes counts; Refs and terminal do not (`internal/bot/find_issue_test.go`).
-- `TestIssuesListShowsFixingWorkState` — Active default, open/fixing partition, overlay on detail (`internal/web/workflow_test.go`).
+- `TestWebAPIIssueWorkState` — Active default, open/fixing partition, overlay on the list and on detail (`internal/web/web_api_live_test.go`).
 
 ---
 
@@ -145,7 +145,6 @@ The list is “recent issues for the team”, not an open/closed partition (`Lis
 ### Tests
 
 - `TestActiveFixLinearIssues`
-- `TestLinearListShowsFixingWorkState`
 
 ---
 
@@ -321,7 +320,7 @@ Targets live on the project (`projects.<name>.sla.<severity>.*`). The case store
 ### Tests
 
 - `internal/web/case_actions_test.go`, `internal/bot/case_lifecycle_test.go`
-- SLA: `internal/sessionstore/sla_test.go`, `internal/bot/case_sla_test.go`, `internal/web/cases_sla_test.go`
+- SLA: `internal/sessionstore/sla_test.go`, `internal/bot/case_sla_test.go`, `internal/web/web_api_boards_test.go`
 
 ---
 
@@ -464,9 +463,9 @@ That drop from FIXING → Open at step 3 is the trap in §1.
 
 | Change | Also update |
 |---|---|
-| Overlay rule (terminal? Refs? closed GitHub?) | this §1–3; `find_issue_test.go`; `workflow_test.go` |
-| Default issues filter | `defaultIssueListState`; issues.tmpl options; `TestIssuesListShowsFixingWorkState` |
+| Overlay rule (terminal? Refs? closed GitHub?) | this §1–3; `find_issue_test.go`; `web_api_live_test.go` |
+| Default issues filter | `defaultIssueListState`; `IssuesBoard.svelte` options; `TestWebAPIIssueWorkState` |
 | `SESSION_DONE` vs auto-label vs open PR | this §1 trap + §4; `session_markers_test.go`; `label_test.go` |
-| Case phase set | this §6; `CasePhaseOrder` / `CasePhasePlain`; support-case-guide.md |
+| Case phase set | this §6; `CasePhaseOrder`; support-case-guide.md |
 | PR merge auto-done (today: never) | this §4 and §7; `SuggestAutoLabel` comment; pr_status cleanup tests |
 | Deploy statuses | this §11; `deploy.Status.Terminal`; recover.go `StatusBlocked` |

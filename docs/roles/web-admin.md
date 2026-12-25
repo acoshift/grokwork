@@ -20,10 +20,9 @@ Listed in `webAuth.adminDiscordIds`. Resolution prefers admin over member/viewer
 ## What chrome they see
 
 - Everything members see, on **all** projects  
-- **Config** hub (`/config`) and per-project settings (`/config/projects/{name}`)  
+- **Config** hub (`/config`) and per-project settings (`/projects/{name}/settings`)  
 - Safe Team Mode toggles, default template/mode, capability maps (user/role → template)  
 - Global bot settings exposed in the config UI  
-- `IsAdmin` chrome (config nav, etc.)  
 
 When OAuth is **disabled**, the UI treats the connection as admin-equivalent for chrome, but **write features stay off** (fail-closed).
 
@@ -34,7 +33,7 @@ When OAuth is **disabled**, the UI treats the connection as admin-equivalent for
 | Area | Gate |
 |------|------|
 | All member write routes | Feature flag + CSRF; admin counts as member+ |
-| Config mutations | `requireAdmin` + CSRF |
+| Config mutations | `userMCPRequireAdmin` + CSRF |
 | Capability map add/remove | Admin |
 | Safe Team save | Admin |
 | Project allowlist / channels / etc. | Admin (as implemented on config routes) |

@@ -126,7 +126,7 @@ While the process runs it also serves an admin UI, a single-page app over the JS
 | `webAuth.features.githubWrites` | Members can comment / close issues & PRs, and submit a **real GitHub review** (`gh pr review --approve\|--request-changes\|--comment`) from the PR page. The GitHub review additionally needs the per-project `githubWrites` capability, checked in the handler and not merely hidden in the rail — it is the only one of grokwork's three "review" actions branch protection counts, and it files under the host `gh` account |
 | `webAuth.features.merge` | Members can merge (default `webMergeMethod`: `squash`). Never passes `--admin` |
 | `webAuth.features.startSessions` | Members can **Fix** from a GitHub/Linear issue, **Address CI / Address review** from a PR, and **Review** a PR or commit (a PR review posts one PR comment; a commit review files issues) |
-| `webAuth.features.projectAgent` | Each person gets one private chat per project with an agent that starts and continues sessions and works with PRs, issues, and deploys **as that person**. Every call is checked against their role, the flags above, and their project capabilities, and there is no confirm step: merging needs the `merge` capability, closing and commenting need `githubWrites`. When a session it started or continued finishes or fails, the agent takes a turn by itself to report the result; that turn can read but not change anything, and it uses tokens like any other. With `userMCP` on, an external agent can hand it a plan through `project_agent_send`. Needs `agentMCP` on. Every chat runs on `projectAgentModel` (set at `/config/agent`); empty follows `model`, and with both empty it is Claude. A change reaches existing chats on their next message. They keep their memory, except that a move between Claude and Grok carries over only the recent messages. **On Grok the chat also reaches every MCP server the host's Grok login has** (mail, drives, …), because Grok cannot be limited to one server |
+| `webAuth.features.projectAgent` | Each person gets one private chat per project with an agent that starts and continues sessions and works with PRs, issues, and deploys **as that person**. Every call is checked against their role, the flags above, and their project capabilities, and there is no confirm step: merging needs the `merge` capability, closing and commenting need `githubWrites`. When a session it started or continued finishes or fails, the agent takes a turn by itself to report the result; that turn can read but not change anything, and it uses tokens like any other. With `userMCP` on, an external agent can hand it a plan through `project_agent_send`. Needs `agentMCP` on. Every chat runs on `projectAgentModel` (set at `/config?pane=models`); empty follows `model`, and with both empty it is Claude. A change reaches existing chats on their next message. They keep their memory, except that a move between Claude and Grok carries over only the recent messages. **On Grok the chat also reaches every MCP server the host's Grok login has** (mail, drives, …), because Grok cannot be limited to one server |
 
 Bind for Tailscale or LAN with `"httpListen": "0.0.0.0:8787"` (or a Tailscale IP).
 
@@ -141,7 +141,7 @@ cd .. && go build -o grokwork .
 
 **Without that step `go build` still works, but there is no web UI:** every page says the app was not built. Discord, the APIs, and MCP are not affected. To work on it, run the server on `:8787` and `bun run dev` in `webapp/`.
 
-The server-rendered UI that was here before is switched off, with its code still in place. To get it back, uncomment `s.registerOldUI(mux)` in `internal/web/web.go`. Its addresses redirect to the matching page in the app (`webAppMoved` in `internal/web/web_app.go`).
+Addresses from the server-rendered UI that was here before redirect to the matching page in the app (`webAppMoved` in `internal/web/web_app.go`).
 
 #### Web auth (optional OAuth: Discord / Google / GitHub)
 
@@ -484,7 +484,8 @@ rm -f ~/Library/LaunchAgents/com.acoshift.grokwork.plist
 main.go
 internal/config/       # config.json loader + runtime add/persist
 internal/bot/          # Discord handlers, prompt parsing, status snapshot
-internal/web/          # private admin UI (hime, templates, SSE)
+internal/web/          # web app host, JSON API, login, MCP endpoints, SSE
+webapp/                # the web UI (SvelteKit), embedded into the binary
 internal/grokrun/      # exec grok -p
 internal/gitworktree/  # per-thread git worktree isolation
 internal/sessionstore/ # thread → session persistence
