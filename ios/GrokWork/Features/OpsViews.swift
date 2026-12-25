@@ -136,8 +136,7 @@ struct DeploysView: View {
                     if model.gates?.canGenerateDeploy(project) == true {
                         Section {
                             TextField("Requirements", text: $requirements, axis: .vertical)
-                            TextField("Model (optional)", text: $modelName)
-                                .textInputAutocapitalization(.never)
+                            ModelPicker(project: project, selection: $modelName)
                             Button("Generate pipeline") { Task { await generate(project) } }
                         }
                     }
@@ -183,6 +182,7 @@ struct DeploysView: View {
         }
         .navigationTitle(project.map { "\($0) Deploys" } ?? "Deploys")
         .task { await load() }
+        .autoRefresh(every: 15) { await load(silent: true) }
         .onChange(of: repo) { _, _ in Task { await load() } }
         .refreshable { await load() }
         .sheet(isPresented: Binding(
@@ -215,12 +215,19 @@ struct DeploysView: View {
         }
     }
 
-    private func load() async {
+    private func load(silent: Bool = false) async {
         do {
             guard let client = model.client else { throw APIClientError.signedOut }
             if let project {
-                projectState = .loading
-                let list: DeployList = try await model.get(UserAPI.path("projects", project, "deploys"), query: RepoQuery.build(owner: owner, repo: repo))
+                if !silent { projectState = .loading }
+                let asked = RepoQuery.build(owner: owner, repo: repo)
+                let list: DeployList = try await model.get(UserAPI.path("projects", project, "deploys"), query: asked)
+                if silent {
+                    // Only what is shown. The trigger form keeps the commit the
+                    // person was reading, so a gated deploy still names it.
+                    if asked == RepoQuery.build(owner: owner, repo: repo) { projectState = .loaded(list) }
+                    return
+                }
                 environments = list.environments ?? []
                 repos = list.repos ?? []
                 rows = list.rows ?? []
@@ -238,10 +245,11 @@ struct DeploysView: View {
                 if env.isEmpty { env = environments.first ?? "" }
                 projectState = .loaded(list)
             } else {
-                globalState = .loading
+                if !silent { globalState = .loading }
                 globalState = .loaded(try await model.get(UserAPI.path("deploys")))
             }
         } catch {
+            if silent { return }
             if project != nil {
                 projectState = .failed(error.localizedDescription)
             } else {
@@ -325,6 +333,7 @@ struct DeployDetailView: View {
     let runId: String
     @State private var run: DeployRun?
     @State private var log: DeployLog?
+    @State private var fullLog = false
     @State private var error: String?
 
     var body: some View {
@@ -393,19 +402,25 @@ struct DeployDetailView: View {
         .clearsFloatingTabBar()
         .navigationTitle("Deploy")
         .task { await load() }
+        .autoRefresh(every: 3) {
+            // A finished run does not change, and a full log stays on screen.
+            if DeployRunState.isActive(run?.status) { await load(silent: true) }
+        }
         .refreshable { await load() }
     }
 
-    private func load() async {
+    private func load(silent: Bool = false) async {
         do {
             run = try await model.get(UserAPI.path("projects", project, "deploys", runId))
-            log = try await model.get(UserAPI.path("projects", project, "deploys", runId, "log"))
+            log = try await model.get(UserAPI.path("projects", project, "deploys", runId, "log"), query: fullLog ? ["full": "1"] : [:])
         } catch {
+            if silent { return }
             self.error = error.localizedDescription
         }
     }
 
     private func loadFullLog() async {
+        fullLog = true
         do {
             log = try await model.get(UserAPI.path("projects", project, "deploys", runId, "log"), query: ["full": "1"])
         } catch {
@@ -549,6 +564,7 @@ struct ActionsView: View {
         .clearsFloatingTabBar()
         .navigationTitle("Actions")
         .task { await loadCatalog(); await load() }
+        .autoRefresh(every: 15) { await load(silent: true) }
         .onChange(of: repo) { _, _ in
             workflow = ""
             ref = ""
@@ -614,12 +630,19 @@ struct ActionsView: View {
         }
     }
 
-    private func load() async {
-        state = .loading
+    private var listQuery: [String: String] {
+        ActionsListQuery.build(owner: owner, repo: repo, branch: branchFilter, workflow: workflowFilter)
+    }
+
+    private func load(silent: Bool = false) async {
+        if !silent { state = .loading }
         do {
-            state = .loaded(try await model.get(UserAPI.path("projects", project, "actions"), query: ActionsListQuery.build(owner: owner, repo: repo, branch: branchFilter, workflow: workflowFilter)))
+            let asked = listQuery
+            let list: ActionsList = try await model.get(UserAPI.path("projects", project, "actions"), query: asked)
+            if silent && asked != listQuery { return }
+            state = .loaded(list)
         } catch {
-            state = .failed(error.localizedDescription)
+            if !silent { state = .failed(error.localizedDescription) }
         }
     }
 
@@ -722,14 +745,15 @@ struct ActionRunView: View {
         .clearsFloatingTabBar()
         .navigationTitle("Run \(runId)")
         .task { await load() }
+        .autoRefresh(every: 10) { await load(silent: true) }
     }
 
-    private func load() async {
-        state = .loading
+    private func load(silent: Bool = false) async {
+        if !silent { state = .loading }
         do {
             state = .loaded(try await model.get(UserAPI.path("projects", project, "actions", "runs", String(runId)), query: RepoQuery.build(owner: owner, repo: repo)))
         } catch {
-            state = .failed(error.localizedDescription)
+            if !silent { state = .failed(error.localizedDescription) }
         }
     }
 
@@ -804,16 +828,17 @@ struct WorktreesView: View {
             }
         }
         .task { await load() }
+        .autoRefresh(every: 30) { await load(silent: true) }
     }
 
-    private func load() async {
-        state = .loading
+    private func load(silent: Bool = false) async {
+        if !silent { state = .loading }
         do {
             var query: [String: String] = [:]
             if let project { query["project"] = project }
             state = .loaded(try await model.get(UserAPI.path("worktrees"), query: query))
         } catch {
-            state = .failed(error.localizedDescription)
+            if !silent { state = .failed(error.localizedDescription) }
         }
     }
 
@@ -828,5 +853,11 @@ struct WorktreesView: View {
     private func pruneIdle() async {
         _ = try? await model.post(UserAPI.path("worktrees", "prune-idle")) as OKResponse
         await load()
+    }
+}
+
+enum DeployRunState {
+    static func isActive(_ status: String?) -> Bool {
+        ["pending", "running", "cancelling"].contains(status ?? "")
     }
 }

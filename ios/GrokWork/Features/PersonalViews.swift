@@ -1,3 +1,4 @@
+import QuickLook
 import SwiftUI
 
 struct TodayView: View {
@@ -73,18 +74,19 @@ struct TodayView: View {
         .clearsFloatingTabBar()
         .navigationTitle(project.map { "\($0) Today" } ?? "Today")
         .task { await load() }
+        .autoRefresh(every: 15) { await load(silent: true) }
         .refreshable { await load() }
     }
 
-    private func load() async {
-        state = .loading
+    private func load(silent: Bool = false) async {
+        if !silent { state = .loading }
         do {
             var query: [String: String] = [:]
             if let project { query["project"] = project }
             let board: TodayBoard = try await model.get(UserAPI.path("today"), query: query)
             state = .loaded(board)
         } catch {
-            state = .failed(error.localizedDescription)
+            if !silent { state = .failed(error.localizedDescription) }
         }
     }
 }
@@ -133,17 +135,18 @@ struct InboxView: View {
             }
         }
         .task { await load() }
+        .autoRefresh(every: 15) { await load(silent: true) }
         .refreshable { await load() }
     }
 
-    private func load() async {
-        state = .loading
+    private func load(silent: Bool = false) async {
+        if !silent { state = .loading }
         do {
             let list: InboxList = try await model.get(UserAPI.path("inbox"))
             state = .loaded(list)
             await model.refreshInboxBadge()
         } catch {
-            state = .failed(error.localizedDescription)
+            if !silent { state = .failed(error.localizedDescription) }
         }
     }
 
@@ -354,19 +357,24 @@ struct ReviewsView: View {
         .clearsFloatingTabBar()
         .navigationTitle("Reviews")
         .task { await load() }
+        .autoRefresh(every: 20) { await load(silent: true) }
         .onChange(of: status) { _, _ in Task { await load() } }
         .onChange(of: project) { _, _ in Task { await load() } }
     }
 
-    private func load() async {
-        state = .loading
+    private var listQuery: [String: String] {
+        project.isEmpty ? ["status": status] : ["status": status, "project": project]
+    }
+
+    private func load(silent: Bool = false) async {
+        if !silent { state = .loading }
         do {
-            var query = ["status": status]
-            if !project.isEmpty { query["project"] = project }
-            let list: ReviewList = try await model.get(UserAPI.path("reviews"), query: query)
+            let asked = listQuery
+            let list: ReviewList = try await model.get(UserAPI.path("reviews"), query: asked)
+            if silent && asked != listQuery { return }
             state = .loaded(list)
         } catch {
-            state = .failed(error.localizedDescription)
+            if !silent { state = .failed(error.localizedDescription) }
         }
     }
 }
@@ -374,6 +382,10 @@ struct ReviewsView: View {
 struct AccountView: View {
     @Environment(AppModel.self) private var model
     @State private var account: AccountPage?
+    @State private var settings: AccountSettings?
+    @State private var cursorKey = ""
+    @State private var page: WebPage?
+    @State private var message: String?
 
     var body: some View {
         List {
@@ -418,18 +430,62 @@ struct AccountView: View {
                     }
                 }
             }
-            Text("Link or unlink logins, and mint login tokens, on the web Account page. This phone can sign out and drop the Keychain token.")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
+            if let settings, settings.available == true {
+                Section {
+                    Text(settings.status)
+                    SecureField(settings.cursorKeySet == true ? "New key" : "Key", text: $cursorKey)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    Button(settings.cursorKeySet == true ? "Replace key" : "Save key") {
+                        Task { await updateKey("cursor-key", body: ["key": cursorKey]) }
+                    }
+                    .disabled(cursorKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    if settings.cursorKeySet == true {
+                        ConfirmButton(title: "Clear key", message: "Clear your Cursor API key? grokwork then uses the host's key, if there is one.") {
+                            Task { await updateKey("cursor-key", "clear") }
+                        }
+                    }
+                    if let message { Text(message).font(.caption) }
+                } header: {
+                    Text("Cursor API key")
+                } footer: {
+                    Text(settings.wakeOn == true
+                        ? "grokwork uses this key to message your Grok Build agent when a session it follows goes idle."
+                        : "Messages to Grok Build agents are off for your account, so a key is not used yet. An admin turns them on.")
+                }
+            }
+            Section {
+                Button("Link or unlink logins") { page = model.webURL("/account").map(WebPage.init) }
+                Button("Create or revoke login tokens") { page = model.webURL("/account/tokens").map(WebPage.init) }
+            } footer: {
+                Text("These open your host here in the app. Sign in there with Discord, Google, or GitHub: the login token this app holds cannot create tokens or attach logins.")
+            }
             Button("Sign out", role: .destructive) {
                 Task { await model.signOut() }
             }
         }
         .clearsFloatingTabBar()
         .navigationTitle("Account")
-        .task {
-            guard let client = model.client else { return }
-            account = try? await client.get(UserAPI.path("account"))
+        .sheet(item: $page, onDismiss: { Task { await load() } }) { page in
+            InAppBrowser(url: page.url).ignoresSafeArea()
+        }
+        .task { await load() }
+    }
+
+    private func load() async {
+        // A failed reload keeps what is already on screen.
+        if let next: AccountPage = try? await model.get(UserAPI.path("account")) { account = next }
+        if let next: AccountSettings = try? await model.get(UserAPI.path("account", "settings")) { settings = next }
+    }
+
+    private func updateKey(_ action: String..., body: [String: Any] = [:]) async {
+        do {
+            let path = UserAPI.path("account", "settings") + "/" + action.joined(separator: "/")
+            settings = try await model.post(path, body: body)
+            cursorKey = ""
+            message = nil
+        } catch {
+            message = error.localizedDescription
         }
     }
 }
@@ -449,15 +505,16 @@ struct HistoryView: View {
         .clearsFloatingTabBar()
         .navigationTitle("History")
         .task { await load() }
+        .autoRefresh(every: 20) { await load(silent: true) }
     }
 
-    private func load() async {
-        state = .loading
+    private func load(silent: Bool = false) async {
+        if !silent { state = .loading }
         do {
             let list: HistoryList = try await model.get(UserAPI.path("history"))
             state = .loaded(list)
         } catch {
-            state = .failed(error.localizedDescription)
+            if !silent { state = .failed(error.localizedDescription) }
         }
     }
 }
@@ -467,6 +524,7 @@ struct HistoryDetailView: View {
     let threadId: String
     @State private var state: LoadState<SessionDetail> = .idle
     @State private var message: String?
+    @State private var opened: URL?
 
     var body: some View {
         LoadBox(state: state, retry: { Task { await load() } }) { detail in
@@ -505,6 +563,7 @@ struct HistoryDetailView: View {
                 NavigationLink("Session", value: Route.session(threadId))
             }
         }
+        .quickLookPreview($opened)
         .task { await load() }
     }
 
@@ -522,9 +581,7 @@ struct HistoryDetailView: View {
         guard let client = model.client, !name.isEmpty else { return }
         do {
             let data = try await client.download(path)
-            let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)
-            try data.write(to: url)
-            message = "Saved \(name)"
+            opened = try DownloadedFile.save(data, name: name)
         } catch {
             message = error.localizedDescription
         }

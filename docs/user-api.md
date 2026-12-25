@@ -70,6 +70,18 @@ Admin writes use `POST /config/{action}` and the web-admin gate. `POST /config/p
 
 `GET /config/projects/{project}/grok-origin` is admin-only, same as the web Integrations badge. It probes the saved `grokOriginRepo` and returns `state` (`connected`, `failed`, or `unconfigured`), `label` (`connected`, `not connected`, or `not configured`), and on failure a sanitized `detail`. The repo is never taken from the query string. JSON omits checkout paths, remotes, and credentials.
 
+`GET /projects/{project}/commits` and `GET /projects/{project}/commits/{sha}` include `cherryPickTargets`, the branches the caller may cherry-pick or force-push onto; it is empty when they may not.
+
+`GET /projects/{project}/models` returns `groups` (`agent`, `label`, `models` of `value`, `label`, `limits`) and `defaults` for `task`, `review`, and `ask` (`label`, `limits`). `groups` is empty for a caller who may not choose a model.
+
+`GET /sessions/{sessionId}/live` returns `running` and `queueLen`, plus `elapsed`, `activity`, `prompt`, and `liveText` while a run is active. It is small enough to poll. `GET /sessions/{sessionId}/status` and push payloads still leave out the prompt and the live text.
+
+`GET /prs/{owner}/{repo}/{n}/ask` returns the caller's own Ask thread for that pull request: the same live fields plus `turns`. `sessionId` is absent when they have not asked yet. `POST` to the same path asks.
+
+`GET /account/settings` returns `available`, `cursorKeySet`, `cursorKeySavedAt`, `wakeOn`, and `actorId`. `POST /account/settings/cursor-key` with `key` saves the caller's own Cursor API key and `POST /account/settings/cursor-key/clear` removes it. The key itself is never returned.
+
+`GET /projects/{project}/code/file` includes `tokens` for a known language: one row per line of `[class, text]` pairs, where the class is `kw`, `str`, `com`, `num`, `typ`, or empty.
+
 `GET /projects/{project}/files/preview` returns the same base64 download JSON plus `previewKind` (`image` or `pdf`) and refuses types the web preview refuses. `GET /projects/{project}/code/file` stays the line-oriented read. `GET /projects/{project}/code/raw` returns the blob: UTF-8 text, or base64 when the file is binary.
 
 ## Operator notes

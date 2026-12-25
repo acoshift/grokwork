@@ -89,6 +89,7 @@ struct CasesView: View {
             }
         }
         .task { await load() }
+        .autoRefresh(every: 15) { await load(silent: true) }
         .onChange(of: phase) { _, _ in Task { await load() } }
         .onChange(of: owner) { _, _ in Task { await load() } }
         .onChange(of: sla) { _, _ in Task { await load() } }
@@ -113,10 +114,14 @@ struct CasesView: View {
         return option.isEmpty ? title : option
     }
 
-    private func load() async {
-        state = .loading
+    private var listQuery: [String: String] {
+        ["phase": phase, "owner": owner, "severity": severity, "sla": sla, "scope": scope]
+    }
+
+    private func load(silent: Bool = false) async {
+        if !silent { state = .loading }
         do {
-            var query = ["phase": phase, "owner": owner, "severity": severity, "sla": sla, "scope": scope]
+            let query = listQuery
             let path: String
             if let project {
                 path = UserAPI.path("projects", project, "cases")
@@ -124,9 +129,10 @@ struct CasesView: View {
                 path = UserAPI.path("cases")
             }
             let list: CaseList = try await model.get(path, query: query)
+            if silent && query != listQuery { return }
             state = .loaded(list)
         } catch {
-            state = .failed(error.localizedDescription)
+            if !silent { state = .failed(error.localizedDescription) }
         }
     }
 }
@@ -295,6 +301,7 @@ struct CaseDetailView: View {
         }
         .navigationTitle(key ?? "Case")
         .task { await load() }
+        .autoRefresh(every: 15) { await load(silent: true) }
     }
 
     private func controls(_ detail: CaseDetail) -> Bool {
@@ -316,8 +323,8 @@ struct CaseDetailView: View {
         return controls(detail) || model.gates?.canCaseOpen(project) == true
     }
 
-    private func load() async {
-        state = .loading
+    private func load(silent: Bool = false) async {
+        if !silent { state = .loading }
         do {
             let detail: CaseDetail
             if let key, !key.isEmpty {
@@ -329,7 +336,7 @@ struct CaseDetailView: View {
             }
             state = .loaded(detail)
         } catch {
-            state = .failed(error.localizedDescription)
+            if !silent { state = .failed(error.localizedDescription) }
         }
     }
 

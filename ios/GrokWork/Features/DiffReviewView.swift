@@ -11,11 +11,21 @@ struct DiffReviewView: View {
     let kind: DiffKind
     @State private var state: LoadState<DiffIndex> = .idle
     @State private var opened: Set<String> = []
+    @State private var viewed: Set<String> = []
+    @State private var filter = ""
 
     var body: some View {
         LoadBox(state: state, retry: { Task { await load() } }) { index in
             List {
-                ForEach(index.files) { file in
+                HStack {
+                    TextField("Filter files", text: $filter)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    Text("\(index.files.filter { viewed.contains(DiffViewed.mark($0)) }.count) / \(index.files.count) viewed")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                ForEach(DiffViewed.filtered(index.files, by: filter)) { file in
                     VStack(alignment: .leading, spacing: 8) {
                         Button {
                             if opened.contains(file.path) {
@@ -25,6 +35,8 @@ struct DiffReviewView: View {
                             }
                         } label: {
                             HStack {
+                                Image(systemName: opened.contains(file.path) ? "chevron.down" : "chevron.right")
+                                    .font(.caption2)
                                 Text(file.path).font(.subheadline.monospaced())
                                 if file.generated == true {
                                     Text("generated")
@@ -37,6 +49,13 @@ struct DiffReviewView: View {
                                     .foregroundStyle(.secondary)
                             }
                         }
+                        Button {
+                            toggleViewed(file)
+                        } label: {
+                            Label("Viewed", systemImage: isViewed(file) ? "checkmark.square" : "square").font(.caption)
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel(isViewed(file) ? "Mark \(file.path) not viewed" : "Mark \(file.path) viewed")
                         if file.gated && !opened.contains(file.path) {
                             Text(gateReason(file))
                                 .font(.caption)
@@ -54,6 +73,21 @@ struct DiffReviewView: View {
         }
         .navigationTitle("Diff")
         .task { await load() }
+    }
+
+    private func isViewed(_ file: DiffFile) -> Bool {
+        viewed.contains(DiffViewed.mark(file))
+    }
+
+    private func toggleViewed(_ file: DiffFile) {
+        let mark = DiffViewed.mark(file)
+        if viewed.remove(mark) == nil {
+            viewed.insert(mark)
+            opened.remove(file.path)
+        } else {
+            opened.insert(file.path)
+        }
+        DiffViewed.save(viewed, for: kind)
     }
 
     private func gateReason(_ file: DiffFile) -> String {
@@ -76,7 +110,8 @@ struct DiffReviewView: View {
             case .commit(let p, let sha, let owner, let repo):
                 index = try await model.get(UserAPI.path("projects", p, "commits", sha, "diff"), query: RepoQuery.build(owner: owner, repo: repo))
             }
-            opened = Set(index.files.filter { !$0.gated }.map(\.path))
+            viewed = DiffViewed.load(kind)
+            opened = Set(index.files.filter { !$0.gated && !isViewed($0) }.map(\.path))
             state = .loaded(index)
         } catch {
             state = .failed(error.localizedDescription)
@@ -119,11 +154,19 @@ struct DiffFilePane: View {
                         Text(hunk.header ?? "")
                             .font(.caption.monospaced())
                             .foregroundStyle(.secondary)
-                        ForEach(Array((hunk.lines ?? []).enumerated()), id: \.offset) { _, line in
-                            Text(line.text ?? "")
-                                .font(.caption.monospaced())
-                                .foregroundStyle(color(line.kind))
-                                .frame(maxWidth: .infinity, alignment: .leading)
+                        ForEach(Array(hunk.numbered.enumerated()), id: \.offset) { _, line in
+                            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                Text(line.old.map(String.init) ?? "")
+                                    .frame(width: 34, alignment: .trailing)
+                                    .foregroundStyle(.tertiary)
+                                Text(line.new.map(String.init) ?? "")
+                                    .frame(width: 34, alignment: .trailing)
+                                    .foregroundStyle(.tertiary)
+                                Text(line.text ?? "")
+                                    .foregroundStyle(color(line.kind))
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            .font(.caption2.monospaced())
                         }
                     }
                     if bodyText.truncated == true {
@@ -178,6 +221,99 @@ struct DiffFilePane: View {
                 return
             }
             self.error = error.localizedDescription
+        }
+    }
+}
+
+/// Files marked viewed, kept on this phone only. A mark carries the file's
+/// change counts, so a file that changed again shows as not viewed.
+enum DiffViewed {
+    static func mark(_ file: DiffFile) -> String {
+        "\(file.path)|\(file.adds ?? 0)|\(file.dels ?? 0)"
+    }
+
+    static func key(_ kind: DiffKind) -> String {
+        switch kind {
+        case .session(let id): return "gw-viewed:session:\(id)"
+        case .pr(let owner, let repo, let number): return "gw-viewed:pr:\(owner)/\(repo)#\(number)"
+        case .commit(_, let sha, _, _): return "gw-viewed:commit:\(sha)"
+        }
+    }
+
+    static func load(_ kind: DiffKind, from store: UserDefaults = .standard) -> Set<String> {
+        Set(store.stringArray(forKey: key(kind)) ?? [])
+    }
+
+    static func save(_ marks: Set<String>, for kind: DiffKind, in store: UserDefaults = .standard) {
+        if marks.isEmpty {
+            store.removeObject(forKey: key(kind))
+        } else {
+            store.set(marks.sorted(), forKey: key(kind))
+        }
+    }
+
+    static func filtered(_ files: [DiffFile], by text: String) -> [DiffFile] {
+        let needle = text.trimmingCharacters(in: .whitespaces)
+        return needle.isEmpty ? files : files.filter { $0.path.localizedCaseInsensitiveContains(needle) }
+    }
+}
+
+extension DiffHunk {
+    /// Lines with old and new numbers counted from the hunk header. A live PR
+    /// diff sends lines without them.
+    var numbered: [DiffLine] {
+        let starts = (header ?? "").split(separator: " ").dropFirst().prefix(2).map { part in
+            Int(part.dropFirst().prefix { $0 != "," })
+        }
+        guard (header ?? "").hasPrefix("@@"), starts.count == 2, var old = starts[0], var new = starts[1] else {
+            return lines ?? []
+        }
+        return (lines ?? []).map { line in
+            var line = line
+            line.old = nil
+            line.new = nil
+            switch line.kind {
+            case "add":
+                line.new = new
+                new += 1
+            case "del":
+                line.old = old
+                old += 1
+            case "meta":
+                break
+            default:
+                line.old = old
+                line.new = new
+                old += 1
+                new += 1
+            }
+            return line
+        }
+    }
+}
+
+enum CodeColor {
+    static func text(_ rows: [[[String]]]) -> AttributedString {
+        var out = AttributedString()
+        for (index, row) in rows.enumerated() {
+            if index > 0 { out += AttributedString("\n") }
+            for token in row where token.count == 2 {
+                var part = AttributedString(token[1])
+                part.foregroundColor = color(token[0])
+                out += part
+            }
+        }
+        return out
+    }
+
+    private static func color(_ name: String) -> Color? {
+        switch name {
+        case "kw": return .purple
+        case "str": return .green
+        case "com": return .secondary
+        case "num": return .orange
+        case "typ": return .teal
+        default: return nil
         }
     }
 }

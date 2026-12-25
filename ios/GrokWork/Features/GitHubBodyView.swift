@@ -69,15 +69,14 @@ enum GitHubBody {
         }
         for hit in hits {
             if hit.range.location < cursor { continue }
-            emitText(NSRange(location: cursor, length: hit.range.location - cursor))
             let raw = hit.url ?? ""
-            if isAttachmentURL(raw), images < 10, seen.insert(raw).inserted {
+            // An ordinary link stays inside its paragraph.
+            if !isAttachmentURL(raw) { continue }
+            emitText(NSRange(location: cursor, length: hit.range.location - cursor))
+            // A duplicate, or one over the cap, only loses its markup.
+            if images < 10, seen.insert(raw).inserted {
                 parts.append(.image(raw))
                 images += 1
-            } else if isAttachmentURL(raw) {
-                // Duplicate or over the cap: drop the markup, keep no extra image.
-            } else {
-                emitText(hit.range)
             }
             cursor = hit.range.location + hit.range.length
         }
@@ -160,7 +159,7 @@ struct GitHubBodyView: View {
             ForEach(Array(GitHubBody.parts(in: text).enumerated()), id: \.offset) { _, part in
                 switch part {
                 case .text(let chunk):
-                    Text(chunk)
+                    MarkdownText(chunk)
                 case .image(let url):
                     GitHubAttachmentImage(project: project, source: url)
                 }

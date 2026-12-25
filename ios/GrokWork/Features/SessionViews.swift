@@ -1,3 +1,4 @@
+import QuickLook
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -51,6 +52,8 @@ struct AttachmentPicker: View {
 }
 
 struct DispatchFields: View {
+    var project: String
+    var kind: ModelPicker.Kind = .task
     @Binding var extra: String
     @Binding var modelName: String
     @Binding var forceNew: Bool
@@ -59,8 +62,7 @@ struct DispatchFields: View {
     var body: some View {
         TextField("Extra instructions", text: $extra, axis: .vertical)
         if canShip {
-            TextField("Model (optional)", text: $modelName)
-                .textInputAutocapitalization(.never)
+            ModelPicker(project: project, kind: kind, selection: $modelName)
         }
         Toggle("Start a new session", isOn: $forceNew)
     }
@@ -189,21 +191,25 @@ struct SessionsView: View {
         }
         .navigationTitle(project.map { "\($0) Sessions" } ?? "Sessions")
         .task { await load() }
+        .autoRefresh(every: 10) { await load(silent: true) }
         .onChange(of: filterState) { _, _ in Task { await load() } }
         .onChange(of: mine) { _, _ in Task { await load() } }
         .refreshable { await load() }
     }
 
-    private func load() async {
-        state = .loading
+    private var listQuery: [String: String] {
+        SessionListQuery.build(project: project, state: filterState, mine: mine, q: query)
+    }
+
+    private func load(silent: Bool = false) async {
+        if !silent { state = .loading }
+        let asked = listQuery
         do {
-            let list: SessionList = try await model.get(
-                UserAPI.path("sessions"),
-                query: SessionListQuery.build(project: project, state: filterState, mine: mine, q: query)
-            )
+            let list: SessionList = try await model.get(UserAPI.path("sessions"), query: asked)
+            if silent && asked != listQuery { return }
             state = .loaded(list)
         } catch {
-            state = .failed(error.localizedDescription)
+            if !silent { state = .failed(error.localizedDescription) }
         }
     }
 }
@@ -236,8 +242,7 @@ struct StartSessionView: View {
                     }
                 }
                 if model.gates?.canShip(project) == true {
-                    TextField("Model (optional)", text: $modelName)
-                        .textInputAutocapitalization(.never)
+                    ModelPicker(project: project, selection: $modelName)
                 }
                 AttachmentPicker(files: $attachments)
             }
@@ -289,6 +294,9 @@ struct SessionDetailView: View {
     @State private var followAttachments: [AttachmentDraft] = []
     @State private var goal = ""
     @State private var label = ""
+    @State private var live: LiveRun?
+    @State private var ticks = 0
+    @State private var opened: URL?
     @State private var error: String?
 
     var body: some View {
@@ -544,6 +552,9 @@ struct SessionDetailView: View {
                             }
                         }
                     }
+                    if let live, live.busy {
+                        Section("Running now") { LiveRunView(run: live) }
+                    }
                     Section("Transcript") {
                         SessionTranscript(detail: detail, sessionId: sessionId) { path, name in
                             Task { await download(path, name: name) }
@@ -570,7 +581,9 @@ struct SessionDetailView: View {
             }
         }
         .navigationTitle("Session")
-        .task { await load() }
+        .quickLookPreview($opened)
+        .task { await load(); await refreshLive() }
+        .autoRefresh(every: 2) { await refreshLive() }
         .refreshable { await load() }
     }
 
@@ -590,8 +603,19 @@ struct SessionDetailView: View {
         return detail.ownerId == nil || detail.ownerId?.isEmpty == true
     }
 
-    private func load() async {
-        state = .loading
+    /// The streaming reply every two seconds. The full session is read again
+    /// only when a run starts or ends, and otherwise about every ten seconds.
+    private func refreshLive() async {
+        guard case .loaded = state else { return }
+        ticks += 1
+        let next: LiveRun? = try? await model.get(UserAPI.path("sessions", sessionId, "live"))
+        let changed = next != nil && (next?.running != live?.running || next?.queueLen != live?.queueLen)
+        if let next { live = next }
+        if changed || ticks % 5 == 0 { await load(silent: true) }
+    }
+
+    private func load(silent: Bool = false) async {
+        if !silent { state = .loading }
         do {
             var detail: SessionDetail = try await model.get(UserAPI.path("sessions", sessionId))
             if let status: SessionStatus = try? await model.get(UserAPI.path("sessions", sessionId, "status")) {
@@ -606,11 +630,14 @@ struct SessionDetailView: View {
                 if detail.casePhase == nil { detail.casePhase = status.casePhase }
                 if detail.phase == nil { detail.phase = status.casePhase }
             }
-            goal = detail.goal ?? ""
-            label = detail.label ?? ""
+            if !silent {
+                // A silent reload must not replace what the person is typing.
+                goal = detail.goal ?? ""
+                label = detail.label ?? ""
+            }
             state = .loaded(detail)
         } catch {
-            state = .failed(error.localizedDescription)
+            if !silent { state = .failed(error.localizedDescription) }
         }
     }
 
@@ -677,9 +704,7 @@ struct SessionDetailView: View {
         guard let client = model.client, !name.isEmpty else { return }
         do {
             let data = try await client.download(path)
-            let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)
-            try data.write(to: url)
-            error = "Saved \(name)"
+            opened = try DownloadedFile.save(data, name: name)
         } catch {
             self.error = error.localizedDescription
         }
@@ -782,10 +807,10 @@ struct SessionTranscript: View {
                         }
                     }
                     if let prompt = turn.prompt, !prompt.isEmpty {
-                        Text(prompt).font(.subheadline)
+                        MarkdownText(prompt).font(.subheadline)
                     }
                     if let response = turn.response, !response.isEmpty {
-                        Text(response)
+                        MarkdownText(response)
                     }
                     if let error = turn.error, !error.isEmpty {
                         Text(error).foregroundStyle(.red)

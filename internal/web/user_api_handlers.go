@@ -433,11 +433,6 @@ func (s *Server) userAPICodeList(w http.ResponseWriter, r *http.Request, p userM
 	args["project"] = r.PathValue("project")
 	s.userAPICall(w, r, p, usermcp.ToolCodeList, args)
 }
-func (s *Server) userAPICodeRead(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
-	args := userAPIQueryArgs(r)
-	args["project"] = r.PathValue("project")
-	s.userAPICall(w, r, p, usermcp.ToolCodeRead, args)
-}
 func (s *Server) userAPICodeRaw(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
 	args := userAPIQueryArgs(r)
 	args["project"] = r.PathValue("project")

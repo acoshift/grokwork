@@ -1270,6 +1270,7 @@ struct CommitList: Decodable {
     var page: Int?
     var refs: [String]?
     var openCherryPickJob: CherryPickJobRef?
+    var cherryPickTargets: [String]?
 }
 
 struct CherryPickJobRef: Decodable, Hashable {
@@ -1289,6 +1290,7 @@ struct CommitRow: Decodable, Hashable, Identifiable {
     var totalAdds: Int?
     var totalDels: Int?
     var revertTargets: [RevertTarget]?
+    var cherryPickTargets: [String]?
     var id: String { sha }
 }
 
@@ -1382,6 +1384,8 @@ struct CodeRead: Decodable {
     var lfs: Bool?
     var empty: Bool?
     var missingObject: Bool?
+    /// One row per line of [class, text] pairs, as the web colors the file.
+    var tokens: [[[String]]]?
 
     var blobShort: String {
         let oid = blob ?? ""
@@ -1739,6 +1743,19 @@ struct AccountPage: Decodable, Hashable {
     var githubLogin: String?
     var aliases: [String]?
     var logins: [AccountLogin]?
+}
+
+struct AccountSettings: Decodable, Hashable {
+    var available: Bool?
+    var cursorKeySet: Bool?
+    var cursorKeySavedAt: String?
+    var wakeOn: Bool?
+
+    var status: String {
+        guard cursorKeySet == true else { return "No key set." }
+        let day = (cursorKeySavedAt ?? "").prefix(10)
+        return day.isEmpty ? "A key is set." : "A key is set (saved \(day)). It is never shown again."
+    }
 }
 
 struct AccountLogin: Decodable, Hashable, Identifiable {

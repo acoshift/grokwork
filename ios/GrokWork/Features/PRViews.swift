@@ -86,17 +86,20 @@ struct ShipView: View {
         .clearsFloatingTabBar()
         .navigationTitle(project.map { "\($0) Ship" } ?? "Ship")
         .task { await load() }
+        .autoRefresh(every: 15) { await load(silent: true) }
         .onChange(of: boardState) { _, _ in Task { await load() } }
     }
 
-    private func load() async {
-        state = .loading
+    private func load(silent: Bool = false) async {
+        if !silent { state = .loading }
         do {
             var query = ["state": boardState]
             if let project { query["project"] = project }
-            state = .loaded(try await model.get(UserAPI.path("ship"), query: query))
+            let board: ShipBoard = try await model.get(UserAPI.path("ship"), query: query)
+            if silent && query["state"] != boardState { return }
+            state = .loaded(board)
         } catch {
-            state = .failed(error.localizedDescription)
+            if !silent { state = .failed(error.localizedDescription) }
         }
     }
 }
@@ -106,13 +109,15 @@ struct PRDetailView: View {
     let owner: String
     let repo: String
     let number: Int
+    /// The commit the person opened. A silent refresh may show a newer one, and
+    /// a verdict must not land on a commit they have not looked at.
+    @State private var seenHead: String?
     @State private var state: LoadState<PRDetail> = .idle
     @State private var comment = ""
     @State private var reviewBody = ""
     @State private var reviewerId = ""
     @State private var reviewNote = ""
     @State private var mirrorReview = true
-    @State private var ask = ""
     @State private var extra = ""
     @State private var modelName = ""
     @State private var forceNew = false
@@ -124,6 +129,9 @@ struct PRDetailView: View {
     var body: some View {
         LoadBox(state: state, retry: { Task { await load() } }) { pr in
             List {
+                if pr.headSha != seenHead {
+                    Button("New commits were pushed. Reload before you review.") { Task { await load() } }
+                }
                 Section {
                     Text(pr.title ?? "#\(number)").font(.title3)
                     Text("\(pr.state ?? "") · \(pr.headRef ?? "") → \(pr.baseRef ?? "")")
@@ -251,6 +259,7 @@ struct PRDetailView: View {
         .clearsFloatingTabBar()
         .navigationTitle("#\(number)")
         .task { await load() }
+        .autoRefresh(every: 30) { await load(silent: true) }
     }
 
     @ViewBuilder
@@ -268,7 +277,7 @@ struct PRDetailView: View {
                     Text("Merge base into branch").tag("merge")
                     Text("Rebase onto base").tag("rebase")
                 }
-                Button("Update branch") { Task { await post("update-branch", UpdateBranchPost.body(method: updateMethod, expectedHead: pr.headSha)) } }
+                Button("Update branch") { Task { await post("update-branch", UpdateBranchPost.body(method: updateMethod, expectedHead: seenHead)) } }
                 if PRWriteGate.isOpen(pr.state) {
                     TextField("GitHub review body", text: $reviewBody, axis: .vertical)
                     ConfirmButton(title: "Approve on GitHub", message: "This files a real GitHub approval as the host gh user.", role: nil) {
@@ -294,19 +303,18 @@ struct PRDetailView: View {
                 }
                 TextField("Reviewer id", text: $reviewerId)
                 TextField("Note (optional)", text: $reviewNote)
-                Button("Request review") { Task { await post("review-requests", TeamReviewPost.requestBody(reviewerId: reviewerId, note: reviewNote, headSha: pr.headSha)) } }
+                Button("Request review") { Task { await post("review-requests", TeamReviewPost.requestBody(reviewerId: reviewerId, note: reviewNote, headSha: seenHead)) } }
             }
         }
         if model.gates?.canStart(project) == true {
             Section("Sessions") {
-                DispatchFields(extra: $extra, modelName: $modelName, forceNew: $forceNew, canShip: model.gates?.canShip(project) == true)
+                DispatchFields(project: project, kind: .review, extra: $extra, modelName: $modelName, forceNew: $forceNew, canShip: model.gates?.canShip(project) == true)
                 ReusePicker(sessions: ReusePick.pickerSessions(fixHits: pr.fixHits, sessions: pr.sessions), threadId: $threadId, forceNew: $forceNew)
                 Button("Address CI") { Task { await start("address-ci") } }
                 Button("Address review") { Task { await start("address-review") } }
                 Button("Review in new session") { Task { await start("agent-review") } }
                 Button("Resolve conflicts") { Task { await start("resolve-conflicts") } }
-                TextField("Ask about this PR", text: $ask, axis: .vertical)
-                Button("Ask") { Task { await start("ask", ["prompt": ask]) } }
+                NavigationLink("Ask about this PR", value: Route.prAsk(project, owner, repo, number))
             }
         }
         if model.gates?.canMerge(project) == true, PRWriteGate.isOpen(pr.state) {
@@ -319,24 +327,21 @@ struct PRDetailView: View {
         }
     }
 
-    private func load() async {
-        state = .loading
+    private func load(silent: Bool = false) async {
+        if !silent { state = .loading }
         do {
             let pr: PRDetail = try await model.get(UserAPI.path("prs", owner, repo, String(number)))
             if threadId.isEmpty { threadId = ReusePick.defaultThreadId(ReusePick.pickerSessions(fixHits: pr.fixHits, sessions: pr.sessions)) }
+            if !silent { seenHead = pr.headSha }
             state = .loaded(pr)
         } catch {
-            state = .failed(error.localizedDescription)
+            if !silent { state = .failed(error.localizedDescription) }
         }
     }
 
     private func teamReviewBody(_ verdict: String) -> [String: Any] {
         let mirror: Bool? = model.gates?.canMirrorTeamReview() == true ? mirrorReview : nil
-        let head: String? = {
-            if case .loaded(let pr) = state { return pr.headSha }
-            return nil
-        }()
-        return TeamReviewPost.verdictBody(verdict: verdict, text: reviewBody, mirror: mirror, headSha: head)
+        return TeamReviewPost.verdictBody(verdict: verdict, text: reviewBody, mirror: mirror, headSha: seenHead)
     }
 
     private func post(_ suffix: String, _ body: [String: Any] = [:]) async {
@@ -356,14 +361,13 @@ struct PRDetailView: View {
         }
     }
 
-    private func start(_ suffix: String, _ extraBody: [String: Any] = [:]) async {
+    private func start(_ suffix: String) async {
         do {
             let project = {
                 if case .loaded(let pr) = state { return pr.project ?? "" }
                 return ""
             }()
-            var body = DispatchBody.build(extra: extra, model: modelName, forceNew: forceNew, canShip: model.gates?.canShip(project) == true, threadId: threadId)
-            for (key, value) in extraBody { body[key] = value }
+            let body = DispatchBody.build(extra: extra, model: modelName, forceNew: forceNew, canShip: model.gates?.canShip(project) == true, threadId: threadId)
             let result: StartResult = try await model.post(UserAPI.path("prs", owner, repo, String(number), suffix), body: body)
             await model.focusSession(result.sessionId, startedOrContinued: true)
             model.pendingLink = .session(result.sessionId)

@@ -119,6 +119,13 @@ final class AppModel {
         await focus.unfocus(client: client)
     }
 
+    /// A page on the signed-in host, for the few things that stay on the web.
+    func webURL(_ path: String) -> URL? {
+        guard let hostURL, var parts = URLComponents(url: hostURL, resolvingAgainstBaseURL: false) else { return nil }
+        parts.path = (parts.path.hasSuffix("/") ? String(parts.path.dropLast()) : parts.path) + path
+        return parts.url
+    }
+
     func handleOpenURL(_ url: URL) {
         pendingLink = DeepLink.parse(url)
     }

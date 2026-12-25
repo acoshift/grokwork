@@ -68,16 +68,17 @@ struct HomeView: View {
             }
         }
         .task { await load() }
+        .autoRefresh(every: 10) { await load(silent: true) }
         .refreshable { await load() }
     }
 
-    private func load() async {
-        state = .loading
+    private func load(silent: Bool = false) async {
+        if !silent { state = .loading }
         do {
             let list: ProjectList = try await model.get(UserAPI.path("projects"))
             state = .loaded(list)
         } catch {
-            state = .failed(error.localizedDescription)
+            if !silent { state = .failed(error.localizedDescription) }
         }
     }
 }
@@ -173,6 +174,7 @@ struct ProjectHomeView: View {
         .clearsFloatingTabBar()
         .navigationTitle(project)
         .task { await load() }
+        .autoRefresh(every: 10) { await load(silent: true) }
         .refreshable { await load() }
     }
 
@@ -185,13 +187,13 @@ struct ProjectHomeView: View {
         }
     }
 
-    private func load() async {
-        state = .loading
+    private func load(silent: Bool = false) async {
+        if !silent { state = .loading }
         do {
             let overview: ProjectOverview = try await model.get(UserAPI.path("projects", project))
             state = .loaded(overview)
         } catch {
-            state = .failed(error.localizedDescription)
+            if !silent { state = .failed(error.localizedDescription) }
         }
     }
 }

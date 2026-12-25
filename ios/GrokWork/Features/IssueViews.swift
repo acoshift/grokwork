@@ -61,7 +61,7 @@ struct IssuesView: View {
             }
             if model.gates?.canStart(project) == true {
                 VStack(alignment: .leading, spacing: 8) {
-                    DispatchFields(extra: $extra, modelName: $modelName, forceNew: .constant(true), canShip: model.gates?.canShip(project) == true)
+                    DispatchFields(project: project, extra: $extra, modelName: $modelName, forceNew: .constant(true), canShip: model.gates?.canShip(project) == true)
                     Button("Fix selected") { Task { await bulkFix() } }
                         .disabled(selected.isEmpty)
                         .accessibilityLabel("Fix selected issues")
@@ -256,7 +256,7 @@ struct IssueDetailView: View {
                 }
                 if model.gates?.canStart(project) == true {
                     Section("Start") {
-                        DispatchFields(extra: $extra, modelName: $modelName, forceNew: $forceNew, canShip: model.gates?.canShip(project) == true)
+                        DispatchFields(project: project, extra: $extra, modelName: $modelName, forceNew: $forceNew, canShip: model.gates?.canShip(project) == true)
                         ReusePicker(sessions: ReusePick.pickerSessions(fixHits: issue.fixHits, sessions: issue.sessions), threadId: $threadId, forceNew: $forceNew)
                         if issue.plan == true {
                             Button("Implement") { Task { await start("implement") } }
@@ -414,7 +414,7 @@ struct LinearDetailView: View {
                 if let url = issue.url, let link = URL(string: url) {
                     Link("Linear", destination: link)
                 }
-                Text(issue.description ?? "")
+                MarkdownText(issue.description ?? "")
                 if let sessions = issue.sessions, !sessions.isEmpty {
                     ForEach(sessions) { hit in
                         NavigationLink(value: Route.session(hit.sessionId)) {
@@ -423,7 +423,7 @@ struct LinearDetailView: View {
                     }
                 }
                 if model.gates?.canStart(project) == true {
-                    DispatchFields(extra: $extra, modelName: $modelName, forceNew: $forceNew, canShip: model.gates?.canShip(project) == true)
+                    DispatchFields(project: project, extra: $extra, modelName: $modelName, forceNew: $forceNew, canShip: model.gates?.canShip(project) == true)
                     ReusePicker(sessions: ReusePick.pickerSessions(fixHits: issue.fixHits, sessions: issue.sessions), threadId: $threadId, forceNew: $forceNew)
                     Button("Fix") { Task { await fix() } }
                 }
@@ -520,7 +520,7 @@ struct ClickUpDetailView: View {
                 if let url = task.url, let link = URL(string: url) {
                     Link("ClickUp", destination: link)
                 }
-                Text(task.description ?? "")
+                MarkdownText(task.description ?? "")
                 if let sessions = task.sessions, !sessions.isEmpty {
                     ForEach(sessions) { hit in
                         NavigationLink(value: Route.session(hit.sessionId)) {
@@ -529,7 +529,7 @@ struct ClickUpDetailView: View {
                     }
                 }
                 if model.gates?.canStart(project) == true {
-                    DispatchFields(extra: $extra, modelName: $modelName, forceNew: $forceNew, canShip: model.gates?.canShip(project) == true)
+                    DispatchFields(project: project, extra: $extra, modelName: $modelName, forceNew: $forceNew, canShip: model.gates?.canShip(project) == true)
                     ReusePicker(sessions: ReusePick.pickerSessions(fixHits: task.fixHits, sessions: task.sessions), threadId: $threadId, forceNew: $forceNew)
                     Button("Fix") { Task { await fix() } }
                 }
@@ -729,7 +729,7 @@ struct ErrorDetailView: View {
                     }
                 }
                 if model.gates?.canStart(project) == true {
-                    DispatchFields(extra: $extra, modelName: $modelName, forceNew: $forceNew, canShip: model.gates?.canShip(project) == true)
+                    DispatchFields(project: project, extra: $extra, modelName: $modelName, forceNew: $forceNew, canShip: model.gates?.canShip(project) == true)
                     ReusePicker(sessions: error.sessions ?? [], threadId: $threadId, forceNew: $forceNew)
                     Button("Investigate") { Task { await start("investigate") } }
                     if model.gates?.canStartFixMode(project) == true {

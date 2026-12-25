@@ -40,7 +40,9 @@ xcodebuild -project ios/GrokWork.xcodeproj -scheme GrokWork \
 2. Paste or scan a `gl_` login token.
 3. The token and URL stay in the Keychain. Sign out drops them and ends any Live Activity.
 
-Account link/unlink and login-token mint/revoke stay on the web.
+Account link/unlink and login-token mint/revoke open from the Account screen as the host's own pages, in a browser sheet inside the app. They need a web sign-in, not the app's `gl_` token: a stolen token that could mint tokens or attach a login would outlive its own revocation. The Account screen also saves or clears your Cursor API key.
+
+Open screens refresh themselves while the app is in front. A session shows the reply as it is written. Viewed marks in a diff stay on the phone.
 
 ## What still needs the real host
 

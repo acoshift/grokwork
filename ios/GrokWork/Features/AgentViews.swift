@@ -106,7 +106,7 @@ struct ProjectAgentView: View {
                             if let elapsed = chat.elapsed { Text(elapsed).font(.caption) }
                             if let activity = chat.activity { Text(activity).font(.caption).foregroundStyle(.secondary) }
                             if let prompt = chat.prompt { Text(prompt) }
-                            if let live = chat.liveText, !live.isEmpty { Text(live) }
+                            if let live = chat.liveText, !live.isEmpty { MarkdownText(live) }
                             Button("Stop") { Task { await cancel() } }
                         }
                     }
@@ -185,18 +185,18 @@ struct ProjectAgentView: View {
     @ViewBuilder
     private func turnRow(_ turn: ProjectAgentTurn) -> some View {
         if turn.runKind == "notice" {
-            Text(turn.response ?? "")
+            MarkdownText(turn.response ?? "")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         } else {
             VStack(alignment: .leading, spacing: 6) {
                 if let prompt = turn.prompt, !prompt.isEmpty {
                     Text("You").font(.caption).foregroundStyle(.secondary)
-                    Text(prompt)
+                    MarkdownText(prompt)
                 }
                 if let response = turn.response, !response.isEmpty {
                     Text("Agent").font(.caption).foregroundStyle(.secondary)
-                    Text(response)
+                    MarkdownText(response)
                 } else if let err = turn.error, !err.isEmpty {
                     Text(err).font(.caption).foregroundStyle(.secondary)
                 }

@@ -726,6 +726,7 @@ func (s *Server) userMCPCommitsList(p userMCPPrincipal, args map[string]any) (ma
 	if listErr != nil {
 		out["error"] = listErr.Error()
 	}
+	out["cherryPickTargets"] = s.userMCPPickableTargets(p, project, repoPath)
 	if job, ok := s.userMCPOpenCherryPickJob(project); ok {
 		out["openCherryPickJob"] = map[string]any{"id": job.ID, "target": job.Target}
 	}
@@ -748,6 +749,15 @@ func (s *Server) userMCPOpenCherryPickJob(project string) (gitworktree.Job, bool
 		}
 	}
 	return gitworktree.Job{}, false
+}
+
+// userMCPPickableTargets is the target list the web cherry-pick and force-push
+// pickers show, and empty for someone who may do neither.
+func (s *Server) userMCPPickableTargets(p userMCPPrincipal, project, repoPath string) []string {
+	if !config.RoleAtLeast(p.Role, config.WebRoleMember) || !s.cfg.ResolveCapabilities(project, p.ActorID).CanShip() {
+		return []string{}
+	}
+	return append([]string{}, s.userMCPCherryPickTargets(project, repoPath)...)
 }
 
 func (s *Server) userMCPCommitGet(p userMCPPrincipal, args map[string]any) (map[string]any, error) {
@@ -779,6 +789,7 @@ func (s *Server) userMCPCommitGet(p userMCPPrincipal, args map[string]any) (map[
 		}
 	}
 	out["revertTargets"] = targets
+	out["cherryPickTargets"] = s.userMCPPickableTargets(p, project, repoPath)
 	if detail.SHA != "" {
 		index, idxErr := ghpr.CommitDiffIndexWith(context.Background(), s.ghRun(), repoPath, detail.SHA)
 		for k, v := range userMCPDiffIndexJSON(index) {

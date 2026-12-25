@@ -1672,4 +1672,114 @@ final class ClientLogicTests: XCTestCase {
         let noop = try JSONDecoder().decode(CommitRevertResult.self, from: Data(#"{"ok":true,"status":"noop","target":"main"}"#.utf8))
         XCTAssertEqual(CommitRevertCopy.message(noop), "main no longer has this commit's changes. Nothing pushed.")
     }
+
+    func testMarkdownBlocks() {
+        let text = """
+        # Title
+
+        First line
+        second line
+
+        - [x] done
+          - nested
+        2. two
+
+        ```go
+        # not a heading
+        - not a list
+        ```
+
+        > quoted
+        > more
+
+        | A | B |
+        |---|:-:|
+        | 1 | a \\| b |
+        | 2 |
+
+        ---
+        """
+        XCTAssertEqual(Markdown.blocks(in: text), [
+            .heading(1, "Title"),
+            .paragraph("First line\nsecond line"),
+            .item(depth: 0, marker: "☑", text: "done"),
+            .item(depth: 1, marker: "•", text: "nested"),
+            .item(depth: 0, marker: "2.", text: "two"),
+            .code("# not a heading\n- not a list"),
+            .quote("quoted\nmore"),
+            .table([["A", "B"], ["1", "a | b"], ["2", ""]]),
+            .rule,
+        ])
+        // A reply still streaming may end inside a fence.
+        XCTAssertEqual(Markdown.blocks(in: "```\nhalf"), [.code("half")])
+        XCTAssertEqual(Markdown.blocks(in: "#42 is fixed"), [.paragraph("#42 is fixed")])
+        XCTAssertEqual(Markdown.blocks(in: "**bold** start"), [.paragraph("**bold** start")])
+    }
+
+    func testMarkdownInlineLinks() {
+        func links(_ text: String) -> [String] {
+            Markdown.inline(text).runs.compactMap { $0.link?.absoluteString }
+        }
+        XCTAssertEqual(links("see https://github.com/a/b/pull/1 now"), ["https://github.com/a/b/pull/1"])
+        XCTAssertEqual(links("[pr](https://example.com/x)"), ["https://example.com/x"])
+        XCTAssertEqual(links("[tap](tel:123) [app](grokwork://session/1)"), [])
+        XCTAssertEqual(links("`https://example.com`"), [])
+        XCTAssertEqual(String(Markdown.inline("**b** `c`").characters), "b c")
+    }
+
+    func testGitHubBodyKeepsMarkdownLinksWhole() {
+        let text = "see [the docs](https://example.com/a) and https://example.com/b end"
+        XCTAssertEqual(GitHubBody.parts(in: text), [.text(text)])
+    }
+
+    func testDownloadNamesStayInTheirFolder() throws {
+        XCTAssertEqual(DownloadedFile.safeName("../../etc/passwd"), "passwd")
+        XCTAssertEqual(DownloadedFile.safeName(".."), "download")
+        XCTAssertEqual(DownloadedFile.safeName(""), "download")
+        let one = try DownloadedFile.save(Data("1".utf8), name: "a.txt")
+        let two = try DownloadedFile.save(Data("2".utf8), name: "a.txt")
+        XCTAssertNotEqual(one, two)
+        XCTAssertEqual(try Data(contentsOf: one), Data("1".utf8))
+    }
+
+    func testDiffLineNumbersFromHeader() throws {
+        let json = #"{"header":"@@ -10,3 +20,3 @@ func x","lines":[" a","-b","+c","\\ No newline"," d"]}"#
+        let hunk = try JSONDecoder().decode(DiffHunk.self, from: Data(json.utf8))
+        XCTAssertEqual(hunk.numbered.map(\.old), [10, 11, nil, nil, 12])
+        XCTAssertEqual(hunk.numbered.map(\.new), [20, nil, 21, nil, 22])
+    }
+
+    func testDiffViewedMarksDropWhenFileChanges() throws {
+        let store = try XCTUnwrap(UserDefaults(suiteName: "gw-test-\(UUID().uuidString)"))
+        func file(_ adds: Int) throws -> DiffFile {
+            try JSONDecoder().decode(DiffFile.self, from: Data(#"{"path":"Sources/A.swift","adds":\#(adds),"dels":0}"#.utf8))
+        }
+        let kind = DiffKind.pr("o", "r", 1)
+        DiffViewed.save([DiffViewed.mark(try file(1))], for: kind, in: store)
+        XCTAssertTrue(DiffViewed.load(kind, from: store).contains(DiffViewed.mark(try file(1))))
+        XCTAssertFalse(DiffViewed.load(kind, from: store).contains(DiffViewed.mark(try file(2))))
+        XCTAssertTrue(DiffViewed.load(.pr("o", "r", 2), from: store).isEmpty)
+        XCTAssertEqual(DiffViewed.filtered([try file(1)], by: "a.SW").count, 1)
+        XCTAssertEqual(DiffViewed.filtered([try file(1)], by: "zzz").count, 0)
+    }
+
+    func testTargetsModelsLiveAskAndSettingsDecode() throws {
+        let commit = try JSONDecoder().decode(CommitRow.self, from: Data(#"{"sha":"abc","revertTargets":[{"branch":"main","pullRequest":true},{"branch":"staging","pullRequest":false}],"cherryPickTargets":["staging"]}"#.utf8))
+        XCTAssertEqual(commit.cherryPickTargets, ["staging"])
+        let catalog = try JSONDecoder().decode(ModelCatalog.self, from: Data(#"{"groups":[{"agent":"grok","label":"Grok","models":[{"value":"m","label":"M","limits":"L"}]}],"defaults":{"task":{"label":"m","limits":"D"}}}"#.utf8))
+        XCTAssertEqual(catalog.defaultLabel(.task), "Default (m)")
+        XCTAssertEqual(catalog.defaultLabel(.review), "Default")
+        XCTAssertEqual(catalog.limits(for: "m", kind: .task), "L")
+        XCTAssertEqual(catalog.limits(for: "", kind: .task), "D")
+
+        let live = try JSONDecoder().decode(LiveRun.self, from: Data(#"{"sessionId":"w_1","running":false,"queueLen":1,"liveText":"hi"}"#.utf8))
+        XCTAssertTrue(live.busy)
+        let none = try JSONDecoder().decode(LiveRun.self, from: Data(#"{"turns":[],"running":false,"queueLen":0}"#.utf8))
+        XCTAssertFalse(none.busy)
+
+        let settings = try JSONDecoder().decode(AccountSettings.self, from: Data(#"{"available":true,"cursorKeySet":true,"cursorKeySavedAt":"2026-12-25T01:02:03Z","wakeOn":false}"#.utf8))
+        XCTAssertEqual(settings.status, "A key is set (saved 2026-12-25). It is never shown again.")
+        let code = CodeColor.text([[["kw", "package"], ["", " a"]], [], [["com", "// x"]]])
+        XCTAssertEqual(String(code.characters), "package a\n\n// x")
+    }
 }

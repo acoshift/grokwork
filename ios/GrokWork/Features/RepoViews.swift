@@ -1,4 +1,5 @@
 import PDFKit
+import QuickLook
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
@@ -15,6 +16,7 @@ struct CommitsView: View {
     @State private var hasNext = false
     @State private var state: LoadState<CommitList> = .idle
     @State private var target = ""
+    @State private var targets: [String]?
     @State private var selected: Set<String> = []
     @State private var message: String?
     @State private var cherryJob: String?
@@ -66,22 +68,26 @@ struct CommitsView: View {
             if model.gates?.canFetch() == true {
                 HStack {
                     Button("Fetch") { Task { await fetch() } }
-                    TextField("Cherry-pick target", text: $target)
                     if model.gates?.canCherryPick(project) == true {
+                        TargetPicker(targets: targets, selection: $target)
                         if forcePushTargets == true {
                             ConfirmButton(title: "Force-push", message: "Force-push the selected commits onto the allowlisted target?") {
                                 Task { await forcePush() }
                             }
+                            .disabled(target.isEmpty || selected.count != 1)
                             .accessibilityLabel("Force-push selected commits")
                         } else if forcePushTargets == false {
                             Button("Cherry-pick") { Task { await cherryPick() } }
+                                .disabled(target.isEmpty || selected.isEmpty)
                                 .accessibilityLabel("Cherry-pick selected commits")
                         } else {
                             Button("Cherry-pick") { Task { await cherryPick() } }
+                                .disabled(target.isEmpty || selected.isEmpty)
                                 .accessibilityLabel("Cherry-pick selected commits")
                             ConfirmButton(title: "Force-push", message: "Force-push the selected commits onto the allowlisted target?") {
                                 Task { await forcePush() }
                             }
+                            .disabled(target.isEmpty || selected.count != 1)
                             .accessibilityLabel("Force-push selected commits")
                         }
                     }
@@ -148,6 +154,8 @@ struct CommitsView: View {
             if ref.isEmpty, let shown = list.ref, !shown.isEmpty { ref = shown }
             hasNext = list.hasNext == true
             openJob = list.openCherryPickJob
+            targets = list.cherryPickTargets
+            if let targets, !targets.contains(target) { target = "" }
             state = .loaded(list)
             await loadForcePushSetting()
         } catch {
@@ -180,9 +188,16 @@ struct CommitsView: View {
         await load()
     }
 
+    /// Newest first, the order the web form posts its checkboxes in.
+    private var pickedShas: [String] {
+        guard case .loaded(let list) = state else { return Array(selected) }
+        let shown = list.commits.map(\.sha).filter(selected.contains)
+        return shown + selected.subtracting(shown)
+    }
+
     private func cherryPick() async {
         do {
-            var body: [String: Any] = ["target": target, "shas": Array(selected)]
+            var body: [String: Any] = ["target": target, "shas": pickedShas]
             RepoQuery.put(&body, owner: owner, repo: repo)
             let result: CherryPickResult = try await model.post(UserAPI.path("projects", project, "commits", "cherrypick"), body: body)
             if result.conflict == true, let job = result.jobId {
@@ -199,7 +214,7 @@ struct CommitsView: View {
 
     private func forcePush() async {
         do {
-            var body: [String: Any] = ["target": target, "shas": Array(selected)]
+            var body: [String: Any] = ["target": target, "shas": pickedShas]
             RepoQuery.put(&body, owner: owner, repo: repo)
             _ = try await model.post(UserAPI.path("projects", project, "commits", "force-push"), body: body) as OKResponse
             message = "Force-push submitted"
@@ -221,6 +236,11 @@ struct CommitDetailView: View {
     @State private var revertTarget = ""
     @State private var revertMessage: String?
     @State private var revertPR: CommitRevertPR?
+    @State private var pickTarget = ""
+    @State private var forcePushTargets = false
+    @State private var conflictJob: String?
+    @State private var busy = false
+    @State private var message: String?
 
     var body: some View {
         LoadBox(state: state, retry: { Task { await load() } }) { commit in
@@ -240,16 +260,32 @@ struct CommitDetailView: View {
                 Text(commit.body ?? "")
                 NavigationLink("Diff", value: Route.commitDiff(project, sha, owner, repo))
                 NavigationLink("Browse code", value: Route.codeAt(project, sha, owner, repo))
-                DiffReviewView(kind: .commit(project, sha, owner, repo))
-                    .frame(minHeight: 240)
                 if model.gates?.canStart(project) == true {
                     TextField("Extra instructions", text: $extra, axis: .vertical)
                     if model.gates?.canShip(project) == true {
-                        TextField("Model (optional)", text: $modelName)
-                            .textInputAutocapitalization(.never)
+                        ModelPicker(project: project, kind: .review, selection: $modelName)
                     }
                     Button("Review commit") { Task { await review() } }
                 }
+                if model.gates?.canCherryPick(project) == true, let targets = commit.cherryPickTargets, !targets.isEmpty {
+                    Section(forcePushTargets ? "Force-push" : "Cherry-pick") {
+                        TargetPicker(targets: targets, selection: $pickTarget)
+                        ConfirmButton(
+                            title: forcePushTargets ? "Force-push" : "Cherry-pick",
+                            message: forcePushTargets
+                                ? "Moves \(pickTarget) to this commit and pushes. Commits only on \(pickTarget) disappear from that branch."
+                                : "Cherry-picks this commit onto \(pickTarget) and pushes. It does not force-push or merge a PR."
+                        ) {
+                            Task { await pick(commit.sha) }
+                        }
+                        .disabled(busy || pickTarget.isEmpty)
+                        if let conflictJob {
+                            NavigationLink("Resolve cherry-pick conflict", value: Route.cherryPick(project, conflictJob))
+                        }
+                    }
+                }
+                if busy { ProgressView() }
+                if let message { Text(message).font(.caption) }
                 if CommitRevertGate.show(canRevert: model.gates?.canRevert(project) == true, targets: commit.revertTargets) {
                     let targets = commit.revertTargets ?? []
                     Picker("Branch", selection: $revertTarget) {
@@ -260,6 +296,7 @@ struct CommitDetailView: View {
                     ConfirmButton(title: "Revert", message: "Makes a commit that undoes this one on the branch you pick. It does not start an agent, does not force-push, and does not merge a PR.") {
                         Task { await revert() }
                     }
+                    .disabled(busy)
                     .accessibilityLabel("Revert commit")
                     Text("Undoes this commit on a branch that has it. It does not start an agent, does not force-push, and does not merge a PR.")
                         .font(.caption)
@@ -283,9 +320,37 @@ struct CommitDetailView: View {
         do {
             let commit: CommitRow = try await model.get(UserAPI.path("projects", project, "commits", sha), query: RepoQuery.build(owner: owner, repo: repo))
             revertTarget = CommitRevertGate.selected(revertTarget, targets: commit.revertTargets ?? [])
+            if commit.cherryPickTargets?.isEmpty == false,
+               let overview: ProjectOverview = try? await model.get(UserAPI.path("projects", project)) {
+                forcePushTargets = overview.forcePushTargets == true
+            }
             state = .loaded(commit)
         } catch {
             state = .failed(error.localizedDescription)
+        }
+    }
+
+    private func pick(_ sha: String) async {
+        busy = true
+        defer { busy = false }
+        conflictJob = nil
+        do {
+            var body: [String: Any] = ["target": pickTarget, "shas": [sha]]
+            RepoQuery.put(&body, owner: owner, repo: repo)
+            if forcePushTargets {
+                _ = try await model.post(UserAPI.path("projects", project, "commits", "force-push"), body: body) as OKResponse
+                message = "\(pickTarget) now points at this commit."
+                return
+            }
+            let result: CherryPickResult = try await model.post(UserAPI.path("projects", project, "commits", "cherrypick"), body: body)
+            if result.conflict == true, let job = result.jobId {
+                conflictJob = job
+                message = "The cherry-pick onto \(pickTarget) has a conflict."
+            } else {
+                message = "Cherry-picked onto \(pickTarget)."
+            }
+        } catch {
+            message = error.localizedDescription
         }
     }
 
@@ -299,6 +364,8 @@ struct CommitDetailView: View {
     }
 
     private func revert() async {
+        busy = true
+        defer { busy = false }
         revertMessage = nil
         revertPR = nil
         do {
@@ -412,6 +479,7 @@ struct CodeView: View {
     @State private var commits: [CodeCommitChoice] = []
     @State private var state: LoadState<CodeList> = .idle
     @State private var file: CodeRead?
+    @State private var colored: AttributedString?
     @State private var rawBlob: CodeRaw?
 
     var body: some View {
@@ -531,7 +599,7 @@ struct CodeView: View {
                             if file.lfs == true {
                                 Text("Git LFS pointer. The object is not in this view.")
                             }
-                            Text(rawCode(file))
+                            Text(colored ?? AttributedString(rawCode(file)))
                                 .font(.footnote.monospaced())
                                 .textSelection(.enabled)
                         }
@@ -615,12 +683,17 @@ struct CodeView: View {
             return
         }
         rawBlob = nil
-        file = try? await model.get(UserAPI.path("projects", project, "code", "file"), query: codeQuery(path: entry.path ?? ""))
+        show(try? await model.get(UserAPI.path("projects", project, "code", "file"), query: codeQuery(path: entry.path ?? "")))
     }
 
     private func openMatch(_ match: CodeMatch) async {
         rawBlob = nil
-        file = try? await model.get(UserAPI.path("projects", project, "code", "file"), query: codeQuery(path: match.path ?? match.name ?? ""))
+        show(try? await model.get(UserAPI.path("projects", project, "code", "file"), query: codeQuery(path: match.path ?? match.name ?? "")))
+    }
+
+    private func show(_ next: CodeRead?) {
+        file = next
+        colored = next?.tokens.map(CodeColor.text)
     }
 
     private func loadRaw(_ filePath: String) async {
@@ -658,6 +731,8 @@ struct FilesView: View {
     @State private var previewImage: UIImage?
     @State private var previewPDF: Data?
     @State private var previewNote: String?
+    @State private var opened: URL?
+    @State private var shared: URL?
 
     var body: some View {
         VStack {
@@ -733,6 +808,13 @@ struct FilesView: View {
                     .padding(.horizontal)
             }
             if let message { Text(message).font(.caption) }
+            if let shared {
+                HStack {
+                    Button("Open \(shared.lastPathComponent)") { opened = shared }
+                    ShareLink("Share", item: shared)
+                }
+                .font(.caption)
+            }
             if let previewImage {
                 Image(uiImage: previewImage).resizable().scaledToFit().frame(maxHeight: 240)
             } else if let previewPDF {
@@ -746,6 +828,7 @@ struct FilesView: View {
         .fileImporter(isPresented: $importing, allowedContentTypes: [.item]) { result in
             Task { await upload(result) }
         }
+        .quickLookPreview($opened)
         .task { await load() }
     }
 
@@ -781,6 +864,7 @@ struct FilesView: View {
             previewImage = nil
             previewPDF = nil
             previewNote = nil
+            shared = nil
             let previewPath = UserAPI.path("projects", project, "files", "preview")
             do {
                 let payload: FileDownload = try await client.get(previewPath, query: ["key": key])
@@ -796,7 +880,8 @@ struct FilesView: View {
                 default:
                     previewNote = "No preview for this file."
                 }
-                message = "Previewed \(name)"
+                message = nil
+                shared = try DownloadedFile.save(data, name: name)
                 return
             } catch APIClientError.http(415, _) {
                 previewNote = "This file type cannot be previewed."
@@ -806,9 +891,8 @@ struct FilesView: View {
                 throw APIClientError.decoding
             }
             let name = payload.name ?? file.name ?? "download"
-            let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)
-            try data.write(to: url)
-            message = "Saved \(name)"
+            opened = try DownloadedFile.save(data, name: name)
+            message = nil
         } catch {
             message = error.localizedDescription
         }
