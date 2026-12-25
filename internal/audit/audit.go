@@ -69,6 +69,7 @@ const (
 	ActionSessionHandOff        = "session.handoff"
 	ActionSessionWatch          = "session.watch"
 	ActionSessionUnwatch        = "session.unwatch"
+	ActionSessionWebhook        = "session.webhook"      // set or clear the URL called on idle
 	ActionSessionWake           = "session.wake"         // set or clear the Grok Build agent woken on idle
 	ActionSessionIssueLink      = "session.issue.link"   // bind a GitHub/Linear ticket to a unit
 	ActionSessionIssueUnlink    = "session.issue.unlink" // drop one binding (or all, detail.scope=all)

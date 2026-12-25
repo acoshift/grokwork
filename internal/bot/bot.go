@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"maps"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -266,6 +267,7 @@ type Bot struct {
 	projectSendHook      func(project, content string) error
 	wakeEndpoint         string
 	wakeBackoff          time.Duration
+	webhookTransport     http.RoundTripper // nil is the default
 }
 
 func New(cfg *config.Config, sessions *sessionstore.Store, hist *history.Store) *Bot {
@@ -2747,8 +2749,9 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 			if fresh.BriefMsgID != "" {
 				entry.BriefMsgID = fresh.BriefMsgID
 			}
-			// session_wake may have been called since prev was read.
+			// session_wake or session_webhook may have been called since prev was read.
 			entry.WakeAgentID, entry.WakeActorID = fresh.WakeAgentID, fresh.WakeActorID
+			entry.WebhookURL, entry.WebhookSecret, entry.WebhookActorID = fresh.WebhookURL, fresh.WebhookSecret, fresh.WebhookActorID
 		}
 		if actor.ID != "" {
 			ensureSessionOwner(&entry, actor.ID, actor.String())

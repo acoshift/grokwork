@@ -72,6 +72,7 @@ func (b *Bot) SetGrokBuildWake(threadID, agentID, actorID string) (idle bool, er
 func (b *Bot) sessionIdle(threadID string, outcome runOutcome) {
 	b.notifyAgentChats(threadID, outcome)
 	b.wakeGrokBuild(threadID, outcome)
+	b.sendSessionWebhook(threadID, outcome)
 }
 
 // wakeGrokBuild tells the Grok Build agent following a session that it is idle.
@@ -88,15 +89,24 @@ func (b *Bot) wakeGrokBuild(threadID string, outcome runOutcome) {
 		return
 	}
 	// Access can be taken away after the hook was set.
-	role, _ := b.cfg.ResolveWebRoleForConfig(e.WakeActorID)
-	if !b.GrokBuildWakeAllowed(e.WakeActorID) || !config.RoleAtLeast(role, config.WebRoleMember) ||
-		!b.cfg.CanAccessProject(e.Project, e.WakeActorID, role) || !e.ReadableBy(e.WakeActorID) {
+	if !b.GrokBuildWakeAllowed(e.WakeActorID) || !b.mayFollowSession(e, e.WakeActorID) {
 		log.Printf("wake: skip thread=%s: the hook is off, has no key, or its user lost access", threadID)
 		return
 	}
 	text := grokBuildWakeText(threadID, e, outcome, b.sessionWebURL(threadID))
 	client := &grokbuild.Client{APIKey: b.cursorAPIKey(e.WakeActorID), Endpoint: b.wakeEndpoint}
 	b.drainWG.Go(func() { b.sendGrokBuildWake(client, threadID, e.WakeAgentID, text) })
+}
+
+// mayFollowSession reports whether the account may still be told about e.
+func (b *Bot) mayFollowSession(e sessionstore.Entry, actorID string) bool {
+	role, _ := b.cfg.ResolveWebRoleForConfig(actorID)
+	return config.RoleAtLeast(role, config.WebRoleMember) &&
+		b.cfg.CanAccessProject(e.Project, actorID, role) && e.ReadableBy(actorID)
+}
+
+func idleResult(outcome runOutcome) string {
+	return map[runOutcome]string{outcomeOK: "completed", outcomeError: "failed", outcomeCancelled: "stopped"}[outcome]
 }
 
 func (b *Bot) sendGrokBuildWake(client *grokbuild.Client, threadID, agentID, text string) {
@@ -132,7 +142,7 @@ func (b *Bot) sendGrokBuildWake(client *grokbuild.Client, threadID, agentID, tex
 // goal, prompt, or reply, which the agent reads through the MCP with the
 // access checks there.
 func grokBuildWakeText(threadID string, e sessionstore.Entry, outcome runOutcome, link string) string {
-	result := map[runOutcome]string{outcomeOK: "completed", outcomeError: "failed", outcomeCancelled: "stopped"}[outcome]
+	result := idleResult(outcome)
 	next := "Read it with session_get on the grokwork MCP. If there is a next step, continue it with session_continue."
 	if outcome == outcomeCancelled {
 		next = "A user stopped it. Do not continue it unless your user asks."

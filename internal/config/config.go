@@ -167,6 +167,8 @@ type Config struct {
 	APNs *APNsConfig `json:"apns,omitempty"`
 	// GrokBuildHook wakes a Grok Build agent when a session it follows goes idle.
 	GrokBuildHook *GrokBuildHookConfig `json:"grokBuildHook,omitempty"`
+	// SessionWebhook lets people get a POST when a session goes idle.
+	SessionWebhook *SessionWebhookConfig `json:"sessionWebhook,omitempty"`
 	// RiskyPathGlobs flags completion-card paths for review (**, * globs).
 	// nil/omitted → built-in defaults. Empty slice → no risk highlighting.
 	RiskyPathGlobs []string `json:"riskyPathGlobs,omitempty"`
@@ -882,6 +884,9 @@ func Load() (*Config, error) {
 	if h := c.GrokBuildHook; h != nil && h.Enabled && len(h.UserIDs) == 0 {
 		fmt.Fprintln(os.Stderr, "[warn] grokBuildHook is enabled but stays off: userIds names nobody")
 	}
+	if h := c.SessionWebhook; h != nil && h.Enabled && len(h.AllowedHosts) == 0 {
+		fmt.Fprintln(os.Stderr, "[warn] sessionWebhook is enabled but stays off: allowedHosts is empty")
+	}
 
 	c.applyWebAuthBootstrap()
 	if err := c.ValidateWebAuth(); err != nil {
@@ -932,60 +937,61 @@ func (c *Config) saveLocked() error {
 	// Re-read existing file so unknown/extra fields from other tools are not wiped
 	// for keys we don't own; we rewrite the full known schema.
 	out := struct {
-		DiscordToken              string               `json:"discordToken"`
-		DiscordClientID           string               `json:"discordClientId,omitempty"`
-		DiscordClientSecret       string               `json:"discordClientSecret,omitempty"`
-		Projects                  ProjectsMap          `json:"projects"`
-		Channels                  map[string]string    `json:"channels"`
-		GrokBin                   string               `json:"grokBin"`
-		ClaudeBin                 string               `json:"claudeBin,omitempty"`
-		SummarizeModel            string               `json:"summarizeModel,omitempty"`
-		ReviewModel               string               `json:"reviewModel,omitempty"`
-		AskModel                  string               `json:"askModel,omitempty"`
-		ProjectAgentModel         string               `json:"projectAgentModel,omitempty"`
-		ModelRates                map[string]ModelRate `json:"modelRates,omitempty"`
-		DisabledModels            []string             `json:"disabledModels,omitempty"`
-		ClaudeExtraArgs           []string             `json:"claudeExtraArgs,omitempty"`
-		ClaudeIncludeAnthropicEnv *bool                `json:"claudeIncludeAnthropicEnv,omitempty"`
-		Yolo                      *bool                `json:"yolo"`
-		Model                     string               `json:"model"`
-		MaxTurns                  int                  `json:"maxTurns"`
-		TimeoutMs                 int                  `json:"timeoutMs"`
-		ExtraArgs                 []string             `json:"extraArgs"`
-		SummarizeThreadTitle      *bool                `json:"summarizeThreadTitle"`
-		SummarizeTimeoutMs        int                  `json:"summarizeTimeoutMs"`
-		WorktreeIsolation         *bool                `json:"worktreeIsolation"`
-		WorktreeDir               string               `json:"worktreeDir,omitempty"`
-		WorktreeIdleTTLDays       *int                 `json:"worktreeIdleTTLDays,omitempty"`
-		TerminalSessionTTLDays    *int                 `json:"terminalSessionTTLDays,omitempty"`
-		LogTailLines              *int                 `json:"logTailLines,omitempty"`
-		HTTPListen                string               `json:"httpListen,omitempty"`
-		WebPublicBaseURL          string               `json:"webPublicBaseURL,omitempty"`
-		DiscordGuildID            string               `json:"discordGuildId,omitempty"`
-		WebMergeMethod            string               `json:"webMergeMethod,omitempty"`
-		DiscordPRLink             string               `json:"discordPRLink,omitempty"`
-		WebAuth                   *WebAuthConfig       `json:"webAuth,omitempty"`
-		API                       *APIConfig           `json:"api,omitempty"`
-		UserMCP                   *UserMCPConfig       `json:"userMCP,omitempty"`
-		UserAPI                   *UserAPIConfig       `json:"userAPI,omitempty"`
-		APNs                      *APNsConfig          `json:"apns,omitempty"`
-		GrokBuildHook             *GrokBuildHookConfig `json:"grokBuildHook,omitempty"`
-		RiskyPathGlobs            []string             `json:"riskyPathGlobs,omitempty"`
-		AutoFixCI                 *bool                `json:"autoFixCI,omitempty"`
-		AgentMCP                  *bool                `json:"agentMCP,omitempty"`
-		AutoFixCIMax              int                  `json:"autoFixCIMax,omitempty"`
-		BoardStaleDays            *int                 `json:"boardStaleDays,omitempty"`
-		BoardDigestChannel        string               `json:"boardDigestChannel,omitempty"`
-		ResumeActiveRuns          *bool                `json:"resumeActiveRuns,omitempty"`
-		ShutdownTimeoutMs         int                  `json:"shutdownTimeoutMs,omitempty"`
-		MaxConcurrentRuns         *int                 `json:"maxConcurrentRuns,omitempty"`
-		MaxConcurrentRunsUser     *int                 `json:"maxConcurrentRunsUser,omitempty"`
-		GrokEnvDenylist           []string             `json:"grokEnvDenylist,omitempty"`
-		NotifyOnDone              string               `json:"notifyOnDone,omitempty"`
-		NotifyOnDoneLongMs        int                  `json:"notifyOnDoneLongMs,omitempty"`
-		MaxConcurrentDeploys      *int                 `json:"maxConcurrentDeploys,omitempty"`
-		DeployRunRetention        *int                 `json:"deployRunRetention,omitempty"`
-		Storage                   *StorageConfig       `json:"storage,omitempty"`
+		DiscordToken              string                `json:"discordToken"`
+		DiscordClientID           string                `json:"discordClientId,omitempty"`
+		DiscordClientSecret       string                `json:"discordClientSecret,omitempty"`
+		Projects                  ProjectsMap           `json:"projects"`
+		Channels                  map[string]string     `json:"channels"`
+		GrokBin                   string                `json:"grokBin"`
+		ClaudeBin                 string                `json:"claudeBin,omitempty"`
+		SummarizeModel            string                `json:"summarizeModel,omitempty"`
+		ReviewModel               string                `json:"reviewModel,omitempty"`
+		AskModel                  string                `json:"askModel,omitempty"`
+		ProjectAgentModel         string                `json:"projectAgentModel,omitempty"`
+		ModelRates                map[string]ModelRate  `json:"modelRates,omitempty"`
+		DisabledModels            []string              `json:"disabledModels,omitempty"`
+		ClaudeExtraArgs           []string              `json:"claudeExtraArgs,omitempty"`
+		ClaudeIncludeAnthropicEnv *bool                 `json:"claudeIncludeAnthropicEnv,omitempty"`
+		Yolo                      *bool                 `json:"yolo"`
+		Model                     string                `json:"model"`
+		MaxTurns                  int                   `json:"maxTurns"`
+		TimeoutMs                 int                   `json:"timeoutMs"`
+		ExtraArgs                 []string              `json:"extraArgs"`
+		SummarizeThreadTitle      *bool                 `json:"summarizeThreadTitle"`
+		SummarizeTimeoutMs        int                   `json:"summarizeTimeoutMs"`
+		WorktreeIsolation         *bool                 `json:"worktreeIsolation"`
+		WorktreeDir               string                `json:"worktreeDir,omitempty"`
+		WorktreeIdleTTLDays       *int                  `json:"worktreeIdleTTLDays,omitempty"`
+		TerminalSessionTTLDays    *int                  `json:"terminalSessionTTLDays,omitempty"`
+		LogTailLines              *int                  `json:"logTailLines,omitempty"`
+		HTTPListen                string                `json:"httpListen,omitempty"`
+		WebPublicBaseURL          string                `json:"webPublicBaseURL,omitempty"`
+		DiscordGuildID            string                `json:"discordGuildId,omitempty"`
+		WebMergeMethod            string                `json:"webMergeMethod,omitempty"`
+		DiscordPRLink             string                `json:"discordPRLink,omitempty"`
+		WebAuth                   *WebAuthConfig        `json:"webAuth,omitempty"`
+		API                       *APIConfig            `json:"api,omitempty"`
+		UserMCP                   *UserMCPConfig        `json:"userMCP,omitempty"`
+		UserAPI                   *UserAPIConfig        `json:"userAPI,omitempty"`
+		APNs                      *APNsConfig           `json:"apns,omitempty"`
+		GrokBuildHook             *GrokBuildHookConfig  `json:"grokBuildHook,omitempty"`
+		SessionWebhook            *SessionWebhookConfig `json:"sessionWebhook,omitempty"`
+		RiskyPathGlobs            []string              `json:"riskyPathGlobs,omitempty"`
+		AutoFixCI                 *bool                 `json:"autoFixCI,omitempty"`
+		AgentMCP                  *bool                 `json:"agentMCP,omitempty"`
+		AutoFixCIMax              int                   `json:"autoFixCIMax,omitempty"`
+		BoardStaleDays            *int                  `json:"boardStaleDays,omitempty"`
+		BoardDigestChannel        string                `json:"boardDigestChannel,omitempty"`
+		ResumeActiveRuns          *bool                 `json:"resumeActiveRuns,omitempty"`
+		ShutdownTimeoutMs         int                   `json:"shutdownTimeoutMs,omitempty"`
+		MaxConcurrentRuns         *int                  `json:"maxConcurrentRuns,omitempty"`
+		MaxConcurrentRunsUser     *int                  `json:"maxConcurrentRunsUser,omitempty"`
+		GrokEnvDenylist           []string              `json:"grokEnvDenylist,omitempty"`
+		NotifyOnDone              string                `json:"notifyOnDone,omitempty"`
+		NotifyOnDoneLongMs        int                   `json:"notifyOnDoneLongMs,omitempty"`
+		MaxConcurrentDeploys      *int                  `json:"maxConcurrentDeploys,omitempty"`
+		DeployRunRetention        *int                  `json:"deployRunRetention,omitempty"`
+		Storage                   *StorageConfig        `json:"storage,omitempty"`
 	}{
 		DiscordToken:              c.DiscordToken,
 		DiscordClientID:           c.DiscordClientID,
@@ -1025,6 +1031,7 @@ func (c *Config) saveLocked() error {
 		UserAPI:                   cloneUserAPI(c.UserAPI),
 		APNs:                      cloneAPNs(c.APNs),
 		GrokBuildHook:             cloneGrokBuildHook(c.GrokBuildHook),
+		SessionWebhook:            cloneSessionWebhook(c.SessionWebhook),
 		RiskyPathGlobs:            slices.Clone(c.RiskyPathGlobs),
 		AutoFixCI:                 c.AutoFixCI,
 		AgentMCP:                  cloneBoolPtr(c.AgentMCP),

@@ -26,7 +26,7 @@ const (
 
 var (
 	errStartKeyReused  = errors.New("this idempotencyKey was already used for a different call: use a new key for new work")
-	errStartKeyUnknown = errors.New("the first call with this idempotencyKey was cut off, so it is not known whether it went through: look for its work in sessions_list, and if it is not there, call again with a new key")
+	errStartKeyUnknown = errors.New("the first call with this idempotencyKey was cut off, so it is not known whether it went through: look for what it would have made (sessions_list, or the issue or pull request), and if it is not there, call again with a new key")
 )
 
 // startKeys remembers the results of calls that carried an idempotencyKey. It is

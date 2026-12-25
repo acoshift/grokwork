@@ -94,7 +94,7 @@ func (s *Server) callUserMCPTool(ctx context.Context, p userMCPPrincipal, name s
 		if out, err, ok := s.callUserMCPPRs(p, name, args); ok {
 			return out, err
 		}
-		if out, err, ok := s.callUserMCPOps(p, name, args); ok {
+		if out, err, ok := s.callUserMCPOps(ctx, p, name, args); ok {
 			return out, err
 		}
 		return nil, fmt.Errorf("unknown tool %q", name)
@@ -132,7 +132,9 @@ func (s *Server) userMCPChatRefusal(p userMCPPrincipal, name string, args map[st
 
 func userMCPFeatureOff(name string, g usermcp.Gates) bool {
 	switch name {
-	case usermcp.ToolUploadCreate, usermcp.ToolSessionStart, usermcp.ToolSessionContinue, usermcp.ToolSessionCancel, usermcp.ToolSessionClaim, usermcp.ToolSessionLabel, usermcp.ToolSessionGoal, usermcp.ToolSessionReset, usermcp.ToolSessionDequeue,
+	case usermcp.ToolUploadCreate:
+		return !g.StartSessions && !g.Storage
+	case usermcp.ToolSessionStart, usermcp.ToolSessionContinue, usermcp.ToolSessionCancel, usermcp.ToolSessionClaim, usermcp.ToolSessionLabel, usermcp.ToolSessionGoal, usermcp.ToolSessionReset, usermcp.ToolSessionDequeue,
 		usermcp.ToolCaseCreate, usermcp.ToolCaseEscalate, usermcp.ToolCaseAnswer, usermcp.ToolCaseClose, usermcp.ToolCaseReopen, usermcp.ToolCaseCustomerUpdate, usermcp.ToolCaseLink, usermcp.ToolCaseUnlink,
 		usermcp.ToolIssueFix, usermcp.ToolIssueImplement, usermcp.ToolIssuePlan, usermcp.ToolIssueItemStart, usermcp.ToolLinearFix, usermcp.ToolClickUpFix, usermcp.ToolErrorInvestigate, usermcp.ToolErrorFix, usermcp.ToolErrorResolve,
 		usermcp.ToolPRAddressCI, usermcp.ToolPRAddressReview, usermcp.ToolPRAgentReview, usermcp.ToolPRAsk, usermcp.ToolPRResolveConflicts, usermcp.ToolCommitReview, usermcp.ToolDeployGenerate,
@@ -146,6 +148,8 @@ func userMCPFeatureOff(name string, g usermcp.Gates) bool {
 		return !g.Merge
 	case usermcp.ToolSessionWake:
 		return !g.GrokBuildHook
+	case usermcp.ToolSessionWebhook:
+		return !g.Webhook
 	case usermcp.ToolProjectAgentSend, usermcp.ToolProjectAgentNew:
 		return !g.ProjectAgent
 	case usermcp.ToolDeployTrigger, usermcp.ToolDeployCancel, usermcp.ToolDeployRedeploy:

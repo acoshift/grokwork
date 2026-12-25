@@ -110,6 +110,7 @@ var toolAnnotations = map[string]Annotations{
 	ToolCommitsFetch:       setsOutside,
 	ToolCodeFetch:          setsOutside,
 	ToolSessionWake:        setsOutside,
+	ToolSessionWebhook:     addsOutside, // a new secret each time
 
 	// Additions to grokwork's own records.
 	ToolUploadCreate:               addsLocal,

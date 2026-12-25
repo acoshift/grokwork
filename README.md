@@ -83,6 +83,7 @@ cp config.example.json config.json
 | `userAPI.enabled` | Signed-in JSON API (`/api/user/v1`) for the iOS app. Default off. Requires `webAuth`. Independent of `userMCP`. See `docs/user-api.md` |
 | `apns` | Token-auth Apple push for inbox alerts and Live Activities. Default off. Operator holds the `.p8` at `apns.keyFile`. |
 | `grokBuildHook` | Message a Grok Build agent each time a session it follows goes idle (`enabled`, `userIds`, and `apiKey` as the host key). People save their own key at `/account/settings`. Default off. Requires `userMCP`. See `docs/user-mcp.md` |
+| `sessionWebhook` | Let people have grokwork POST to their own URL each time a session goes idle (`enabled`, and `allowedHosts`, the only hosts it sends to). Default off. Requires `userMCP`. See `docs/user-mcp.md` |
 | `httpListen` | Private-network web UI bind address (default `:8787`; override with `GROK_WORK_HTTP_LISTEN`) |
 | `webPublicBaseURL` | Absolute origin for OAuth redirect URIs (e.g. `http://100.x.y.z:8787`). Required when `webAuth.enabled` |
 | `discordClientSecret` | Discord OAuth2 client secret for web login (or env `DISCORD_CLIENT_SECRET` / `GROK_WORK_DISCORD_CLIENT_SECRET`) |

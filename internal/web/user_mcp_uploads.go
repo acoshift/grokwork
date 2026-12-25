@@ -265,13 +265,15 @@ func (i *idleTimeoutReader) Read(b []byte) (int, error) {
 type userMCPFiles struct {
 	paths  []string
 	finish func(startErr error) // must be called once the start returns
+	// cleanup removes paths, for a caller that is done with them itself.
+	cleanup func()
 }
 
 // claimUserMCPUploads resolves the uploads argument. The uploads are spent only
 // when the start succeeds, so a refused start can be retried without sending a
 // large file again.
 func (s *Server) claimUserMCPUploads(p userMCPPrincipal, args map[string]any) (userMCPFiles, error) {
-	none := userMCPFiles{finish: func(error) {}}
+	none := userMCPFiles{finish: func(error) {}, cleanup: func() {}}
 	raw, ok := args["uploads"]
 	if !ok || raw == nil {
 		return none, nil
@@ -292,6 +294,11 @@ func (s *Server) claimUserMCPUploads(p userMCPPrincipal, args map[string]any) (u
 			ids = append(ids, id)
 		}
 	}
+	return s.claimUploadIDs(p, ids)
+}
+
+func (s *Server) claimUploadIDs(p userMCPPrincipal, ids []string) (userMCPFiles, error) {
+	none := userMCPFiles{finish: func(error) {}, cleanup: func() {}}
 	staged, err := s.mcpUploads.paths(p.ActorID, ids)
 	if err != nil {
 		return none, err
@@ -300,7 +307,7 @@ func (s *Server) claimUserMCPUploads(p userMCPPrincipal, args map[string]any) (u
 	if err != nil {
 		return none, err
 	}
-	return userMCPFiles{paths: paths, finish: func(startErr error) {
+	return userMCPFiles{paths: paths, cleanup: cleanup, finish: func(startErr error) {
 		if startErr != nil {
 			cleanup()
 			return

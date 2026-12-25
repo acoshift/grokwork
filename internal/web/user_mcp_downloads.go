@@ -34,7 +34,10 @@ const (
 	userMCPDownloadIdle = 30 * time.Second
 )
 
+// userMCPDownload is a link to a session file or, with project set, to the
+// project storage object called name.
 type userMCPDownload struct {
+	project   string
 	p         userMCPPrincipal // Role is resolved again when the link is used
 	sessionID string
 	source    string
@@ -198,8 +201,16 @@ func (s *Server) getUserMCPDownload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := dl.p
-	if p.Role, ok = s.cfg.ResolveWebRoleForConfig(p.ActorID); !ok || !usermcp.ToolAllowed(usermcp.ToolSessionFileGet, s.userMCPGates(p)) {
+	tool := usermcp.ToolSessionFileGet
+	if dl.project != "" {
+		tool = usermcp.ToolFilesDownload
+	}
+	if p.Role, ok = s.cfg.ResolveWebRoleForConfig(p.ActorID); !ok || !usermcp.ToolAllowed(tool, s.userMCPGates(p)) {
 		notFound()
+		return
+	}
+	if dl.project != "" {
+		s.sendStorageDownload(w, r, id, dl, p)
 		return
 	}
 	f, meta, err := s.openSessionFile(p, dl.sessionID, dl.source, dl.turn, dl.name)
@@ -215,28 +226,43 @@ func (s *Server) getUserMCPDownload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h := w.Header()
-	h.Set("Content-Type", sessionFileType(meta))
-	h.Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": meta.Name}))
-	h.Set("Content-Length", fmt.Sprint(fi.Size()))
 	if r.Method == http.MethodHead {
+		setDownloadFileHeaders(w.Header(), meta.Name, sessionFileType(meta), fi.Size())
 		return
 	}
+	if !s.claimDownload(w, id) {
+		return
+	}
+	setDownloadFileHeaders(w.Header(), meta.Name, sessionFileType(meta), fi.Size())
+	s.sendDownload(w, id, f, fi.Size())
+}
+
+func setDownloadFileHeaders(h http.Header, name, contentType string, size int64) {
+	h.Set("Content-Type", contentType)
+	h.Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": name}))
+	h.Set("Content-Length", fmt.Sprint(size))
+}
+
+// claimDownload takes the link for one transfer, or answers why it cannot.
+func (s *Server) claimDownload(w http.ResponseWriter, id string) bool {
 	ok, busy := s.mcpDownloads.begin(id)
-	if !ok {
-		h.Del("Content-Length")
-		h.Set("Content-Disposition", "attachment")
-		if busy {
-			http.Error(w, "this URL is being downloaded; if that was cut off, try again in a moment", http.StatusConflict)
-			return
-		}
-		notFound()
-		return
+	switch {
+	case ok:
+	case busy:
+		http.Error(w, "this URL is being downloaded; if that was cut off, try again in a moment", http.StatusConflict)
+	default:
+		http.Error(w, "download not found or expired", http.StatusNotFound)
 	}
+	return ok
+}
+
+// sendDownload sends the file of a claimed link and spends the link once all of
+// it is out.
+func (s *Server) sendDownload(w http.ResponseWriter, id string, f io.Reader, size int64) {
 	// Always the whole file: with ranges, "downloaded once" would have no meaning.
 	rc := http.NewResponseController(w)
-	n, err := io.Copy(&idleTimeoutWriter{w: w, rc: rc}, io.LimitReader(f, fi.Size()))
-	if err == nil && n < fi.Size() {
+	n, err := io.Copy(&idleTimeoutWriter{w: w, rc: rc}, io.LimitReader(f, size))
+	if err == nil && n < size {
 		err = io.ErrUnexpectedEOF
 	}
 	if err == nil {
@@ -247,7 +273,7 @@ func (s *Server) getUserMCPDownload(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		s.mcpDownloads.abort(id)
-		log.Printf("warn: user mcp download was cut off after %d of %d bytes", n, fi.Size())
+		log.Printf("warn: user mcp download was cut off after %d of %d bytes", n, size)
 		return
 	}
 	s.mcpDownloads.drop(id)

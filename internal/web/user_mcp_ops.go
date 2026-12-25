@@ -31,7 +31,7 @@ import (
 const userMCPDeployListCap = 20
 
 // callUserMCPOps handles deploy, Actions, files, cherry-pick, and admin tools.
-func (s *Server) callUserMCPOps(p userMCPPrincipal, name string, args map[string]any) (any, error, bool) {
+func (s *Server) callUserMCPOps(ctx context.Context, p userMCPPrincipal, name string, args map[string]any) (any, error, bool) {
 	switch name {
 	case usermcp.ToolDeployList:
 		out, err := s.userMCPDeployList(p, args)
@@ -82,6 +82,13 @@ func (s *Server) callUserMCPOps(p userMCPPrincipal, name string, args map[string
 		out, err := s.userMCPFilesList(p, args)
 		return out, err, true
 	case usermcp.ToolFilesDownload:
+		if inline, _ := opsArgBool(args, "inline"); p.isUserMCP() && !inline {
+			out, err := s.userMCPFilesLink(ctx, p, args)
+			return out, err, true
+		} else if p.isUserMCP() {
+			out, err := s.userMCPFilesInline(p, args)
+			return out, err, true
+		}
 		out, err := s.userMCPFilesDownload(p, args)
 		return out, err, true
 	case usermcp.ToolFilesUpload:
@@ -1152,65 +1159,94 @@ func (s *Server) userMCPFilesList(p userMCPPrincipal, args map[string]any) (map[
 	return out, nil
 }
 
-func (s *Server) userMCPFilesDownload(p userMCPPrincipal, args map[string]any) (map[string]any, error) {
-	project, st, be, err := s.userMCPFilesTarget(p, argString(args, "project"))
+// storageFile is a project storage object in a temp file. The caller removes dir.
+type storageFile struct {
+	project, key, path, dir string
+	name, contentType       string
+	size                    int64
+}
+
+// describeStorageFile checks that the caller may download the object and that it
+// can be. size is what the backend says, and unknown for a Google export.
+func (s *Server) describeStorageFile(p userMCPPrincipal, project, object string) (storageFile, error) {
+	_, _, out, err := s.statStorageFile(p, project, object)
+	return out, err
+}
+
+func (s *Server) statStorageFile(p userMCPPrincipal, project, object string) (filestore.Backend, filestore.Target, storageFile, error) {
+	var tgt filestore.Target
+	project, st, be, err := s.userMCPFilesTarget(p, project)
 	if err != nil {
-		return nil, err
+		return nil, tgt, storageFile{}, err
 	}
-	object := strings.Trim(strings.TrimSpace(cmp.Or(argString(args, "key"), argString(args, "object"))), "/")
+	object = strings.Trim(strings.TrimSpace(object), "/")
 	if object == "" || filestore.ValidateObjectPath(object) != nil {
-		return nil, errors.New("invalid object name")
+		return nil, tgt, storageFile{}, errors.New("invalid object name")
 	}
-	tgt := storageTarget(st)
+	tgt = storageTarget(st)
 	meta, exists, err := be.Describe(userMCPCtx(), tgt, object)
 	if err != nil {
-		return nil, err
+		return nil, tgt, storageFile{}, err
 	}
 	if !exists {
-		return nil, errUserMCPNotFound
+		return nil, tgt, storageFile{}, errUserMCPNotFound
 	}
 	exportPDF := driveExportsPDF(tgt.Backend, meta.ContentType)
 	if isGoogleNativeMIME(meta.ContentType) && !exportPDF {
-		return nil, errors.New("Google file cannot be downloaded here")
+		return nil, tgt, storageFile{}, errors.New("Google file cannot be downloaded here")
 	}
 	if meta.Size > maxFileDownloadBytes {
-		return nil, fmt.Errorf("object is %s; max download is %s", formatFileBytes(meta.Size), formatFileBytes(maxFileDownloadBytes))
+		return nil, tgt, storageFile{}, fmt.Errorf("object is %s; max download is %s", formatFileBytes(meta.Size), formatFileBytes(maxFileDownloadBytes))
 	}
-	tmpDir, err := os.MkdirTemp("", "grokwork-mcp-download-*")
-	if err != nil {
-		return nil, err
-	}
-	defer os.RemoveAll(tmpDir)
-	leaf := filestore.SanitizeFilename(path.Base(object))
-	dest := filepath.Join(tmpDir, leaf)
-	if err := be.Download(userMCPCtx(), tgt, object, dest); err != nil {
-		return nil, err
-	}
-	fi, err := os.Stat(dest)
-	if err != nil {
-		return nil, err
-	}
-	if fi.Size() > maxFileDownloadBytes {
-		return nil, fmt.Errorf("object is %s; max download is %s", formatFileBytes(fi.Size()), formatFileBytes(maxFileDownloadBytes))
-	}
-	raw, err := os.ReadFile(dest)
-	if err != nil {
-		return nil, err
-	}
-	ctype := strings.TrimSpace(meta.ContentType)
-	if exportPDF {
-		ctype = "application/pdf"
-	}
-	name := path.Base(object)
-	if meta.Name != "" {
-		name = meta.Name
+	out := storageFile{
+		project: project, key: object, size: meta.Size,
+		name: cmp.Or(meta.Name, path.Base(object)), contentType: strings.TrimSpace(meta.ContentType),
 	}
 	if exportPDF {
-		name = withPDFExt(name)
+		out.contentType, out.name = "application/pdf", withPDFExt(out.name)
+	}
+	return be, tgt, out, nil
+}
+
+func (s *Server) fetchStorageFile(p userMCPPrincipal, project, object string) (storageFile, error) {
+	be, tgt, out, err := s.statStorageFile(p, project, object)
+	if err != nil {
+		return out, err
+	}
+	if out.dir, err = os.MkdirTemp("", "grokwork-mcp-download-*"); err != nil {
+		return out, err
+	}
+	fail := func(err error) (storageFile, error) {
+		os.RemoveAll(out.dir)
+		return out, err
+	}
+	out.path = filepath.Join(out.dir, filestore.SanitizeFilename(path.Base(out.key)))
+	if err := be.Download(userMCPCtx(), tgt, out.key, out.path); err != nil {
+		return fail(err)
+	}
+	fi, err := os.Stat(out.path)
+	if err != nil {
+		return fail(err)
+	}
+	if out.size = fi.Size(); out.size > maxFileDownloadBytes {
+		return fail(fmt.Errorf("object is %s; max download is %s", formatFileBytes(out.size), formatFileBytes(maxFileDownloadBytes)))
+	}
+	return out, nil
+}
+
+func (s *Server) userMCPFilesDownload(p userMCPPrincipal, args map[string]any) (map[string]any, error) {
+	f, err := s.fetchStorageFile(p, argString(args, "project"), cmp.Or(argString(args, "key"), argString(args, "object")))
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(f.dir)
+	raw, err := os.ReadFile(f.path)
+	if err != nil {
+		return nil, err
 	}
 	return map[string]any{
-		"project": project, "key": object, "name": name,
-		"contentType": ctype, "encoding": "base64",
+		"project": f.project, "key": f.key, "name": f.name,
+		"contentType": f.contentType, "encoding": "base64",
 		"content": base64.StdEncoding.EncodeToString(raw),
 		"size":    len(raw),
 	}, nil
@@ -1248,12 +1284,10 @@ func (s *Server) userMCPFilesUpload(p userMCPPrincipal, args map[string]any) (ma
 	if object == "" || filestore.ValidateObjectPath(object) != nil {
 		return nil, errors.New("invalid object name")
 	}
-	raw, err := userMCPDecodeContent(argString(args, "content"), argString(args, "encoding"))
-	if err != nil {
-		return nil, err
-	}
-	if int64(len(raw)) > maxFileUploadBytes {
-		return nil, fmt.Errorf("file exceeds %s limit", formatFileBytes(maxFileUploadBytes))
+	uploadID := strings.TrimSpace(argString(args, "upload"))
+	content := argString(args, "content")
+	if _, given := args["content"]; uploadID != "" && content != "" || uploadID == "" && !given {
+		return nil, errors.New("give exactly one of upload and content")
 	}
 	st := s.cfg.EffectiveStorage(project)
 	if st == nil {
@@ -1263,26 +1297,50 @@ func (s *Server) userMCPFilesUpload(p userMCPPrincipal, args map[string]any) (ma
 	if err != nil {
 		return nil, err
 	}
-	tmp, err := os.CreateTemp("", "grokwork-mcp-upload-*")
+	var file userMCPFiles
+	if uploadID != "" {
+		file, err = s.claimUploadIDs(p, []string{uploadID})
+	} else {
+		file, err = stageStorageContent(content, argString(args, "encoding"))
+	}
 	if err != nil {
 		return nil, err
 	}
-	tmpPath := tmp.Name()
-	defer os.Remove(tmpPath)
-	if _, err := tmp.Write(raw); err != nil {
-		tmp.Close()
-		return nil, err
+	defer file.cleanup()
+	fi, err := os.Stat(file.paths[0])
+	if err != nil {
+		return nil, errors.New("could not read the file")
 	}
-	if err := tmp.Close(); err != nil {
-		return nil, err
+	if fi.Size() > maxFileUploadBytes {
+		return nil, fmt.Errorf("file exceeds %s limit", formatFileBytes(maxFileUploadBytes))
 	}
 	overwrite, _ := opsArgBool(args, "overwrite")
-	upErr := be.Upload(userMCPCtx(), tmpPath, storageTarget(st), object, overwrite)
-	s.auditUserP(p, audit.ActionStorageUpload, upErr, storageAuditDetail(st, project, object, int64(len(raw)), true))
+	upErr := be.Upload(userMCPCtx(), file.paths[0], storageTarget(st), object, overwrite)
+	file.finish(upErr) // a refused one can be stored again without sending it again
+	s.auditUserP(p, audit.ActionStorageUpload, upErr, storageAuditDetail(st, project, object, fi.Size(), true))
 	if upErr != nil {
 		return nil, upErr
 	}
-	return map[string]any{"ok": true, "project": project, "key": object, "size": len(raw)}, nil
+	return map[string]any{"ok": true, "project": project, "key": object, "size": fi.Size()}, nil
+}
+
+// stageStorageContent puts content from a tool argument in a temp file.
+func stageStorageContent(content, encoding string) (userMCPFiles, error) {
+	raw, err := userMCPDecodeContent(content, encoding)
+	if err != nil {
+		return userMCPFiles{}, err
+	}
+	tmp, err := os.CreateTemp("", "grokwork-mcp-upload-*")
+	if err != nil {
+		return userMCPFiles{}, err
+	}
+	cleanup := func() { _ = os.Remove(tmp.Name()) }
+	_, err = tmp.Write(raw)
+	if err = cmp.Or(err, tmp.Close()); err != nil {
+		cleanup()
+		return userMCPFiles{}, err
+	}
+	return userMCPFiles{paths: []string{tmp.Name()}, finish: func(error) {}, cleanup: cleanup}, nil
 }
 
 func (s *Server) userMCPFilesDelete(p userMCPPrincipal, args map[string]any) (map[string]any, error) {

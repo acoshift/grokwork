@@ -1110,6 +1110,14 @@ func (s *Server) botFindLinear(project, identifier string, includeTerminal bool)
 	return s.bot.FindByLinearIssue(project, identifier, includeTerminal)
 }
 
+// ticketUnread refuses a start because its ticket could not be read, for the
+// reasons in viewIssueToStart. A project without an API key has no way to read
+// one, and there the session starts from the id alone.
+func (s *Server) ticketUnread(p userMCPPrincipal, project, kind, idKey, id string, err error) error {
+	s.auditUserP(p, audit.ActionSessionStart, err, map[string]any{"project": project, "kind": kind, idKey: id})
+	return fmt.Errorf("could not read %s: %w", id, err)
+}
+
 func (s *Server) userMCPLinearFix(p userMCPPrincipal, args map[string]any) (map[string]any, error) {
 	project := strings.TrimSpace(argString(args, "project"))
 	identifier := strings.TrimSpace(argString(args, "identifier"))
@@ -1127,14 +1135,16 @@ func (s *Server) userMCPLinearFix(p userMCPPrincipal, args map[string]any) (map[
 	}
 	title, body, issueURL, state, linearID := "", "", "", "", ""
 	if s.cfg.ProjectLinearCanResolve(project) {
-		if iss, err := s.linearClient(project).GetByIdentifier(context.Background(), identifier); err == nil {
-			title = iss.Title
-			body = iss.Description
-			issueURL = iss.URL
-			state = iss.State
-			linearID = iss.ID
-			identifier = iss.Identifier
+		iss, err := s.linearClient(project).GetByIdentifier(context.Background(), identifier)
+		if err != nil {
+			return nil, s.ticketUnread(p, project, "linear", "identifier", identifier, err)
 		}
+		title = iss.Title
+		body = iss.Description
+		issueURL = iss.URL
+		state = iss.State
+		linearID = iss.ID
+		identifier = iss.Identifier
 	}
 	model := strings.TrimSpace(argString(args, "model"))
 	if s.bot == nil {
@@ -1266,14 +1276,16 @@ func (s *Server) userMCPClickUpFix(p userMCPPrincipal, args map[string]any) (map
 				opts.WorkspaceID = ws
 			}
 		}
-		if task, err := s.clickupClient(project).GetTask(context.Background(), id, opts); err == nil {
-			title = task.Name
-			body = task.Description
-			issueURL = task.URL
-			state = task.Status
-			nativeID = task.ID
-			customID = task.CustomID
+		task, err := s.clickupClient(project).GetTask(context.Background(), id, opts)
+		if err != nil {
+			return nil, s.ticketUnread(p, project, "clickup", "id", id, err)
 		}
+		title = task.Name
+		body = task.Description
+		issueURL = task.URL
+		state = task.Status
+		nativeID = task.ID
+		customID = task.CustomID
 	}
 	if customID == "" && strings.Contains(id, "-") {
 		customID = sessionstore.NormalizeClickUpCustomID(id)

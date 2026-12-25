@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -57,6 +58,9 @@ func (s *Server) callUserMCPBrowse(p userMCPPrincipal, name string, args map[str
 		return out, err, true
 	case usermcp.ToolSessionWake:
 		out, err := s.userMCPSessionWake(p, argString(args, "sessionId"), argString(args, "agentId"))
+		return out, err, true
+	case usermcp.ToolSessionWebhook:
+		out, err := s.userMCPSessionWebhook(p, argString(args, "sessionId"), argString(args, "url"))
 		return out, err, true
 	case usermcp.ToolCommitsList:
 		out, err := s.userMCPCommitsList(p, args)
@@ -615,6 +619,27 @@ func (s *Server) userMCPSessionWake(p userMCPPrincipal, sessionID, agentID strin
 		return nil, err
 	}
 	return map[string]any{"sessionId": sessionID, "wake": agentID != "", "idle": idle}, nil
+}
+
+func (s *Server) userMCPSessionWebhook(p userMCPPrincipal, sessionID, target string) (map[string]any, error) {
+	sessionID, target = strings.TrimSpace(sessionID), strings.TrimSpace(target)
+	if _, _, err := s.userMCPLoadVisibleSession(p, sessionID); err != nil {
+		return nil, err
+	}
+	secret, idle, err := s.bot.SetSessionWebhook(sessionID, target, p.ActorID)
+	detail := map[string]any{"threadId": sessionID, "set": target != ""}
+	if u, uErr := url.Parse(target); uErr == nil && u.Host != "" {
+		detail["host"] = u.Host // never the rest, which can hold a secret
+	}
+	s.auditUserP(p, audit.ActionSessionWebhook, err, detail)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]any{"sessionId": sessionID, "webhook": target != "", "idle": idle}
+	if secret != "" {
+		out["secret"] = secret
+	}
+	return out, nil
 }
 
 func (s *Server) userMCPSessionWatch(p userMCPPrincipal, sessionID string, watch bool) (map[string]any, error) {

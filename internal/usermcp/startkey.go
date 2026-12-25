@@ -4,8 +4,9 @@ package usermcp
 // every tool TakesIdempotencyKey names, so no handler reads it.
 const ArgIdempotencyKey = "idempotencyKey"
 
-// idempotentStarts are the tools that start or continue agent work.
-var idempotentStarts = map[string]bool{
+// idempotentTools are the tools that start or continue agent work, and those that
+// post something new on GitHub.
+var idempotentTools = map[string]bool{
 	ToolSessionStart:       true,
 	ToolSessionContinue:    true,
 	ToolSessionAnswer:      true,
@@ -27,10 +28,14 @@ var idempotentStarts = map[string]bool{
 	ToolPRResolveConflicts: true,
 	ToolCommitReview:       true,
 	ToolDeployGenerate:     true,
+
+	ToolIssueCreate:  true,
+	ToolIssueComment: true,
+	ToolPRComment:    true,
 }
 
 // TakesIdempotencyKey reports whether the tool accepts ArgIdempotencyKey.
-func TakesIdempotencyKey(tool string) bool { return idempotentStarts[tool] }
+func TakesIdempotencyKey(tool string) bool { return idempotentTools[tool] }
 
 func withStartKey(defs []ToolDef) []ToolDef {
 	for _, d := range defs {

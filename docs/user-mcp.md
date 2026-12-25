@@ -53,7 +53,7 @@ JSON-RPC MCP (`initialize`, `tools/list`, `tools/call`, `ping`). GET is 405.
 
 **`lastRun`** is the newest finished run, in `session_wait`, `session_status`, and `session_get`: `status` (`done`, `error`, or `cancelled`), `error`, `kind`, `at`, `elapsed`, and `turn`. It is absent before the first run ends. While `running` is true it is usually the run before the current one. A run that could not start (no worktree, for example) is a turn too, with an `error` that says so.
 
-**Retries.** Every tool that starts or continues agent work, `project_agent_send` included, takes an optional `idempotencyKey`: any id you make up for that call, up to 200 characters. When a reply is lost, send the same call with the same key. If the first one went through, you get its result with `replayed: true` and nothing starts twice. A call that failed frees its key, so the retry runs. Keys belong to your account, last 24 hours, and survive a restart. Two answers are refusals: the key was used for a different call, or grokwork stopped in the middle of the first one and does not know whether it went through. Then look in `sessions_list` before you use a new key.
+**Retries.** Every tool that starts or continues agent work, `project_agent_send` included, and `issue_create`, `issue_comment`, and `pr_comment` take an optional `idempotencyKey`: any id you make up for that call, up to 200 characters. When a reply is lost, send the same call with the same key. If the first one went through, you get its result with `replayed: true` and nothing starts twice. A call that failed frees its key, so the retry runs. Keys belong to your account, last 24 hours, and survive a restart. Two answers are refusals: the key was used for a different call, or grokwork stopped in the middle of the first one and does not know whether it went through. Then look for the result yourself (`sessions_list`, or the issue or pull request) before you use a new key.
 
 **Turns.** `session_get` returns the latest 20 turns, oldest first. `turns` sets how many (0 to 100). `turnCount` is the number of all turns. When `hasMore` is true, pass the `n` of the first turn as `beforeTurn` to get older ones. `compact: true` cuts each prompt and response to about 500 characters, sets `truncated` on every turn, and leaves out the transcript and the verify log.
 
@@ -79,6 +79,27 @@ A host key is optional, in the `GROK_WORK_CURSOR_API_KEY` environment variable o
 - **Which agent.** One per session; a new `agentId` replaces the last, and an empty one stops the messages. Use the id of a top-level chat: Cursor refuses messages to a subagent that only its parent can drive.
 - **Failures.** Only a rate limit or a failed connection is retried, a few times. Other errors are logged and not retried, because the API could deliver the message twice. A message still waiting for a retry is lost if grokwork restarts.
 
+## Get a webhook when a session goes idle
+
+For agents that are not on Grok Build. `session_webhook` takes a `sessionId` and an `https` `url`, and grokwork sends a POST there each time the session goes idle, under the same rules as a wake: once per idle, nothing while a follow-up is queued, and `idle: true` in the reply when no request is coming for the run that ended. One URL per session; an empty `url` stops it.
+
+An admin turns it on in `config.json`, with the hosts grokwork may send to, and restarts:
+
+```json
+"sessionWebhook": { "enabled": true, "allowedHosts": ["hooks.example.com", "*.example.net"] }
+```
+
+The list keeps members from making this server call internal services, so an empty one allows nothing. An entry is a host (`host:port` when the port is not 443), or `*.` and a domain for every name below it, on port 443 only. Redirects are not followed. While the feature is off, the tool does not exist.
+
+```json
+{"id":"…","event":"session.idle","at":"2026-12-26T01:02:03Z","sessionId":"w_…","project":"app","result":"completed","label":"open","url":"https://…/sessions/w_…"}
+```
+
+- **No content.** Read the session with `session_get`. `result` is `completed`, `failed`, or `stopped` when a user stopped it.
+- **Check the signature.** The reply to `session_webhook` holds a `secret`, shown once and new on every call. `X-Grokwork-Signature` is `sha256=` and the hex HMAC-SHA256, with that secret, of the `X-Grokwork-Timestamp` value, a dot, and the raw body. Refuse old timestamps.
+- **Failures.** A failed connection, 429, and 5xx are retried a few times, so a request can arrive twice: `id` is the same on each attempt. Other answers are not retried. A request still waiting for a retry is lost if grokwork restarts.
+- **Access.** Nothing is sent once the person who set it can no longer see the session, or the host is off the list.
+
 ## Project notes
 
 `memory_list`, `memory_read`, `memory_write`, `memory_delete`, and `memory_restore` work on the notes that agents keep for later sessions on a project. They are information, not instructions. Read a note before you change it and send its `revision`: the change is refused when someone else changed the note first. Changing notes needs a role on the project that can ship. When a project has notes turned off, all of these are refused.
@@ -94,6 +115,11 @@ A host key is optional, in the `GROK_WORK_CURSOR_API_KEY` environment variable o
 Each file may be up to 500 MiB. An unused upload expires after an hour (counted again from when the file arrives) or when grokwork restarts, and each account may hold 10 at a time. Only the account that created an upload can attach it. A start that is refused does not spend its uploads, so it can be retried without sending the files again.
 
 The URL uses `webPublicBaseURL`, or the host the client called when that is unset. A reverse proxy in front of grokwork must allow request bodies this large.
+
+## Project storage files
+
+- **Store:** call `upload_create`, send the file (up to 50 MiB), and call `files_upload` with `key` and `upload`, the upload id. `content` is for a short text. An upload is spent only when the file was stored.
+- **Get:** `files_download` returns a one-time `url` and a `curl` command, for files up to 100 MiB, under the same rules as `session_file_get`. The file is read from storage when the URL is used. `inline: true` returns base64 `content` in the reply instead, up to 256 KiB.
 
 ## Protocol, tool hints, and the call log
 

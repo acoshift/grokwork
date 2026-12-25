@@ -536,4 +536,7 @@ func preserveWorkflowFields(next *sessionstore.Entry, prev sessionstore.Entry) {
 	if next.WakeAgentID == "" {
 		next.WakeAgentID, next.WakeActorID = prev.WakeAgentID, prev.WakeActorID
 	}
+	if next.WebhookURL == "" {
+		next.WebhookURL, next.WebhookSecret, next.WebhookActorID = prev.WebhookURL, prev.WebhookSecret, prev.WebhookActorID
+	}
 }

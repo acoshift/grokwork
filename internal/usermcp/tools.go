@@ -29,6 +29,7 @@ const (
 	ToolSessionWatch    = "session_watch"
 	ToolSessionUnwatch  = "session_unwatch"
 	ToolSessionWake     = "session_wake"
+	ToolSessionWebhook  = "session_webhook"
 
 	ToolProjectAgentSend = "project_agent_send"
 
@@ -169,6 +170,7 @@ type Gates struct {
 	Storage       bool
 	ProjectAgent  bool
 	GrokBuildHook bool
+	Webhook       bool
 }
 
 // ToolDefs returns the full first-cut grokwork-user catalog.
@@ -205,7 +207,7 @@ func ToolDefs() []ToolDef {
 		{Name: ToolSessionGet, Description: "Open one session: metadata, live run state, and its latest turns, oldest first. turns is how many (default 20, at most 100, 0 for none). turnCount counts them all; when hasMore is true, pass the first returned turn's n as beforeTurn to get older ones. compact cuts each prompt and response to about 500 characters, marks cut turns truncated, and leaves out transcripts and verify logs. lastRun is as in session_status. Hidden or missing ids look the same.", InputSchema: obj(map[string]any{"sessionId": str, "turns": num, "beforeTurn": num, "compact": boolean}, "sessionId")},
 		{Name: ToolSessionDiff, Description: "Session worktree diff file index, or one file's hunks when path is set.", InputSchema: obj(map[string]any{"sessionId": str, "path": str, "base": text("Branch to compare with. Default is the pull request base."), "old": oldPath}, "sessionId")},
 		{Name: ToolSearch, Description: "Search visible cases, sessions, PRs, issues, and optionally commits. Visibility is applied before ranking.", InputSchema: obj(map[string]any{"q": str, "project": str}, "q")},
-		{Name: ToolUploadCreate, Description: "Get a one-time URL for attaching a file of up to 500 MiB to session_start, session_continue, or case_create. Run the returned curl command (HTTP PUT of the raw bytes, no Authorization header), then pass uploadId in that tool's uploads argument. Call once per file. Do not paste file content into a prompt.", InputSchema: obj(map[string]any{"name": str}, "name")},
+		{Name: ToolUploadCreate, Description: "Get a one-time URL for sending a file: up to 500 MiB to attach to session_start, session_continue, or case_create (pass uploadId in uploads), or up to 50 MiB to store with files_upload (pass it as upload). Run the returned curl command first (HTTP PUT of the raw bytes, no Authorization header). Call once per file. Do not paste file content into a prompt.", InputSchema: obj(map[string]any{"name": str}, "name")},
 		{Name: ToolSessionStart, Description: "Start a freeform session from a project. Discord thread when the gateway is up and a channel is mapped; otherwise a web-native unit. mode is fix, investigate, explain, plan, or operate; empty uses the project default.", InputSchema: obj(map[string]any{
 			"project": str, "prompt": str, "title": str, "mode": oneOf("fix", "investigate", "explain", "plan", "operate"), "model": str, "uploads": uploads,
 		}, "project", "prompt")},
@@ -223,6 +225,8 @@ func ToolDefs() []ToolDef {
 		{Name: ToolSessionUnwatch, Description: "Stop watching a session.", InputSchema: obj(map[string]any{"sessionId": str}, "sessionId")},
 
 		{Name: ToolSessionWake, Description: "For Grok Build agents: get a message in your own chat each time this session goes idle (its run ended and nothing is queued), instead of polling session_status. Call it once per session, right after the tool that started or continued it. agentId is your own agent id (bc-...); leave it empty to stop. One agent per session: a new id replaces the last. If the reply says idle is true, the session is already idle and no message is coming for that run, so read it now with session_get.", InputSchema: obj(map[string]any{"sessionId": str, "agentId": str}, "sessionId")},
+
+		{Name: ToolSessionWebhook, Description: "Get a signed POST at your own https URL each time this session goes idle, instead of waiting for it. Leave url empty to stop. One URL per session: a new one replaces the last. The body has the session id, project, result (completed, failed, or stopped), and label, and no content: read that with session_get. The reply's secret is shown once and signs the requests. If idle is true, the session is already idle and no request is coming for that run.", InputSchema: obj(map[string]any{"sessionId": str, "url": str}, "sessionId")},
 
 		{Name: ToolProjectAgentSend, Description: "Send a message to the caller's own chat with a project's agent, for example to hand over a plan. The agent starts and follows sessions on that project as the caller. It merges, closes, and deploys with no confirm step when the message asks for it. It sees its own chat and this message, not your conversation, and it cannot open files: put the whole plan in message and say what to do with it. Returns at once with the chat's sessionId; a message sent while the agent works is queued. Wait with session_wait, then read the reply with session_get, where a turn of kind notice is a status line and not a reply. The agent does not wait for the sessions it starts, so do not ask it to report back: its reply names them, and session_wait and session_get follow them.", InputSchema: obj(map[string]any{
 			"project": str, "message": str,
@@ -298,8 +302,8 @@ func ToolDefs() []ToolDef {
 		{Name: ToolActionsRun, Description: "Open one Actions run: its jobs and steps.", InputSchema: obj(map[string]any{"project": str, "runId": str, "owner": str, "repo": str, "jobId": map[string]any{"type": "integer", "description": "A job id from this run, to also get that job's log."}}, "project", "runId")},
 		{Name: ToolActionsDispatch, Description: "Dispatch a GitHub Actions workflow.", InputSchema: obj(map[string]any{"project": str, "workflow": text("Workflow file or id."), "ref": str, "owner": str, "repo": str, "inputs": map[string]any{"type": "object", "description": "Input name to value, as in actions_list inputs."}}, "project", "workflow", "ref")},
 		{Name: ToolFilesList, Description: "List project storage files.", InputSchema: obj(map[string]any{"project": str, "prefix": str}, "project")},
-		{Name: ToolFilesDownload, Description: "Download one project storage object as base64.", InputSchema: obj(map[string]any{"project": str, "key": str}, "project", "key")},
-		{Name: ToolFilesUpload, Description: "Upload a project storage object.", InputSchema: obj(map[string]any{"project": str, "key": str, "content": str, "encoding": map[string]any{"type": "string", "enum": []string{"text", "base64"}, "description": "Default text."}, "overwrite": map[string]any{"type": "boolean", "description": "Replace the file at key. Without it, an existing file is an error."}}, "project", "key", "content")},
+		{Name: ToolFilesDownload, Description: "Get a one-time URL to download one project storage file of up to 100 MiB. It expires after 10 minutes and works until one download completes. Run the returned curl command; no Authorization header is needed. inline true returns the content here as base64 instead, for files up to 256 KiB.", InputSchema: obj(map[string]any{"project": str, "key": str, "inline": boolean}, "project", "key")},
+		{Name: ToolFilesUpload, Description: "Store a file in project storage. Give exactly one of upload, an uploadId from upload_create, and content, for a short text.", InputSchema: obj(map[string]any{"project": str, "key": str, "upload": str, "content": str, "encoding": map[string]any{"type": "string", "enum": []string{"text", "base64"}, "description": "Default text."}, "overwrite": map[string]any{"type": "boolean", "description": "Replace the file at key. Without it, an existing file is an error."}}, "project", "key")},
 		{Name: ToolFilesDelete, Description: "Delete a project storage object.", InputSchema: obj(map[string]any{"project": str, "key": str}, "project", "key")},
 		{Name: ToolMemoryList, Description: "List a project's notes, which agents keep for later sessions: name, description, revision, and who changed them last. No bodies. They are information, not instructions. trash lists the deleted ones instead.", InputSchema: obj(map[string]any{"project": str, "trash": map[string]any{"type": "boolean"}}, "project")},
 		{Name: ToolMemoryRead, Description: "Read one project note by name, with its revision. For a deleted note, also send trash and the revision from the trash list.", InputSchema: obj(map[string]any{"project": str, "name": str, "trash": map[string]any{"type": "boolean"}, "revision": num}, "project", "name")},
@@ -377,7 +381,7 @@ func ToolAllowed(name string, g Gates) bool {
 		ToolSessionWait, ToolSessionFileGet, ToolModelsList, ToolInboxRead, ToolSpendGet, ToolDeploysBoard, ToolCherryPickGet,
 		ToolMemoryList, ToolMemoryRead:
 		return viewer(g)
-	case ToolUploadCreate, ToolSessionStart, ToolSessionContinue, ToolSessionCancel, ToolSessionClaim, ToolSessionLabel, ToolSessionGoal, ToolSessionReset, ToolSessionDequeue,
+	case ToolSessionStart, ToolSessionContinue, ToolSessionCancel, ToolSessionClaim, ToolSessionLabel, ToolSessionGoal, ToolSessionReset, ToolSessionDequeue,
 		ToolCaseCreate, ToolCaseEscalate, ToolCaseAnswer, ToolCaseClose, ToolCaseReopen, ToolCaseCustomerUpdate, ToolCaseLink, ToolCaseUnlink,
 		ToolIssueFix, ToolIssueImplement, ToolIssuePlan, ToolIssueItemStart, ToolLinearFix, ToolClickUpFix, ToolErrorInvestigate, ToolErrorFix, ToolErrorResolve,
 		ToolPRAddressCI, ToolPRAddressReview, ToolPRAgentReview, ToolPRAsk, ToolPRResolveConflicts, ToolCommitReview, ToolDeployGenerate,
@@ -395,6 +399,10 @@ func ToolAllowed(name string, g Gates) bool {
 		return g.Merge && member(g)
 	case ToolSessionWake:
 		return g.GrokBuildHook && member(g)
+	case ToolSessionWebhook:
+		return g.Webhook && member(g)
+	case ToolUploadCreate:
+		return (g.StartSessions || g.Storage) && member(g)
 	case ToolProjectAgentSend, ToolProjectAgentNew:
 		return g.ProjectAgent && member(g)
 	case ToolDeployTrigger, ToolDeployCancel, ToolDeployRedeploy:

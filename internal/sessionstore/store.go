@@ -123,6 +123,13 @@ type Entry struct {
 	WakeAgentID string `json:"wakeAgentId,omitempty"`
 	WakeActorID string `json:"wakeActorId,omitempty"`
 
+	// WebhookURL gets a POST each time this session goes idle, signed with
+	// WebhookSecret. WebhookActorID is the account that asked for it. The URL can
+	// hold a secret too, so neither is ever shown or logged.
+	WebhookURL     string `json:"webhookUrl,omitempty"`
+	WebhookSecret  string `json:"webhookSecret,omitempty"`
+	WebhookActorID string `json:"webhookActorId,omitempty"`
+
 	// Agent and Model are pinned when the session is created and never change.
 	// SessionID is issued by one CLI and is meaningless to the other, so the
 	// agent cannot move; the model is pinned with it so a thread's turns stay

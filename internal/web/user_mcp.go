@@ -59,6 +59,7 @@ func (s *Server) userMCPGates(p userMCPPrincipal) usermcp.Gates {
 		Storage:       s.cfg.FeatureStorage(),
 		ProjectAgent:  s.cfg.FeatureProjectAgent(),
 		GrokBuildHook: s.bot.GrokBuildWakeAllowed(p.ActorID),
+		Webhook:       s.cfg.SessionWebhookEnabled(),
 	}
 }
 
