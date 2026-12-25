@@ -135,6 +135,9 @@
 		backdrop-filter: blur(20px) saturate(1.6);
 		box-shadow: var(--shadow);
 	}
+	:global([data-ui='phone']) form {
+		margin-bottom: var(--dock);
+	}
 	.over {
 		outline: 3px solid var(--blue);
 	}

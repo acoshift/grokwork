@@ -32,7 +32,7 @@
 <style>
 	nav {
 		position: absolute;
-		inset: auto 16px calc(14px + var(--safe-b));
+		inset: auto 16px var(--dock);
 		z-index: 5;
 		display: flex;
 		gap: 10px;

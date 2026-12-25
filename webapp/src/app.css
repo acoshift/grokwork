@@ -25,6 +25,9 @@
 	--shadow: 0 0 0 0.5px var(--line), 0 6px 24px rgba(0, 0, 0, 0.12);
 	--safe-t: env(safe-area-inset-top, 0px);
 	--safe-b: env(safe-area-inset-bottom, 0px);
+	/* Gap under the phone's floating bars. It goes into the home indicator's area,
+	   and stays clear of the indicator itself. */
+	--dock: max(14px, calc(var(--safe-b) - 8px));
 	--text: 17px;
 	--small: 13px;
 	--radius: 24px;
