@@ -8,13 +8,16 @@
 	import { Btn, Field, Page, Section } from '#lib/ui/index.ts';
 	import { act } from '#lib/ui/dialogs.svelte.ts';
 	import { encodeAll, pickFiles } from '#lib/ui/files.ts';
+	import { shell } from '#lib/ui/shell.svelte.ts';
 	import ModelField from './ModelField.svelte';
 	import { start } from './start';
 
 	let { project: given = '' }: { project?: string } = $props();
-	const startable = $derived((me.who?.projects ?? []).filter((p) => me.canStart(p)));
+	// An inactive project is not offered here, but its own page can still start one.
+	const inactive = $derived(new Set(shell.projects?.data?.projects.filter((p) => p.inactive).map((p) => p.name)));
+	const startable = $derived((me.who?.projects ?? []).filter((p) => me.canStart(p) && !inactive.has(p)));
 	let picked = $state('');
-	const project = $derived(given || picked || startable[0] || '');
+	const project = $derived(given || (startable.includes(picked) ? picked : startable[0]) || '');
 
 	const overview = new Resource<ProjectOverview>(() => (project ? path('projects', project) : null));
 	const HELP: Record<string, string> = {
