@@ -17,6 +17,7 @@ import (
 	sentrycli "github.com/acoshift/grokwork/internal/errsrc/sentry"
 	"github.com/acoshift/grokwork/internal/grokrun"
 	"github.com/acoshift/grokwork/internal/sessionstore"
+	"github.com/acoshift/grokwork/internal/timeline"
 )
 
 const (
@@ -668,17 +669,43 @@ func errorGrokBannerCopy(canShip bool) string {
 }
 
 func (s *Server) attachSessionErrorBanner(d *pageData, ent sessionstore.Entry, threadID string) {
-	if d == nil || len(ent.Errors) == 0 || ent.Mode != bot.ModeInvestigate {
+	if d == nil {
 		return
+	}
+	d.ErrorGrokBannerCopy = s.sessionErrorNotice(ent, threadID, d.UserID)
+	d.ErrorGrokBanner = d.ErrorGrokBannerCopy != ""
+}
+
+// sessionErrorNotice is what to know about a session that investigates an error
+// on grok, which cannot read the error source. Empty when it does not apply.
+func (s *Server) sessionErrorNotice(ent sessionstore.Entry, threadID, actorID string) string {
+	if len(ent.Errors) == 0 || ent.Mode != bot.ModeInvestigate {
+		return ""
 	}
 	if s.bot == nil || s.bot.ThreadAgent(threadID) != grokrun.AgentGrok {
-		return
+		return ""
 	}
-	if s.cfg != nil && s.cfg.AgentMCPEnabled() && s.cfg.ProjectAgentMCPAlways(ent.Project) {
-		return
+	if s.cfg == nil || s.cfg.AgentMCPEnabled() && s.cfg.ProjectAgentMCPAlways(ent.Project) {
+		return ""
 	}
-	d.ErrorGrokBanner = true
-	d.ErrorGrokBannerCopy = errorGrokBannerCopy(s.cfg.ResolveCapabilities(ent.Project, d.UserID).CanShip())
+	return errorGrokBannerCopy(s.cfg.ResolveCapabilities(ent.Project, actorID).CanShip())
+}
+
+// lastRunTranscript is what the newest run wrote. A run that was cancelled or
+// ran out of turns leaves no reply in the history, and this is the only copy.
+func (s *Server) lastRunTranscript(threadID string) string {
+	if s.bot == nil {
+		return ""
+	}
+	events := s.bot.Events()
+	if events == nil {
+		return ""
+	}
+	evs, err := events.Read(threadID)
+	if err != nil {
+		return ""
+	}
+	return timeline.LastRunTranscript(evs)
 }
 
 type ErrorTab struct {

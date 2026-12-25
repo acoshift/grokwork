@@ -434,7 +434,11 @@ func (s *Server) userAPIForcePush(w http.ResponseWriter, r *http.Request, p user
 		s.writeUserAPIResult(w, err, nil)
 		return
 	}
+	target := strings.TrimSpace(argString(args, "target"))
+	detail := map[string]any{"project": project, "target": target}
+	auditPush := func(err error) { s.auditUserP(p, audit.ActionGitForcePush, err, detail) }
 	if !s.cfg.ResolveCapabilities(project, p.ActorID).CanShip() {
+		auditPush(errors.New("not allowed to force-push for this project"))
 		writeUserAPIError(w, http.StatusForbidden, "forbidden", "forbidden")
 		return
 	}
@@ -442,7 +446,6 @@ func (s *Server) userAPIForcePush(w http.ResponseWriter, r *http.Request, p user
 		writeUserAPIError(w, http.StatusBadRequest, "invalid_request", "this project cherry-picks onto target branches; use Cherry-pick")
 		return
 	}
-	target := strings.TrimSpace(argString(args, "target"))
 	sha := strings.TrimSpace(argString(args, "sha"))
 	if sha == "" {
 		shas := opsArgStringSlice(args, "shas")
@@ -456,20 +459,23 @@ func (s *Server) userAPIForcePush(w http.ResponseWriter, r *http.Request, p user
 	}
 	active, cwd, err := s.userMCPOpsRepo(p, project, argString(args, "owner"), argString(args, "repo"))
 	if err != nil {
+		auditPush(err)
 		s.writeUserAPIResult(w, err, nil)
 		return
 	}
+	detail["owner"], detail["repo"] = active.Owner, active.Repo
 	allowed := s.userMCPCherryPickTargets(project, cwd)
 	if target == "" || !containsString(allowed, target) {
-		writeUserAPIError(w, http.StatusBadRequest, "invalid_request", "force-push target is not allowlisted")
+		denied := errors.New("force-push target is not allowlisted")
+		auditPush(denied)
+		writeUserAPIError(w, http.StatusBadRequest, "invalid_request", denied.Error())
 		return
 	}
 	res, pushErr := gitworktree.ForcePush(r.Context(), gitworktree.ForcePushOpts{
 		Repo: cwd, Target: target, SHA: sha, PreferredPrimary: s.cfg.ProjectPrimaryBranch(project),
 	})
-	s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionGitForcePush, pushErr, map[string]any{
-		"project": project, "target": target, "owner": active.Owner, "repo": active.Repo, "source": p.auditSource(),
-	}, p.TokenID)
+	detail["from"], detail["to"], detail["forced"] = shortSHA(res.FromSHA), shortSHA(res.ToSHA), res.Forced
+	auditPush(pushErr)
 	if pushErr != nil {
 		s.writeUserAPIResult(w, pushErr, nil)
 		return
@@ -528,33 +534,38 @@ func (s *Server) userAPICherryPickJob(w http.ResponseWriter, r *http.Request, p 
 	writeUserAPIJSON(w, http.StatusOK, map[string]any{
 		"id": j.ID, "project": j.Project, "target": j.Target, "status": j.Status,
 		"files": views, "current": j.Current,
+		"picked": len(j.Picked), "remaining": len(j.Remaining), "error": audit.ScrubPaths(j.Error),
 	})
 }
 
-func (s *Server) userAPICherryPickOpen(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) (gitworktree.Job, bool) {
-	if !config.RoleAtLeast(p.Role, config.WebRoleMember) {
-		writeUserAPIError(w, http.StatusForbidden, "forbidden", "forbidden")
-		return gitworktree.Job{}, false
-	}
-	project := r.PathValue("project")
-	if !s.cfg.ResolveCapabilities(project, p.ActorID).CanShip() {
-		writeUserAPIError(w, http.StatusForbidden, "forbidden", "forbidden")
-		return gitworktree.Job{}, false
-	}
-	j, err := s.loadUserAPICherryPickJob(p, project, r.PathValue("id"))
+// userAPICherryPickMayEdit loads a job for someone who may change it. A refusal
+// is audited under action.
+func (s *Server) userAPICherryPickMayEdit(w http.ResponseWriter, r *http.Request, p userMCPPrincipal, action string) (gitworktree.Job, bool) {
+	project, id := r.PathValue("project"), r.PathValue("id")
+	j, err := s.loadUserAPICherryPickJob(p, project, id)
 	if err != nil {
 		s.writeUserAPIResult(w, err, nil)
 		return gitworktree.Job{}, false
 	}
-	if !j.Open() {
-		writeUserAPIError(w, http.StatusConflict, "conflict", "cherry-pick is no longer in conflict")
+	if !config.RoleAtLeast(p.Role, config.WebRoleMember) || !s.cfg.ResolveCapabilities(project, p.ActorID).CanShip() {
+		s.auditUserP(p, action, errors.New("not allowed to cherry-pick for this project"), map[string]any{"project": project, "job": id})
+		writeUserAPIError(w, http.StatusForbidden, "forbidden", "forbidden")
 		return gitworktree.Job{}, false
 	}
 	return j, true
 }
 
+func (s *Server) userAPICherryPickOpen(w http.ResponseWriter, r *http.Request, p userMCPPrincipal, action string) (gitworktree.Job, bool) {
+	j, ok := s.userAPICherryPickMayEdit(w, r, p, action)
+	if ok && !j.Open() {
+		writeUserAPIError(w, http.StatusConflict, "conflict", "cherry-pick is no longer in conflict")
+		return gitworktree.Job{}, false
+	}
+	return j, ok
+}
+
 func (s *Server) userAPICherryPickFile(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
-	j, ok := s.userAPICherryPickOpen(w, r, p)
+	j, ok := s.userAPICherryPickOpen(w, r, p, audit.ActionGitCherryPick)
 	if !ok {
 		return
 	}
@@ -575,7 +586,7 @@ func (s *Server) userAPICherryPickFile(w http.ResponseWriter, r *http.Request, p
 }
 
 func (s *Server) userAPICherryPickSide(w http.ResponseWriter, r *http.Request, p userMCPPrincipal, side string) {
-	j, ok := s.userAPICherryPickOpen(w, r, p)
+	j, ok := s.userAPICherryPickOpen(w, r, p, audit.ActionGitCherryPick)
 	if !ok {
 		return
 	}
@@ -603,45 +614,29 @@ func (s *Server) userAPICherryPickTheirs(w http.ResponseWriter, r *http.Request,
 }
 
 func (s *Server) userAPICherryPickContinue(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
-	j, ok := s.userAPICherryPickOpen(w, r, p)
+	j, ok := s.userAPICherryPickOpen(w, r, p, audit.ActionGitCherryPickContinue)
 	if !ok {
 		return
 	}
-	after := j.Remaining
-	if len(after) > 0 && strings.TrimSpace(after[0]) == strings.TrimSpace(j.Current) {
-		after = after[1:]
-	}
-	res, err := gitworktree.ContinueCherryPick(r.Context(), gitworktree.ContinueOpts{
-		Repo: j.RepoPath, Checkout: j.Checkout, Target: j.Target, FromSHA: j.FromSHA,
-		Current: j.Current, AfterCurrent: after,
-	})
+	j, res, err := s.continueCherryPick(r.Context(), j)
+	detail := map[string]any{"project": j.Project, "job": j.ID, "target": j.Target}
 	if cerr, ok := errors.AsType[*gitworktree.ConflictError](err); ok {
-		j.Picked = append(j.Picked, res.Picked...)
-		j.Current = cerr.SHA
-		j.Remaining = cerr.Remaining
-		j.Files = cerr.Files
-		j.Status = gitworktree.JobStatusConflict
-		_ = gitworktree.SaveJob(s.cfg.DataDir, j)
+		s.auditUserP(p, audit.ActionGitCherryPickContinue, nil, detail)
 		writeUserAPIJSON(w, http.StatusOK, map[string]any{"ok": false, "conflict": true, "jobId": j.ID, "files": cerr.Files})
 		return
 	}
-	if err != nil {
-		j.Status = gitworktree.JobStatusFailed
-		j.Error = err.Error()
-		_ = gitworktree.SaveJob(s.cfg.DataDir, j)
-		s.writeUserAPIResult(w, err, nil)
-		return
-	}
-	j.Status = gitworktree.JobStatusPushed
-	j.Picked = append(j.Picked, res.Picked...)
-	j.Skipped = append(j.Skipped, res.Skipped...)
-	_ = gitworktree.SaveJob(s.cfg.DataDir, j)
-	writeUserAPIJSON(w, http.StatusOK, map[string]any{"ok": true, "to": res.ToSHA, "noop": res.Noop})
+	s.auditUserP(p, audit.ActionGitCherryPickContinue, err, detail)
+	s.writeUserAPIResult(w, err, map[string]any{"ok": true, "to": res.ToSHA, "noop": res.Noop})
 }
 
 func (s *Server) userAPICherryPickAbort(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
-	j, ok := s.userAPICherryPickOpen(w, r, p)
+	j, ok := s.userAPICherryPickMayEdit(w, r, p, audit.ActionGitCherryPickAbort)
 	if !ok {
+		return
+	}
+	// A failed job still has its checkout, so it can be aborted too.
+	if !j.Open() && j.Status != gitworktree.JobStatusFailed {
+		writeUserAPIError(w, http.StatusConflict, "conflict", "cherry-pick is no longer in conflict")
 		return
 	}
 	abortErr := gitworktree.AbortCherryPick(r.Context(), j.RepoPath, j.Checkout)
@@ -650,11 +645,12 @@ func (s *Server) userAPICherryPickAbort(w http.ResponseWriter, r *http.Request, 
 		j.Error = abortErr.Error()
 	}
 	_ = gitworktree.SaveJob(s.cfg.DataDir, j)
-	s.writeUserAPIResult(w, abortErr, map[string]any{"ok": abortErr == nil})
+	s.auditUserP(p, audit.ActionGitCherryPickAbort, abortErr, map[string]any{"project": j.Project, "job": j.ID})
+	s.writeUserAPIResult(w, abortErr, map[string]any{"ok": true})
 }
 
 func (s *Server) userAPICherryPickSuggest(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
-	j, ok := s.userAPICherryPickOpen(w, r, p)
+	j, ok := s.userAPICherryPickOpen(w, r, p, audit.ActionGitCherryPickSuggest)
 	if !ok {
 		return
 	}

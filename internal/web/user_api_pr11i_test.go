@@ -70,7 +70,10 @@ func TestUserAPISessionGetIncludesIssuesOriginWorktreePRAndLabelManual(t *testin
 		Label: sessionstore.LabelDone, LabelManual: true,
 		PRs: []sessionstore.TrackedPR{{
 			Number: 4, State: "MERGED", URL: "https://github.com/acme/app/pull/4",
-			Title: "Fix pay", IsDraft: true, Owner: "acme", Repo: "app",
+			Title: "Fix pay", IsDraft: true, Owner: "acme", Repo: "app", Checks: "1/2 ✗",
+		}, {
+			Number: 5, State: "OPEN", URL: "https://github.com/acme/app/pull/5",
+			Owner: "acme", Repo: "app", Checks: "1/2 ✗",
 		}},
 		Issues: []sessionstore.TrackedIssue{{
 			Number: 12, Owner: "acme", Repo: "app", Keyword: "Fixes",
@@ -103,8 +106,14 @@ func TestUserAPISessionGetIncludesIssuesOriginWorktreePRAndLabelManual(t *testin
 		t.Fatalf("prs missing: %s", got.Body.String())
 	}
 	pr, _ := prs[0].(map[string]any)
-	if pr["isDraft"] != true || pr["title"] != "Fix pay" {
+	if pr["isDraft"] != true || pr["title"] != "Fix pay" || pr["failing"] != false {
 		t.Fatalf("pr=%v", pr)
+	}
+	if open, _ := prs[1].(map[string]any); open["failing"] != true {
+		t.Fatalf("open pr with failing checks=%v", open)
+	}
+	if out["stored"] != true || out["turnCount"] != float64(0) {
+		t.Fatalf("stored/turnCount=%v", out)
 	}
 	body := got.Body.String()
 	for _, leak := range []string{`"cwd"`, `"branch"`, `"LiveText"`, `"liveText"`} {

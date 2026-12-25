@@ -791,6 +791,11 @@ func (s *Server) userMCPActionsRun(p userMCPPrincipal, args map[string]any) (map
 		out["jobId"] = jobID
 		out["jobLog"] = logText
 		out["jobLogClipped"] = len([]rune(logText)) >= actionsJobLogMaxRunes
+		images := []map[string]any{}
+		for _, img := range ghpr.ExtractJobLogSummary(logText).Images {
+			images = append(images, map[string]any{"ref": img.Ref, "digest": img.Digest})
+		}
+		out["jobLogImages"] = images
 	}
 	return out, nil
 }

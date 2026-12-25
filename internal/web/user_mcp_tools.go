@@ -12,6 +12,7 @@ import (
 	"github.com/acoshift/grokwork/internal/audit"
 	"github.com/acoshift/grokwork/internal/bot"
 	"github.com/acoshift/grokwork/internal/config"
+	"github.com/acoshift/grokwork/internal/ghpr"
 	"github.com/acoshift/grokwork/internal/grokrun"
 	"github.com/acoshift/grokwork/internal/history"
 	"github.com/acoshift/grokwork/internal/sessionstore"
@@ -496,7 +497,21 @@ func (s *Server) userMCPSessionGet(p userMCPPrincipal, sessionID string) (map[st
 		return nil, err
 	}
 	out := s.userMCPSessionJSON(sessionID, project, ent)
-	out["turns"] = s.userMCPRecentTurns(sessionID)
+	turns := s.userMCPRecentTurns(sessionID)
+	out["turns"] = turns
+	// The newest turn's number counts the older ones that turns leaves out.
+	out["turnCount"] = 0
+	if n := len(turns); n > 0 {
+		out["turnCount"] = turns[n-1]["n"]
+		if turns[n-1]["response"] == "" {
+			out["transcript"] = s.lastRunTranscript(sessionID)
+		}
+	}
+	// Without a stored session only the history is left, and nothing can be sent.
+	if s.sessions != nil {
+		_, out["stored"] = s.sessions.Get(sessionID)
+	}
+	out["notice"] = s.sessionErrorNotice(ent, sessionID, p.ActorID)
 	out["watching"] = ent.IsWatcher(p.ActorID)
 	if spendJSON := s.userMCPSessionSpendJSON(sessionID); spendJSON != nil {
 		out["spend"] = spendJSON
@@ -583,6 +598,7 @@ func (s *Server) userMCPSessionJSON(id, project string, ent sessionstore.Entry) 
 			"title":   pr.Title,
 			"owner":   pr.Owner,
 			"repo":    pr.Repo,
+			"failing": ghpr.ChecksFailing(pr.Checks) && !ghpr.IsTerminal(pr.State),
 		})
 	}
 	if prs == nil {

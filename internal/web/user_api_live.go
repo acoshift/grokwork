@@ -25,6 +25,7 @@ func (s *Server) userAPILiveRun(threadID string) map[string]any {
 		}
 		out["elapsed"] = run.Elapsed
 		out["activity"] = run.Activity
+		out["phases"] = run.Phases
 		out["prompt"] = run.Prompt
 		out["liveText"] = run.LiveText
 		break

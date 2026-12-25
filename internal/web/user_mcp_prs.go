@@ -192,6 +192,14 @@ func (s *Server) userMCPPRGet(p userMCPPrincipal, args map[string]any) (map[stri
 			out["mergeJob"] = userMCPMergeJobJSON(job)
 		}
 	}
+	out["mergeMethod"] = string(ghpr.NormalizeMergeMethod(s.cfg.WebMergeMethodValue()))
+	reviewers := []map[string]any{}
+	if s.cfg.FeaturePRReviews() && config.RoleAtLeast(p.Role, config.WebRoleMember) {
+		for _, o := range s.reviewerOptions(ref.Project) {
+			reviewers = append(reviewers, map[string]any{"id": o.ID, "name": o.Name})
+		}
+	}
+	out["reviewers"] = reviewers
 	out["sessions"] = sessions
 	out["fixHits"] = fixHits
 	if githubURL, _ := out["url"].(string); githubURL != "" {
@@ -214,6 +222,7 @@ func userMCPTeamReviewJSON(r reviewstore.Review) map[string]any {
 		"id": r.ID, "verdict": string(r.Verdict), "body": r.Body,
 		"reviewerId": r.ReviewerID, "reviewerName": r.ReviewerName,
 		"headSha": r.HeadSHA, "at": r.At, "ghCommentUrl": r.GHCommentURL,
+		"ghMirrorErr": r.GHMirrorErr,
 	}
 }
 

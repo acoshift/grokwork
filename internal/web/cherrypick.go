@@ -159,6 +159,49 @@ func (s *Server) withOpenJob(ctx *hime.Context, fn func(gitworktree.Job) error) 
 	return s.cherryPickJobRedirect(ctx, j, "Updated", nil)
 }
 
+// continueCherryPick applies the resolved files and saves where the job got to.
+// A *gitworktree.ConflictError means the next commit stopped too. The job stays
+// open when the person can still finish it here: files left unresolved, or a
+// target branch that moved.
+func (s *Server) continueCherryPick(ctx context.Context, j gitworktree.Job) (gitworktree.Job, gitworktree.CherryPickResult, error) {
+	after := j.Remaining
+	if len(after) > 0 && strings.TrimSpace(after[0]) == strings.TrimSpace(j.Current) {
+		after = after[1:]
+	}
+	res, err := gitworktree.ContinueCherryPick(ctx, gitworktree.ContinueOpts{
+		Repo:         j.RepoPath,
+		Checkout:     j.Checkout,
+		Target:       j.Target,
+		FromSHA:      j.FromSHA,
+		Current:      j.Current,
+		AfterCurrent: after,
+	})
+	if cerr, ok := errors.AsType[*gitworktree.ConflictError](err); ok {
+		j.Picked = append(j.Picked, res.Picked...)
+		j.Current = cerr.SHA
+		j.Remaining = cerr.Remaining
+		j.Files = cerr.Files
+		j.Status = gitworktree.JobStatusConflict
+		_ = gitworktree.SaveJob(s.cfg.DataDir, j)
+		return j, res, err
+	}
+	if err != nil {
+		if !errors.Is(err, gitworktree.ErrTargetMoved) &&
+			!errors.Is(err, gitworktree.ErrUnresolvedConflicts) &&
+			!gitworktree.SequencerLive(ctx, j.Checkout) {
+			j.Status = gitworktree.JobStatusFailed
+			j.Error = err.Error()
+			_ = gitworktree.SaveJob(s.cfg.DataDir, j)
+		}
+		return j, res, err
+	}
+	j.Status = gitworktree.JobStatusPushed
+	j.Picked = append(j.Picked, res.Picked...)
+	j.Skipped = append(j.Skipped, res.Skipped...)
+	_ = gitworktree.SaveJob(s.cfg.DataDir, j)
+	return j, res, nil
+}
+
 func (s *Server) postCherryPickContinue(ctx *hime.Context) error {
 	project := strings.TrimSpace(ctx.PathValue("project"))
 	id := strings.TrimSpace(ctx.PathValue("id"))
@@ -173,47 +216,16 @@ func (s *Server) postCherryPickContinue(ctx *hime.Context) error {
 	if !j.Open() {
 		return s.cherryPickJobRedirect(ctx, j, "", errors.New("cherry-pick is no longer in conflict"))
 	}
-	after := j.Remaining
-	if len(after) > 0 && strings.TrimSpace(after[0]) == strings.TrimSpace(j.Current) {
-		after = after[1:]
-	}
-	res, err := gitworktree.ContinueCherryPick(ctx.Context(), gitworktree.ContinueOpts{
-		Repo:         j.RepoPath,
-		Checkout:     j.Checkout,
-		Target:       j.Target,
-		FromSHA:      j.FromSHA,
-		Current:      j.Current,
-		AfterCurrent: after,
-	})
+	j, res, err := s.continueCherryPick(ctx.Context(), j)
 	detail := map[string]any{"project": j.Project, "job": j.ID, "target": j.Target}
-	if cerr, ok := errors.AsType[*gitworktree.ConflictError](err); ok {
-		j.Picked = append(j.Picked, res.Picked...)
-		j.Current = cerr.SHA
-		j.Remaining = cerr.Remaining
-		j.Files = cerr.Files
-		j.Status = gitworktree.JobStatusConflict
-		_ = gitworktree.SaveJob(s.cfg.DataDir, j)
+	if _, ok := errors.AsType[*gitworktree.ConflictError](err); ok {
 		s.auditAction(ctx, audit.ActionGitCherryPickContinue, nil, detail)
-		return s.cherryPickJobRedirect(ctx, j, "", cerr)
-	}
-	if err != nil && (errors.Is(err, gitworktree.ErrTargetMoved) ||
-		errors.Is(err, gitworktree.ErrUnresolvedConflicts) ||
-		gitworktree.SequencerLive(ctx.Context(), j.Checkout)) {
-		s.auditAction(ctx, audit.ActionGitCherryPickContinue, err, detail)
 		return s.cherryPickJobRedirect(ctx, j, "", err)
 	}
+	s.auditAction(ctx, audit.ActionGitCherryPickContinue, err, detail)
 	if err != nil {
-		j.Status = gitworktree.JobStatusFailed
-		j.Error = err.Error()
-		_ = gitworktree.SaveJob(s.cfg.DataDir, j)
-		s.auditAction(ctx, audit.ActionGitCherryPickContinue, err, detail)
 		return s.cherryPickJobRedirect(ctx, j, "", err)
 	}
-	j.Status = gitworktree.JobStatusPushed
-	j.Picked = append(j.Picked, res.Picked...)
-	j.Skipped = append(j.Skipped, res.Skipped...)
-	_ = gitworktree.SaveJob(s.cfg.DataDir, j)
-	s.auditAction(ctx, audit.ActionGitCherryPickContinue, nil, detail)
 	ok := fmt.Sprintf("Cherry-picked onto %s (%s → %s).", j.Target, shortSHA(j.FromSHA), shortSHA(res.ToSHA))
 	if res.Noop {
 		ok = fmt.Sprintf("Nothing to push onto %s. Checkout removed.", j.Target)
