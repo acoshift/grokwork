@@ -170,6 +170,8 @@ type Config struct {
 	// APNs is token-auth Apple push. Nil/omitted/disabled = no device push.
 	// The operator holds the .p8 at KeyFile; the key bytes never enter config.json.
 	APNs *APNsConfig `json:"apns,omitempty"`
+	// GrokBuildHook wakes a Grok Build agent when a session it follows goes idle.
+	GrokBuildHook *GrokBuildHookConfig `json:"grokBuildHook,omitempty"`
 	// RiskyPathGlobs flags completion-card paths for review (**, * globs).
 	// nil/omitted → built-in defaults. Empty slice → no risk highlighting.
 	RiskyPathGlobs []string `json:"riskyPathGlobs,omitempty"`
@@ -931,6 +933,10 @@ func Load() (*Config, error) {
 	c.ConfigPath = path
 	c.DataDir = filepath.Join(filepath.Dir(path), "data")
 
+	if h := c.GrokBuildHook; h != nil && h.Enabled && (len(h.UserIDs) == 0 || c.grokBuildAPIKeyLocked() == "") {
+		fmt.Fprintln(os.Stderr, "[warn] grokBuildHook is enabled but stays off: it needs userIds and a key (apiKey or GROK_WORK_CURSOR_API_KEY)")
+	}
+
 	c.applyWebAuthBootstrap()
 	if err := c.ValidateWebAuth(); err != nil {
 		return nil, err
@@ -1022,6 +1028,7 @@ func (c *Config) saveLocked() error {
 		UserMCP                   *UserMCPConfig       `json:"userMCP,omitempty"`
 		UserAPI                   *UserAPIConfig       `json:"userAPI,omitempty"`
 		APNs                      *APNsConfig          `json:"apns,omitempty"`
+		GrokBuildHook             *GrokBuildHookConfig `json:"grokBuildHook,omitempty"`
 		RiskyPathGlobs            []string             `json:"riskyPathGlobs,omitempty"`
 		AutoFixCI                 *bool                `json:"autoFixCI,omitempty"`
 		AgentMCP                  *bool                `json:"agentMCP,omitempty"`
@@ -1077,6 +1084,7 @@ func (c *Config) saveLocked() error {
 		UserMCP:                   cloneUserMCP(c.UserMCP),
 		UserAPI:                   cloneUserAPI(c.UserAPI),
 		APNs:                      cloneAPNs(c.APNs),
+		GrokBuildHook:             cloneGrokBuildHook(c.GrokBuildHook),
 		RiskyPathGlobs:            slices.Clone(c.RiskyPathGlobs),
 		AutoFixCI:                 c.AutoFixCI,
 		AgentMCP:                  cloneBoolPtr(c.AgentMCP),

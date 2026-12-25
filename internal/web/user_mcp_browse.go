@@ -55,6 +55,9 @@ func (s *Server) callUserMCPBrowse(p userMCPPrincipal, name string, args map[str
 	case usermcp.ToolSessionUnwatch:
 		out, err := s.userMCPSessionWatch(p, argString(args, "sessionId"), false)
 		return out, err, true
+	case usermcp.ToolSessionWake:
+		out, err := s.userMCPSessionWake(p, argString(args, "sessionId"), argString(args, "agentId"))
+		return out, err, true
 	case usermcp.ToolCommitsList:
 		out, err := s.userMCPCommitsList(p, args)
 		return out, err, true
@@ -592,6 +595,21 @@ func userMCPQueueTaskID(items []bot.QueueItem, index int) string {
 		return items[index-1].TaskID
 	}
 	return ""
+}
+
+func (s *Server) userMCPSessionWake(p userMCPPrincipal, sessionID, agentID string) (map[string]any, error) {
+	sessionID, agentID = strings.TrimSpace(sessionID), strings.TrimSpace(agentID)
+	if _, _, err := s.userMCPLoadVisibleSession(p, sessionID); err != nil {
+		return nil, err
+	}
+	idle, err := s.bot.SetGrokBuildWake(sessionID, agentID, p.ActorID)
+	s.auditUserP(p, audit.ActionSessionWake, err, map[string]any{
+		"threadId": sessionID, "set": agentID != "", "origin": "user-mcp",
+	})
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"sessionId": sessionID, "wake": agentID != "", "idle": idle}, nil
 }
 
 func (s *Server) userMCPSessionWatch(p userMCPPrincipal, sessionID string, watch bool) (map[string]any, error) {

@@ -168,6 +168,7 @@ func (b *Bot) recoverOne(ctx context.Context, j runjournal.Journal) {
 		if len(j.Queue) == 0 {
 			_ = b.runs.Delete(threadID)
 			log.Printf("resume: dropped cancelling active=%s thread=%s (empty queue)", dropped, threadID)
+			b.wakeGrokBuild(threadID, outcomeCancelled)
 			return
 		}
 		j.Active = nil
@@ -188,7 +189,7 @@ func (b *Bot) recoverOne(ctx context.Context, j runjournal.Journal) {
 		})
 		if len(j.Queue) == 0 {
 			_ = b.runs.Delete(threadID)
-			b.notifyAgentChats(threadID, outcomeError)
+			b.sessionIdle(threadID, outcomeError)
 			return
 		}
 		j.Active = nil

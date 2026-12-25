@@ -44,6 +44,7 @@ func TestRewriteActorMovesEveryActorField(t *testing.T) {
 		EscalatedBy: "github:999",
 		ResolvedBy:  "github:999",
 		ReopenedBy:  "github:999",
+		WakeActorID: "github:999",
 		Checkpoints: []CheckpointMeta{{ID: "c1", CreatedBy: "github:999"}},
 	}); err != nil {
 		t.Fatal(err)
@@ -52,12 +53,12 @@ func TestRewriteActorMovesEveryActorField(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n != 10 {
-		t.Fatalf("rewrote %d fields, want 10", n)
+	if n != 11 {
+		t.Fatalf("rewrote %d fields, want 11", n)
 	}
 	e, _ := s.Get("t1")
 	for name, got := range map[string]string{
-		"OwnerID": e.OwnerID, "CreatedBy": e.CreatedBy, "ReporterID": e.ReporterID,
+		"OwnerID": e.OwnerID, "WakeActorID": e.WakeActorID, "CreatedBy": e.CreatedBy, "ReporterID": e.ReporterID,
 		"EngineerID": e.EngineerID, "EscalatedBy": e.EscalatedBy, "ResolvedBy": e.ResolvedBy,
 		"ReopenedBy": e.ReopenedBy, "checkpoint.CreatedBy": e.Checkpoints[0].CreatedBy,
 	} {

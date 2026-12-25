@@ -63,12 +63,16 @@ func (c *Config) RewriteActorID(from, to string) (int, error) {
 	// Under-granting, silently, with a comment promising it was fixable.
 	prevProjects := cloneProjectsMap(c.Projects)
 	prevWebAuth := cloneWebAuth(c.WebAuth)
+	prevHook := cloneGrokBuildHook(c.GrokBuildHook)
 
 	n := 0
 	if c.WebAuth != nil {
 		c.WebAuth.AdminDiscordIDs = rewriteIDList(c.WebAuth.AdminDiscordIDs, from, to, &n)
 		c.WebAuth.MemberDiscordIDs = rewriteIDList(c.WebAuth.MemberDiscordIDs, from, to, &n)
 		c.WebAuth.ViewerDiscordIDs = rewriteIDList(c.WebAuth.ViewerDiscordIDs, from, to, &n)
+	}
+	if c.GrokBuildHook != nil {
+		c.GrokBuildHook.UserIDs = rewriteIDList(c.GrokBuildHook.UserIDs, from, to, &n)
 	}
 	for name, pc := range c.Projects {
 		changed := false
@@ -168,6 +172,7 @@ func (c *Config) RewriteActorID(from, to string) (int, error) {
 		// retry sees the same work to do.
 		c.Projects = prevProjects
 		c.WebAuth = prevWebAuth
+		c.GrokBuildHook = prevHook
 		return 0, err
 	}
 	return n, nil

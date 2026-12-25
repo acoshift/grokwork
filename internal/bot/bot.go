@@ -257,6 +257,8 @@ type Bot struct {
 	mergeFixCIHook       func(MergeJob) (string, error)
 	mergeFixConflictHook func(MergeJob) (string, error)
 	projectSendHook      func(project, content string) error
+	wakeEndpoint         string
+	wakeBackoff          time.Duration
 }
 
 func New(cfg *config.Config, sessions *sessionstore.Store, hist *history.Store) *Bot {
@@ -2700,6 +2702,8 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 			if fresh.BriefMsgID != "" {
 				entry.BriefMsgID = fresh.BriefMsgID
 			}
+			// session_wake may have been called since prev was read.
+			entry.WakeAgentID, entry.WakeActorID = fresh.WakeAgentID, fresh.WakeActorID
 		}
 		if actor.ID != "" {
 			ensureSessionOwner(&entry, actor.ID, actor.String())

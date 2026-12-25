@@ -170,6 +170,11 @@
     "keyFile": "",
     "sandbox": true
   },
+  "grokBuildHook": {
+    "enabled": false,
+    "apiKey": "",
+    "userIds": []
+  },
   "webAuth": {
     "enabled": false,
     "sessionSecret": "",

@@ -50,6 +50,7 @@ func (s *Server) userMCPGates(p userMCPPrincipal) usermcp.Gates {
 		Deploy:        s.cfg.FeatureDeploy(),
 		Storage:       s.cfg.FeatureStorage(),
 		ProjectAgent:  s.cfg.FeatureProjectAgent(),
+		GrokBuildHook: s.cfg.GrokBuildHookAllowed(p.ActorID),
 	}
 }
 

@@ -113,6 +113,11 @@ type Entry struct {
 	// each chat shows its own tasks.
 	AgentUnits []string `json:"agentUnits,omitempty"`
 
+	// WakeAgentID is the Grok Build agent (bc-…) woken each time this session
+	// goes idle, and WakeActorID the account that asked for it.
+	WakeAgentID string `json:"wakeAgentId,omitempty"`
+	WakeActorID string `json:"wakeActorId,omitempty"`
+
 	// Agent and Model are pinned when the session is created and never change.
 	// SessionID is issued by one CLI and is meaningless to the other, so the
 	// agent cannot move; the model is pinned with it so a thread's turns stay
