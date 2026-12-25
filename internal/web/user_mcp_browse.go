@@ -772,6 +772,13 @@ func (s *Server) userMCPCommitGet(p userMCPPrincipal, args map[string]any) (map[
 	out["owner"] = active.Owner
 	out["repo"] = active.Repo
 	out["body"] = detail.Body
+	targets := []map[string]any{}
+	if config.RoleAtLeast(p.Role, config.WebRoleMember) {
+		for _, t := range s.revertTargetsFor(context.Background(), project, repoPath, p.ActorID) {
+			targets = append(targets, map[string]any{"branch": t.Branch, "pullRequest": t.PR})
+		}
+	}
+	out["revertTargets"] = targets
 	if detail.SHA != "" {
 		index, idxErr := ghpr.CommitDiffIndexWith(context.Background(), s.ghRun(), repoPath, detail.SHA)
 		for k, v := range userMCPDiffIndexJSON(index) {

@@ -416,6 +416,15 @@ func (s *Server) userAPICommitReview(w http.ResponseWriter, r *http.Request, p u
 	args["sha"] = r.PathValue("sha")
 	s.userAPICall(w, r, p, usermcp.ToolCommitReview, args)
 }
+func (s *Server) userAPICommitRevert(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
+	args, ok := s.userAPIBody(w, r)
+	if !ok {
+		return
+	}
+	args["project"] = r.PathValue("project")
+	args["sha"] = r.PathValue("sha")
+	s.userAPICall(w, r, p, usermcp.ToolCommitRevert, args)
+}
 func (s *Server) userAPICherryPick(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
 	s.userAPIProjectBody(w, r, p, usermcp.ToolCommitsCherryPick)
 }

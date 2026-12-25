@@ -199,6 +199,7 @@ func (s *Server) registerUserAPI(mux *http.ServeMux) {
 	mux.Handle("GET /api/user/v1/projects/{project}/commits/{sha}/diff", h(s.userAPICommitDiff))
 	mux.Handle("POST /api/user/v1/projects/{project}/commits/fetch", h(s.userAPICommitsFetch))
 	mux.Handle("POST /api/user/v1/projects/{project}/commits/{sha}/review", h(s.userAPICommitReview))
+	mux.Handle("POST /api/user/v1/projects/{project}/commits/{sha}/revert", h(s.userAPICommitRevert))
 	mux.Handle("POST /api/user/v1/projects/{project}/commits/cherrypick", h(s.userAPICherryPick))
 	mux.Handle("POST /api/user/v1/projects/{project}/commits/force-push", h(s.userAPIForcePush))
 	mux.Handle("GET /api/user/v1/projects/{project}/cherrypick/{id}", h(s.userAPICherryPickJob))
