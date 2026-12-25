@@ -595,8 +595,7 @@ func (s *Server) userMCPSessionStatus(p userMCPPrincipal, sessionID string) (map
 }
 
 // setUserMCPLastRun adds the newest finished run. While a run is going that is
-// the run before it, and before the first one ends there is none. A run that
-// could not start leaves no turn, so its failure does not show here.
+// the run before it, and before the first one ends there is none.
 func setUserMCPLastRun(out map[string]any, turns []history.Turn) {
 	for i, t := range slices.Backward(turns) {
 		if t.RunKind == bot.RunKindNotice {

@@ -3,7 +3,6 @@ package web
 import (
 	"bytes"
 	"cmp"
-	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -15,7 +14,6 @@ import (
 	"github.com/acoshift/grokwork/internal/audit"
 	"github.com/acoshift/grokwork/internal/bot"
 	"github.com/acoshift/grokwork/internal/config"
-	"github.com/acoshift/grokwork/internal/ghpr"
 	"github.com/acoshift/grokwork/internal/usermcp"
 )
 
@@ -174,7 +172,6 @@ func (s *Server) userMCPIssuesBulkFix(p userMCPPrincipal, args map[string]any) (
 		return nil, errors.New("bot unavailable")
 	}
 	actor := s.userMCPCasesActor(p)
-	gh := s.ghRun()
 	type bulkOne struct {
 		n   int
 		res bot.FixStartResult
@@ -184,7 +181,11 @@ func (s *Server) userMCPIssuesBulkFix(p userMCPPrincipal, args map[string]any) (
 	var wg sync.WaitGroup
 	for i, n := range numbers {
 		wg.Go(func() {
-			info, _ := ghpr.ViewIssueWith(context.Background(), gh, path, n, ref.Owner, ref.Repo)
+			info, viewErr := s.viewIssueToStart(p, project, "github-bulk", path, ref, n)
+			if viewErr != nil {
+				out[i] = bulkOne{n: n, err: viewErr}
+				return
+			}
 			title := strings.TrimSpace(info.Title)
 			issueURL := info.URL
 			if issueURL == "" {

@@ -13,6 +13,7 @@ Work happens in sessions, one branch each:
 - Follow up on the same work with session_continue, not a new session. An investigate session changes code only once you pass intent fix.
 - Open questions in session_get stop the work until someone answers: session_answer. Ask the user when the answer is theirs to give.
 - When a start tool says several sessions work on the same thing, pass threadId to continue one or forceNew to start another.
+- When a start or a follow-up may not have gone through, repeat it with the same idempotencyKey, so set one up front: the same call with the same key does not run twice.
 - Files: send with upload_create, get with session_file_get. Do not paste file content into a prompt.
 
 pr_merge returns before the merge is done. It waits for checks and may start a session to fix them; follow mergeJob in pr_get until it ends.

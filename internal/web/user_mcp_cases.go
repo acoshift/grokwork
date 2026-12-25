@@ -845,6 +845,20 @@ func (s *Server) userMCPIssueClose(p userMCPPrincipal, args map[string]any) (map
 	return map[string]any{"ok": true, "number": n, "owner": ref.Owner, "repo": ref.Repo}, nil
 }
 
+// viewIssueToStart reads the issue a session is about to work on. A failed read
+// refuses the start: the number may not exist, and without its text the session
+// would have nothing to go on.
+func (s *Server) viewIssueToStart(p userMCPPrincipal, project, kind, path string, ref config.GitHubRepoRef, n int) (ghpr.IssueInfo, error) {
+	info, err := ghpr.ViewIssueWith(context.Background(), s.ghRun(), path, n, ref.Owner, ref.Repo)
+	if err != nil {
+		s.auditUserP(p, audit.ActionSessionStart, err, map[string]any{
+			"project": project, "kind": kind, "owner": ref.Owner, "repo": ref.Repo, "number": n,
+		})
+		return info, fmt.Errorf("could not read issue #%d: %s", n, userFacingErr(err))
+	}
+	return info, nil
+}
+
 func (s *Server) userMCPIssueStart(p userMCPPrincipal, args map[string]any, useGoal bool) (map[string]any, error) {
 	project := strings.TrimSpace(argString(args, "project"))
 	n := userMCPCasesArgInt(args, "number")
@@ -865,14 +879,12 @@ func (s *Server) userMCPIssueStart(p userMCPPrincipal, args map[string]any, useG
 		})
 		return nil, err
 	}
-	info, viewErr := ghpr.ViewIssueWith(context.Background(), s.ghRun(), path, n, ref.Owner, ref.Repo)
-	if useGoal {
-		if viewErr != nil {
-			return nil, errors.New(userFacingErr(viewErr))
-		}
-		if !bot.HasPlanLabel(info.Labels) {
-			return nil, errors.New("Implement is only for issues labelled plan")
-		}
+	info, viewErr := s.viewIssueToStart(p, project, kind, path, ref, n)
+	if viewErr != nil {
+		return nil, viewErr
+	}
+	if useGoal && !bot.HasPlanLabel(info.Labels) {
+		return nil, errors.New("Implement is only for issues labelled plan")
 	}
 	title := strings.TrimSpace(info.Title)
 	issueURL := info.URL
@@ -912,7 +924,10 @@ func (s *Server) userMCPIssuePlan(p userMCPPrincipal, args map[string]any) (map[
 		})
 		return nil, err
 	}
-	info, _ := ghpr.ViewIssueWith(context.Background(), s.ghRun(), cwd, n, ref.Owner, ref.Repo)
+	info, viewErr := s.viewIssueToStart(p, project, "feature_plan", cwd, ref, n)
+	if viewErr != nil {
+		return nil, viewErr
+	}
 	title := strings.TrimSpace(info.Title)
 	issueURL := strings.TrimSpace(info.URL)
 	if issueURL == "" {
@@ -952,12 +967,9 @@ func (s *Server) userMCPIssueItemStart(p userMCPPrincipal, args map[string]any) 
 		})
 		return nil, err
 	}
-	info, viewErr := ghpr.ViewIssueWith(context.Background(), s.ghRun(), cwd, n, ref.Owner, ref.Repo)
+	info, viewErr := s.viewIssueToStart(p, project, "checklist_item", cwd, ref, n)
 	if viewErr != nil {
-		s.auditUserP(p, audit.ActionSessionStart, viewErr, map[string]any{
-			"project": project, "kind": "checklist_item", "owner": ref.Owner, "repo": ref.Repo, "number": n,
-		})
-		return nil, errors.New(userFacingErr(viewErr))
+		return nil, viewErr
 	}
 	items := bot.ParseTasklist(info.Body)
 	var hit *bot.TasklistItem

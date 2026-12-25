@@ -2242,15 +2242,8 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 	// here for work that waited in the queue while config changed.
 	if err := b.requireTaskModel(threadID); err != nil {
 		log.Printf("error: start thread=%s: %v", threadID, err)
-		b.appendTimeline(threadID, timeline.KindNotice, timeline.Notice{
-			Level: "warn",
-			Text:  "Could not start the run: " + err.Error(),
-		})
-		b.appendTimeline(threadID, timeline.KindRunDone, timeline.RunDone{
-			Status:  "error",
-			Error:   err.Error(),
-			Elapsed: formatElapsed(time.Since(job.start)),
-		})
+		pol := b.resolveRunPolicy(threadID, proj.Name, item, shipMode, actor, b.threadCLI(threadID).Agent)
+		b.recordFailedStart(ctx, item, actor, pol, err.Error(), time.Since(job.start))
 		if present {
 			b.postOrEditThreadStatus(s, threadID, item.statusMsgID, "Could not start: "+err.Error()+".", actionBarDone(threadID, b.sessionWebURL(threadID)))
 		}
@@ -2285,6 +2278,7 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 			sendChunks(s, threadID, msg)
 		}
 		log.Printf("task: skip closed case thread=%s", threadID)
+		b.recordFailedStart(ctx, item, actor, pol, "the case is closed: reopen it first", time.Since(job.start))
 		return outcomeError
 	}
 	// A project-agent chat dispatches work and ships nothing itself, so the
@@ -2357,15 +2351,7 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 		close(stopProgress)
 		progressWG.Wait()
 		log.Printf("error: worktree thread=%s: %v", threadID, wtErr)
-		b.appendTimeline(threadID, timeline.KindNotice, timeline.Notice{
-			Level: "warn",
-			Text:  "Could not start the run: " + wtErr.Error(),
-		})
-		b.appendTimeline(threadID, timeline.KindRunDone, timeline.RunDone{
-			Status:  "error",
-			Error:   wtErr.Error(),
-			Elapsed: formatElapsed(time.Since(job.start)),
-		})
+		b.recordFailedStart(ctx, item, actor, pol, wtErr.Error(), time.Since(job.start))
 		if present && statusID != "" {
 			if editErr := discordEditComponents(s, threadID, statusID, "Failed · worktree", actionBarDone(threadID, b.sessionWebURL(threadID)), true); editErr != nil {
 				log.Printf("error: edit status: %v", editErr)
@@ -2438,6 +2424,7 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 				progressWG.Wait()
 				log.Printf("error: durable attachment missing %s: %v", f.Path, stErr)
 				msg := "Attachments were lost before the run could start. Please re-send the task with files attached."
+				b.recordFailedStart(ctx, item, actor, pol, "its attached files were lost: send the task again with them", time.Since(job.start))
 				if present && statusID != "" {
 					if editErr := discordEditComponents(s, threadID, statusID, "Failed · attachments", actionBarDone(threadID, b.sessionWebURL(threadID)), true); editErr != nil {
 						log.Printf("error: edit status: %v", editErr)
@@ -2472,6 +2459,7 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 				progressWG.Wait()
 				log.Printf("error: attachments: %v", dlErr)
 				msg := "Could not download attachments: " + dlErr.Error()
+				b.recordFailedStart(ctx, item, actor, pol, "could not download attachments: "+dlErr.Error(), time.Since(job.start))
 				if statusID != "" {
 					if editErr := discordEditComponents(s, threadID, statusID, "Failed · attachments", actionBarDone(threadID, b.sessionWebURL(threadID)), true); editErr != nil {
 						log.Printf("error: edit status: %v", editErr)

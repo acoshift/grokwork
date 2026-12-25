@@ -29,6 +29,11 @@ func TestUserMCPSchemasListEveryArgument(t *testing.T) {
 			t.Errorf("%s: %s", def.Name, p)
 		}
 		props, _ := def.InputSchema["properties"].(map[string]any)
+		// callUserMCPToolOnce reads this one, before the handlers.
+		if _, listed := props[usermcp.ArgIdempotencyKey]; listed != usermcp.TakesIdempotencyKey(def.Name) {
+			t.Errorf("%s: lists idempotencyKey = %v", def.Name, listed)
+		}
+		delete(props, usermcp.ArgIdempotencyKey)
 		hidden := userMCPHiddenArgs[def.Name]
 		for _, arg := range slices.Sorted(maps.Keys(reads.keys)) {
 			_, listed := props[arg]

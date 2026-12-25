@@ -64,7 +64,9 @@ type Server struct {
 	mcpUploads userMCPUploads
 	// mcpDownloads holds one-time links to session files for user MCP clients.
 	mcpDownloads userMCPDownloads
-	mcpWaits     userMCPWaits
+	// mcpStarts makes a repeated start with the same idempotencyKey return the first result.
+	mcpStarts *startKeys
+	mcpWaits  userMCPWaits
 	// stopping ends open session_wait calls: once the bot stops too, a run that
 	// goes on after the restart looks idle.
 	stopping  atomic.Bool
@@ -185,7 +187,7 @@ func New(cfg *config.Config, sessions *sessionstore.Store, hist *history.Store, 
 	if err != nil {
 		panic("web: ios devices: " + err.Error())
 	}
-	s := &Server{cfg: cfg, sessions: sessions, history: hist, bot: b, webSessions: webSess, webUsers: webUsers, audit: auditLog, deploys: deployEngine, identity: b.Identity(), apiTokens: tokens, loginTokens: loginTokens, iosDevices: iosDevices}
+	s := &Server{cfg: cfg, sessions: sessions, history: hist, bot: b, webSessions: webSess, webUsers: webUsers, audit: auditLog, deploys: deployEngine, identity: b.Identity(), apiTokens: tokens, loginTokens: loginTokens, iosDevices: iosDevices, mcpStarts: newStartKeys(cfg.DataDir)}
 	b.SetProjectAgentHost(s)
 	s.wireDeployNotifier()
 	s.startIOSPush()

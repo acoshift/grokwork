@@ -190,7 +190,7 @@ func ToolDefs() []ToolDef {
 	template := text("Capability template: investigator, operator, builder, approver, admin, or one the host defines.")
 	headSHA := text("Head commit this is about: headSha from pr_get.")
 	uploads := map[string]any{"type": "array", "items": str, "description": "Upload ids from upload_create, to attach files. Up to 10."}
-	return annotated([]ToolDef{
+	return withStartKey(annotated([]ToolDef{
 		{Name: ToolWhoami, Description: "Signed-in identity: actor id, display name, web role, visible projects, feature flags, and per-project capabilities. No secrets.", InputSchema: obj(nil)},
 		{Name: ToolProjectsList, Description: "List projects the caller may see.", InputSchema: obj(nil)},
 		{Name: ToolProjectGet, Description: "Project overview counts for one visible project. agentSessionId is the caller's chat with the project's agent, once there is one.", InputSchema: obj(map[string]any{"project": str}, "project")},
@@ -208,7 +208,7 @@ func ToolDefs() []ToolDef {
 			"sessionId": str, "prompt": str, "uploads": uploads, "intent": map[string]any{"type": "string", "enum": []string{"fix"}, "description": "fix turns an investigate session into one that changes code and ships. Without it the session keeps its mode."},
 		}, "sessionId", "prompt")},
 		{Name: ToolSessionCancel, Description: "Cancel the active run on a session the caller may control (owner, co-owner, or web admin).", InputSchema: obj(map[string]any{"sessionId": str}, "sessionId")},
-		{Name: ToolSessionStatus, Description: "Live run state for one session: running, queueLen, activity. Idle means running is false and queueLen is 0. lastRun is the newest finished run: status (done, error, or cancelled), error, kind, at, elapsed, and turn, its number in session_get. While running is true, lastRun is usually the run before the current one. A run that could not start leaves no turn, so if turn did not go up, the work did not run. To wait for a session, use session_wait.", InputSchema: obj(map[string]any{"sessionId": str}, "sessionId")},
+		{Name: ToolSessionStatus, Description: "Live run state for one session: running, queueLen, activity. Idle means running is false and queueLen is 0. lastRun is the newest finished run: status (done, error, or cancelled), error, kind, at, elapsed, and turn, its number in session_get. While running is true, lastRun is usually the run before the current one. To wait for a session, use session_wait.", InputSchema: obj(map[string]any{"sessionId": str}, "sessionId")},
 		{Name: ToolSessionClaim, Description: "Claim ownership of a visible session.", InputSchema: obj(map[string]any{"sessionId": str}, "sessionId")},
 		{Name: ToolSessionLabel, Description: "Set a session board label.", InputSchema: obj(map[string]any{"sessionId": str, "label": oneOf("open", "in_progress", "blocked", "needs_review", "done", "abandoned")}, "sessionId", "label")},
 		{Name: ToolSessionGoal, Description: "Set a session goal.", InputSchema: obj(map[string]any{"sessionId": str, "goal": str}, "sessionId", "goal")},
@@ -336,7 +336,7 @@ func ToolDefs() []ToolDef {
 		{Name: ToolCherryPickContinue, Description: "Continue a cherry-pick once every conflicted file is resolved. status is pushed (the target branch has the commits), nothing_to_push (the resolution left the branch as it was), or conflict (the next commit stopped too; files lists its conflicts, and nothing is pushed yet). Refused while a file has conflict markers. A conflicted file without markers, such as a binary one, goes in as it is in the checkout, so choose a side for it first.", InputSchema: obj(map[string]any{"project": str, "id": str}, "project", "id")},
 		{Name: ToolCherryPickAbort, Description: "Abort a cherry-pick that stopped on a conflict. Nothing is pushed.", InputSchema: obj(map[string]any{"project": str, "id": str}, "project", "id")},
 		{Name: ToolCommitForcePush, Description: "Force-push an allowlisted target branch to one commit. This discards commits that are only on the target. Only for projects whose project_get has forcePushTargets. Other projects use commits_cherrypick. expectedTargetSha is the full commit the target branch points at now, from targetBranches in commits_list after commits_fetch; the push is refused when the branch has moved, and the error names where it is. It cannot create a branch.", InputSchema: obj(map[string]any{"project": str, "target": str, "sha": str, "expectedTargetSha": str, "owner": str, "repo": str}, "project", "target", "sha", "expectedTargetSha")},
-	})
+	}))
 }
 
 // ToolsFor returns the catalog filtered by role and feature flags, the same

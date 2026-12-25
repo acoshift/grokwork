@@ -82,7 +82,7 @@ func (s *Server) serveUserMCP(w http.ResponseWriter, r *http.Request) {
 			return usermcp.ToolsFor(s.userMCPGates(p))
 		},
 		Call: func(ctx context.Context, name string, args map[string]any) (any, error) {
-			return s.callUserMCPTool(context.WithValue(ctx, userMCPOriginKey, requestOrigin(r)), p, name, args)
+			return s.callUserMCPToolOnce(context.WithValue(ctx, userMCPOriginKey, requestOrigin(r)), p, name, args)
 		},
 		Done: func(c usermcp.CallStats) { logUserMCPCall(p.ActorID, c) },
 	}

@@ -245,11 +245,11 @@ func (s *Server) ProjectAgentCall(ctx context.Context, cred agentauth.Cred, name
 		return deny("scope", err)
 	}
 	if !projectAgentStarts[name] {
-		return s.callUserMCPTool(ctx, p, name, args)
+		return s.callUserMCPToolOnce(ctx, p, name, args)
 	}
 	var out any
 	s.bot.LinkProjectAgentTask(cred.ThreadID, func() string {
-		out, err = s.callUserMCPTool(ctx, p, name, args)
+		out, err = s.callUserMCPToolOnce(ctx, p, name, args)
 		res, _ := out.(map[string]any)
 		return argString(res, "sessionId")
 	})
