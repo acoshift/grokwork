@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -120,7 +122,8 @@ type catalogCacheEntry struct {
 }
 
 // ProjectRepoCatalog returns ordered GitHub repos for a project.
-// Order: configured repos → legacy owner/repo → discover from git remotes (cached 5m).
+// Order: configured repos → legacy owner/repo → discover (cached 5m): the root
+// checkout's git remotes, or origin of each checkout one level down.
 func (c *Config) ProjectRepoCatalog(ctx context.Context, project string) ([]GitHubRepoRef, error) {
 	return c.ProjectRepoCatalogWith(ctx, project, defaultGitRunner)
 }
@@ -191,12 +194,46 @@ func (c *Config) discoverGitHubRepos(ctx context.Context, project, path string, 
 			}
 		}
 	}
-	// Nothing found may be a failed or cancelled git call, and a project without
-	// repositories refuses them all, so look again next time.
-	if len(out) > 0 {
+	// A folder that holds repositories and is not one itself: read each child.
+	// Only origin counts there, since a fork's other remotes are not the project's.
+	if !hasGitDir(path) {
+		for _, dir := range childRepos(path) {
+			if raw, err := run(ctx, dir, "git", "remote", "get-url", "origin"); err == nil {
+				addURL(string(raw))
+			}
+		}
+	}
+	// Nothing found may be a failed git call, and a cancelled one leaves the list
+	// short. A repository not in the list is refused, so look again next time.
+	if len(out) > 0 && ctx.Err() == nil {
 		c.catalogCache[project] = catalogCacheEntry{repos: out, at: time.Now()}
 	}
 	return append([]GitHubRepoRef(nil), out...), nil
+}
+
+func hasGitDir(dir string) bool {
+	_, err := os.Stat(filepath.Join(dir, ".git"))
+	return err == nil
+}
+
+// childRepos lists the checkouts directly inside a project folder, by name. The
+// folders gitworktree.ResolveLocalRepo would search: no hidden ones, no symlinks.
+func childRepos(path string) []string {
+	if strings.TrimSpace(path) == "" {
+		return nil
+	}
+	entries, err := os.ReadDir(path)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, e := range entries {
+		dir := filepath.Join(path, e.Name())
+		if e.IsDir() && !strings.HasPrefix(e.Name(), ".") && hasGitDir(dir) {
+			out = append(out, dir)
+		}
+	}
+	return out
 }
 
 // ResolveRepoPicker picks owner/repo from query against catalog (default first).

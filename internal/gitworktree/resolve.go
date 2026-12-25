@@ -22,9 +22,8 @@ import (
 // single clean path element and is rejected otherwise. The guard lives here
 // rather than in each caller because repo arrives from a `?repo=` query string
 // on every web path that reaches this function, and the only check upstream is
-// a catalog lookup that config.ResolveRepoPicker waves through whenever the
-// catalog is empty (an unconfigured multi-repo project, or a discovery
-// failure). Without it, `../other-project` joins to a checkout outside the
+// the catalog lookup in config.ResolveRepoPicker, which a caller could miss.
+// Without it, `../other-project` joins to a checkout outside the
 // project — a git log the viewer's project ACL was never asked about, because
 // the ACL only ever sees the project that was *named*.
 func ResolveLocalRepo(ctx context.Context, projectPath, owner, repo string) (string, error) {

@@ -136,6 +136,56 @@ func TestRepoDiscoveryDoesNotCacheNothing(t *testing.T) {
 	}
 }
 
+func TestRepoDiscoveryOneLevelDown(t *testing.T) {
+	origins := map[string]string{}
+	run := func(_ context.Context, dir, _ string, args ...string) ([]byte, error) {
+		if u := origins[dir]; u != "" && strings.Join(args, " ") == "remote get-url origin" {
+			return []byte(u), nil
+		}
+		return nil, errors.New("no remote")
+	}
+	checkout := func(dir, origin string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Join(dir, ".git"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		origins[dir] = origin
+	}
+	base := t.TempDir()
+	folder, repo := filepath.Join(base, "folder"), filepath.Join(base, "repo")
+	checkout(filepath.Join(folder, "web"), "https://github.com/acme/web.git")
+	checkout(filepath.Join(folder, "api"), "https://github.com/acme/api.git")
+	checkout(filepath.Join(folder, "api-copy"), "https://github.com/acme/api.git")
+	checkout(filepath.Join(folder, ".hidden"), "https://github.com/acme/hidden.git")
+	checkout(filepath.Join(folder, "docs", "deep"), "https://github.com/acme/deep.git")
+	checkout(filepath.Join(base, "outside"), "https://github.com/acme/outside.git")
+	if err := os.Symlink(filepath.Join(base, "outside"), filepath.Join(folder, "link")); err != nil {
+		t.Fatal(err)
+	}
+	// A root that is a repository answers alone, even without a GitHub remote.
+	checkout(repo, "")
+	checkout(filepath.Join(repo, "vendored"), "https://github.com/acme/vendored.git")
+
+	cfg := &Config{Projects: ProjectsMap{
+		"folder": {Path: folder},
+		"repo":   {Path: repo},
+		"listed": {Path: folder, GitHub: &ProjectGitHubConfig{Repos: []GitHubRepoRef{{Owner: "acme", Repo: "web"}}}},
+	}}
+	for project, want := range map[string]string{"folder": "acme/api acme/web", "repo": "", "listed": "acme/web"} {
+		repos, err := cfg.ProjectRepoCatalogWith(t.Context(), project, run)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, r := range repos {
+			got = append(got, r.Slug())
+		}
+		if strings.Join(got, " ") != want {
+			t.Errorf("%s = %v, want %s", project, got, want)
+		}
+	}
+}
+
 func TestPreferDiscordChannel(t *testing.T) {
 	cfg := &Config{
 		Projects: ProjectsMap{

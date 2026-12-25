@@ -90,7 +90,7 @@ cp config.example.json config.json
 | `webAuth.providers.github` | `{ clientId, clientSecret }` for GitHub login; secret may instead come from env `GITHUB_CLIENT_SECRET` / `GROK_WORK_GITHUB_CLIENT_SECRET` |
 | `discordGuildId` | Optional default Discord server id for deep links when a project omits its own |
 | `projects.<name>.discordGuildId` | Per-project Discord server id (multi-guild); used for “Open in Discord” / web thread URLs |
-| `projects.*.github.repos` | Optional multi-repo catalog (`owner`/`repo`) for Issues UI; omit to discover from git remotes |
+| `projects.*.github.repos` | Optional multi-repo catalog (`owner`/`repo`) for Issues UI; omit to discover from the git remotes of the project folder, or of the repositories directly inside it |
 | `projects.*.linear` | Optional Linear ticket binding (`enabled`, `apiKey`, `teamKey`). Key may also be `LINEAR_API_KEY_<PROJECT>` |
 | `projects.*.discordChannelId` | Preferred Discord channel for web-started threads; must be mapped to this project in `channels` |
 

@@ -250,7 +250,7 @@ export const PROJECT: Pane[] = [
 			{
 				action: 'project-github',
 				title: 'GitHub',
-				fields: [{ key: 'repos', label: 'Repositories, one per line', type: 'lines', mono: true, placeholder: 'owner/name', from: (c) => ((c.githubRepos as { owner: string; repo: string }[] | null) ?? []).map((r) => `${r.owner}/${r.repo}`) }]
+				fields: [{ key: 'repos', label: 'Repositories, one per line', type: 'lines', mono: true, placeholder: 'owner/name', help: 'Leave empty to use the GitHub repository of the project folder, or of each repository directly inside it.', from: (c) => ((c.githubRepos as { owner: string; repo: string }[] | null) ?? []).map((r) => `${r.owner}/${r.repo}`) }]
 			},
 			{
 				action: 'project-cherry-pick-targets',
