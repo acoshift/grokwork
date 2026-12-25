@@ -35,6 +35,7 @@
   <script src="/static/htmx.min.js" defer
           onload="htmx.config.disableInheritance=true;htmx.config.scrollIntoViewOnBoost=false;"></script>
   <script src="/static/sse.js" defer></script>
+  <script src="/static/live-morph.js" defer></script>
   <script>
   if ("serviceWorker" in navigator) {
     window.addEventListener("load", function () {
@@ -5792,7 +5793,7 @@
        Live-region partials set their own hx-target/hx-select (not inherited by children)
        so SSE swaps into the region instead of wiping #live-root. */}}
   <div class="wrap{{if .IsLogin}} is-login{{end}}"
-       hx-ext="sse"
+       hx-ext="sse, live-morph"
        hx-boost="true"
        hx-target="#live-root"
        hx-select="#live-root"
@@ -7693,7 +7694,11 @@
       if (elt.classList.contains("live-region")) return elt;
       return elt.closest ? elt.closest(".live-region") : null;
     }
+    function isMorphRegion(elt) {
+      return (elt.getAttribute("hx-swap") || "").indexOf("morph") === 0;
+    }
     function restoreLivePageScroll(elt) {
+      if (elt && isMorphRegion(elt)) return;
       var pin = (elt && elt._pagePinBottom) || (livePageScroll && livePageScroll.pin);
       var y = (elt && typeof elt._pageScrollY === "number")
         ? elt._pageScrollY
@@ -7846,7 +7851,9 @@
       // SSE live-region swaps replace scrollable shells (innerHTML), which
       // would reset scroll positions on every domain tick.
       var target = d.target;
-      if (target && target.classList && target.classList.contains("live-region")) {
+      // A morph keeps the nodes, their scroll offsets, and the page height, so
+      // the browser's own scroll anchoring is right and restoring Y fights it.
+      if (target && target.classList && target.classList.contains("live-region") && !isMorphRegion(target)) {
         var xs = [];
         target.querySelectorAll(".table-scroll").forEach(function (el) {
           xs.push(el.scrollLeft || 0);
@@ -7918,6 +7925,7 @@
       if (e.detail && e.detail.boosted) return;
       var elt = liveRegionFromEvent(e);
       if (!elt && !livePageScroll) return;
+      if (elt && isMorphRegion(elt)) return;
       restoreLivePageScroll(elt);
       if (elt) {
         delete elt._pageScrollY;

@@ -135,7 +135,7 @@ func TestDeployLogPartialHasNoChrome(t *testing.T) {
 	w := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/projects/proj/deploys/"+run.ID+"/log?step=1&after=0", nil))
 	body := w.Body.String()
-	for _, banned := range []string{`id="sse-status"`, "<nav", "/static/htmx.min.js", `hx-ext="sse"`} {
+	for _, banned := range []string{`id="sse-status"`, "<nav", "/static/htmx.min.js", `hx-ext="sse`} {
 		if strings.Contains(body, banned) {
 			t.Fatalf("live fragment leaked layout chrome: %q", banned)
 		}
