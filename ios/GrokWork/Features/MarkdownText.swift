@@ -208,7 +208,7 @@ struct MarkdownText: View {
                     .textSelection(.enabled)
                     .padding(8)
             }
-            .background(Color(.tertiarySystemBackground), in: RoundedRectangle(cornerRadius: 8))
+            .background(Theme.fill, in: RoundedRectangle(cornerRadius: 8))
         case .item(let depth, let marker, let text):
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(marker).foregroundStyle(.secondary)

@@ -12,73 +12,103 @@ struct IssuesView: View {
     @State private var modelName = ""
     @State private var state: LoadState<IssueList> = .idle
     @State private var error: String?
+    @State private var editMode = EditMode.inactive
+    @State private var fixing = false
 
     var body: some View {
-        VStack {
-            CatalogRepoPicker(repos: repos, owner: $owner, repo: $repo)
-                .padding(.horizontal)
-            Picker("State", selection: $filter) {
-                Text("Active").tag("active")
-                Text("Open").tag("open")
-                Text("Fixing").tag("fixing")
-                Text("Closed").tag("closed")
-                Text("All").tag("all")
-            }
-            .pickerStyle(.segmented)
-            .padding(.horizontal)
-            LoadBox(state: state, retry: { Task { await load() } }) { list in
-                List(list.issues) { issue in
-                    HStack {
-                        if model.gates?.canStart(project) == true {
-                            Button {
-                                if selected.contains(issue.number) { selected.remove(issue.number) }
-                                else { selected.insert(issue.number) }
-                            } label: {
-                                Image(systemName: selected.contains(issue.number) ? "checkmark.circle.fill" : "circle")
-                            }
-                            .accessibilityLabel(selected.contains(issue.number) ? "Deselect issue" : "Select issue")
-                        }
-                        NavigationLink(value: Route.issue(project, issue.number, owner, repo)) {
-                            VStack(alignment: .leading) {
-                                Text("#\(issue.number) \(issue.title ?? "")")
-                                HStack {
-                                    if let state = issue.state { StatusChip(text: state) }
-                                    if WorkState.isFixing(issue.workState) { StatusChip(text: "FIXING") }
-                                    if let author = issue.author, !author.isEmpty {
-                                        Text(author).font(.caption).foregroundStyle(.secondary)
-                                    }
-                                    if let date = issue.updatedAt ?? issue.createdAt, !date.isEmpty {
-                                        Text(date).font(.caption).foregroundStyle(.secondary)
-                                    }
-                                    if let prs = issue.linkedPRs, !prs.isEmpty {
-                                        StatusChip(text: "PR \(prs.count)")
-                                    }
+        LoadBox(state: state, retry: { Task { await load() } }) { list in
+            List(selection: $selected) {
+                ForEach(list.issues, id: \.number) { issue in
+                    NavigationLink(value: Route.issue(project, issue.number, owner, repo)) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(issue.title ?? "")
+                            MetaRow {
+                                Text("#\(issue.number)").font(.caption.monospaced())
+                                if WorkState.isFixing(issue.workState) {
+                                    StatusChip(text: "FIXING")
+                                } else if let state = issue.state {
+                                    StatusChip(text: state)
+                                }
+                                if let prs = issue.linkedPRs, !prs.isEmpty {
+                                    StatusChip(text: "PR \(prs.count)")
+                                }
+                                if let author = issue.author, !author.isEmpty { Text(author) }
+                                if let date = issue.updatedAt ?? issue.createdAt, !date.isEmpty {
+                                    Text(DisplayDate.text(date))
                                 }
                             }
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                         }
                     }
                 }
             }
-            if model.gates?.canStart(project) == true {
-                VStack(alignment: .leading, spacing: 8) {
-                    DispatchFields(project: project, extra: $extra, modelName: $modelName, forceNew: .constant(true), canShip: model.gates?.canShip(project) == true)
-                    Button("Fix selected") { Task { await bulkFix() } }
-                        .disabled(selected.isEmpty)
-                        .accessibilityLabel("Fix selected issues")
-                    if let error { Text(error).foregroundStyle(.red).font(.caption) }
-                }
-                .padding()
+            .overlay {
+                if list.issues.isEmpty { ContentUnavailableView("No issues", systemImage: "smallcircle.filled.circle") }
             }
         }
+        .environment(\.editMode, $editMode)
         .clearsFloatingTabBar()
         .navigationTitle("Issues")
+        .navigationSubtitle([StatusStyle.label(filter), repos.count > 1 ? repo : ""].filter { !$0.isEmpty }.joined(separator: " · "))
+        .toolbar(editMode.isEditing ? .hidden : .automatic, for: .tabBar)
         .toolbar {
-            if model.gates?.canGitHubWrite(project) == true {
+            if editMode.isEditing {
                 ToolbarItem(placement: .topBarTrailing) {
-                    NavigationLink("New", value: Route.newIssue(project, owner, repo))
+                    Button("Done") { stopSelecting() }.fontWeight(.semibold)
+                }
+                ToolbarItemGroup(placement: .bottomBar) {
+                    Text(selected.isEmpty ? "Select issues" : "\(selected.count) selected")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 8)
+                    Spacer()
+                    Button("Fix") { fixing = true }
+                        .disabled(selected.isEmpty)
+                        .accessibilityLabel("Fix selected issues")
+                }
+            } else {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    if model.gates?.canStart(project) == true {
+                        Button("Select") { withAnimation { editMode = .active } }
+                    }
+                    FilterMenu(active: filter != IssueListFilter.default) {
+                        Picker("State", selection: $filter) {
+                            ForEach(["active", "open", "fixing", "closed", "all"], id: \.self) {
+                                Text(StatusStyle.label($0)).tag($0)
+                            }
+                        }
+                        CatalogRepoPicker(repos: repos, owner: $owner, repo: $repo).pickerStyle(.menu)
+                    }
+                    if model.gates?.canGitHubWrite(project) == true {
+                        NavigationLink(value: Route.newIssue(project, owner, repo)) { Label("New issue", systemImage: "plus") }
+                    }
                 }
             }
         }
+        .sheet(isPresented: $fixing) {
+            NavigationStack {
+                Form {
+                    Section {
+                        TextField("Extra instructions", text: $extra, axis: .vertical).lineLimit(3...10)
+                        if model.gates?.canShip(project) == true {
+                            ModelPicker(project: project, selection: $modelName)
+                        }
+                    } footer: {
+                        Text("Starts a new session for each issue.")
+                    }
+                    if let error { Text(error).foregroundStyle(.red) }
+                }
+                .navigationTitle(selected.count == 1 ? "Fix 1 issue" : "Fix \(selected.count) issues")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { fixing = false } }
+                    ToolbarItem(placement: .confirmationAction) { Button("Start") { Task { await bulkFix() } } }
+                }
+            }
+            .presentationDetents([.medium, .large])
+        }
+        .refreshable { await load() }
         .task { await loadCatalog(); await load() }
         .onChange(of: filter) { _, _ in Task { await load() } }
         .onChange(of: repo) { _, _ in Task { await load() } }
@@ -108,13 +138,20 @@ struct IssuesView: View {
         }
     }
 
+    private func stopSelecting() {
+        withAnimation { editMode = .inactive }
+        selected = []
+    }
+
     private func bulkFix() async {
         do {
             var body = DispatchBody.build(extra: extra, model: modelName, forceNew: true, canShip: model.gates?.canShip(project) == true)
             body["numbers"] = Array(selected).sorted()
             RepoQuery.put(&body, owner: owner, repo: repo)
             _ = try await model.post(UserAPI.path("projects", project, "issues", "fix"), body: body) as JSONValue
-            selected = []
+            error = nil
+            fixing = false
+            stopSelecting()
             await load()
         } catch {
             self.error = error.localizedDescription
@@ -134,17 +171,25 @@ struct NewIssueView: View {
 
     var body: some View {
         Form {
-            TextField("Title", text: $title)
-            TextField("Body", text: $bodyText, axis: .vertical)
+            Section {
+                TextField("Title", text: $title)
+                TextField("Description", text: $bodyText, axis: .vertical).lineLimit(6...16)
+            }
             Picker("Kind", selection: $kind) {
                 Text("Bug").tag("bug")
                 Text("Feature").tag("feature")
             }
             if let error { Text(error).foregroundStyle(.red) }
-            Button("Create") { Task { await create() } }
         }
         .clearsFloatingTabBar()
         .navigationTitle("New issue")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Create") { Task { await create() } }
+                    .disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
     }
 
     private func create() async {
@@ -177,8 +222,8 @@ struct IssueDetailView: View {
         LoadBox(state: state, retry: { Task { await load() } }) { issue in
             List {
                 Section {
-                    Text(issue.title ?? "").font(.title3)
-                    HStack {
+                    Text(issue.title ?? "").font(.title3.weight(.semibold))
+                    MetaRow {
                         if WorkState.isFixing(issue.workState) {
                             StatusChip(text: "FIXING")
                         } else if let state = issue.state, !state.isEmpty {
@@ -191,9 +236,6 @@ struct IssueDetailView: View {
                     if let labels = issue.labels, !labels.isEmpty {
                         Text(labels.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
                     }
-                    if let url = issue.url, let link = URL(string: url) {
-                        Link("GitHub", destination: link)
-                    }
                     if issue.truncated == true {
                         Text("body truncated").font(.caption).foregroundStyle(.secondary)
                     }
@@ -204,15 +246,17 @@ struct IssueDetailView: View {
                         ForEach(linked) { pr in
                             if let owner = pr.owner, let repo = pr.repo, !owner.isEmpty, !repo.isEmpty {
                                 NavigationLink(value: Route.pr(owner, repo, pr.number)) {
-                                    VStack(alignment: .leading) {
-                                        Text("#\(pr.number) \(pr.title ?? "")")
-                                        Text("\(pr.state ?? "")\(pr.isDraft == true ? " draft" : "") \(owner)/\(repo)")
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(pr.title ?? "Pull request")
+                                        MetaRow {
+                                            Text("#\(pr.number)").font(.caption.monospaced())
+                                            if let state = pr.state, !state.isEmpty { StatusChip(text: state) }
+                                            if pr.isDraft == true { StatusChip(text: "draft") }
+                                            Text("\(owner)/\(repo)")
+                                        }
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
                                     }
-                                }
-                                if let url = pr.url, let link = URL(string: url) {
-                                    Link("GitHub", destination: link)
                                 }
                             } else {
                                 Text("#\(pr.number) \(pr.title ?? "")")
@@ -223,8 +267,8 @@ struct IssueDetailView: View {
                 if model.gates?.canGitHubWrite(project) == true {
                     Section("GitHub") {
                         TextField("Comment", text: $comment, axis: .vertical)
-                        Button("Comment") { Task { await postComment() } }
-                        ConfirmButton(title: "Close issue", message: "Post this comment and close the issue?") {
+                        Button { Task { await postComment() } } label: { Label("Comment", systemImage: "text.bubble") }
+                        ConfirmButton(title: "Close issue", message: "Post this comment and close the issue?", icon: "checkmark.circle") {
                             Task { await close() }
                         }
                     }
@@ -245,8 +289,9 @@ struct IssueDetailView: View {
                                 Button {
                                     item = row.rawLine ?? row.text ?? ""
                                 } label: {
-                                    Text("\(row.checked == true ? "☑" : "☐") \(row.text ?? row.rawLine ?? "")")
+                                    Label(row.text ?? row.rawLine ?? "", systemImage: row.checked == true ? "checkmark.circle.fill" : "circle")
                                 }
+                                .tint(.primary)
                                 if let sessionId = row.sessionId {
                                     NavigationLink("Session", value: Route.session(sessionId))
                                 }
@@ -259,13 +304,13 @@ struct IssueDetailView: View {
                         DispatchFields(project: project, extra: $extra, modelName: $modelName, forceNew: $forceNew, canShip: model.gates?.canShip(project) == true)
                         ReusePicker(sessions: ReusePick.pickerSessions(fixHits: issue.fixHits, sessions: issue.sessions), threadId: $threadId, forceNew: $forceNew)
                         if issue.plan == true {
-                            Button("Implement") { Task { await start("implement") } }
+                            Button { Task { await start("implement") } } label: { Label("Implement", systemImage: "hammer") }
                         } else {
-                            Button("Fix") { Task { await start("fix") } }
+                            Button { Task { await start("fix") } } label: { Label("Fix", systemImage: "wrench.and.screwdriver") }
                         }
-                        Button("Plan") { Task { await start("plan") } }
+                        Button { Task { await start("plan") } } label: { Label("Plan", systemImage: "list.bullet.clipboard") }
                         TextField("Plan item", text: $item)
-                        Button("Start item") { Task { await startItem() } }
+                        Button { Task { await startItem() } } label: { Label("Start item", systemImage: "play") }
                     }
                 }
                 if let comments = issue.comments {
@@ -279,12 +324,20 @@ struct IssueDetailView: View {
                     }
                 }
                 if let error { Text(error).foregroundStyle(.red) }
-                Color.clear
-                    .frame(height: TabBarInset.bottom(focused: model.focusedSessionId != nil))
-                    .accessibilityHidden(true)
             }
         }
+        .clearsFloatingTabBar()
         .navigationTitle("#\(number)")
+        .navigationSubtitle([owner, repo].filter { !$0.isEmpty }.joined(separator: "/"))
+        .navigationBarTitleDisplayMode(.inline)
+        .refreshable { await load() }
+        .toolbar {
+            if case .loaded(let issue) = state, let url = issue.url, let link = URL(string: url) {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Link(destination: link) { Label("Open on GitHub", systemImage: "safari") }
+                }
+            }
+        }
         .task { await load() }
     }
 
@@ -416,16 +469,18 @@ struct LinearDetailView: View {
                 }
                 MarkdownText(issue.description ?? "")
                 if let sessions = issue.sessions, !sessions.isEmpty {
-                    ForEach(sessions) { hit in
+                    Section("Sessions") { ForEach(sessions) { hit in
                         NavigationLink(value: Route.session(hit.sessionId)) {
-                            Text("\(hit.label ?? hit.sessionId) \(hit.goal ?? "")")
+                            BoundSessionTableRow(hit: hit)
                         }
-                    }
+                    } }
                 }
                 if model.gates?.canStart(project) == true {
+                    Section("Start") {
                     DispatchFields(project: project, extra: $extra, modelName: $modelName, forceNew: $forceNew, canShip: model.gates?.canShip(project) == true)
                     ReusePicker(sessions: ReusePick.pickerSessions(fixHits: issue.fixHits, sessions: issue.sessions), threadId: $threadId, forceNew: $forceNew)
-                    Button("Fix") { Task { await fix() } }
+                    Button { Task { await fix() } } label: { Label("Fix", systemImage: "wrench.and.screwdriver") }
+                    }
                 }
             }
         }
@@ -522,16 +577,18 @@ struct ClickUpDetailView: View {
                 }
                 MarkdownText(task.description ?? "")
                 if let sessions = task.sessions, !sessions.isEmpty {
-                    ForEach(sessions) { hit in
+                    Section("Sessions") { ForEach(sessions) { hit in
                         NavigationLink(value: Route.session(hit.sessionId)) {
-                            Text("\(hit.label ?? hit.sessionId) \(hit.goal ?? "")")
+                            BoundSessionTableRow(hit: hit)
                         }
-                    }
+                    } }
                 }
                 if model.gates?.canStart(project) == true {
+                    Section("Start") {
                     DispatchFields(project: project, extra: $extra, modelName: $modelName, forceNew: $forceNew, canShip: model.gates?.canShip(project) == true)
                     ReusePicker(sessions: ReusePick.pickerSessions(fixHits: task.fixHits, sessions: task.sessions), threadId: $threadId, forceNew: $forceNew)
-                    Button("Fix") { Task { await fix() } }
+                    Button { Task { await fix() } } label: { Label("Fix", systemImage: "wrench.and.screwdriver") }
+                    }
                 }
             }
         }
@@ -571,35 +628,13 @@ struct ErrorsView: View {
     @State private var state: LoadState<ErrorList> = .idle
 
     var body: some View {
-        VStack {
-            if !sources.isEmpty {
-                Picker("Source", selection: $src) {
-                    ForEach(sources) { source in
-                        Text(source.label ?? source.src).tag(source.src)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .padding(.horizontal)
-            }
-            Picker("Status", selection: $status) {
-                ForEach(ErrorListFilter.statuses(for: src), id: \.id) { option in
-                    Text(option.label).tag(option.id)
-                }
-            }
-            .padding(.horizontal)
-            Picker("Sort", selection: $sort) {
-                ForEach(ErrorListFilter.sorts(for: src), id: \.id) { option in
-                    Text(option.label).tag(option.id)
-                }
-            }
-            .padding(.horizontal)
             LoadBox(state: state, retry: { Task { await load() } }) { list in
                 List {
                     ForEach(list.items) { row in
                         NavigationLink(value: Route.error(project, row.src ?? row.provider ?? src, row.errorId, row.location ?? "", row.locatorName)) {
-                            VStack(alignment: .leading) {
+                            VStack(alignment: .leading, spacing: 4) {
                                 Text(row.displayTitle)
-                                HStack {
+                                MetaRow {
                                     if let status = row.status { StatusChip(text: status) }
                                     if let count = row.count { Text("\(count)×").font(.caption) }
                                     if let last = row.lastSeen { Text(last).font(.caption).foregroundStyle(.secondary) }
@@ -623,10 +658,33 @@ struct ErrorsView: View {
                         }
                     }
                 }
+                .overlay {
+                    if list.items.isEmpty { ContentUnavailableView("No errors", systemImage: "checkmark.circle") }
+                }
             }
-        }
         .clearsFloatingTabBar()
         .navigationTitle("Errors")
+        .navigationSubtitle(sources.first { $0.src == src }?.label ?? src)
+        .refreshable { cursor = ""; await load() }
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                FilterMenu(active: !status.isEmpty || !sort.isEmpty) {
+                    if sources.count > 1 {
+                        Picker("Source", selection: $src) {
+                            ForEach(sources) { Text($0.label ?? $0.src).tag($0.src) }
+                        }
+                    }
+                    Picker("Status", selection: $status) {
+                        ForEach(ErrorListFilter.statuses(for: src), id: \.id) { Text($0.label).tag($0.id) }
+                    }
+                    .pickerStyle(.menu)
+                    Picker("Sort", selection: $sort) {
+                        ForEach(ErrorListFilter.sorts(for: src), id: \.id) { Text($0.label).tag($0.id) }
+                    }
+                    .pickerStyle(.menu)
+                }
+            }
+        }
         .task { await loadSources(); await load() }
         .onChange(of: src) { _, _ in
             status = ""
@@ -731,13 +789,13 @@ struct ErrorDetailView: View {
                 if model.gates?.canStart(project) == true {
                     DispatchFields(project: project, extra: $extra, modelName: $modelName, forceNew: $forceNew, canShip: model.gates?.canShip(project) == true)
                     ReusePicker(sessions: error.sessions ?? [], threadId: $threadId, forceNew: $forceNew)
-                    Button("Investigate") { Task { await start("investigate") } }
+                    Button { Task { await start("investigate") } } label: { Label("Investigate", systemImage: "magnifyingglass") }
                     if model.gates?.canStartFixMode(project) == true {
-                        Button("Fix") { Task { await start("fix") } }
+                        Button { Task { await start("fix") } } label: { Label("Fix", systemImage: "wrench.and.screwdriver") }
                         if error.isResolved {
-                            Button("Reopen") { Task { await resolve(status: "open") } }
+                            Button { Task { await resolve(status: "open") } } label: { Label("Reopen", systemImage: "arrow.uturn.backward") }
                         } else {
-                            Button("Resolve") { Task { await resolve(status: "resolved") } }
+                            Button { Task { await resolve(status: "resolved") } } label: { Label("Resolve", systemImage: "checkmark.circle") }
                         }
                     }
                 }

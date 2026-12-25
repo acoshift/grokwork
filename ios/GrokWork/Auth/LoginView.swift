@@ -10,42 +10,35 @@ struct LoginView: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    Text("Sign in with a grokwork login token. Mint it on the web at Account → Tokens after you sign in there.")
-                        .foregroundStyle(.secondary)
-                    OpaqueCard {
-                        VStack(alignment: .leading, spacing: 12) {
-                            Text("Public HTTPS URL")
-                                .font(.subheadline.weight(.semibold))
-                            TextField("https://grok.example.com", text: $host)
-                                .textInputAutocapitalization(.never)
-                                .keyboardType(.URL)
-                                .autocorrectionDisabled()
-                            Text("Login token")
-                                .font(.subheadline.weight(.semibold))
-                            SecureField("gl_…", text: $token)
-                                .textInputAutocapitalization(.never)
-                                .autocorrectionDisabled()
-                        }
-                    }
-                    if let error {
-                        Text(error).foregroundStyle(.red)
-                    }
-                    GlassChrome {
-                        PrimaryButton(title: model.signingIn ? "Signing in…" : "Sign in") {
-                            Task { await signIn() }
-                        }
-                        .disabled(model.signingIn)
-                        .accessibilityLabel("Sign in")
-                        Button("Scan QR") { scanning = true }
-                            .buttonStyle(.glass)
-                            .accessibilityLabel("Scan login token QR code")
-                    }
+            Form {
+                Section {
+                    TextField("Host", text: $host, prompt: Text("https://grok.example.com"))
+                        .textInputAutocapitalization(.never)
+                        .keyboardType(.URL)
+                        .textContentType(.URL)
+                        .autocorrectionDisabled()
+                        .accessibilityLabel("Public HTTPS URL")
+                    SecureField("Login token", text: $token, prompt: Text("Login token (gl_…)"))
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    Button { scanning = true } label: { Label("Scan QR code", systemImage: "qrcode.viewfinder") }
+                        .accessibilityLabel("Scan login token QR code")
+                } footer: {
+                    Text("Create a login token on the web at Account → Tokens.")
                 }
-                .padding()
+                if let error {
+                    Section { Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red) }
+                }
+                Section {
+                    PrimaryButton(title: model.signingIn ? "Signing in…" : "Sign in") {
+                        Task { await signIn() }
+                    }
+                    .disabled(model.signingIn || host.isEmpty || token.isEmpty)
+                    .accessibilityLabel("Sign in")
+                }
+                .listRowInsets(EdgeInsets())
+                .listRowBackground(Color.clear)
             }
-            .background(Theme.canvas)
             .navigationTitle("Grok Work")
             .sheet(isPresented: $scanning) {
                 NavigationStack {

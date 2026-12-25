@@ -7,87 +7,94 @@ struct ShipView: View {
     @State private var state: LoadState<ShipBoard> = .idle
 
     var body: some View {
-        VStack {
-            Picker("State", selection: $boardState) {
-                Text("Open").tag("open")
-                Text("Draft").tag("draft")
-                Text("Merged").tag("merged")
-                Text("Closed").tag("closed")
-                Text("Failing").tag("failing")
-                Text("Team changes").tag("team_changes")
-                Text("Needs team review").tag("needs_team_review")
-                Text("Team approved").tag("team_approved")
-                Text("All").tag("all")
-            }
-            .pickerStyle(.menu)
-            .padding(.horizontal)
-            LoadBox(state: state, retry: { Task { await load() } }) { board in
-                List {
-                    Section {
-                        Text("open \(board.open ?? 0) · draft \(board.draft ?? 0) · CI failing \(board.checksFailing ?? 0) · changes requested \(board.changesRequested ?? 0) · approved \(board.approved ?? 0) · merged \(board.merged ?? 0) · closed \(board.closed ?? 0)")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        Text("\(board.rows.count) shown · \(board.total ?? board.rows.count) tracked")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    ForEach(board.rows) { row in
-                        if let owner = row.ghOwner, let repo = row.ghRepo, let number = row.number {
-                            NavigationLink(value: Route.pr(owner, repo, number)) {
-                                VStack(alignment: .leading) {
-                                    Text("#\(number) \(row.displayTitle)")
-                                    HStack {
-                                        if let project = row.project { Text(project) }
-                                        if let state = row.state, !state.isEmpty { StatusChip(text: state) }
-                                        if row.isDraft == true { StatusChip(text: "draft") }
-                                        if row.checksFailing == true {
-                                            StatusChip(text: (row.checks?.isEmpty == false) ? (row.checks ?? "failing") : "failing")
-                                        } else if let checks = row.checks, !checks.isEmpty {
-                                            Text(checks)
-                                        }
-                                        if let review = row.review { StatusChip(text: review) }
-                                        if let label = row.label, !label.isEmpty { StatusChip(text: label) }
-                                        if row.labelManual == true {
-                                            Text("manual").font(.caption).foregroundStyle(.secondary)
-                                        }
-                                        if row.running == true { StatusChip(text: "running") }
-                                        if let queue = row.queue, queue > 0 { StatusChip(text: "queue \(queue)") }
-                                        if let count = row.sessionCount, count > 1 {
-                                            StatusChip(text: "\(count) sessions")
-                                        }
+        LoadBox(state: state, retry: { Task { await load() } }) { board in
+            List {
+                ForEach(board.rows) { row in
+                    if let owner = row.ghOwner, let repo = row.ghRepo, let number = row.number {
+                        NavigationLink(value: Route.pr(owner, repo, number)) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(row.displayTitle).lineLimit(2)
+                                MetaRow {
+                                    Text("#\(number)").font(.caption.monospaced())
+                                    if let project = row.project { Text(project) }
+                                    if let state = row.state, !state.isEmpty { StatusChip(text: state) }
+                                    if row.isDraft == true { StatusChip(text: "draft") }
+                                    if row.checksFailing == true {
+                                        StatusChip(text: (row.checks?.isEmpty == false) ? (row.checks ?? "failing") : "failing")
+                                    } else if let checks = row.checks, !checks.isEmpty {
+                                        Text(checks)
                                     }
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    HStack {
-                                        if let owner = row.displayOwner { Text(owner) }
-                                        if let created = row.createdAt, !created.isEmpty { Text(created) }
-                                        if let merge = row.mergeState, !merge.isEmpty { Text(merge) }
-                                        if let team = row.teamRollup, !team.isEmpty { Text(team) }
-                                        if let summary = row.teamReviewSummary, !summary.isEmpty, summary != "—" {
-                                            Text(summary)
-                                        }
-                                        if row.fromCase == true {
-                                            StatusChip(text: (row.casePhase?.isEmpty == false) ? "from case · \(row.casePhase ?? "")" : "from case")
-                                        }
-                                        if let title = row.caseTitle, !title.isEmpty {
-                                            Text(title)
-                                        }
-                                        if row.imported == true { StatusChip(text: "imported") }
+                                    if let review = row.review, !review.isEmpty, review != "none" { StatusChip(text: review) }
+                                    if let label = row.label, !label.isEmpty, label != row.state?.lowercased() { StatusChip(text: label) }
+                                    if row.running == true { StatusChip(text: "running") }
+                                    if let queue = row.queue, queue > 0 { StatusChip(text: "queue \(queue)") }
+                                    if let count = row.sessionCount, count > 1 {
+                                        StatusChip(text: "\(count) sessions")
                                     }
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
                                 }
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                MetaRow {
+                                    if let owner = row.displayOwner { Text(owner) }
+                                    if let created = row.createdAt, !created.isEmpty { Text(DisplayDate.text(created)) }
+                                    if let merge = row.mergeState, !merge.isEmpty { Text("Merge: \(StatusStyle.label(merge).lowercased())") }
+                                    if let team = row.teamRollup, !team.isEmpty, team != "none" { Text("Team: \(StatusStyle.label(team).lowercased())") }
+                                    if let summary = row.teamReviewSummary, !summary.isEmpty, summary != "—" {
+                                        Text(summary)
+                                    }
+                                    if row.fromCase == true {
+                                        StatusChip(text: (row.casePhase?.isEmpty == false) ? "from case · \(row.casePhase ?? "")" : "from case")
+                                    }
+                                    if let title = row.caseTitle, !title.isEmpty {
+                                        Text(title)
+                                    }
+                                    if row.imported == true { StatusChip(text: "imported") }
+                                }
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
                             }
                         }
                     }
                 }
             }
+            .overlay {
+                if board.rows.isEmpty { ContentUnavailableView("No pull requests", systemImage: "arrow.triangle.pull") }
+            }
         }
         .clearsFloatingTabBar()
-        .navigationTitle(project.map { "\($0) Ship" } ?? "Ship")
+        .navigationSubtitle([project ?? "", shownStates.first { $0.0 == boardState }?.1 ?? ""].filter { !$0.isEmpty }.joined(separator: " · "))
+        .refreshable { await load() }
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                FilterMenu(active: boardState != "open") {
+                    Picker("State", selection: $boardState) {
+                        ForEach(shownStates, id: \.0) { Text($0.1).tag($0.0) }
+                    }
+                }
+            }
+        }
+        .navigationTitle("Ship")
         .task { await load() }
         .autoRefresh(every: 15) { await load(silent: true) }
         .onChange(of: boardState) { _, _ in Task { await load() } }
+    }
+
+    /// Each choice with its count, where the board sends one.
+    private var shownStates: [(String, String)] {
+        var board: ShipBoard?
+        if case .loaded(let value) = state { board = value }
+        func name(_ label: String, _ count: Int?) -> String { count.map { "\(label) (\($0))" } ?? label }
+        return [
+            ("open", name("Open", board?.open)),
+            ("draft", name("Draft", board?.draft)),
+            ("failing", name("CI failing", board?.checksFailing)),
+            ("needs_team_review", "Needs team review"),
+            ("team_changes", "Team changes"),
+            ("team_approved", "Team approved"),
+            ("merged", name("Merged", board?.merged)),
+            ("closed", name("Closed", board?.closed)),
+            ("all", "All"),
+        ]
     }
 
     private func load(silent: Bool = false) async {
@@ -130,31 +137,24 @@ struct PRDetailView: View {
         LoadBox(state: state, retry: { Task { await load() } }) { pr in
             List {
                 if pr.headSha != seenHead {
-                    Button("New commits were pushed. Reload before you review.") { Task { await load() } }
+                    Button { Task { await load() } } label: { Label("New commits were pushed. Reload before you review.", systemImage: "arrow.clockwise") }
                 }
                 Section {
-                    Text(pr.title ?? "#\(number)").font(.title3)
-                    Text("\(pr.state ?? "") · \(pr.headRef ?? "") → \(pr.baseRef ?? "")")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    HStack {
+                    Text(pr.title ?? "#\(number)").font(.title3.weight(.semibold))
+                    MetaRow {
+                        if let state = pr.state, !state.isEmpty { StatusChip(text: state) }
                         if pr.isDraft == true { StatusChip(text: "draft") }
                         if let author = pr.author, !author.isEmpty {
                             Text(author).font(.caption).foregroundStyle(.secondary)
                         }
+                        Text("\(pr.headRef ?? "") → \(pr.baseRef ?? "")").font(.caption.monospaced()).foregroundStyle(.secondary)
                     }
-                    if let adds = pr.additions, let dels = pr.deletions {
-                        Text("+\(adds) −\(dels) · \(pr.changedFiles ?? 0) files")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    if let github = pr.githubUrl, let link = URL(string: github) {
-                        Link("GitHub", destination: link)
-                    }
-                    if let checks = pr.checks { Text("Checks \(checks)").font(.caption) }
-                    if let review = pr.reviewDecision { Text("Review \(review)").font(.caption) }
-                    if let mergeable = pr.mergeable, !mergeable.isEmpty { Text("Mergeable \(mergeable)").font(.caption) }
-                    if let merge = pr.mergeStateStatus { Text("Merge state \(merge)").font(.caption) }
+                    if let checks = pr.checks, !checks.isEmpty { LabeledContent("Checks", value: checks) }
+                    if let review = pr.reviewDecision, !review.isEmpty { LabeledContent("Review") { StatusChip(text: review) } }
+                    if let mergeable = pr.mergeable, !mergeable.isEmpty { LabeledContent("Mergeable", value: StatusStyle.label(mergeable)) }
+                    if let merge = pr.mergeStateStatus, !merge.isEmpty { LabeledContent("Merge state", value: StatusStyle.label(merge)) }
+                }
+                Section {
                     if let body = pr.body {
                         GitHubBodyView(project: pr.project ?? "", text: body)
                     }
@@ -172,7 +172,7 @@ struct PRDetailView: View {
                                     Text("Note \(note)")
                                 }
                                 if model.gates?.canTeamReview() == true {
-                                    Button("Cancel") { Task { await post("review-requests/cancel", ["requestId": req.id]) } }
+                                    Button("Cancel request") { Task { await post("review-requests/cancel", ["requestId": req.id]) } }
                                 }
                             }
                             .font(.caption)
@@ -188,7 +188,18 @@ struct PRDetailView: View {
                     }
                 }
                 Section {
-                    NavigationLink("Diff", value: Route.prDiff(owner, repo, number))
+                    NavigationLink(value: Route.prDiff(owner, repo, number)) {
+                        LabeledContent {
+                            if let adds = pr.additions, let dels = pr.deletions {
+                                Text("\(Text("+\(adds)").foregroundStyle(.green)) \(Text("−\(dels)").foregroundStyle(.red))").font(.subheadline.monospacedDigit())
+                            }
+                        } label: {
+                            Label(pr.changedFiles.map { "\($0) changed file\($0 == 1 ? "" : "s")" } ?? "Changes", systemImage: "plus.forwardslash.minus")
+                        }
+                    }
+                    if let project = pr.project, model.gates?.canStart(project) == true {
+                        RouteRow("Ask about this PR", "questionmark.bubble", .prAsk(project, owner, repo, number))
+                    }
                 }
                 if let project = pr.project {
                     actions(pr: pr, project: project)
@@ -202,7 +213,7 @@ struct PRDetailView: View {
                         VStack(alignment: .leading, spacing: 4) {
                             Text("\(review.displayReviewer) · \(review.verdict ?? "")")
                             HStack {
-                                if let at = review.at, !at.isEmpty { Text(at) }
+                                if let at = review.at, !at.isEmpty { Text(DisplayDate.text(at)) }
                                 if !review.headShort.isEmpty { Text(review.headShort).font(.caption.monospaced()) }
                                 StatusChip(text: review.freshness(currentHead: pr.headSha))
                             }
@@ -229,7 +240,7 @@ struct PRDetailView: View {
                                 HStack {
                                     Text(c.author ?? "").font(.caption)
                                     if let at = c.createdAt, !at.isEmpty {
-                                        Text(at).font(.caption).foregroundStyle(.secondary)
+                                        Text(DisplayDate.text(at)).font(.caption).foregroundStyle(.secondary)
                                     }
                                     if let url = c.url, let link = URL(string: url) {
                                         Link("GitHub", destination: link).font(.caption)
@@ -258,6 +269,17 @@ struct PRDetailView: View {
         }
         .clearsFloatingTabBar()
         .navigationTitle("#\(number)")
+        .navigationSubtitle("\(owner)/\(repo)")
+        .navigationBarTitleDisplayMode(.inline)
+        .refreshable { await load() }
+        .toolbar {
+            if case .loaded(let pr) = state, let github = pr.githubUrl, let link = URL(string: github) {
+                ToolbarItem(placement: .topBarTrailing) { ShareLink(item: link) }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Link(destination: link) { Label("Open on GitHub", systemImage: "safari") }
+                }
+            }
+        }
         .task { await load() }
         .autoRefresh(every: 30) { await load(silent: true) }
     }
@@ -267,9 +289,9 @@ struct PRDetailView: View {
         if model.gates?.canGitHubWrite(project) == true {
             Section("GitHub") {
                 TextField("Comment", text: $comment, axis: .vertical)
-                Button("Comment") { Task { await post("comments", ["body": comment]) } }
+                Button { Task { await post("comments", ["body": comment]) } } label: { Label("Comment", systemImage: "text.bubble") }
                 if PRWriteGate.isOpen(pr.state) {
-                    ConfirmButton(title: "Close PR", message: "Close this pull request?") {
+                    ConfirmButton(title: "Close PR", message: "Close this pull request?", icon: "xmark.circle") {
                         Task { await post("close") }
                     }
                 }
@@ -277,17 +299,23 @@ struct PRDetailView: View {
                     Text("Merge base into branch").tag("merge")
                     Text("Rebase onto base").tag("rebase")
                 }
-                Button("Update branch") { Task { await post("update-branch", UpdateBranchPost.body(method: updateMethod, expectedHead: seenHead)) } }
-                if PRWriteGate.isOpen(pr.state) {
+                Button { Task { await post("update-branch", UpdateBranchPost.body(method: updateMethod, expectedHead: seenHead)) } } label: { Label("Update branch", systemImage: "arrow.triangle.2.circlepath") }
+            }
+            if PRWriteGate.isOpen(pr.state) {
+                Section("GitHub review") {
                     TextField("GitHub review body", text: $reviewBody, axis: .vertical)
-                    ConfirmButton(title: "Approve on GitHub", message: "This files a real GitHub approval as the host gh user.", role: nil) {
+                    ConfirmButton(title: "Approve on GitHub", message: "This files a real GitHub approval as the host gh user.", role: nil, icon: "checkmark.seal") {
                         Task { await post("github-reviews", ["verdict": "approve", "body": reviewBody]) }
                     }
-                    Button("Request changes on GitHub") {
+                    Button {
                         Task { await post("github-reviews", ["verdict": "request-changes", "body": reviewBody]) }
+                    } label: {
+                        Label("Request changes on GitHub", systemImage: "exclamationmark.bubble")
                     }
-                    Button("Comment review on GitHub") {
+                    Button {
                         Task { await post("github-reviews", ["verdict": "comment", "body": reviewBody]) }
+                    } label: {
+                        Label("Comment on GitHub", systemImage: "text.bubble")
                     }
                 }
             }
@@ -295,32 +323,38 @@ struct PRDetailView: View {
         if model.gates?.canTeamReview() == true, PRWriteGate.isOpen(pr.state) {
             Section("Team review actions") {
                 TextField("Team review message", text: $reviewBody, axis: .vertical)
-                Button("Team approve") { Task { await post("reviews", teamReviewBody("approve")) } }
-                Button("Team request changes") { Task { await post("reviews", teamReviewBody("changes_requested")) } }
-                Button("Comment only") { Task { await post("reviews", teamReviewBody("commented")) } }
+                Button { Task { await post("reviews", teamReviewBody("approve")) } } label: { Label("Team approve", systemImage: "hand.thumbsup") }
+                Button { Task { await post("reviews", teamReviewBody("changes_requested")) } } label: { Label("Team request changes", systemImage: "exclamationmark.bubble") }
+                Button { Task { await post("reviews", teamReviewBody("commented")) } } label: { Label("Comment only", systemImage: "text.bubble") }
                 if model.gates?.canMirrorTeamReview() == true {
                     Toggle("Mirror to GitHub as a PR comment", isOn: $mirrorReview)
                 }
+            }
+            Section("Request a team review") {
                 TextField("Reviewer id", text: $reviewerId)
                 TextField("Note (optional)", text: $reviewNote)
-                Button("Request review") { Task { await post("review-requests", TeamReviewPost.requestBody(reviewerId: reviewerId, note: reviewNote, headSha: seenHead)) } }
+                Button { Task { await post("review-requests", TeamReviewPost.requestBody(reviewerId: reviewerId, note: reviewNote, headSha: seenHead)) } } label: { Label("Request review", systemImage: "person.badge.plus") }
             }
         }
         if model.gates?.canStart(project) == true {
-            Section("Sessions") {
+            Section("Start a session") {
                 DispatchFields(project: project, kind: .review, extra: $extra, modelName: $modelName, forceNew: $forceNew, canShip: model.gates?.canShip(project) == true)
                 ReusePicker(sessions: ReusePick.pickerSessions(fixHits: pr.fixHits, sessions: pr.sessions), threadId: $threadId, forceNew: $forceNew)
-                Button("Address CI") { Task { await start("address-ci") } }
-                Button("Address review") { Task { await start("address-review") } }
-                Button("Review in new session") { Task { await start("agent-review") } }
-                Button("Resolve conflicts") { Task { await start("resolve-conflicts") } }
-                NavigationLink("Ask about this PR", value: Route.prAsk(project, owner, repo, number))
+                Button { Task { await start("address-ci") } } label: { Label("Address CI", systemImage: "wrench.and.screwdriver") }
+                Button { Task { await start("address-review") } } label: { Label("Address review", systemImage: "bubble.left.and.exclamationmark.bubble.right") }
+                Button { Task { await start("agent-review") } } label: { Label("Review in new session", systemImage: "eye") }
+                Button { Task { await start("resolve-conflicts") } } label: { Label("Resolve conflicts", systemImage: "arrow.triangle.merge") }
             }
         }
         if model.gates?.canMerge(project) == true, PRWriteGate.isOpen(pr.state) {
             Section("Merge") {
-                TextField("Method (optional)", text: $mergeMethod)
-                ConfirmButton(title: "Merge", message: "Start the same background merge job as the web button?", role: nil) {
+                Picker("Method", selection: $mergeMethod) {
+                    Text("Default").tag("")
+                    Text("Merge commit").tag("merge")
+                    Text("Squash").tag("squash")
+                    Text("Rebase").tag("rebase")
+                }
+                ConfirmButton(title: "Merge", message: "grokwork waits for checks, fixes failures or conflicts, then merges. It runs in the background.", role: nil, icon: "arrow.triangle.merge") {
                     Task { await post("merge", mergeMethod.isEmpty ? [:] : ["method": mergeMethod]) }
                 }
             }

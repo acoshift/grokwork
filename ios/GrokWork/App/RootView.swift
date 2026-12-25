@@ -76,48 +76,39 @@ struct RootView: View {
 
     private var signedIn: some View {
         TabView(selection: $tab) {
-            NavigationStack(path: $path) {
-                HomeView()
-                    .navigationDestination(for: Route.self, destination: destination)
+            Tab("Projects", systemImage: "square.grid.2x2", value: AppTab.projects) {
+                NavigationStack(path: $path) {
+                    HomeView()
+                        .navigationDestination(for: Route.self, destination: destination)
+                }
             }
-            .tabItem { Label("Projects", systemImage: "square.grid.2x2") }
-            .tag(AppTab.projects)
-
-            NavigationStack {
-                TodayView(project: nil)
-                    .navigationDestination(for: Route.self, destination: destination)
+            Tab("Today", systemImage: "sun.max", value: AppTab.today) {
+                NavigationStack {
+                    TodayView(project: nil)
+                        .navigationDestination(for: Route.self, destination: destination)
+                }
             }
-            .tabItem { Label("Today", systemImage: "sun.max") }
-            .tag(AppTab.today)
-
-            NavigationStack {
-                InboxView()
-                    .navigationDestination(for: Route.self, destination: destination)
+            Tab("Inbox", systemImage: "tray", value: AppTab.inbox) {
+                NavigationStack {
+                    InboxView()
+                        .navigationDestination(for: Route.self, destination: destination)
+                }
             }
-            .tabItem { Label("Inbox", systemImage: "tray") }
             .badge(model.inboxUnread)
-            .tag(AppTab.inbox)
-
-            NavigationStack {
-                SearchView()
-                    .navigationDestination(for: Route.self, destination: destination)
+            Tab("More", systemImage: "ellipsis", value: AppTab.more) {
+                NavigationStack {
+                    MoreView()
+                        .navigationDestination(for: Route.self, destination: destination)
+                }
             }
-            .tabItem { Label("Search", systemImage: "magnifyingglass") }
-            .tag(AppTab.search)
-
-            NavigationStack {
-                MoreView()
-                    .navigationDestination(for: Route.self, destination: destination)
-            }
-            .tabItem { Label("More", systemImage: "ellipsis.circle") }
-            .tag(AppTab.more)
-        }
-        .overlay(alignment: .bottom) {
-            if let id = model.focusedSessionId {
-                FocusBanner(sessionId: id)
-                    .padding(.bottom, 56)
+            Tab("Search", systemImage: "magnifyingglass", value: AppTab.search, role: .search) {
+                NavigationStack {
+                    SearchView()
+                        .navigationDestination(for: Route.self, destination: destination)
+                }
             }
         }
+        .focusedSessionAccessory(model.focusedSessionId)
     }
 
     @ViewBuilder
@@ -189,32 +180,77 @@ struct RootView: View {
     }
 }
 
+private extension View {
+    @ViewBuilder
+    func focusedSessionAccessory(_ sessionId: String?) -> some View {
+        if #available(iOS 26.1, *) {
+            tabViewBottomAccessory(isEnabled: sessionId != nil) {
+                if let sessionId { FocusBanner(sessionId: sessionId) }
+            }
+        } else {
+            overlay(alignment: .bottom) {
+                if let sessionId {
+                    FocusBanner(sessionId: sessionId)
+                        .padding(.vertical, 8)
+                        .glassEffect(.regular, in: .capsule)
+                        .padding(.horizontal)
+                        .padding(.bottom, 56)
+                }
+            }
+        }
+    }
+}
+
 struct FocusBanner: View {
     @Environment(AppModel.self) private var model
     var sessionId: String
 
     var body: some View {
-        GlassChrome {
-            HStack {
-                VStack(alignment: .leading) {
-                    Text("Focused session")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Text(SessionTitle.banner(goal: model.focusedGoal, caseKey: model.focusedCaseKey, fallback: sessionId))
-                        .font(.caption)
-                        .lineLimit(1)
+        HStack(spacing: 12) {
+            Button {
+                model.pendingLink = .session(sessionId)
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "scope").foregroundStyle(.tint)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("Focused session").font(.caption2).foregroundStyle(.secondary)
+                        Text(SessionTitle.banner(goal: model.focusedGoal, caseKey: model.focusedCaseKey, fallback: sessionId))
+                            .font(.subheadline)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
                 }
-                Spacer()
-                NavigationLink("Open", value: Route.session(sessionId))
-                    .accessibilityLabel("Open focused session")
-                Button("Unfocus") {
-                    Task { await model.unfocus() }
-                }
-                .buttonStyle(.glass)
-                .accessibilityLabel("Unfocus session")
+                .contentShape(.rect)
             }
+            .accessibilityLabel("Open focused session")
+            Button {
+                Task { await model.unfocus() }
+            } label: {
+                Image(systemName: "xmark").font(.body.weight(.semibold)).foregroundStyle(.secondary)
+                    .frame(width: 32, height: 32)
+                    .contentShape(.rect)
+            }
+            .accessibilityLabel("Unfocus session")
         }
-        .padding(.horizontal)
+        .buttonStyle(.plain)
+        .padding(.horizontal, 16)
+    }
+}
+
+/// A list row that opens a screen, with its icon.
+struct RouteRow: View {
+    let title: String
+    let icon: String
+    let route: Route
+
+    init(_ title: String, _ icon: String, _ route: Route) {
+        self.title = title
+        self.icon = icon
+        self.route = route
+    }
+
+    var body: some View {
+        NavigationLink(value: route) { Label(title, systemImage: icon) }
     }
 }
 
@@ -223,17 +259,23 @@ struct MoreView: View {
 
     var body: some View {
         List {
-            NavigationLink("Sessions", value: Route.sessions)
-            NavigationLink("Cases", value: Route.cases(nil))
-            NavigationLink("Ship", value: Route.ship(nil))
-            NavigationLink("Reviews", value: Route.reviews)
-            NavigationLink("Deploys", value: Route.deploys(nil))
-            NavigationLink("Worktrees", value: Route.worktrees(nil))
-            NavigationLink("Spend", value: Route.spend(nil))
-            NavigationLink("History", value: Route.history)
-            NavigationLink("Account", value: Route.account)
-            if model.gates?.isAdmin == true {
-                NavigationLink("Config", value: Route.config)
+            Section("Work") {
+                RouteRow("Sessions", "bubble.left.and.bubble.right", .sessions)
+                RouteRow("Cases", "lifepreserver", .cases(nil))
+                RouteRow("Ship", "shippingbox", .ship(nil))
+                RouteRow("Reviews", "checkmark.seal", .reviews)
+                RouteRow("Deploys", "paperplane", .deploys(nil))
+            }
+            Section("Activity") {
+                RouteRow("History", "clock.arrow.circlepath", .history)
+                RouteRow("Spend", "chart.bar", .spend(nil))
+                RouteRow("Worktrees", "arrow.triangle.branch", .worktrees(nil))
+            }
+            Section {
+                RouteRow("Account", "person.crop.circle", .account)
+                if model.gates?.isAdmin == true {
+                    RouteRow("Config", "gearshape", .config)
+                }
             }
         }
         .clearsFloatingTabBar()

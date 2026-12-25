@@ -60,13 +60,33 @@ struct ProjectAgentView: View {
             }
         }
         .navigationTitle("Agent")
+        .navigationSubtitle(project)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.hidden, for: .tabBar)
         .toolbar {
+            if case .loaded(let chat) = state, let tasks = chat.tasks, !tasks.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        ForEach(tasks) { task in
+                            Button {
+                                model.pendingLink = .session(task.sessionId)
+                            } label: {
+                                Text(SessionTitle.display(task.goal, fallback: task.sessionId))
+                                if let label = task.label, !label.isEmpty { Text(StatusStyle.label(label)) }
+                            }
+                        }
+                    } label: {
+                        Label("Sessions it started", systemImage: "bubble.left.and.bubble.right")
+                    }
+                }
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 if model.gates?.canProjectAgent() == true, case .loaded(let chat) = state, chat.started == true {
                     ConfirmButton(
                         title: "New conversation",
                         message: "The agent forgets this conversation. The messages stay on this page, and running sessions keep going.",
-                        role: nil
+                        role: nil,
+                        icon: "square.and.pencil"
                     ) {
                         Task { await startNew() }
                     }
@@ -96,71 +116,68 @@ struct ProjectAgentView: View {
 
     private var chatBody: some View {
         LoadBox(state: state, retry: { Task { await load() } }) { chat in
-            VStack(spacing: 0) {
-                List {
-                    if let off = chat.off, !off.isEmpty {
-                        Text(off).foregroundStyle(.secondary)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    if let turns = chat.turns, !turns.isEmpty {
+                        if let older = chat.older, older > 0 {
+                            Button("Show \(older) older") {
+                                showAll = true
+                                Task { await load(silent: true) }
+                            }
+                            .buttonStyle(.bordered)
+                            .buttonBorderShape(.capsule)
+                            .controlSize(.small)
+                            .frame(maxWidth: .infinity)
+                        }
+                        ForEach(turns) { turnRow($0) }
+                    } else if chat.busy != true, chat.off?.isEmpty != false {
+                        ContentUnavailableView("Tell it what you want done", systemImage: "sparkles", description: Text("For example: Fix issue #42."))
+                            .padding(.top, 80)
                     }
                     if chat.busy == true {
-                        Section("Working") {
-                            if let elapsed = chat.elapsed { Text(elapsed).font(.caption) }
-                            if let activity = chat.activity { Text(activity).font(.caption).foregroundStyle(.secondary) }
-                            if let prompt = chat.prompt { Text(prompt) }
-                            if let live = chat.liveText, !live.isEmpty { MarkdownText(live) }
-                            Button("Stop") { Task { await cancel() } }
-                        }
-                    }
-                    if let queue = chat.queue, !queue.isEmpty {
-                        Section("Up next") {
-                            ForEach(queue) { item in
-                                HStack {
-                                    Text(item.intent ?? item.taskId)
-                                    Spacer()
-                                    Button("Remove") { Task { await remove(item.taskId) } }
-                                }
-                            }
-                        }
-                    }
-                    if let turns = chat.turns, !turns.isEmpty {
-                        Section("Chat") {
-                            if let older = chat.older, older > 0 {
-                                Button("Show \(older) older") {
-                                    showAll = true
-                                    Task { await load() }
-                                }
-                            }
-                            ForEach(turns) { turn in
-                                turnRow(turn)
-                            }
-                        }
-                    } else if chat.busy != true {
-                        Section {
-                            Text("Tell it what you want done. For example: Fix issue #42.")
+                        if let prompt = chat.prompt, !prompt.isEmpty { ChatBubble(text: prompt) }
+                        if let live = chat.liveText, !live.isEmpty { MarkdownText(live) }
+                        HStack(spacing: 8) {
+                            ProgressView()
+                            Text([chat.activity ?? "Working", chat.elapsed ?? ""].filter { !$0.isEmpty }.joined(separator: " · "))
+                                .font(.footnote)
                                 .foregroundStyle(.secondary)
+                                .lineLimit(2)
+                            Spacer()
+                            Button("Stop", systemImage: "stop.fill") { Task { await cancel() } }
+                                .buttonStyle(.bordered)
+                                .buttonBorderShape(.capsule)
+                                .controlSize(.small)
                         }
                     }
-                    if let tasks = chat.tasks, !tasks.isEmpty {
-                        Section("Sessions") {
-                            ForEach(tasks) { task in
-                                NavigationLink(value: Route.session(task.sessionId)) {
-                                    VStack(alignment: .leading) {
-                                        Text(task.goal ?? task.sessionId)
-                                        if let label = task.label { Text(label).font(.caption).foregroundStyle(.secondary) }
-                                    }
-                                }
-                            }
+                    ForEach(chat.queue ?? []) { item in
+                        HStack {
+                            Label(item.intent ?? item.taskId, systemImage: "clock").lineLimit(2)
+                            Spacer()
+                            Button { Task { await remove(item.taskId) } } label: { Image(systemName: "xmark.circle.fill") }
+                                .accessibilityLabel("Remove queued message")
                         }
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                     }
-                    if let error { Text(error).foregroundStyle(.red) }
-                    Color.clear
-                        .frame(height: TabBarInset.bottom(focused: model.focusedSessionId != nil))
-                        .accessibilityHidden(true)
+                    if let off = chat.off, !off.isEmpty {
+                        Label(off, systemImage: "moon.zzz").font(.footnote).foregroundStyle(.secondary)
+                    }
+                    if let error { Label(error, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(.red) }
                 }
-                if chat.off == nil || chat.off?.isEmpty == true {
-                    composer
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding()
+            }
+            .defaultScrollAnchor(.bottom, for: .initialOffset)
+            .defaultScrollAnchor(.bottom, for: .sizeChanges)
+            .scrollDismissesKeyboard(.interactively)
+            .safeAreaBar(edge: .bottom, spacing: 0) {
+                if chat.off?.isEmpty != false {
+                    Composer(placeholder: "Message the agent…", text: $draft, sending: busySend) { Task { await send() } }
                 }
             }
         }
+        .clearsFloatingTabBar()
     }
 
     private var busyKey: String {
@@ -170,36 +187,21 @@ struct ProjectAgentView: View {
         return "idle"
     }
 
-    private var composer: some View {
-        HStack(alignment: .bottom) {
-            TextField("Message the agent…", text: $draft, axis: .vertical)
-                .lineLimit(1...6)
-            Button("Send") { Task { await send() } }
-                .disabled(busySend || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                .accessibilityLabel("Send message")
-        }
-        .padding()
-        .background(Theme.card)
-    }
-
     @ViewBuilder
     private func turnRow(_ turn: ProjectAgentTurn) -> some View {
         if turn.runKind == "notice" {
             MarkdownText(turn.response ?? "")
-                .font(.caption)
+                .font(.footnote)
                 .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity)
         } else {
-            VStack(alignment: .leading, spacing: 6) {
-                if turn.runKind != "report", let prompt = turn.prompt, !prompt.isEmpty {
-                    Text("You").font(.caption).foregroundStyle(.secondary)
-                    MarkdownText(prompt)
-                }
-                if let response = turn.response, !response.isEmpty {
-                    Text("Agent").font(.caption).foregroundStyle(.secondary)
-                    MarkdownText(response)
-                } else if let err = turn.error, !err.isEmpty {
-                    Text(err).font(.caption).foregroundStyle(.secondary)
-                }
+            if turn.runKind != "report", let prompt = turn.prompt, !prompt.isEmpty {
+                ChatBubble(text: prompt)
+            }
+            if let response = turn.response, !response.isEmpty {
+                MarkdownText(response)
+            } else if let err = turn.error, !err.isEmpty {
+                Label(err, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(.secondary)
             }
         }
     }
@@ -225,7 +227,7 @@ struct ProjectAgentView: View {
             _ = try await model.post(UserAPI.path("projects", project, "agent"), body: ["prompt": prompt]) as OKResponse
             draft = ""
             error = nil
-            await load()
+            await load(silent: true)
         } catch {
             self.error = error.localizedDescription
         }
@@ -234,7 +236,7 @@ struct ProjectAgentView: View {
     private func cancel() async {
         do {
             _ = try await model.post(UserAPI.path("projects", project, "agent", "cancel")) as OKResponse
-            await load()
+            await load(silent: true)
         } catch {
             self.error = error.localizedDescription
         }
@@ -244,7 +246,7 @@ struct ProjectAgentView: View {
         do {
             _ = try await model.post(UserAPI.path("projects", project, "agent", "new")) as OKResponse
             showAll = false
-            await load()
+            await load(silent: true)
         } catch {
             self.error = error.localizedDescription
         }
@@ -253,9 +255,23 @@ struct ProjectAgentView: View {
     private func remove(_ taskId: String) async {
         do {
             _ = try await model.post(UserAPI.path("projects", project, "agent", "queue", "remove"), body: ["taskId": taskId]) as OKResponse
-            await load()
+            await load(silent: true)
         } catch {
             self.error = error.localizedDescription
         }
+    }
+}
+
+/// The person's own message, on the right as in Messages.
+struct ChatBubble: View {
+    let text: String
+
+    var body: some View {
+        MarkdownText(text)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .background(Theme.fill, in: .rect(cornerRadius: 20))
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            .padding(.leading, 48)
     }
 }

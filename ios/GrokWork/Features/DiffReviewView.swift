@@ -17,45 +17,48 @@ struct DiffReviewView: View {
     var body: some View {
         LoadBox(state: state, retry: { Task { await load() } }) { index in
             List {
-                HStack {
-                    TextField("Filter files", text: $filter)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                    Text("\(index.files.filter { viewed.contains(DiffViewed.mark($0)) }.count) / \(index.files.count) viewed")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
                 ForEach(DiffViewed.filtered(index.files, by: filter)) { file in
                     VStack(alignment: .leading, spacing: 8) {
-                        Button {
-                            if opened.contains(file.path) {
-                                opened.remove(file.path)
-                            } else {
-                                opened.insert(file.path)
-                            }
-                        } label: {
-                            HStack {
-                                Image(systemName: opened.contains(file.path) ? "chevron.down" : "chevron.right")
-                                    .font(.caption2)
-                                Text(file.path).font(.subheadline.monospaced())
-                                if file.generated == true {
-                                    Text("generated")
-                                        .font(.caption2)
-                                        .foregroundStyle(.secondary)
+                        HStack(spacing: 12) {
+                            Button {
+                                if opened.contains(file.path) {
+                                    opened.remove(file.path)
+                                } else {
+                                    opened.insert(file.path)
                                 }
-                                Spacer()
-                                Text("+\(file.adds ?? 0) −\(file.dels ?? 0)")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
+                            } label: {
+                                HStack(spacing: 10) {
+                                    Image(systemName: "chevron.right")
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(.tertiary)
+                                        .rotationEffect(.degrees(opened.contains(file.path) ? 90 : 0))
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(file.path.split(separator: "/").last.map(String.init) ?? file.path)
+                                            .foregroundStyle(isViewed(file) ? .secondary : .primary)
+                                        Text(file.path)
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                            .lineLimit(1)
+                                            .truncationMode(.head)
+                                    }
+                                    Spacer(minLength: 4)
+                                    if file.generated == true { StatusChip(text: "generated") }
+                                    Text("\(Text("+\(file.adds ?? 0)").foregroundStyle(.green)) \(Text("−\(file.dels ?? 0)").foregroundStyle(.red))")
+                                        .font(.caption.monospacedDigit())
+                                }
+                                .contentShape(.rect)
                             }
+                            .buttonStyle(.plain)
+                            Button {
+                                toggleViewed(file)
+                            } label: {
+                                Image(systemName: isViewed(file) ? "checkmark.circle.fill" : "circle")
+                                    .font(.title3)
+                                    .foregroundStyle(isViewed(file) ? Color.green : Color(.tertiaryLabel))
+                            }
+                            .buttonStyle(.borderless)
+                            .accessibilityLabel(isViewed(file) ? "Mark \(file.path) not viewed" : "Mark \(file.path) viewed")
                         }
-                        Button {
-                            toggleViewed(file)
-                        } label: {
-                            Label("Viewed", systemImage: isViewed(file) ? "checkmark.square" : "square").font(.caption)
-                        }
-                        .buttonStyle(.borderless)
-                        .accessibilityLabel(isViewed(file) ? "Mark \(file.path) not viewed" : "Mark \(file.path) viewed")
                         if file.gated && !opened.contains(file.path) {
                             Text(gateReason(file))
                                 .font(.caption)
@@ -66,13 +69,29 @@ struct DiffReviewView: View {
                         }
                     }
                 }
-                Color.clear
-                    .frame(height: TabBarInset.bottom(focused: model.focusedSessionId != nil))
-                    .accessibilityHidden(true)
+            }
+            .listStyle(.plain)
+            .overlay {
+                if index.files.isEmpty {
+                    ContentUnavailableView("No changes", systemImage: "plus.forwardslash.minus")
+                } else if DiffViewed.filtered(index.files, by: filter).isEmpty {
+                    ContentUnavailableView.search(text: filter)
+                }
             }
         }
-        .navigationTitle("Diff")
+        .clearsFloatingTabBar()
+        .navigationTitle("Changes")
+        .navigationSubtitle(viewedSummary)
+        .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $filter, prompt: "Filter files")
+        .textInputAutocapitalization(.never)
+        .autocorrectionDisabled()
         .task { await load() }
+    }
+
+    private var viewedSummary: String {
+        guard case .loaded(let index) = state, !index.files.isEmpty else { return "" }
+        return "\(index.files.filter(isViewed).count) of \(index.files.count) viewed"
     }
 
     private func isViewed(_ file: DiffFile) -> Bool {
@@ -174,7 +193,7 @@ struct DiffFilePane: View {
                     }
                 }
                 .padding(8)
-                .background(Theme.card)
+                .background(Theme.card, in: .rect(cornerRadius: 10))
                 .accessibilityElement(children: .contain)
             } else {
                 ProgressView()

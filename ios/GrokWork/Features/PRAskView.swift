@@ -19,26 +19,31 @@ struct PRAskView: View {
             ForEach(run?.turns ?? []) { turn in
                 VStack(alignment: .leading, spacing: 6) {
                     if let prompt = turn.prompt, !prompt.isEmpty {
-                        Text(prompt).font(.subheadline.weight(.semibold))
+                        ChatBubble(text: prompt)
                     }
                     if let response = turn.response, !response.isEmpty { MarkdownText(response) }
                     if let failure = turn.error, !failure.isEmpty { Text(failure).foregroundStyle(.red) }
                 }
             }
             if let run, run.busy { LiveRunView(run: run) }
-            TextField("Question", text: $question, axis: .vertical)
-            if model.gates?.canShip(project) == true, run?.sessionId == nil {
-                ModelPicker(project: project, kind: .ask, selection: $modelName)
+            if run?.sessionId == nil {
+                Section {
+                    if model.gates?.canShip(project) == true {
+                        ModelPicker(project: project, kind: .ask, selection: $modelName)
+                    }
+                } footer: {
+                    Text("Read-only. The answer stays on this screen and is not posted to GitHub.")
+                }
             }
-            Button("Ask") { Task { await ask() } }
-                .disabled(sending || question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            Text("Read-only. The answer stays on this screen and is not posted to GitHub.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            if let error { Text(error).foregroundStyle(.red) }
+            if let error { Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red) }
         }
+        .safeAreaBar(edge: .bottom, spacing: 0) {
+            Composer(placeholder: "Ask about this PR…", text: $question, sending: sending) { Task { await ask() } }
+        }
+        .toolbar(.hidden, for: .tabBar)
         .clearsFloatingTabBar()
         .navigationTitle("Ask about #\(number)")
+        .navigationBarTitleDisplayMode(.inline)
         .task(id: run?.busy) {
             repeat {
                 await load()

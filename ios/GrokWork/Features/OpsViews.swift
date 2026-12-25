@@ -25,100 +25,55 @@ struct DeploysView: View {
     @State private var message: String?
     @State private var plannedCell: DeployPipelineCell?
     @State private var plannedService = ""
+    @State private var deploying = false
+    @State private var generating = false
 
     var body: some View {
-        VStack(spacing: 0) {
             List {
                 if let project {
-                    Section {
-                        if repos.count > 1 || !manifestPath.isEmpty {
-                            VStack(alignment: .leading, spacing: 2) {
-                                CatalogRepoPicker(repos: repos, owner: $owner, repo: $repo)
-                                if !manifestPath.isEmpty {
-                                    Text(manifestPath)
-                                        .font(.caption.monospaced())
-                                        .foregroundStyle(.secondary)
-                                        .lineLimit(1)
-                                }
-                            }
-                        }
-                        if let pipelineError, !pipelineError.isEmpty {
-                            Text(pipelineError).font(.caption).foregroundStyle(.red)
-                        }
-                        if notConfigured {
-                            Text(DeployListChrome.noPipelineHeading).font(.headline)
-                        }
-                        ForEach(rows) { row in
-                            VStack(alignment: .leading, spacing: 4) {
-                                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                                    Text(row.service).font(.headline)
-                                    if let dir = row.dir, !dir.isEmpty {
-                                        Text(dir).font(.caption.monospaced()).foregroundStyle(.secondary)
-                                    }
-                                }
-                                HStack {
-                                    ForEach(row.cells ?? [], id: \.env) { cell in
-                                        VStack(alignment: .leading, spacing: 2) {
-                                            Button {
-                                                service = row.service
-                                                env = cell.env ?? env
-                                                if !shownSha.isEmpty { expectSha = shownSha }
-                                            } label: {
-                                                Text(cell.cellLabel)
-                                                    .font(.caption)
-                                            }
-                                            .disabled(cell.deployable != true)
-                                            if cell.deployable == true, let planned = cell.planned, !planned.isEmpty {
-                                                Button("Planned steps") {
-                                                    plannedService = row.service
-                                                    plannedCell = cell
-                                                }
-                                                .font(.caption)
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        if model.gates?.canDeploy() == true, deployEnabled == false {
-                            Text(DeployListChrome.deploysOffNotice).font(.caption).foregroundStyle(.secondary)
-                        }
-                        if DeployListChrome.showTrigger(canDeploy: model.gates?.canDeploy() == true, deployEnabled: deployEnabled, notConfigured: notConfigured) {
-                            if environments.isEmpty {
-                                TextField("Environment", text: $env)
-                            } else {
-                                Picker("Environment", selection: $env) {
-                                    ForEach(environments, id: \.self) { Text($0).tag($0) }
-                                }
-                            }
-                            TextField("Service", text: $service)
-                                .textInputAutocapitalization(.never)
-                            TextField("Ref", text: $ref)
-                            TextField(selectedGated ? "expectSha (required)" : "expectSha", text: $expectSha)
-                                .textInputAutocapitalization(.never)
-                                .autocorrectionDisabled()
-                            ConfirmButton(title: "Trigger deploy", message: deployConfirm, role: nil) {
-                                Task { await trigger(project) }
-                            }
-                            .disabled((selectedGated && expectSha.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) || service.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                        }
-                        if let message { Text(message).font(.caption) }
+                    if let pipelineError, !pipelineError.isEmpty {
+                        Section { Label(pipelineError, systemImage: "exclamationmark.triangle").foregroundStyle(.red) }
                     }
+                    if notConfigured {
+                        Section {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(DeployListChrome.noPipelineHeading).font(.headline)
+                                Text(manifestPath).font(.caption.monospaced()).foregroundStyle(.secondary)
+                            }
+                            if model.gates?.canGenerateDeploy(project) == true {
+                                Button { generating = true } label: { Label("Generate pipeline", systemImage: "sparkles") }
+                            }
+                        }
+                    }
+                    ForEach(rows) { row in
+                        Section {
+                            ForEach(row.cells ?? [], id: \.env) { cell in cellRow(cell, service: row.service) }
+                        } header: {
+                            Text(row.service)
+                        } footer: {
+                            if let dir = row.dir, !dir.isEmpty { Text(dir).font(.caption.monospaced()) }
+                        }
+                    }
+                    if model.gates?.canDeploy() == true, deployEnabled == false {
+                        Text(DeployListChrome.deploysOffNotice).font(.footnote).foregroundStyle(.secondary)
+                    }
+                    if let message { Label(message, systemImage: "exclamationmark.triangle").foregroundStyle(.red) }
                     switch projectState {
                     case .idle, .loading:
                         ProgressView()
                     case .failed(let message):
                         Text(message).foregroundStyle(.red)
-                        Button("Retry") { Task { await load() } }
+                        Button("Try Again") { Task { await load() } }
                     case .loaded(let list):
                         Section(DeployListChrome.recentRunsHeading) {
                             ForEach(list.runs) { run in
                                 NavigationLink(value: Route.deploy(project, run.id)) {
-                                    VStack(alignment: .leading) {
-                                        Text("\(run.env ?? "") \(run.status ?? "")")
-                                        Text(run.displayTitle).font(.caption).foregroundStyle(.secondary)
-                                        HStack {
-                                            if let when = run.queuedAt, !when.isEmpty { Text(when) }
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(run.displayTitle).lineLimit(2)
+                                        MetaRow {
+                                            if let status = run.status, !status.isEmpty { StatusChip(text: status) }
+                                            if let env = run.env, !env.isEmpty { Text(env) }
+                                            if let when = run.queuedAt, !when.isEmpty { Text(DisplayDate.text(when)) }
                                             if let service = run.service, !service.isEmpty { Text(service) }
                                             if let sha = run.shortSha, !sha.isEmpty { Text(sha).font(.caption.monospaced()) }
                                             if let actor = run.displayActor { Text(actor) }
@@ -133,28 +88,19 @@ struct DeploysView: View {
                             }
                         }
                     }
-                    if model.gates?.canGenerateDeploy(project) == true {
-                        Section {
-                            TextField("Requirements", text: $requirements, axis: .vertical)
-                            ModelPicker(project: project, selection: $modelName)
-                            Button("Generate pipeline") { Task { await generate(project) } }
-                        }
-                    }
                 } else {
                     switch globalState {
                     case .idle, .loading:
                         ProgressView()
                     case .failed(let message):
                         Text(message).foregroundStyle(.red)
-                        Button("Retry") { Task { await load() } }
+                        Button("Try Again") { Task { await load() } }
                     case .loaded(let board):
                         Section {
-                            Text("Lanes \(board.lanes.count)")
+                            LabeledContent("Live", value: "\(board.live ?? 0)")
+                            LabeledContent("Needs attention", value: "\(board.attention ?? 0)")
+                        } footer: {
                             Text(DeployBoardChrome.lanesHint(projects: board.projects))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                            Text("Live \(board.live ?? 0)")
-                            Text("Needs attention \(board.attention ?? 0)")
                         }
                         ForEach(board.lanes) { lane in
                             if !lane.openRunId.isEmpty {
@@ -173,17 +119,53 @@ struct DeploysView: View {
                     }
                 }
             }
-            .listSectionSpacing(.compact)
+        .clearsFloatingTabBar()
+        .navigationTitle("Deploys")
+        .navigationSubtitle([project ?? "", repos.count > 1 ? repo : ""].filter { !$0.isEmpty }.joined(separator: " · "))
+        .toolbar {
+            if let project {
+                if repos.count > 1 {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        FilterMenu(active: false) { CatalogRepoPicker(repos: repos, owner: $owner, repo: $repo) }
+                    }
+                }
+                if model.gates?.canGenerateDeploy(project) == true, !notConfigured {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Generate pipeline", systemImage: "sparkles") { generating = true }
+                    }
+                }
+                if canTrigger {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Deploy", systemImage: "paperplane") { openTrigger() }
+                    }
+                }
+            }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            Color.clear
-                .frame(height: TabBarInset.bottom(focused: model.focusedSessionId != nil))
-                .accessibilityHidden(true)
+        .sheet(isPresented: $deploying) { if let project { triggerSheet(project) } }
+        .sheet(isPresented: $generating) {
+            if let project {
+                NavigationStack {
+                    Form {
+                        TextField("Requirements (optional)", text: $requirements, axis: .vertical).lineLimit(4...12)
+                        ModelPicker(project: project, selection: $modelName)
+                    }
+                    .navigationTitle("Generate pipeline")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) { Button("Cancel") { generating = false } }
+                        ToolbarItem(placement: .confirmationAction) { Button("Start") { Task { await generate(project) } } }
+                    }
+                }
+                .presentationDetents([.medium, .large])
+            }
         }
-        .navigationTitle(project.map { "\($0) Deploys" } ?? "Deploys")
         .task { await load() }
         .autoRefresh(every: 15) { await load(silent: true) }
-        .onChange(of: repo) { _, _ in Task { await load() } }
+        .onChange(of: repo) { old, _ in
+            // Another repository has its own branches and commit.
+            if !old.isEmpty { ref = ""; expectSha = "" }
+            Task { await load() }
+        }
         .refreshable { await load() }
         .sheet(isPresented: Binding(
             get: { plannedCell != nil },
@@ -206,8 +188,9 @@ struct DeploysView: View {
                     }
                 }
                 .navigationTitle("\(plannedService) → \(plannedCell?.env ?? "")")
+                .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
+                    ToolbarItem(placement: .confirmationAction) {
                         Button("Done") { plannedCell = nil }
                     }
                 }
@@ -240,9 +223,9 @@ struct DeploysView: View {
                 if repo.isEmpty { repo = list.repo ?? repo }
                 if ref.isEmpty { ref = list.ref ?? ref }
                 if expectSha.isEmpty { expectSha = shownSha }
-                if service.isEmpty { service = rows.first?.service ?? "" }
+                if service.isEmpty || (!rows.isEmpty && !rows.contains { $0.service == service }) { service = rows.first?.service ?? "" }
                 gated = list.gated ?? [:]
-                if env.isEmpty { env = environments.first ?? "" }
+                if env.isEmpty || (!environments.isEmpty && !environments.contains(env)) { env = environments.first ?? "" }
                 projectState = .loaded(list)
             } else {
                 if !silent { globalState = .loading }
@@ -259,30 +242,114 @@ struct DeploysView: View {
     }
 
     private func deployLaneRow(_ lane: DeployLane) -> some View {
-        VStack(alignment: .leading) {
-            Text("\(lane.project) · \(lane.service ?? "") · \(lane.env ?? "")")
-            if let repo = lane.repo, !repo.isEmpty {
-                Text(repo).font(.caption.monospaced()).foregroundStyle(.secondary)
-            }
+        VStack(alignment: .leading, spacing: 4) {
+            Text([lane.project, lane.service ?? "", lane.env ?? ""].filter { !$0.isEmpty }.joined(separator: " · "))
             if let subject = lane.subject, !subject.isEmpty {
-                Text(subject).font(.caption).foregroundStyle(.secondary)
+                Text(subject).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
             }
-            if !lane.displaySHA.isEmpty {
-                Text(lane.displaySHA)
-                    .font(.caption.monospaced())
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-            HStack {
-                Text(lane.liveLabel).lineLimit(1)
-                if let status = lane.latestStatus, !status.isEmpty { Text(status).lineLimit(1) }
-                Spacer(minLength: 8)
-                if let actor = lane.actor, !actor.isEmpty { Text(actor).lineLimit(1) }
-                if let age = lane.age, !age.isEmpty { Text(age).lineLimit(1) }
+            MetaRow {
+                if let status = lane.latestStatus, !status.isEmpty { StatusChip(text: status) }
+                Text(lane.liveLabel)
+                if !lane.displaySHA.isEmpty { Text(lane.displaySHA).font(.caption.monospaced()).lineLimit(1) }
+                if let repo = lane.repo, !repo.isEmpty { Text(repo) }
+                if let actor = lane.actor, !actor.isEmpty { Text(actor) }
+                if let age = lane.age, !age.isEmpty { Text(age) }
             }
             .font(.caption)
             .foregroundStyle(.secondary)
         }
+    }
+
+    private var canTrigger: Bool {
+        DeployListChrome.showTrigger(canDeploy: model.gates?.canDeploy() == true, deployEnabled: deployEnabled, notConfigured: notConfigured)
+    }
+
+    private func openTrigger(service: String? = nil, env: String? = nil) {
+        if let service { self.service = service }
+        if let env { self.env = env }
+        if !shownSha.isEmpty { expectSha = shownSha }
+        message = nil
+        deploying = true
+    }
+
+    private func cellRow(_ cell: DeployPipelineCell, service: String) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(cell.env ?? "")
+                Text(cell.deployable == true ? DeployListChrome.stepCountLabel(cell.steps) : cell.reason ?? "unavailable")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            if cell.deployable == true, let planned = cell.planned, !planned.isEmpty {
+                Button("Planned steps", systemImage: "list.number") {
+                    plannedService = service
+                    plannedCell = cell
+                }
+                .labelStyle(.iconOnly)
+                .buttonStyle(.borderless)
+            }
+            if canTrigger, cell.deployable == true {
+                Button("Deploy") { openTrigger(service: service, env: cell.env) }
+                    .buttonStyle(.bordered)
+                    .buttonBorderShape(.capsule)
+                    .controlSize(.small)
+                    .accessibilityLabel("Deploy \(service) to \(cell.env ?? "")")
+            }
+        }
+    }
+
+    private func triggerSheet(_ project: String) -> some View {
+        NavigationStack {
+            Form {
+                Section {
+                    if environments.isEmpty {
+                        TextField("Environment", text: $env)
+                    } else {
+                        Picker("Environment", selection: $env) {
+                            ForEach(environments, id: \.self) { Text($0).tag($0) }
+                        }
+                    }
+                    if rows.isEmpty {
+                        TextField("Service", text: $service)
+                    } else {
+                        Picker("Service", selection: $service) {
+                            ForEach(rows) { Text($0.service).tag($0.service) }
+                        }
+                    }
+                }
+                Section {
+                    LabeledContent("Branch or tag") {
+                        TextField("main", text: $ref).multilineTextAlignment(.trailing)
+                    }
+                    // The host checks the commit only for a gated environment.
+                    if selectedGated {
+                        LabeledContent("Commit") {
+                            TextField("Required", text: $expectSha)
+                                .multilineTextAlignment(.trailing)
+                                .font(.footnote.monospaced())
+                        }
+                    }
+                } footer: {
+                    if selectedGated {
+                        Text("\(env) is gated. The deploy is refused if the branch has moved past this commit.")
+                    }
+                }
+                if let message { Label(message, systemImage: "exclamationmark.triangle").foregroundStyle(.red) }
+            }
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .navigationTitle("Deploy")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { deploying = false } }
+                ToolbarItem(placement: .confirmationAction) {
+                    ConfirmButton(title: "Deploy", message: deployConfirm, role: nil) { Task { await trigger(project) } }
+                        .disabled((selectedGated && expectSha.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) || service.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
     }
 
     private var selectedGated: Bool { gated[env] == true }
@@ -290,12 +357,9 @@ struct DeploysView: View {
     private var deployConfirm: String {
         let sha = expectSha.trimmingCharacters(in: .whitespacesAndNewlines)
         if selectedGated {
-            return "Deploy \(ref.isEmpty ? "the selected ref" : ref) to \(env) at \(sha.isEmpty ? "the shown commit" : sha)? This environment is gated and requires expectSha. If the branch has moved, the deploy is refused."
+            return "Deploy \(ref.isEmpty ? "the selected ref" : ref) to \(env) at \(sha.isEmpty ? "the shown commit" : sha)? This environment is gated. If the branch has moved, the deploy is refused."
         }
-        if sha.isEmpty {
-            return "Trigger a deploy of \(ref.isEmpty ? "the selected ref" : ref) to \(env.isEmpty ? "this environment" : env)?"
-        }
-        return "Deploy \(ref.isEmpty ? "the selected ref" : ref) to \(env.isEmpty ? "this environment" : env) at \(sha)?"
+        return "Deploy the latest \(ref.isEmpty ? "commit" : ref) to \(env.isEmpty ? "this environment" : env)?"
     }
 
     private func trigger(_ project: String) async {
@@ -304,10 +368,11 @@ struct DeploysView: View {
                 service: service, env: env, ref: ref, owner: owner, repo: repo,
                 expectSha: expectSha, gated: selectedGated
             ) else {
-                message = "A gated environment requires expectSha."
+                message = "This environment is gated. Enter the commit to deploy."
                 return
             }
             _ = try await model.post(UserAPI.path("projects", project, "deploys"), body: body) as JSONValue
+            deploying = false
             await load()
         } catch {
             message = error.localizedDescription
@@ -321,6 +386,7 @@ struct DeploysView: View {
         if !modelName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { body["model"] = modelName }
         RepoQuery.put(&body, owner: owner, repo: repo)
         if let result: StartResult = try? await model.post(UserAPI.path("projects", project, "deploys", "generate"), body: body) {
+            generating = false
             await model.focusSession(result.sessionId, startedOrContinued: true)
             model.pendingLink = .session(result.sessionId)
         }
@@ -339,29 +405,37 @@ struct DeployDetailView: View {
     var body: some View {
         List {
             if let run {
-                Text(run.displayTitle).font(.title3)
-                Text("\(run.service ?? "") → \(run.env ?? "") · \(run.status ?? "")")
-                if let runError = run.error, !runError.isEmpty {
-                    Text(runError).font(.caption).foregroundStyle(.red)
-                }
-                if let ref = run.ref, !ref.isEmpty {
-                    Text("ref \(ref)").font(.caption.monospaced())
-                }
-                if let actor = run.displayActor {
-                    Text("by \(actor)").font(.caption)
-                }
-                Text(run.sha ?? "").font(.caption.monospaced())
-                if let redeploy = run.redeployOf, !redeploy.isEmpty {
-                    Text("redeploy").font(.caption)
-                }
-                if run.refCheck == "waived_redeploy" {
-                    Text("ref check waived").font(.caption).foregroundStyle(.secondary)
+                Section {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(run.displayTitle).font(.title3.weight(.semibold))
+                        MetaRow {
+                            if let status = run.status, !status.isEmpty { StatusChip(text: status) }
+                            if run.redeployOf?.isEmpty == false { StatusChip(text: "redeploy") }
+                            if run.refCheck == "waived_redeploy" { Text("Ref check waived") }
+                        }
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    }
+                    if let runError = run.error, !runError.isEmpty {
+                        Label(runError, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
+                    }
+                    if let service = run.service, !service.isEmpty { LabeledContent("Service", value: service) }
+                    if let env = run.env, !env.isEmpty { LabeledContent("Environment", value: env) }
+                    if let ref = run.ref, !ref.isEmpty { LabeledContent("Ref", value: ref) }
+                    if let sha = run.sha, !sha.isEmpty {
+                        LabeledContent("Commit") { Text(String(sha.prefix(12))).font(.footnote.monospaced()).textSelection(.enabled) }
+                    }
+                    if let actor = run.displayActor { LabeledContent("By", value: actor) }
                 }
                 if let steps = run.steps, !steps.isEmpty {
                     Section("Steps") {
                         ForEach(steps) { step in
-                            VStack(alignment: .leading) {
-                                Text("\(step.name ?? "") · \(step.status ?? "")")
+                            VStack(alignment: .leading, spacing: 4) {
+                                HStack {
+                                    Text(step.name ?? "")
+                                    Spacer()
+                                    if let status = step.status, !status.isEmpty { StatusChip(text: status) }
+                                }
                                 if let exit = step.exitCode {
                                     Text("exit \(exit)").font(.caption.monospaced()).foregroundStyle(.secondary)
                                 }
@@ -375,15 +449,18 @@ struct DeployDetailView: View {
                         }
                     }
                 }
-                Button("Full log") { Task { await loadFullLog() } }
-                if DeployRunGate.showCancel(canDeploy: model.gates?.canDeploy() == true, status: run.status) {
-                    ConfirmButton(title: "Cancel deploy", message: "Cancel this deploy run?") {
-                        Task { await cancel() }
-                    }
-                }
-                if DeployRunGate.showRedeploy(canDeploy: model.gates?.canDeploy() == true, status: run.status) {
-                    ConfirmButton(title: "Redeploy", message: "Redeploy this run's pinned SHA?", role: nil) {
-                        Task { await redeploy() }
+                if model.gates?.canDeploy() == true {
+                    Section {
+                        if DeployRunGate.showCancel(canDeploy: true, status: run.status) {
+                            ConfirmButton(title: "Cancel deploy", message: "Cancel this deploy run?", icon: "stop.circle") {
+                                Task { await cancel() }
+                            }
+                        }
+                        if DeployRunGate.showRedeploy(canDeploy: true, status: run.status) {
+                            ConfirmButton(title: "Redeploy", message: "Redeploy this run's pinned commit?", role: nil, icon: "arrow.clockwise") {
+                                Task { await redeploy() }
+                            }
+                        }
                     }
                 }
             }
@@ -392,6 +469,9 @@ struct DeployDetailView: View {
                     Text(log.log ?? "")
                         .font(.caption.monospaced())
                         .textSelection(.enabled)
+                    if !fullLog {
+                        Button { Task { await loadFullLog() } } label: { Label("Show full log", systemImage: "text.alignleft") }
+                    }
                     if log.clipped == true {
                         Text(DeployListChrome.clippedTailNotice).font(.caption).foregroundStyle(.secondary)
                     }
@@ -401,6 +481,8 @@ struct DeployDetailView: View {
         }
         .clearsFloatingTabBar()
         .navigationTitle("Deploy")
+        .navigationSubtitle(project)
+        .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
         .autoRefresh(every: 3) {
             // A finished run does not change, and a full log stays on screen.
@@ -451,118 +533,68 @@ struct ActionsView: View {
     @State private var inputValues: [String: String] = [:]
     @State private var branchFilter = ""
     @State private var workflowFilter = ""
+    @State private var dispatching = false
+    @State private var dispatchError: String?
 
     var body: some View {
-        VStack {
-            CatalogRepoPicker(repos: repos, owner: $owner, repo: $repo)
-                .padding(.horizontal)
         LoadBox(state: state, retry: { Task { await load() } }) { list in
-            VStack {
-            if ActionsFilterChoices.branches(list).isEmpty {
-                TextField("Branch filter", text: $branchFilter)
-                    .textInputAutocapitalization(.never)
-                    .padding(.horizontal)
-                    .onSubmit { Task { await load() } }
-            } else {
-                Picker("Branch", selection: $branchFilter) {
-                    Text("Any").tag("")
-                    ForEach(ActionsFilterChoices.branches(list), id: \.self) { branch in
-                        Text(branch).tag(branch)
-                    }
-                }
-                .padding(.horizontal)
-            }
-            if ActionsFilterChoices.workflows(list).isEmpty {
-                TextField("Workflow filter", text: $workflowFilter)
-                    .textInputAutocapitalization(.never)
-                    .padding(.horizontal)
-                    .onSubmit { Task { await load() } }
-            } else {
-                Picker("Workflow", selection: $workflowFilter) {
-                    Text("Any").tag("")
-                    ForEach(ActionsFilterChoices.workflows(list), id: \.self) { name in
-                        Text(name).tag(name)
-                    }
-                }
-                .padding(.horizontal)
-            }
-            List {
-                Section("Runs") {
-                    ForEach(list.runs ?? []) { run in
-                        NavigationLink(value: Route.actionRun(project, run.id, owner, repo)) {
-                            VStack(alignment: .leading) {
-                                Text(run.title ?? run.workflowName ?? "\(run.id)")
-                                Text("\(run.status ?? "") \(run.conclusion ?? "") \(run.branch ?? "")")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                HStack {
-                                    if let workflow = run.workflowName, !workflow.isEmpty { Text(workflow) }
-                                    if let event = run.event, !event.isEmpty { Text(event) }
-                                }
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                if let created = run.createdAt, !created.isEmpty {
-                                    Text(created)
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                        .lineLimit(1)
-                                        .minimumScaleFactor(0.8)
-                                }
-                                HStack {
-                                    if let sha = run.headSha, !sha.isEmpty {
-                                        Text("@ \(String(sha.prefix(7)))").font(.caption.monospaced())
-                                    }
-                                    if let url = run.url, let link = URL(string: url) {
-                                        Link("GitHub", destination: link)
-                                    }
-                                }
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+            List(list.runs ?? []) { run in
+                NavigationLink(value: Route.actionRun(project, run.id, owner, repo)) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(run.title ?? run.workflowName ?? "\(run.id)").lineLimit(2)
+                        MetaRow {
+                            if let state = run.conclusion?.isEmpty == false ? run.conclusion : run.status, !state.isEmpty {
+                                StatusChip(text: state)
                             }
+                            if let workflow = run.workflowName, !workflow.isEmpty { Text(workflow) }
+                            if let branch = run.branch, !branch.isEmpty { Text(branch) }
+                            if let event = run.event, !event.isEmpty { Text(event) }
+                            if let sha = run.headSha, !sha.isEmpty { Text(String(sha.prefix(7))).font(.caption.monospaced()) }
+                            if let created = run.createdAt, !created.isEmpty { Text(DisplayDate.text(created)) }
                         }
-                    }
-                }
-                if model.gates?.canGitHubWrite(project) == true {
-                    Section("Dispatch") {
-                        if dispatchableWorkflows(list).isEmpty {
-                            TextField("Workflow", text: $workflow)
-                        } else {
-                            Picker("Workflow", selection: $workflow) {
-                                Text("Choose").tag("")
-                                ForEach(dispatchableWorkflows(list)) { row in
-                                    Text(workflowLabel(row)).tag(row.path ?? row.name ?? "")
-                                }
-                            }
-                        }
-                        if selectedWorkflow(list)?.locked == true {
-                            Text("Locked to \((selectedWorkflow(list)?.branches ?? []).joined(separator: ", "))")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        if let branches = selectedWorkflow(list)?.branches, !branches.isEmpty {
-                            Picker("Branch", selection: $ref) {
-                                Text("Choose").tag("")
-                                ForEach(branches, id: \.self) { branch in
-                                    Text(branch).tag(branch)
-                                }
-                            }
-                        } else {
-                            TextField("Ref", text: $ref)
-                        }
-                        ForEach(selectedInputs(list)) { input in
-                            dispatchInputField(input)
-                        }
-                        Button("Dispatch") { Task { await dispatch() } }
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                     }
                 }
             }
+            .overlay {
+                if (list.runs ?? []).isEmpty { ContentUnavailableView("No runs", systemImage: "play.circle") }
             }
-        }
-        .onChange(of: branchFilter) { _, _ in Task { await load() } }
-        .onChange(of: workflowFilter) { _, _ in Task { await load() } }
         }
         .clearsFloatingTabBar()
         .navigationTitle("Actions")
+        .navigationSubtitle([branchFilter, workflowFilter].filter { !$0.isEmpty }.joined(separator: " · "))
+        .refreshable { await load() }
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                FilterMenu(active: !branchFilter.isEmpty || !workflowFilter.isEmpty) {
+                    CatalogRepoPicker(repos: repos, owner: $owner, repo: $repo).pickerStyle(.menu)
+                    Picker("Branch", selection: $branchFilter) {
+                        Text("Any").tag("")
+                        ForEach(filterChoices(ActionsFilterChoices.branches, current: branchFilter), id: \.self) { Text($0).tag($0) }
+                    }
+                    .pickerStyle(.menu)
+                    Picker("Workflow", selection: $workflowFilter) {
+                        Text("Any").tag("")
+                        ForEach(filterChoices(ActionsFilterChoices.workflows, current: workflowFilter), id: \.self) { Text($0).tag($0) }
+                    }
+                    .pickerStyle(.menu)
+                }
+            }
+            if model.gates?.canGitHubWrite(project) == true {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Run workflow", systemImage: "play") {
+                        dispatchError = nil
+                        dispatching = true
+                    }
+                }
+            }
+        }
+        .sheet(isPresented: $dispatching) {
+            if case .loaded(let list) = state { dispatchSheet(list) }
+        }
+        .onChange(of: branchFilter) { _, _ in Task { await load() } }
+        .onChange(of: workflowFilter) { _, _ in Task { await load() } }
         .task { await loadCatalog(); await load() }
         .autoRefresh(every: 15) { await load(silent: true) }
         .onChange(of: repo) { _, _ in
@@ -577,6 +609,58 @@ struct ActionsView: View {
                 if !branches.contains(ref) { ref = branches[0] }
             }
         }
+    }
+
+    /// The current choice stays listed when no shown run has it any more.
+    private func filterChoices(_ choices: (ActionsList) -> [String], current: String) -> [String] {
+        guard case .loaded(let list) = state else { return current.isEmpty ? [] : [current] }
+        let shown = choices(list)
+        return current.isEmpty || shown.contains(current) ? shown : [current] + shown
+    }
+
+    private func dispatchSheet(_ list: ActionsList) -> some View {
+        NavigationStack {
+            Form {
+                if dispatchableWorkflows(list).isEmpty {
+                    TextField("Workflow", text: $workflow)
+                } else {
+                    Picker("Workflow", selection: $workflow) {
+                        Text("Choose").tag("")
+                        ForEach(dispatchableWorkflows(list)) { row in
+                            Text(workflowLabel(row)).tag(row.path ?? row.name ?? "")
+                        }
+                    }
+                }
+                if selectedWorkflow(list)?.locked == true {
+                    Text("Locked to \((selectedWorkflow(list)?.branches ?? []).joined(separator: ", "))")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                if let branches = selectedWorkflow(list)?.branches, !branches.isEmpty {
+                    Picker("Branch", selection: $ref) {
+                        Text("Choose").tag("")
+                        ForEach(branches, id: \.self) { branch in
+                            Text(branch).tag(branch)
+                        }
+                    }
+                } else {
+                    TextField("Ref", text: $ref)
+                }
+                ForEach(selectedInputs(list)) { input in
+                    dispatchInputField(input)
+                }
+                if let dispatchError { Label(dispatchError, systemImage: "exclamationmark.triangle").foregroundStyle(.red) }
+            }
+            .navigationTitle("Run workflow")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dispatching = false } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Run") { Task { await dispatch() } }.disabled(workflow.isEmpty || ref.isEmpty)
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
     }
 
     private func selectedWorkflow(_ list: ActionsList) -> WorkflowRow? {
@@ -656,8 +740,13 @@ struct ActionsView: View {
             }
         }
         let body = ActionsDispatchBody.build(workflow: workflow, ref: ref, owner: owner, repo: repo, inputs: inputs)
-        _ = try? await model.post(UserAPI.path("projects", project, "actions", "dispatch"), body: body) as OKResponse
-        await load()
+        do {
+            _ = try await model.post(UserAPI.path("projects", project, "actions", "dispatch"), body: body) as OKResponse
+            dispatching = false
+            await load()
+        } catch {
+            dispatchError = error.localizedDescription
+        }
     }
 }
 
@@ -677,50 +766,46 @@ struct ActionRunView: View {
         LoadBox(state: state, retry: { Task { await load() } }) { run in
             List {
                 Section {
-                    Text(run.title ?? run.workflowName ?? "Run \(runId)")
-                        .font(.title3)
-                    Text("\(run.status ?? "") \(run.conclusion ?? "")")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    if let workflow = run.workflowName, !workflow.isEmpty {
-                        Text(workflow).font(.caption.monospaced())
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(run.title ?? run.workflowName ?? "Run \(runId)").font(.title3.weight(.semibold))
+                        if let state = run.conclusion?.isEmpty == false ? run.conclusion : run.status, !state.isEmpty {
+                            StatusChip(text: state)
+                        }
                     }
-                    if let branch = run.branch, !branch.isEmpty {
-                        Text(branch).font(.caption.monospaced())
-                    }
+                    if let workflow = run.workflowName, !workflow.isEmpty { LabeledContent("Workflow", value: workflow) }
+                    if let branch = run.branch, !branch.isEmpty { LabeledContent("Branch", value: branch) }
                     if let sha = run.headSha, !sha.isEmpty {
-                        Text(sha).font(.caption.monospaced())
+                        LabeledContent("Commit") { Text(String(sha.prefix(12))).font(.footnote.monospaced()) }
                     }
-                    if let event = run.event, !event.isEmpty {
-                        Text(event).font(.caption)
-                    }
-                    if let attempt = run.attempt {
-                        Text("attempt \(attempt)").font(.caption)
-                    }
-                    if let url = run.url, let link = URL(string: url) {
-                        Link("GitHub", destination: link)
-                    }
+                    if let event = run.event, !event.isEmpty { LabeledContent("Event", value: event) }
+                    if let attempt = run.attempt { LabeledContent("Attempt", value: "\(attempt)") }
                 }
                 Section("Jobs") {
                     ForEach(run.jobs ?? []) { job in
                         Button {
                             Task { await loadJob(job.id) }
                         } label: {
-                            VStack(alignment: .leading) {
-                                Text(job.name ?? "Job \(job.id)")
-                                Text("\(job.status ?? "") \(job.conclusion ?? "")")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                if let url = job.url, let link = URL(string: url) {
-                                    Link("GitHub", destination: link).font(.caption)
+                            VStack(alignment: .leading, spacing: 6) {
+                                HStack {
+                                    Text(job.name ?? "Job \(job.id)")
+                                    Spacer()
+                                    if let state = job.conclusion?.isEmpty == false ? job.conclusion : job.status, !state.isEmpty {
+                                        StatusChip(text: state)
+                                    }
                                 }
                                 ForEach(job.steps ?? []) { step in
-                                    Text("\(step.number ?? 0) \(step.name ?? "") · \(step.status ?? "") \(step.conclusion ?? "")")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
+                                    HStack(alignment: .firstTextBaseline) {
+                                        Text(step.name ?? "Step \(step.number ?? 0)")
+                                        Spacer()
+                                        Text(StatusStyle.label((step.conclusion?.isEmpty == false ? step.conclusion : step.status) ?? ""))
+                                    }
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
                                 }
                             }
                         }
+                        .tint(.primary)
+                        .accessibilityHint("Shows the job log")
                         .disabled(job.id <= 0)
                     }
                 }
@@ -743,7 +828,16 @@ struct ActionRunView: View {
             }
         }
         .clearsFloatingTabBar()
-        .navigationTitle("Run \(runId)")
+        .navigationTitle("Run")
+        .navigationSubtitle("\(runId)")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if case .loaded(let run) = state, let url = run.url, let link = URL(string: url) {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Link(destination: link) { Label("Open on GitHub", systemImage: "safari") }
+                }
+            }
+        }
         .task { await load() }
         .autoRefresh(every: 10) { await load(silent: true) }
     }
@@ -786,42 +880,55 @@ struct WorktreesView: View {
     @Environment(AppModel.self) private var model
     let project: String?
     @State private var state: LoadState<WorktreeList> = .idle
+    @State private var pruning: WorktreeRow?
 
     var body: some View {
         LoadBox(state: state, retry: { Task { await load() } }) { list in
             List(list.rows) { row in
-                VStack(alignment: .leading) {
-                    Text(row.threadId).font(.headline.monospaced())
-                    Text(row.project ?? "")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    if let branch = row.branch, !branch.isEmpty {
-                        Text(branch).font(.caption.monospaced())
-                    }
-                    HStack {
-                        if let idle = row.idleFor, !idle.isEmpty { Text("idle \(idle)") }
-                        if let active = row.lastActiveAt, !active.isEmpty { Text("last active \(active)") }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(row.branch?.isEmpty == false ? row.branch ?? "" : row.threadId)
+                        .font(.subheadline.monospaced())
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    MetaRow {
                         if row.busy == true { StatusChip(text: "busy") }
                         if row.hasSession == true { StatusChip(text: "session") }
                         if row.idlePastTTL == true { StatusChip(text: "past TTL") }
                         if row.onDisk == false { StatusChip(text: "missing path") }
+                        if let project = row.project, !project.isEmpty { Text(project) }
+                        if let idle = row.idleFor, !idle.isEmpty { Text("Idle \(idle)") }
+                        if let active = row.lastActiveAt, !active.isEmpty { Text(DisplayDate.text(active)) }
                     }
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                }
+                .swipeActions {
                     if model.gates?.isAdmin == true, row.canPrune {
-                        ConfirmButton(title: "Prune", message: "Prune this worktree?") {
-                            Task { await prune(row) }
-                        }
+                        Button("Prune", systemImage: "trash") { pruning = row }.tint(.red)
+                    }
+                }
+                .contextMenu {
+                    if model.gates?.isAdmin == true, row.canPrune {
+                        Button("Prune", systemImage: "trash", role: .destructive) { pruning = row }
                     }
                 }
             }
+            .overlay {
+                if list.rows.isEmpty { ContentUnavailableView("No worktrees", systemImage: "arrow.triangle.branch") }
+            }
         }
+        .confirmationDialog("Prune this worktree?", isPresented: Binding(get: { pruning != nil }, set: { if !$0 { pruning = nil } }), titleVisibility: .visible, presenting: pruning) { row in
+            Button("Prune", role: .destructive) { Task { await prune(row) } }
+        } message: { row in
+            Text(row.branch ?? row.threadId)
+        }
+        .refreshable { await load() }
         .clearsFloatingTabBar()
         .navigationTitle("Worktrees")
         .toolbar {
             if model.gates?.isAdmin == true {
                 ToolbarItem(placement: .topBarTrailing) {
-                    ConfirmButton(title: "Prune idle", message: "Prune idle worktrees?", role: nil) {
+                    ConfirmButton(title: "Prune idle", message: "Prune idle worktrees?", icon: "trash") {
                         Task { await pruneIdle() }
                     }
                 }

@@ -13,25 +13,12 @@ struct CasesView: View {
     var body: some View {
         LoadBox(state: state, retry: { Task { await load() } }) { list in
             List {
-                Section {
-                    filter("Show", $scope, ["open", "all"])
-                    filter("Phase", $phase, ["", "intake", "investigate", "answered", "fixing", "shipping", "closed"])
-                    filter("Owner", $owner, ["", "mine", "unassigned"])
-                    filter("Severity", $severity, ["", "critical", "high", "medium", "low"])
-                    filter("SLA", $sla, ["", "breached"])
-                    Text("shown \(list.shown ?? list.cases.count) · open \(list.openTotal ?? 0) · intake \(list.intake ?? 0) · investigate \(list.investigate ?? 0) · answered \(list.answered ?? 0) · fixing \(list.fixing ?? 0) · shipping \(list.shipping ?? 0) · closed \(list.closed ?? 0) · mine \(list.mine ?? 0) · unassigned \(list.unassigned ?? 0) · breached \(list.breached ?? 0)")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                if list.cases.isEmpty {
-                    Text("No cases").foregroundStyle(.secondary)
-                }
                 ForEach(list.cases) { row in
                     NavigationLink(value: row.caseKey.map(Route.caseKey) ?? Route.session(row.sessionId)) {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(row.caseKey ?? row.sessionId).font(.headline)
-                            Text(row.title ?? "").font(.subheadline)
-                            HStack {
+                            Text(row.title ?? row.caseKey ?? row.sessionId).lineLimit(2)
+                            MetaRow {
+                                Text(row.caseKey ?? row.sessionId).font(.caption.monospaced())
                                 if project == nil, let proj = row.project, !proj.isEmpty { Text(proj) }
                                 if let phase = row.phase { StatusChip(text: phase) }
                                 if let severity = row.severity, !severity.isEmpty { StatusChip(text: severity) }
@@ -46,6 +33,8 @@ struct CasesView: View {
                                 if let queue = row.queue, queue > 0 { StatusChip(text: "\(queue) queued") }
                                 if let resolution = row.resolution, !resolution.isEmpty { StatusChip(text: resolution) }
                             }
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                             if let detail = row.slaDetail, !detail.isEmpty {
                                 Text(detail).font(.caption).foregroundStyle(.secondary)
                             }
@@ -57,20 +46,13 @@ struct CasesView: View {
                             } else if let dossier = row.dossierSummary, !dossier.isEmpty {
                                 Text(dossier).font(.caption).foregroundStyle(.secondary).lineLimit(2)
                             }
-                            HStack {
+                            MetaRow {
                                 if let ref = row.customerRef, !ref.isEmpty { Text(ref).font(.caption.monospaced()) }
                                 if let owner = row.ownerName, !owner.isEmpty { Text(owner) }
-                                if let engineer = row.engineerName, !engineer.isEmpty { Text(engineer) }
-                                if let reporter = row.reporterName, !reporter.isEmpty { Text(reporter) }
-                            }
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            HStack {
+                                if let engineer = row.engineerName, !engineer.isEmpty, engineer != row.ownerName { Text("Engineer: \(engineer)") }
+                                if let reporter = row.reporterName, !reporter.isEmpty, reporter != row.ownerName { Text(reporter) }
                                 if let origin = row.origin, !origin.isEmpty { Text(origin) }
-                                if let updated = row.updatedAt, !updated.isEmpty { Text(updated) }
-                                if let discord = row.discordUrl, let link = URL(string: discord) {
-                                    Link("Discord", destination: link)
-                                }
+                                if let updated = row.updatedAt, !updated.isEmpty { Text(DisplayDate.text(updated)) }
                             }
                             .font(.caption)
                             .foregroundStyle(.secondary)
@@ -78,13 +60,29 @@ struct CasesView: View {
                     }
                 }
             }
+            .overlay {
+                if list.cases.isEmpty { ContentUnavailableView("No cases", systemImage: "lifepreserver") }
+            }
         }
         .clearsFloatingTabBar()
-        .navigationTitle(project.map { "\($0) Cases" } ?? "Cases")
+        .navigationSubtitle(filterSummary)
+        .navigationTitle("Cases")
         .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                FilterMenu(active: !narrowed.isEmpty || scope != "open") {
+                    filter("Show", $scope, ["open", "all"]).pickerStyle(.inline)
+                    filter("Owner", $owner, ["", "mine", "unassigned"])
+                    filter("Phase", $phase, ["", "intake", "investigate", "answered", "fixing", "shipping", "closed"])
+                    filter("Severity", $severity, ["", "critical", "high", "medium", "low"])
+                    filter("SLA", $sla, ["", "breached"])
+                    if !narrowed.isEmpty {
+                        Button("Clear filters", systemImage: "xmark") { owner = ""; phase = ""; severity = ""; sla = "" }
+                    }
+                }
+            }
             if let project, model.gates?.canCaseOpen(project) == true {
                 ToolbarItem(placement: .topBarTrailing) {
-                    NavigationLink("New", value: Route.newCase(project))
+                    NavigationLink(value: Route.newCase(project)) { Label("New case", systemImage: "plus") }
                 }
             }
         }
@@ -109,9 +107,33 @@ struct CasesView: View {
 
     private func scopeLabel(_ title: String, _ option: String) -> String {
         if title == "Show" {
-            return option == "all" ? "All incl. closed" : "Open cases"
+            return option == "all" ? "All, with closed" : "Open"
         }
-        return option.isEmpty ? title : option
+        let count: Int?
+        if case .loaded(let list) = state {
+            switch option {
+            case "mine": count = list.mine
+            case "unassigned": count = list.unassigned
+            case "breached": count = list.breached
+            case "intake": count = list.intake
+            case "investigate": count = list.investigate
+            case "answered": count = list.answered
+            case "fixing": count = list.fixing
+            case "shipping": count = list.shipping
+            case "closed": count = list.closed
+            default: count = nil
+            }
+        } else {
+            count = nil
+        }
+        let name = option.isEmpty ? "Any" : StatusStyle.label(option)
+        return count.map { "\(name) (\($0))" } ?? name
+    }
+
+    private var narrowed: [String] { [owner, phase, severity, sla].filter { !$0.isEmpty } }
+
+    private var filterSummary: String {
+        ([project ?? "", scope == "all" ? "All" : "Open"] + narrowed.map(StatusStyle.label)).filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
     private var listQuery: [String: String] {
@@ -149,21 +171,29 @@ struct NewCaseView: View {
 
     var body: some View {
         Form {
-            TextField("Title", text: $title)
-            TextField("Notes", text: $notes, axis: .vertical)
-            TextField("Customer ref", text: $customerRef)
+            Section {
+                TextField("Title", text: $title)
+                TextField("Notes", text: $notes, axis: .vertical).lineLimit(5...14)
+            }
+            TextField("Customer ref (optional)", text: $customerRef)
             Picker("Severity", selection: $severity) {
                 Text("Critical").tag("critical")
                 Text("High").tag("high")
                 Text("Medium").tag("medium")
                 Text("Low").tag("low")
             }
-            AttachmentPicker(files: $attachments)
+            Section { AttachmentPicker(files: $attachments) }
             if let error { Text(error).foregroundStyle(.red) }
-            Button("File case") { Task { await create() } }
         }
         .clearsFloatingTabBar()
         .navigationTitle("New case")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("File case") { Task { await create() } }
+                    .disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
     }
 
     private func create() async {
@@ -198,24 +228,18 @@ struct CaseDetailView: View {
         LoadBox(state: state, retry: { Task { await load() } }) { detail in
             List {
                 Section {
-                    Text(detail.customerTitle ?? detail.goal ?? detail.caseKey ?? detail.sessionId)
-                    if let phase = detail.phase { StatusChip(text: phase) }
-                    if let severity = detail.severity, !severity.isEmpty {
-                        Text(severity).font(.caption).foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(detail.customerTitle ?? detail.goal ?? detail.caseKey ?? detail.sessionId).font(.title3.weight(.semibold))
+                        MetaRow {
+                            if let phase = detail.phase { StatusChip(text: phase) }
+                            if let severity = detail.severity, !severity.isEmpty { StatusChip(text: severity) }
+                            if let sla = detail.sla?.badge, !sla.isEmpty { StatusChip(text: sla) }
+                        }
                     }
-                    if let ref = detail.customerRef, !ref.isEmpty {
-                        Text("ref \(ref)").font(.caption.monospaced())
-                    }
-                    if let reporter = detail.displayReporter {
-                        Text("reporter \(reporter)").font(.caption)
-                    }
-                    if let engineer = detail.engineerName, !engineer.isEmpty {
-                        Text("engineer \(engineer)").font(.caption)
-                    }
-                    if let source = detail.intakeSource, !source.isEmpty {
-                        Text("via \(source)").font(.caption).foregroundStyle(.secondary)
-                    }
-                    if let sla = detail.sla?.badge { Text(sla).font(.caption) }
+                    if let ref = detail.customerRef, !ref.isEmpty { LabeledContent("Customer ref", value: ref) }
+                    if let reporter = detail.displayReporter { LabeledContent("Reporter", value: reporter) }
+                    if let engineer = detail.engineerName, !engineer.isEmpty { LabeledContent("Engineer", value: engineer) }
+                    if let source = detail.intakeSource, !source.isEmpty { LabeledContent("Source", value: source) }
                     if let slaDetail = detail.sla?.detail, !slaDetail.isEmpty {
                         Text(slaDetail).font(.caption).foregroundStyle(.secondary)
                     }
@@ -239,22 +263,22 @@ struct CaseDetailView: View {
                     Section("Actions") {
                         TextField("Note", text: $note)
                         if ClosedCaseGate.showEscalate(canEscalate: model.gates?.canEscalate(project) == true, closed: detail.isClosed, shipPhase: detail.isShipPhase) {
-                            Button("Escalate") { Task { await act(detail.sessionId, "escalate") } }
+                            Button { Task { await act(detail.sessionId, "escalate") } } label: { Label("Escalate", systemImage: "arrow.up.circle") }
                         }
                         if ClosedCaseGate.showAnswer(canDraft: model.gates?.canDraft(project) == true, closed: detail.isClosed, shipPhase: detail.isShipPhase) {
-                            Button("Answer") { Task { await act(detail.sessionId, "answer") } }
+                            Button { Task { await act(detail.sessionId, "answer") } } label: { Label("Answer", systemImage: "text.bubble") }
                         }
                         if ClosedCaseGate.showCustomerUpdate(canDraft: model.gates?.canDraft(project) == true, closed: detail.isClosed) {
                             TextField("Customer update", text: $update, axis: .vertical)
-                            Button("Send customer update") { Task { await customerUpdate(detail.sessionId) } }
+                            Button { Task { await customerUpdate(detail.sessionId) } } label: { Label("Send customer update", systemImage: "paperplane") }
                         }
                         if ClosedCaseGate.showClose(canClose: canClose(detail, project: project), closed: detail.isClosed) {
                             Picker("Resolution", selection: $resolution) {
                                 ForEach(CaseClosePost.resolutions, id: \.self) { value in
-                                    Text(value).tag(value)
+                                    Text(StatusStyle.label(value)).tag(value)
                                 }
                             }
-                            ConfirmButton(title: "Close case", message: "Close this case?") {
+                            ConfirmButton(title: "Close case", message: "Close this case?", icon: "checkmark.circle") {
                                 Task { await closeCase(detail.sessionId) }
                             }
                         }
@@ -263,12 +287,12 @@ struct CaseDetailView: View {
                                 Text("Investigate").tag("investigate")
                                 Text("Fixing").tag("fixing")
                             }
-                            Button("Reopen") { Task { await reopen(detail.sessionId) } }
+                            Button { Task { await reopen(detail.sessionId) } } label: { Label("Reopen", systemImage: "arrow.uturn.backward") }
                         }
                         if ClosedCaseGate.showLink(canLink: canReopenOrLink(detail, project: project)) {
                             TextField("Related case key", text: $linkKey)
-                            Button("Link") { Task { await link(detail.sessionId, unlink: false) } }
-                            Button("Unlink") { Task { await link(detail.sessionId, unlink: true) } }
+                            Button { Task { await link(detail.sessionId, unlink: false) } } label: { Label("Link", systemImage: "link") }
+                            Button { Task { await link(detail.sessionId, unlink: true) } } label: { Label("Unlink", systemImage: "minus.circle") }
                         }
                     }
                 }
@@ -292,14 +316,14 @@ struct CaseDetailView: View {
                         }
                     }
                 }
-                NavigationLink("Open session", value: Route.session(detail.sessionId))
+                Section { RouteRow("Open session", "bubble.left.and.bubble.right", .session(detail.sessionId)) }
                 if let error { Text(error).foregroundStyle(.red) }
-                Color.clear
-                    .frame(height: TabBarInset.bottom(focused: model.focusedSessionId != nil))
-                    .accessibilityHidden(true)
             }
         }
+        .clearsFloatingTabBar()
         .navigationTitle(key ?? "Case")
+        .navigationBarTitleDisplayMode(.inline)
+        .refreshable { await load() }
         .task { await load() }
         .autoRefresh(every: 15) { await load(silent: true) }
     }

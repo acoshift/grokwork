@@ -23,7 +23,7 @@ struct LoadBox<T, Content: View>: View {
             } description: {
                 Text(message)
             } actions: {
-                Button("Retry", action: retry)
+                Button("Try Again", action: retry).buttonStyle(.bordered)
             }
         case .loaded(let value):
             content(value)
@@ -35,11 +35,17 @@ struct ConfirmButton: View {
     var title: String
     var message: String
     var role: ButtonRole? = .destructive
+    var icon: String? = nil
     var action: () -> Void
     @State private var open = false
 
     var body: some View {
-        Button(title, role: role) { open = true }
+        Button(role: role) { open = true } label: {
+            if let icon {
+                Label(title, systemImage: icon)
+                    .foregroundStyle(role == .destructive ? AnyShapeStyle(.red) : AnyShapeStyle(.tint))
+            } else { Text(title) }
+        }
             .accessibilityLabel(title)
             .confirmationDialog(title, isPresented: $open, titleVisibility: .visible) {
                 Button(title, role: role, action: action)

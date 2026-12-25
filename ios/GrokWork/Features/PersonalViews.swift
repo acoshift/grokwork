@@ -10,13 +10,16 @@ struct TodayView: View {
         LoadBox(state: state, retry: { Task { await load() } }) { board in
             List {
                 Section {
+                    if (board.waiting ?? []).isEmpty {
+                        Label("Nothing is waiting on you", systemImage: "checkmark.circle").foregroundStyle(.secondary)
+                    }
                     ForEach(board.waiting ?? []) { item in
                         if let id = item.sessionId {
                             NavigationLink(value: Route.session(id)) {
-                                VStack(alignment: .leading) {
+                                VStack(alignment: .leading, spacing: 4) {
                                     Text(item.displayTitle)
                                         .lineLimit(2)
-                                    HStack {
+                                    MetaRow {
                                         if let key = item.caseKey, !key.isEmpty {
                                             Text(key).font(.caption.monospaced())
                                         }
@@ -26,13 +29,12 @@ struct TodayView: View {
                                         if let n = item.prNumber, n > 0 {
                                             Text("#\(n)").font(.caption.monospaced())
                                         }
-                                        if let pr = item.prUrl, let link = URL(string: pr) {
-                                            Link("PR", destination: link)
-                                        }
                                         if let updated = item.updatedAt, !updated.isEmpty {
-                                            Text(updated).font(.caption).foregroundStyle(.secondary)
+                                            Text(DisplayDate.text(updated))
                                         }
                                     }
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
                                     if let decision = item.decisionText, !decision.isEmpty {
                                         Text(decision).font(.caption)
                                     }
@@ -101,27 +103,36 @@ struct InboxView: View {
                 Button {
                     Task { await open(item) }
                 } label: {
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack {
-                            Text(item.subject ?? item.kind).font(.headline)
-                            if item.unread == true { StatusChip(text: "unread") }
-                        }
-                        if let body = item.body, !body.isEmpty {
-                            Text(body)
-                                .font(.subheadline)
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        Circle()
+                            .fill(item.unread == true ? Color.accentColor : .clear)
+                            .frame(width: 9, height: 9)
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack(alignment: .firstTextBaseline) {
+                                Text(item.subject ?? item.kind)
+                                    .font(item.unread == true ? .body.weight(.semibold) : .body)
+                                    .lineLimit(2)
+                                Spacer(minLength: 8)
+                                if let at = item.at, !at.isEmpty {
+                                    Text(DisplayDate.text(at)).font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                            if let body = item.body, !body.isEmpty {
+                                Text(body).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                            }
+                            Text([item.displayKind, item.project ?? ""].filter { !$0.isEmpty }.joined(separator: " · "))
+                                .font(.caption)
                                 .foregroundStyle(.secondary)
-                                .lineLimit(3)
-                                .padding(8)
-                                .background(Theme.card, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                         }
-                        HStack {
-                            Text(item.displayKind)
-                            if let project = item.project, !project.isEmpty { Text(project) }
-                            if let at = item.at, !at.isEmpty { Text(at) }
-                        }
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
                     }
+                }
+                .tint(.primary)
+                .accessibilityValue(item.unread == true ? "Unread" : "Read")
+            }
+            .listStyle(.plain)
+            .overlay {
+                if list.items.isEmpty {
+                    ContentUnavailableView("No notifications", systemImage: "tray")
                 }
             }
         }
@@ -129,9 +140,8 @@ struct InboxView: View {
         .navigationTitle("Inbox")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button("Mark all read") {
-                    Task { await markAll() }
-                }
+                Button { Task { await markAll() } } label: { Label("Mark all read", systemImage: "envelope.open") }
+                    .disabled(model.inboxUnread == 0)
             }
         }
         .task { await load() }
@@ -179,27 +189,9 @@ struct SearchView: View {
 
     var body: some View {
         List {
-            Section {
-                TextField("Search", text: $query)
-                    .textInputAutocapitalization(.never)
-                    .submitLabel(.search)
-                    .onSubmit { Task { await load() } }
-                TextField("Project (optional)", text: $project)
-                    .textInputAutocapitalization(.never)
-                    .submitLabel(.search)
-                    .onSubmit { Task { await load() } }
-                Button("Search") { Task { await load() } }
-                    .disabled(query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            }
             switch state {
-            case .idle:
-                Text("Enter a case key, session, or phrase.")
-                    .foregroundStyle(.secondary)
-            case .loading:
-                ProgressView()
-            case .failed(let message):
-                Text(message).foregroundStyle(.red)
-                Button("Retry") { Task { await load() } }
+            case .idle, .loading, .failed:
+                EmptyView()
             case .loaded(let result):
                 if let redirect = result.redirect, let key = redirect.caseKey, !key.isEmpty {
                     NavigationLink("Open \(key)", value: Route.caseKey(key))
@@ -216,19 +208,19 @@ struct SearchView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
-                ForEach(result.groups ?? []) { group in
+                ForEach((result.groups ?? []).filter { !($0.hits ?? []).isEmpty }) { group in
                     Section {
                         ForEach(group.hits ?? []) { hit in
                             Button {
                                 open(hit)
                             } label: {
-                                VStack(alignment: .leading) {
+                                VStack(alignment: .leading, spacing: 4) {
                                     Text(hit.displayTitle)
                                         .lineLimit(2)
                                     if let mono = hit.mono, !mono.isEmpty {
-                                        Text(mono).font(.caption.monospaced())
+                                        Text(mono).font(.caption.monospaced()).foregroundStyle(.secondary)
                                     }
-                                    HStack {
+                                    MetaRow {
                                         if let project = hit.project, !project.isEmpty { Text(project) }
                                         if let detail = hit.detail, !detail.isEmpty { Text(detail) }
                                         if let badge = hit.badge, !badge.isEmpty { StatusChip(text: badge) }
@@ -237,6 +229,7 @@ struct SearchView: View {
                                     .foregroundStyle(.secondary)
                                 }
                             }
+                            .tint(.primary)
                         }
                     } header: {
                         HStack {
@@ -251,8 +244,45 @@ struct SearchView: View {
                 }
             }
         }
+        .overlay {
+            switch state {
+            case .idle:
+                ContentUnavailableView("Search grokwork", systemImage: "magnifyingglass", description: Text("Enter a case key, session, or phrase."))
+            case .loading:
+                ProgressView()
+            case .failed(let message):
+                ContentUnavailableView {
+                    Label("Could not search", systemImage: "exclamationmark.triangle")
+                } description: {
+                    Text(message)
+                } actions: {
+                    Button("Try Again") { Task { await load() } }.buttonStyle(.bordered)
+                }
+            case .loaded(let result):
+                if result.redirect == nil, (result.groups ?? []).allSatisfy({ ($0.hits ?? []).isEmpty }) {
+                    ContentUnavailableView.search(text: query)
+                }
+            }
+        }
         .clearsFloatingTabBar()
         .navigationTitle("Search")
+        .navigationSubtitle(project)
+        .searchable(text: $query, prompt: "Cases, sessions, PRs, issues")
+        .textInputAutocapitalization(.never)
+        .autocorrectionDisabled()
+        .onSubmit(of: .search) { Task { await load() } }
+        .onChange(of: query) { _, text in if text.isEmpty { state = .idle } }
+        .onChange(of: project) { _, _ in Task { await load() } }
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                FilterMenu(active: !project.isEmpty) {
+                    Picker("Project", selection: $project) {
+                        Text("All projects").tag("")
+                        ForEach(model.who?.projects ?? [], id: \.self) { Text($0).tag($0) }
+                    }
+                }
+            }
+        }
     }
 
     private func load() async {
@@ -296,50 +326,25 @@ struct ReviewsView: View {
     @State private var state: LoadState<ReviewList> = .idle
 
     var body: some View {
-        VStack {
-            Picker("Status", selection: $status) {
-                Text("Pending").tag("pending")
-                Text("Completed").tag("completed")
-                Text("Cancelled").tag("cancelled")
-                Text("Obsolete").tag("obsolete")
-                Text("All").tag("all")
-            }
-            .pickerStyle(.menu)
-            .padding(.horizontal)
-            Picker("Project", selection: $project) {
-                Text("All projects").tag("")
-                ForEach(model.who?.projects ?? [], id: \.self) { name in
-                    Text(name).tag(name)
-                }
-            }
-            .pickerStyle(.menu)
-            .padding(.horizontal)
-            LoadBox(state: state, retry: { Task { await load() } }) { list in
+        LoadBox(state: state, retry: { Task { await load() } }) { list in
                 List {
-                    if let pending = list.pending {
-                        Text("\(pending) pending")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
                     ForEach(list.rows) { row in
                         if let owner = row.owner, let repo = row.repo, let number = row.number {
                             NavigationLink(value: Route.pr(owner, repo, number)) {
-                                VStack(alignment: .leading) {
+                                VStack(alignment: .leading, spacing: 4) {
                                     Text("\(owner)/\(repo)#\(number)")
-                                    HStack {
+                                    MetaRow {
                                         if let project = row.project, !project.isEmpty { Text(project) }
                                         if let requester = row.requesterName ?? row.requesterId, !requester.isEmpty {
                                             Text(requester)
                                         }
-                                        if let created = row.createdAt, !created.isEmpty { Text(created) }
+                                        if let created = row.createdAt, !created.isEmpty { Text(DisplayDate.text(created)) }
                                         if let head = row.headSha, !head.isEmpty {
                                             Text(String(head.prefix(7))).font(.caption.monospaced())
                                         }
                                         if let prState = row.state, !prState.isEmpty { StatusChip(text: prState) }
                                         if row.stale == true {
                                             StatusChip(text: "head moved")
-                                        } else {
-                                            StatusChip(text: "ok")
                                         }
                                     }
                                     .font(.caption)
@@ -352,10 +357,30 @@ struct ReviewsView: View {
                         }
                     }
                 }
+                .overlay {
+                    if list.rows.isEmpty { ContentUnavailableView("No reviews", systemImage: "checkmark.seal") }
+                }
             }
-        }
         .clearsFloatingTabBar()
         .navigationTitle("Reviews")
+        .navigationSubtitle([StatusStyle.label(status), project].filter { !$0.isEmpty }.joined(separator: " · "))
+        .refreshable { await load() }
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                FilterMenu(active: status != "pending" || !project.isEmpty) {
+                    Picker("Status", selection: $status) {
+                        ForEach(["pending", "completed", "cancelled", "obsolete", "all"], id: \.self) {
+                            Text(StatusStyle.label($0)).tag($0)
+                        }
+                    }
+                    Picker("Project", selection: $project) {
+                        Text("All projects").tag("")
+                        ForEach(model.who?.projects ?? [], id: \.self) { Text($0).tag($0) }
+                    }
+                    .pickerStyle(.menu)
+                }
+            }
+        }
         .task { await load() }
         .autoRefresh(every: 20) { await load(silent: true) }
         .onChange(of: status) { _, _ in Task { await load() } }
@@ -455,13 +480,15 @@ struct AccountView: View {
                 }
             }
             Section {
-                Button("Link or unlink logins") { page = model.webURL("/account").map(WebPage.init) }
-                Button("Create or revoke login tokens") { page = model.webURL("/account/tokens").map(WebPage.init) }
+                Button { page = model.webURL("/account").map(WebPage.init) } label: { Label("Link or unlink logins", systemImage: "person.badge.key") }
+                Button { page = model.webURL("/account/tokens").map(WebPage.init) } label: { Label("Create or revoke login tokens", systemImage: "key") }
             } footer: {
                 Text("These open your host here in the app. Sign in there with Discord, Google, or GitHub: the login token this app holds cannot create tokens or attach logins.")
             }
-            Button("Sign out", role: .destructive) {
-                Task { await model.signOut() }
+            Section {
+                ConfirmButton(title: "Sign out", message: "Sign out of this host on this phone?") {
+                    Task { await model.signOut() }
+                }
             }
         }
         .clearsFloatingTabBar()
@@ -501,9 +528,13 @@ struct HistoryView: View {
                     SessionRowLabel(row: row)
                 }
             }
+            .overlay {
+                if list.items.isEmpty { ContentUnavailableView("No history", systemImage: "clock.arrow.circlepath") }
+            }
         }
         .clearsFloatingTabBar()
         .navigationTitle("History")
+        .refreshable { await load() }
         .task { await load() }
         .autoRefresh(every: 20) { await load(silent: true) }
     }
@@ -542,8 +573,10 @@ struct HistoryDetailView: View {
                 Section("Artifacts") {
                     if let artifacts = detail.artifacts, !artifacts.isEmpty {
                         ForEach(artifacts) { file in
-                            Button(file.summary) {
+                            Button {
                                 Task { await download(UserAPI.path("sessions", threadId, "artifacts", file.name), name: file.name) }
+                            } label: {
+                                Label(file.summary, systemImage: "doc")
                             }
                             .accessibilityLabel("Download artifact \(file.name)")
                         }
@@ -560,7 +593,7 @@ struct HistoryDetailView: View {
         .navigationTitle("History")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                NavigationLink("Session", value: Route.session(threadId))
+                NavigationLink(value: Route.session(threadId)) { Label("Open session", systemImage: "bubble.left.and.bubble.right") }
             }
         }
         .quickLookPreview($opened)
@@ -598,7 +631,7 @@ struct SpendView: View {
             List {
                 Section("Total") {
                     LabeledContent("Cost", value: report.total.costText)
-                    LabeledContent("Tokens", value: "\(report.total.tokens ?? 0)")
+                    LabeledContent("Tokens", value: (report.total.tokens ?? 0).formatted())
                     Text("in \(report.total.input ?? 0) · cached \(report.total.cacheRead ?? 0) · out \(report.total.output ?? 0)")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -607,7 +640,7 @@ struct SpendView: View {
                         .foregroundStyle(.secondary)
                     LabeledContent("Turns", value: "\(report.total.turns ?? 0)")
                     if let last = report.total.lastAt, !last.isEmpty {
-                        LabeledContent("Last run", value: last)
+                        LabeledContent("Last run", value: DisplayDate.text(last))
                     }
                     if report.partial == true {
                         Text("\(report.total.unpriced ?? 0) of \(report.total.turns ?? 0) turns have no rate — this is a floor.")
@@ -665,7 +698,7 @@ struct SpendView: View {
     private func spendRow(_ row: SpendReportRow, title: String) -> some View {
         VStack(alignment: .leading) {
             Text(title)
-            Text("\(row.costText) · \(row.tokens ?? 0) tokens · \(row.turns ?? 0) turns")
+            Text("\(row.costText) · \((row.tokens ?? 0).formatted()) tokens · \(row.turns ?? 0) turns")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             if let models = row.models, !models.isEmpty {
@@ -674,7 +707,7 @@ struct SpendView: View {
                     .foregroundStyle(.secondary)
             }
             if let last = row.lastAt, !last.isEmpty {
-                Text("last run \(last)")
+                Text("Last run \(DisplayDate.text(last))")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

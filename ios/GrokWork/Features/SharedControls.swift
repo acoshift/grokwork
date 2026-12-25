@@ -173,8 +173,8 @@ struct LiveRunView: View {
     let run: LiveRun
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
+        VStack(alignment: .leading, spacing: 8) {
+            MetaRow {
                 StatusChip(text: run.running == true ? "running" : "queued")
                 if let elapsed = run.elapsed, !elapsed.isEmpty {
                     Text(elapsed).font(.caption).foregroundStyle(.secondary)

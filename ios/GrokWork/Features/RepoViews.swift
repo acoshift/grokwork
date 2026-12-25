@@ -22,106 +22,106 @@ struct CommitsView: View {
     @State private var cherryJob: String?
     @State private var openJob: CherryPickJobRef?
     @State private var forcePushTargets: Bool?
+    @State private var editMode = EditMode.inactive
+    @State private var forcing = false
+    @State private var fetching = false
 
     var body: some View {
-        VStack {
-            CatalogRepoPicker(repos: repos, owner: $owner, repo: $repo)
-                .padding(.horizontal)
-            TextField("Repo (optional)", text: $repo)
-                .textInputAutocapitalization(.never)
-                .padding(.horizontal)
-            if !refs.isEmpty {
-                Picker("Ref", selection: $ref) {
-                    ForEach(refs, id: \.self) { item in
-                        Text(item).tag(item)
+        LoadBox(state: state, retry: { Task { await load() } }) { list in
+            List(selection: $selected) {
+                if let job = openJob {
+                    Section {
+                        RouteRow("Resolve conflict on \(job.target ?? "target")", "arrow.triangle.merge", .cherryPick(project, job.id))
+                    } footer: {
+                        Text("A cherry-pick is waiting on a conflict.")
                     }
+                } else if let cherryJob {
+                    RouteRow("Resolve cherry-pick conflict", "arrow.triangle.merge", .cherryPick(project, cherryJob))
                 }
-                .padding(.horizontal)
-            } else {
-                TextField("Ref", text: $ref)
-                    .textInputAutocapitalization(.never)
-                    .padding(.horizontal)
-                    .onSubmit { page = 1; Task { await load() } }
-            }
-            LoadBox(state: state, retry: { Task { await load() } }) { list in
-                List(list.commits) { commit in
-                    HStack {
-                        Button {
-                            if selected.contains(commit.sha) { selected.remove(commit.sha) }
-                            else { selected.insert(commit.sha) }
-                        } label: {
-                            Image(systemName: selected.contains(commit.sha) ? "checkmark.circle.fill" : "circle")
-                        }
-                        .accessibilityLabel(selected.contains(commit.sha) ? "Deselect commit" : "Select commit")
+                if let message { Text(message).font(.footnote).foregroundStyle(.secondary) }
+                Section {
+                    ForEach(list.commits, id: \.sha) { commit in
                         NavigationLink(value: Route.commit(project, commit.sha, owner, repo)) {
-                            VStack(alignment: .leading) {
-                                Text(commit.subject ?? commit.sha)
-                                Text(commit.shortSha ?? commit.sha).font(.caption.monospaced()).foregroundStyle(.secondary)
-                                Text("\(commit.authorName ?? "") \(commit.authorDate ?? "")")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(commit.subject ?? commit.sha).lineLimit(2)
+                                MetaRow {
+                                    Text(commit.shortSha ?? String(commit.sha.prefix(8))).font(.caption.monospaced())
+                                    if let author = commit.authorName, !author.isEmpty { Text(author) }
+                                    if let date = commit.authorDate, !date.isEmpty { Text(DisplayDate.text(date)) }
+                                }
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
                             }
                         }
                     }
                 }
-            }
-            if model.gates?.canFetch() == true {
-                HStack {
-                    Button("Fetch") { Task { await fetch() } }
-                    if model.gates?.canCherryPick(project) == true {
-                        TargetPicker(targets: targets, selection: $target)
-                        if forcePushTargets == true {
-                            ConfirmButton(title: "Force-push", message: "Force-push the selected commits onto the allowlisted target?") {
-                                Task { await forcePush() }
-                            }
-                            .disabled(target.isEmpty || selected.count != 1)
-                            .accessibilityLabel("Force-push selected commits")
-                        } else if forcePushTargets == false {
-                            Button("Cherry-pick") { Task { await cherryPick() } }
-                                .disabled(target.isEmpty || selected.isEmpty)
-                                .accessibilityLabel("Cherry-pick selected commits")
-                        } else {
-                            Button("Cherry-pick") { Task { await cherryPick() } }
-                                .disabled(target.isEmpty || selected.isEmpty)
-                                .accessibilityLabel("Cherry-pick selected commits")
-                            ConfirmButton(title: "Force-push", message: "Force-push the selected commits onto the allowlisted target?") {
-                                Task { await forcePush() }
-                            }
-                            .disabled(target.isEmpty || selected.count != 1)
-                            .accessibilityLabel("Force-push selected commits")
+                if page > 1 || hasNext {
+                    HStack {
+                        Button("Newer", systemImage: "chevron.left") { turnPage(-1) }.disabled(page <= 1)
+                        Spacer()
+                        Text("Page \(page)").font(.subheadline).foregroundStyle(.secondary)
+                        Spacer()
+                        Button { turnPage(1) } label: {
+                            HStack { Text("Older"); Image(systemName: "chevron.right") }
                         }
+                        .disabled(!hasNext)
                     }
+                    .buttonStyle(.borderless)
+                    .selectionDisabled()
                 }
-                .padding()
             }
-            HStack {
-                Button("Previous") {
-                    page = max(1, page - 1)
-                    Task { await load() }
-                }
-                .disabled(page <= 1)
-                Text("Page \(page)").font(.caption)
-                Button("Next") {
-                    page += 1
-                    Task { await load() }
-                }
-                .disabled(!hasNext)
-            }
-            .padding(.horizontal)
-            if let message { Text(message).font(.caption).padding(.horizontal) }
-            if let job = openJob {
-                Text("Cherry-pick onto \(job.target ?? "") is waiting on a conflict.")
-                    .font(.caption)
-                    .padding(.horizontal)
-                NavigationLink("Resolve", value: Route.cherryPick(project, job.id))
-                    .padding(.horizontal)
-            } else if let cherryJob {
-                NavigationLink("Resolve cherry-pick conflict", value: Route.cherryPick(project, cherryJob))
-                    .padding(.horizontal)
+            .overlay {
+                if list.commits.isEmpty { ContentUnavailableView("No commits", systemImage: "clock.arrow.circlepath") }
             }
         }
+        .environment(\.editMode, $editMode)
         .clearsFloatingTabBar()
         .navigationTitle("Commits")
+        .navigationSubtitle([repos.count > 1 ? repo : "", ref].filter { !$0.isEmpty }.joined(separator: " · "))
+        .refreshable { await load() }
+        .toolbar(editMode.isEditing ? .hidden : .automatic, for: .tabBar)
+        .toolbar {
+            if editMode.isEditing {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Done") { stopSelecting() }.fontWeight(.semibold)
+                }
+                ToolbarItemGroup(placement: .bottomBar) {
+                    TargetPicker(targets: targets, selection: $target).pickerStyle(.menu)
+                    Spacer()
+                    if forcePushTargets != true {
+                        Button("Cherry-pick") { Task { await cherryPick() } }
+                            .disabled(target.isEmpty || selected.isEmpty)
+                            .accessibilityLabel("Cherry-pick selected commits")
+                    }
+                    if forcePushTargets != false {
+                        Button("Force-push", role: .destructive) { forcing = true }
+                            .disabled(target.isEmpty || selected.count != 1)
+                            .accessibilityLabel("Force-push selected commits")
+                    }
+                }
+            } else {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    if model.gates?.canCherryPick(project) == true {
+                        Button("Select") { withAnimation { editMode = .active } }
+                    }
+                    if repos.count > 1 || !refs.isEmpty {
+                        FilterMenu(active: false) {
+                            CatalogRepoPicker(repos: repos, owner: $owner, repo: $repo).pickerStyle(.menu)
+                            Picker("Branch", selection: $ref) {
+                                ForEach(refs.contains(ref) ? refs : [ref] + refs, id: \.self) { Text($0).tag($0) }
+                            }
+                            .pickerStyle(.menu)
+                        }
+                    }
+                    if model.gates?.canFetch() == true {
+                        Button("Fetch", systemImage: "arrow.clockwise") { Task { await fetch() } }.disabled(fetching)
+                    }
+                }
+            }
+        }
+        .confirmationDialog("Force-push the selected commit onto \(target)?", isPresented: $forcing, titleVisibility: .visible) {
+            Button("Force-push", role: .destructive) { Task { await forcePush() } }
+        }
         .task { await loadCatalog(); await load() }
         .onChange(of: owner) { _, _ in
             CatalogBrowse.reset(ref: &ref, page: &page)
@@ -134,6 +134,16 @@ struct CommitsView: View {
             Task { await load() }
         }
         .onChange(of: ref) { _, _ in page = 1; Task { await load() } }
+    }
+
+    private func turnPage(_ by: Int) {
+        page = max(1, page + by)
+        Task { await load() }
+    }
+
+    private func stopSelecting() {
+        withAnimation { editMode = .inactive }
+        selected = []
     }
 
     private func loadCatalog() async {
@@ -182,6 +192,8 @@ struct CommitsView: View {
     }
 
     private func fetch() async {
+        fetching = true
+        defer { fetching = false }
         var body: [String: Any] = [:]
         RepoQuery.put(&body, owner: owner, repo: repo)
         _ = try? await model.post(UserAPI.path("projects", project, "commits", "fetch"), body: body) as OKResponse
@@ -201,12 +213,12 @@ struct CommitsView: View {
             RepoQuery.put(&body, owner: owner, repo: repo)
             let result: CherryPickResult = try await model.post(UserAPI.path("projects", project, "commits", "cherrypick"), body: body)
             if result.conflict == true, let job = result.jobId {
-                message = "Conflict in \(job)"
-                // Navigation is handled by the caller presenting CherryPickView.
+                message = nil
                 cherryJob = job
             } else {
-                message = "Cherry-pick finished"
+                message = "Cherry-picked onto \(target)."
             }
+            stopSelecting()
         } catch {
             message = error.localizedDescription
         }
@@ -217,7 +229,8 @@ struct CommitsView: View {
             var body: [String: Any] = ["target": target, "shas": pickedShas]
             RepoQuery.put(&body, owner: owner, repo: repo)
             _ = try await model.post(UserAPI.path("projects", project, "commits", "force-push"), body: body) as OKResponse
-            message = "Force-push submitted"
+            message = "\(target) was force-pushed."
+            stopSelecting()
         } catch {
             message = error.localizedDescription
         }
@@ -245,27 +258,43 @@ struct CommitDetailView: View {
     var body: some View {
         LoadBox(state: state, retry: { Task { await load() } }) { commit in
             List {
-                Text(commit.subject ?? sha).font(.title3)
-                Text(commit.sha).font(.caption.monospaced())
-                Text("\(commit.authorName ?? "") \(commit.authorEmail ?? "")")
-                    .font(.caption)
-                if let date = commit.authorDate, !date.isEmpty {
-                    Text(date).font(.caption).foregroundStyle(.secondary)
-                }
-                if let adds = commit.totalAdds, let dels = commit.totalDels {
-                    Text("+\(adds) −\(dels) · \(commit.files?.count ?? 0) files")
+                Section {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(commit.subject ?? sha).font(.title3.weight(.semibold))
+                        if let body = commit.body, !body.isEmpty { Text(body).font(.subheadline) }
+                        MetaRow {
+                            if let author = commit.authorName, !author.isEmpty { Text(author) }
+                            if let date = commit.authorDate, !date.isEmpty { Text(DisplayDate.text(date)) }
+                        }
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                }
-                Text(commit.body ?? "")
-                NavigationLink("Diff", value: Route.commitDiff(project, sha, owner, repo))
-                NavigationLink("Browse code", value: Route.codeAt(project, sha, owner, repo))
-                if model.gates?.canStart(project) == true {
-                    TextField("Extra instructions", text: $extra, axis: .vertical)
-                    if model.gates?.canShip(project) == true {
-                        ModelPicker(project: project, kind: .review, selection: $modelName)
                     }
-                    Button("Review commit") { Task { await review() } }
+                    if let email = commit.authorEmail, !email.isEmpty { LabeledContent("Email", value: email) }
+                    LabeledContent("Commit") {
+                        Text(String(commit.sha.prefix(12))).font(.footnote.monospaced()).textSelection(.enabled)
+                    }
+                }
+                Section {
+                    NavigationLink(value: Route.commitDiff(project, sha, owner, repo)) {
+                        LabeledContent {
+                            if let adds = commit.totalAdds, let dels = commit.totalDels {
+                                Text("\(Text("+\(adds)").foregroundStyle(.green)) \(Text("−\(dels)").foregroundStyle(.red))")
+                                    .font(.subheadline.monospacedDigit())
+                            }
+                        } label: {
+                            Label(commit.files.map { "\($0.count) changed file\($0.count == 1 ? "" : "s")" } ?? "Changes", systemImage: "plus.forwardslash.minus")
+                        }
+                    }
+                    RouteRow("Browse code", "chevron.left.forwardslash.chevron.right", .codeAt(project, sha, owner, repo))
+                }
+                if model.gates?.canStart(project) == true {
+                    Section("Review") {
+                        TextField("Extra instructions", text: $extra, axis: .vertical)
+                        if model.gates?.canShip(project) == true {
+                            ModelPicker(project: project, kind: .review, selection: $modelName)
+                        }
+                        Button { Task { await review() } } label: { Label("Review commit", systemImage: "eye") }
+                    }
                 }
                 if model.gates?.canCherryPick(project) == true, let targets = commit.cherryPickTargets, !targets.isEmpty {
                     Section(forcePushTargets ? "Force-push" : "Cherry-pick") {
@@ -288,19 +317,21 @@ struct CommitDetailView: View {
                 if let message { Text(message).font(.caption) }
                 if CommitRevertGate.show(canRevert: model.gates?.canRevert(project) == true, targets: commit.revertTargets) {
                     let targets = commit.revertTargets ?? []
-                    Picker("Branch", selection: $revertTarget) {
-                        ForEach(targets) { target in
-                            Text(target.label).tag(target.branch)
+                    Section {
+                        Picker("Branch", selection: $revertTarget) {
+                            ForEach(targets) { target in
+                                Text(target.label).tag(target.branch)
+                            }
                         }
+                        ConfirmButton(title: "Revert commit", message: "Makes a commit that undoes this one on the branch you pick. It does not start an agent, does not force-push, and does not merge a PR.", icon: "arrow.uturn.backward") {
+                            Task { await revert() }
+                        }
+                        .disabled(busy)
+                    } header: {
+                        Text("Revert")
+                    } footer: {
+                        Text("Undoes this commit on a branch that has it. It does not start an agent, does not force-push, and does not merge a PR.")
                     }
-                    ConfirmButton(title: "Revert", message: "Makes a commit that undoes this one on the branch you pick. It does not start an agent, does not force-push, and does not merge a PR.") {
-                        Task { await revert() }
-                    }
-                    .disabled(busy)
-                    .accessibilityLabel("Revert commit")
-                    Text("Undoes this commit on a branch that has it. It does not start an agent, does not force-push, and does not merge a PR.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
                 }
                 if let revertMessage {
                     Text(revertMessage).font(.caption)
@@ -312,6 +343,7 @@ struct CommitDetailView: View {
         }
         .clearsFloatingTabBar()
         .navigationTitle(String(sha.prefix(8)))
+        .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
     }
 
@@ -407,7 +439,11 @@ struct CherryPickView: View {
                                 content = file.content ?? ""
                             } label: {
                                 VStack(alignment: .leading) {
-                                    Text(file.path)
+                                    HStack {
+                                        Text(file.path)
+                                        Spacer()
+                                        if file.path == path { Image(systemName: "checkmark").foregroundStyle(.tint) }
+                                    }
                                     if file.tooBig == true {
                                         Text("too large").font(.caption).foregroundStyle(.secondary)
                                     } else if file.binary == true {
@@ -415,25 +451,41 @@ struct CherryPickView: View {
                                     }
                                 }
                             }
+                            .tint(.primary)
                         }
                     }
                 }
                 if model.gates?.canCherryPick(project) == true {
-                    TextField("File path", text: $path)
-                    TextField("File content", text: $content, axis: .vertical)
-                    Button("Save file") { Task { await post("file", ["path": path, "content": content]) } }
-                    Button("Ours") { Task { await post("ours", ["path": path]) } }
-                    Button("Theirs") { Task { await post("theirs", ["path": path]) } }
-                    Button("Suggest") { Task { await post("suggest", ["path": path]) } }
-                    Button("Continue") { Task { await post("continue") } }
-                    ConfirmButton(title: "Abort", message: "Abort this cherry-pick?") {
-                        Task { await post("abort") }
+                    if !path.isEmpty {
+                        Section(path) {
+                            TextField("File content", text: $content, axis: .vertical)
+                                .font(.footnote.monospaced())
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                            Button { Task { await post("file", ["path": path, "content": content]) } } label: { Label("Save file", systemImage: "square.and.arrow.down") }
+                            Button { Task { await post("ours", ["path": path]) } } label: { Label("Use ours", systemImage: "arrow.left.to.line") }
+                            Button { Task { await post("theirs", ["path": path]) } } label: { Label("Use theirs", systemImage: "arrow.right.to.line") }
+                            Button { Task { await post("suggest", ["path": path]) } } label: { Label("Suggest a fix", systemImage: "sparkles") }
+                        }
+                    }
+                    Section {
+                        ConfirmButton(title: "Abort cherry-pick", message: "Abort this cherry-pick?", icon: "xmark.circle") {
+                            Task { await post("abort") }
+                        }
                     }
                 }
             }
         }
         .clearsFloatingTabBar()
         .navigationTitle("Cherry-pick")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if model.gates?.canCherryPick(project) == true {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Continue") { Task { await post("continue") } }
+                }
+            }
+        }
         .task { await load() }
     }
 
@@ -481,150 +533,85 @@ struct CodeView: View {
     @State private var file: CodeRead?
     @State private var colored: AttributedString?
     @State private var rawBlob: CodeRaw?
+    @State private var showingFile = false
 
     var body: some View {
-        VStack {
-            CatalogRepoPicker(repos: repos, owner: $owner, repo: $repo)
-                .padding(.horizontal)
-            if !branches.isEmpty || !tags.isEmpty {
-                Picker("Ref", selection: $ref) {
-                    ForEach(branches, id: \.self) { item in
-                        Text(item).tag(item)
-                    }
-                    ForEach(tags) { tag in
-                        Text(tag.label ?? tag.ref).tag(tag.ref)
-                    }
-                }
-                .padding(.horizontal)
-            } else {
-                TextField("Ref", text: $ref)
-                    .textInputAutocapitalization(.never)
-                    .padding(.horizontal)
-                    .onSubmit { Task { await load() } }
-            }
-            Picker("Commit", selection: $commit) {
-                Text("Latest").tag("")
-                ForEach(commits) { choice in
-                    Text("\(choice.short ?? choice.sha) \(choice.subject ?? "")").tag(choice.sha)
-                }
-            }
-            .padding(.horizontal)
-            TextField("Path", text: $path)
-                .textInputAutocapitalization(.never)
-                .padding(.horizontal)
-                .onSubmit { Task { await load() } }
-            TextField("Open file", text: $query)
-                .textInputAutocapitalization(.never)
-                .padding(.horizontal)
-                .onSubmit { Task { await load() } }
-            if model.gates?.canFetch() == true {
-                Button("Fetch") { Task { await fetch() } }
-            }
-            LoadBox(state: state, retry: { Task { await load() } }) { list in
-                List {
-                    if let note = list.queryNote, !note.isEmpty {
-                        Text(note).font(.caption).foregroundStyle(.secondary)
-                    } else if let q = list.query, !q.isEmpty {
-                        if list.queryClipped == true {
-                            Text("Showing \(list.queryShown ?? 0) of \(list.queryTotal ?? 0).")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        } else {
-                            Text("\(list.queryTotal ?? list.matches?.count ?? 0) files")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        if (list.matches ?? []).isEmpty {
-                            Text("No files match.").foregroundStyle(.secondary)
-                        }
+        LoadBox(state: state, retry: { Task { await load() } }) { list in
+            List {
+                if searching(list) {
+                    Section {
                         ForEach(list.matches ?? []) { match in
-                            Button(match.path ?? match.name ?? "") {
-                                Task { await openMatch(match) }
+                            Button { Task { await openMatch(match) } } label: {
+                                Label(match.path ?? match.name ?? "", systemImage: "doc.text")
                             }
+                            .tint(.primary)
+                        }
+                    } footer: {
+                        if let note = list.queryNote, !note.isEmpty {
+                            Text(note)
+                        } else if list.queryClipped == true {
+                            Text("Showing \(list.queryShown ?? 0) of \(list.queryTotal ?? 0).")
                         }
                     }
-                    if list.clipped == true {
-                        Text("Showing \(list.items.count) of \(list.total ?? list.items.count)")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    } else if let total = list.total {
-                        Text("\(list.items.count) of \(total)")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                } else {
+                    if !commit.isEmpty {
+                        RouteRow("Commit \(String(commit.prefix(8)))", "clock.arrow.circlepath", .commit(project, commit, owner, repo))
                     }
-                    ForEach(list.items) { entry in
-                        Button {
-                            Task { await open(entry) }
-                        } label: {
-                            HStack {
-                                Text(entry.path ?? entry.name ?? "")
-                                Spacer()
-                                if let meta = entry.meta, !meta.isEmpty {
-                                    Text(meta).font(.caption).foregroundStyle(.secondary)
-                                } else if let size = entry.size, size >= 0 {
-                                    Text("\(size)").font(.caption).foregroundStyle(.secondary)
-                                }
-                            }
+                    Section {
+                        if !path.isEmpty {
+                            Button { Task { await goUp() } } label: { Label("Back to \(parentName)", systemImage: "arrow.turn.left.up") }
                         }
+                        ForEach(list.items) { entry in
+                            Button { Task { await open(entry) } } label: { entryRow(entry) }
+                                .tint(.primary)
+                        }
+                    } header: {
+                        if !path.isEmpty { Text(path).textCase(nil) }
+                    } footer: {
+                        if list.clipped == true { Text("Showing \(list.items.count) of \(list.total ?? list.items.count)") }
                     }
                 }
             }
-            if let file {
-                ScrollView {
-                    OpaqueCard {
-                        Text("File")
-                            .font(.caption.weight(.semibold))
-                        if let mode = file.mode, !mode.isEmpty {
-                            Text("mode \(mode)").font(.caption.monospaced()).foregroundStyle(.secondary)
-                        }
-                        if let size = file.size {
-                            Text("\(size) bytes").font(.caption).foregroundStyle(.secondary)
-                        }
-                        if !file.blobShort.isEmpty {
-                            Text("blob \(file.blobShort)").font(.caption.monospaced()).foregroundStyle(.secondary)
-                        }
-                        if let commit = file.commit, !commit.isEmpty {
-                            NavigationLink("View commit", value: Route.commit(project, commit, owner, repo))
-                        }
-                        if file.submodule == true {
-                            Text("Submodule \(file.blobShort). This view does not open it.")
-                        } else if file.symlink == true {
-                            Text("Symlink to \((file.linkText?.isEmpty == false) ? (file.linkText ?? "(not text)") : "(not text)")")
-                                .font(.footnote.monospaced())
-                        } else if file.missingObject == true {
-                            Text("Object is not in this clone. Fetch to try again.")
-                        } else if file.empty == true {
-                            Text("Empty file.").foregroundStyle(.secondary)
-                        } else {
-                            if file.lfs == true {
-                                Text("Git LFS pointer. The object is not in this view.")
-                            }
-                            Text(colored ?? AttributedString(rawCode(file)))
-                                .font(.footnote.monospaced())
-                                .textSelection(.enabled)
-                        }
-                        Button("Show raw blob") {
-                            Task { await loadRaw(file.path ?? path) }
-                        }
-                    }
-                    .padding()
-                }
-            }
-            if let rawBlob {
-                ScrollView {
-                    OpaqueCard {
-                        Text("Raw blob")
-                            .font(.caption.weight(.semibold))
-                        Text(rawBlobText(rawBlob))
-                            .font(.footnote.monospaced())
-                            .textSelection(.enabled)
-                    }
-                    .padding()
+            .overlay {
+                if searching(list), (list.matches ?? []).isEmpty, list.queryNote?.isEmpty != false {
+                    ContentUnavailableView.search(text: query)
                 }
             }
         }
         .clearsFloatingTabBar()
         .navigationTitle("Code")
+        .navigationSubtitle([repos.count > 1 ? repo : "", ref, String(commit.prefix(8))].filter { !$0.isEmpty }.joined(separator: " · "))
+        .searchable(text: $query, prompt: "Find a file")
+        .textInputAutocapitalization(.never)
+        .autocorrectionDisabled()
+        .onSubmit(of: .search) { Task { await load() } }
+        .onChange(of: query) { _, text in if text.isEmpty { Task { await load() } } }
+        .refreshable { await load() }
+        .toolbar {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                FilterMenu(active: !commit.isEmpty) {
+                    CatalogRepoPicker(repos: repos, owner: $owner, repo: $repo).pickerStyle(.menu)
+                    if !branches.isEmpty || !tags.isEmpty {
+                        Picker("Branch or tag", selection: $ref) {
+                            ForEach(branches, id: \.self) { Text($0).tag($0) }
+                            ForEach(tags) { Text($0.label ?? $0.ref).tag($0.ref) }
+                        }
+                        .pickerStyle(.menu)
+                    }
+                    Picker("Commit", selection: $commit) {
+                        Text("Latest").tag("")
+                        ForEach(commits) { choice in
+                            Text("\(choice.short ?? choice.sha) \(choice.subject ?? "")").tag(choice.sha)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                }
+                if model.gates?.canFetch() == true {
+                    Button("Fetch", systemImage: "arrow.clockwise") { Task { await fetch() } }
+                }
+            }
+        }
+        .sheet(isPresented: $showingFile) { if let file { fileSheet(file) } }
         .task { await loadCatalog(); await load() }
         .onChange(of: owner) { _, _ in
             CatalogBrowse.reset(ref: &ref, commit: &commit, path: &path)
@@ -646,6 +633,85 @@ struct CodeView: View {
         }
         .onChange(of: ref) { _, _ in commit = ""; Task { await load() } }
         .onChange(of: commit) { _, _ in Task { await load() } }
+    }
+
+    private func searching(_ list: CodeList) -> Bool { list.query?.isEmpty == false }
+
+    private var parentPath: String { path.split(separator: "/").dropLast().joined(separator: "/") }
+
+    private var parentName: String { parentPath.split(separator: "/").last.map(String.init) ?? "top folder" }
+
+    private func goUp() async {
+        path = parentPath
+        await load()
+    }
+
+    private func entryRow(_ entry: CodeEntry) -> some View {
+        HStack {
+            Label(entry.name ?? entry.path ?? "", systemImage: entry.kind == "dir" ? "folder.fill" : "doc.text")
+            Spacer()
+            if let meta = entry.meta, !meta.isEmpty {
+                Text(meta).font(.caption).foregroundStyle(.secondary)
+            } else if entry.kind != "dir", let size = entry.size, size >= 0 {
+                Text(Int64(size), format: .byteCount(style: .file)).font(.caption).foregroundStyle(.secondary)
+            }
+            if entry.kind == "dir" {
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+            }
+        }
+    }
+
+    private func fileSheet(_ file: CodeRead) -> some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    if file.submodule == true {
+                        Text("Submodule \(file.blobShort). This view does not open it.")
+                    } else if file.symlink == true {
+                        Text("Symlink to \((file.linkText?.isEmpty == false) ? (file.linkText ?? "(not text)") : "(not text)")")
+                            .font(.footnote.monospaced())
+                    } else if file.missingObject == true {
+                        Text("Object is not in this clone. Fetch to try again.")
+                    } else if file.empty == true {
+                        Text("Empty file.").foregroundStyle(.secondary)
+                    } else {
+                        if file.lfs == true {
+                            Text("Git LFS pointer. The object is not in this view.")
+                        }
+                        Text(colored ?? AttributedString(rawCode(file)))
+                            .font(.footnote.monospaced())
+                            .textSelection(.enabled)
+                    }
+                    if let rawBlob {
+                        Divider()
+                        Text("Raw blob").font(.headline)
+                        Text(rawBlobText(rawBlob)).font(.footnote.monospaced()).textSelection(.enabled)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding()
+            }
+            .navigationTitle(file.path?.split(separator: "/").last.map(String.init) ?? "File")
+            .navigationSubtitle(fileFacts(file))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Menu("File actions", systemImage: "ellipsis") {
+                        Button("Show raw blob", systemImage: "doc.plaintext") { Task { await loadRaw(file.path ?? path) } }
+                        if let path = file.path { Button("Copy path", systemImage: "doc.on.doc") { UIPasteboard.general.string = path } }
+                    }
+                }
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { showingFile = false } }
+            }
+        }
+    }
+
+    private func fileFacts(_ file: CodeRead) -> String {
+        var facts: [String] = []
+        if let size = file.size { facts.append(Int64(size).formatted(.byteCount(style: .file))) }
+        if let mode = file.mode, !mode.isEmpty { facts.append(mode) }
+        if !file.blobShort.isEmpty { facts.append(file.blobShort) }
+        return facts.joined(separator: " · ")
     }
 
     private func loadCatalog() async {
@@ -694,6 +760,7 @@ struct CodeView: View {
     private func show(_ next: CodeRead?) {
         file = next
         colored = next?.tokens.map(CodeColor.text)
+        showingFile = next != nil
     }
 
     private func loadRaw(_ filePath: String) async {
@@ -733,103 +800,129 @@ struct FilesView: View {
     @State private var previewNote: String?
     @State private var opened: URL?
     @State private var shared: URL?
+    @State private var previewing = false
+    @State private var deleting: StorageFile?
 
     var body: some View {
-        VStack {
-            if case .loaded(let list) = state {
-                if let source = list.sourceLine {
-                    Text(source)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal)
-                }
-                if let notice = list.notice {
-                    Text(notice)
-                        .font(.headline)
-                        .padding(.horizontal)
-                }
-            }
-            if filesReady {
-                TextField("Prefix", text: $prefix)
-                    .textInputAutocapitalization(.never)
-                    .padding(.horizontal)
-                    .onSubmit { Task { await load() } }
-            }
-            if case .loaded(let list) = state, filesReady, let url = DriveFolderOpen.url(list.folderOpenURL) {
-                Link("Open in Drive", destination: url)
-                    .padding(.horizontal)
-            }
-            LoadBox(state: state, retry: { Task { await load() } }) { list in
-                if list.notice != nil {
-                    Spacer()
-                } else {
-                    List {
-                        if list.clipped == true {
-                            Text("Showing \(list.files.count) of \(list.total ?? list.files.count)")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        ForEach(list.files) { file in
-                            HStack {
-                                Button {
-                                    Task { await open(file) }
-                                } label: {
-                                    VStack(alignment: .leading) {
-                                        Text(file.name ?? file.key ?? "")
-                                        Text(FilesRowMeta.subtitle(file: file))
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
-                                    }
-                                }
-                                if let url = DriveFolderOpen.url(file.openURL) {
-                                    Link("Open in Drive", destination: url)
-                                        .font(.caption)
-                                }
-                            }
+        LoadBox(state: state, retry: { Task { await load() } }) { list in
+            List {
+                if let message { Text(message).font(.footnote).foregroundStyle(.secondary) }
+                Section {
+                    if !prefix.isEmpty {
+                        Button { Task { await goUp() } } label: { Label("Back to \(parentName)", systemImage: "arrow.turn.left.up") }
+                    }
+                    ForEach(list.files) { file in
+                        Button { Task { await open(file) } } label: { fileRow(file) }
+                            .tint(.primary)
                             .swipeActions {
-                                if model.gates?.canStorageWrite(project) == true, let key = file.key {
-                                    Button("Delete", role: .destructive) {
-                                        Task { await delete(key) }
-                                    }
+                                if model.gates?.canStorageWrite(project) == true, file.key != nil {
+                                    Button("Delete", systemImage: "trash") { deleting = file }.tint(.red)
                                 }
                             }
-                        }
+                            .contextMenu {
+                                if let url = DriveFolderOpen.url(file.openURL) {
+                                    Link(destination: url) { Label("Open in Drive", systemImage: "arrow.up.right.square") }
+                                }
+                                if model.gates?.canStorageWrite(project) == true, file.key != nil {
+                                    Button("Delete", systemImage: "trash", role: .destructive) { deleting = file }
+                                }
+                            }
+                    }
+                } header: {
+                    if !prefix.isEmpty { Text(prefix).textCase(nil) }
+                } footer: {
+                    VStack(alignment: .leading) {
+                        if list.clipped == true { Text("Showing \(list.files.count) of \(list.total ?? list.files.count)") }
+                        if let source = list.sourceLine { Text(source) }
                     }
                 }
             }
-            if filesReady, model.gates?.canStorageWrite(project) == true {
-                Toggle("Overwrite if exists", isOn: $overwrite)
-                    .padding(.horizontal)
-                Button("Upload") { importing = true }
-                    .padding()
-                Text("Upload uses POST /api/user/v1/projects/{project}/files/upload. The upload body may hold a 50 MiB file, including base64. Ordinary JSON writes stay at 1 MiB.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal)
-            }
-            if let message { Text(message).font(.caption) }
-            if let shared {
-                HStack {
-                    Button("Open \(shared.lastPathComponent)") { opened = shared }
-                    ShareLink("Share", item: shared)
+            .overlay {
+                if let notice = list.notice {
+                    ContentUnavailableView(notice, systemImage: "externaldrive.badge.xmark")
+                } else if list.files.isEmpty {
+                    ContentUnavailableView("No files", systemImage: "folder")
                 }
-                .font(.caption)
-            }
-            if let previewImage {
-                Image(uiImage: previewImage).resizable().scaledToFit().frame(maxHeight: 240)
-            } else if let previewPDF {
-                PDFPreview(data: previewPDF).frame(maxHeight: 320)
-            } else if let previewNote {
-                Text(previewNote).font(.caption).foregroundStyle(.secondary)
             }
         }
         .clearsFloatingTabBar()
         .navigationTitle("Files")
+        .refreshable { await load() }
+        .toolbar {
+            if case .loaded(let list) = state, filesReady, let url = DriveFolderOpen.url(list.folderOpenURL) {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Link(destination: url) { Label("Open in Drive", systemImage: "arrow.up.right.square") }
+                }
+            }
+            if filesReady, model.gates?.canStorageWrite(project) == true {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu("Add file", systemImage: "plus") {
+                        Button("Upload file", systemImage: "square.and.arrow.up") { importing = true }
+                        Toggle("Replace files with the same name", isOn: $overwrite)
+                    }
+                }
+            }
+        }
+        .confirmationDialog("Delete this file?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible, presenting: deleting) { file in
+            Button("Delete", role: .destructive) { if let key = file.key { Task { await delete(key) } } }
+        } message: { file in
+            Text(file.name ?? file.key ?? "")
+        }
+        .sheet(isPresented: $previewing) { previewSheet }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.item]) { result in
             Task { await upload(result) }
         }
         .quickLookPreview($opened)
         .task { await load() }
+    }
+
+    private var parentPrefix: String { prefix.split(separator: "/").dropLast().joined(separator: "/") }
+
+    private var parentName: String { parentPrefix.split(separator: "/").last.map(String.init) ?? "top folder" }
+
+    private func goUp() async {
+        // A listing with a trailing slash keeps it, so the key prefix still ends at a folder.
+        prefix = parentPrefix.isEmpty ? "" : parentPrefix + (prefix.hasSuffix("/") ? "/" : "")
+        await load()
+    }
+
+    private func fileRow(_ file: StorageFile) -> some View {
+        HStack {
+            Label {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(file.name ?? file.key ?? "")
+                    Text(FilesRowMeta.subtitle(file: file)).font(.caption).foregroundStyle(.secondary)
+                }
+            } icon: {
+                Image(systemName: file.isDir == true ? "folder.fill" : "doc")
+            }
+            Spacer()
+            if file.isDir == true {
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+            }
+        }
+    }
+
+    private var previewSheet: some View {
+        NavigationStack {
+            Group {
+                if let previewImage {
+                    Image(uiImage: previewImage).resizable().scaledToFit()
+                } else if let previewPDF {
+                    PDFPreview(data: previewPDF).ignoresSafeArea(edges: .bottom)
+                } else {
+                    ContentUnavailableView(previewNote ?? "No preview for this file.", systemImage: "doc")
+                }
+            }
+            .navigationTitle(shared?.lastPathComponent ?? "Preview")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                if let shared {
+                    ToolbarItem(placement: .topBarLeading) { ShareLink(item: shared) }
+                }
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { previewing = false } }
+            }
+        }
     }
 
     private var filesReady: Bool {
@@ -853,10 +946,7 @@ struct FilesView: View {
             return
         }
         if file.cannotDownload == true {
-            previewImage = nil
-            previewPDF = nil
-            previewNote = "Cannot download"
-            message = "Cannot download"
+            message = "\(file.name ?? "This file") cannot be downloaded."
             return
         }
         guard let key = file.key, let client = model.client else { return }
@@ -882,9 +972,10 @@ struct FilesView: View {
                 }
                 message = nil
                 shared = try DownloadedFile.save(data, name: name)
+                previewing = true
                 return
             } catch APIClientError.http(415, _) {
-                previewNote = "This file type cannot be previewed."
+                // Falls through to the plain download below.
             }
             let payload: FileDownload = try await client.get(UserAPI.path("projects", project, "files", "download"), query: ["key": key])
             guard let encoded = payload.content, let data = Data(base64Encoded: encoded) else {
@@ -918,7 +1009,7 @@ struct FilesView: View {
             let body = FilesUpload.body(key: key, content: encoded, overwrite: overwrite)
             let bodyBytes = (try? JSONSerialization.data(withJSONObject: body).count) ?? Int.max
             if bodyBytes > UserAPILimit.uploadRequestBytes {
-                message = "Upload body is \(bodyBytes) bytes. The user API rejects an upload body larger than a 50 MiB file."
+                message = "File exceeds the 50 MiB upload limit."
                 return
             }
             _ = try await model.post(UserAPI.path("projects", project, "files", "upload"), body: body) as OKResponse

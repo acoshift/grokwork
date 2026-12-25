@@ -1782,4 +1782,33 @@ final class ClientLogicTests: XCTestCase {
         let code = CodeColor.text([[["kw", "package"], ["", " a"]], [], [["com", "// x"]]])
         XCTAssertEqual(String(code.characters), "package a\n\n// x")
     }
+
+    func testStatusChipTextAndTone() {
+        XCTAssertEqual(StatusStyle.label("needs_review"), "Needs review")
+        XCTAssertEqual(StatusStyle.label("CHANGES_REQUESTED"), "Changes requested")
+        XCTAssertEqual(StatusStyle.label("PR 2"), "PR 2")
+        XCTAssertEqual(StatusStyle.label("#128 CI failing"), "#128 CI failing")
+        XCTAssertEqual(StatusStyle.tone("CHANGES_REQUESTED"), .bad)
+        XCTAssertEqual(StatusStyle.tone("unapproved"), .warning)
+        XCTAssertEqual(StatusStyle.tone("incomplete"), .neutral)
+        XCTAssertEqual(StatusStyle.tone("MERGED"), .merged)
+        XCTAssertEqual(StatusStyle.tone("SLA · first response 2h over"), .bad)
+        XCTAssertEqual(StatusStyle.tone("SLA · resolution 41h left"), .warning)
+        XCTAssertEqual(StatusStyle.tone("SLA · met"), .good)
+        XCTAssertEqual(StatusStyle.tone("medium"), .neutral)
+    }
+
+    func testDisplayDateKeepsTextThatIsNotATimestamp() throws {
+        let now = try XCTUnwrap(DisplayDate.parse("2026-12-25T10:00:00Z"))
+        XCTAssertNotNil(DisplayDate.parse("2026-12-25T10:00:00.123456Z"))
+        XCTAssertNotNil(DisplayDate.parse("2026-12-25T10:00:00+07:00"))
+        XCTAssertEqual(DisplayDate.text("2d ago", now: now), "2d ago")
+        XCTAssertNotEqual(DisplayDate.text("2026-12-25T08:00:00Z", now: now), "2026-12-25T08:00:00Z")
+    }
+
+    func testSessionLabelPickerKeepsAnUnknownCurrentLabel() {
+        XCTAssertEqual(SessionLabels.choices(current: ""), SessionLabels.all)
+        XCTAssertEqual(SessionLabels.choices(current: "blocked"), SessionLabels.all)
+        XCTAssertEqual(SessionLabels.choices(current: "odd").first, "odd")
+    }
 }

@@ -93,9 +93,8 @@ struct ConfigView: View {
                 ContentUnavailableView("Admin only", systemImage: "lock")
             } else {
                 LoadBox(state: state, retry: { Task { await load() } }) { snap in
-                    VStack(spacing: 0) {
                     Form {
-                        Section("Host") {
+                        Section("Overview") {
                             LabeledContent("Agent", value: snap.agent ?? "—")
                             LabeledContent("Model", value: snap.model ?? "—")
                             LabeledContent("Summarize model", value: snap.summarizeModel ?? "—")
@@ -105,14 +104,20 @@ struct ConfigView: View {
                             LabeledContent("Public URL", value: snap.webPublicBaseURL ?? "—")
                             LabeledContent("Max concurrent runs", value: snap.maxConcurrentRuns.map(String.init) ?? "—")
                             LabeledContent("Max concurrent runs per user", value: snap.maxConcurrentRunsUser.map(String.init) ?? "—")
+                        }
+                        Section("Run limits") {
                             ConfigLabeledField(title: "Max turns", text: $maxTurns)
                             ConfigLabeledField(title: "Timeout ms", text: $timeoutMs)
                             ConfigLabeledField(title: "Max concurrent runs (0 = unlimited)", text: $maxConcurrentRuns)
                             ConfigLabeledField(title: "Max concurrent runs per user (0 = unlimited)", text: $maxConcurrentRunsUser)
                             Button("Save run limits") { Task { await saveRun() } }
                                 .accessibilityLabel("Save run limits")
+                        }
+                        Section("User MCP") {
                             Toggle("User MCP", isOn: $userMCP)
                             Button("Save user MCP") { Task { await saveUserMCP() } }
+                        }
+                        Section("Agent and models") {
                             ConfigLabeledField(title: "Agent", text: $agent)
                             ConfigLabeledField(title: "Model", text: $modelName)
                             ConfigLabeledField(title: "Summarize model", text: $summarizeModel)
@@ -123,9 +128,18 @@ struct ConfigView: View {
                             Toggle("Claude include Anthropic env", isOn: $claudeIncludeAnthropicEnv)
                             Button("Save agent") { Task { await saveAgent() } }
                                 .accessibilityLabel("Save agent and models")
-                            ConfigLabeledField(title: "Notify on done", text: $notify)
+                        }
+                        Section("Notifications") {
+                            Picker("Notify when done", selection: $notify) {
+                                Text("Never").tag("never")
+                                Text("Errors only").tag("errors")
+                                Text("Always").tag("always")
+                                Text("Long runs only").tag("long_only")
+                            }
                             ConfigLabeledField(title: "Notify long threshold ms", text: $notifyLongMs)
                             Button("Save notify") { Task { await saveNotify() } }
+                        }
+                        Section("Discord") {
                             ConfigLabeledField(title: "Discord guild id", text: $guild)
                             Button("Save guild") { Task { await saveGuild() } }
                             if let invite = DiscordInvite.resolve(inviteURL: snap.inviteURL, clientId: snap.clientId, permissions: snap.invitePermissions) {
@@ -142,8 +156,12 @@ struct ConfigView: View {
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
+                        }
+                        Section("User API") {
                             Toggle("User API", isOn: $userAPI)
                             Button("Save user API") { Task { await postHost("user-api", ["enabled": userAPI]) } }
+                        }
+                        Section("Disabled models") {
                             ConfigLabeledField(title: "Disabled models", text: $disabledModels)
                             Button("Save disabled models") {
                                 Task {
@@ -151,6 +169,8 @@ struct ConfigView: View {
                                     await postHost("models", ["disabled": models])
                                 }
                             }
+                        }
+                        Section("Worktrees") {
                             ConfigLabeledField(title: "Worktree idle TTL days", text: $worktreeDays)
                             ConfigLabeledField(title: "Terminal session TTL days", text: $terminalDays)
                             ConfigLabeledField(title: "Worktree folder", text: $worktreeDir)
@@ -164,6 +184,8 @@ struct ConfigView: View {
                                     ))
                                 }
                             }
+                        }
+                        Section("Board") {
                             ConfigLabeledField(title: "Board stale days", text: $boardDays)
                             ConfigLabeledField(title: "Board digest channel", text: $boardDigestChannel)
                             Button("Save board") {
@@ -175,18 +197,28 @@ struct ConfigView: View {
                                     ))
                                 }
                             }
+                        }
+                        Section("CI") {
                             Toggle("Auto-fix CI", isOn: $autoFixCI)
                             ConfigLabeledField(title: "Auto-fix CI max", text: $autoFixCIMax)
                             Button("Save CI triage") {
                                 Task { await postHost("ci", ["autoFixCI": autoFixCI, "autoFixCIMax": Int(autoFixCIMax) ?? 1]) }
                             }
+                        }
+                        Section("PR links") {
                             ConfigLabeledField(title: "Discord PR link", text: $prLink)
                             Button("Save PR links") { Task { await postHost("pr-links", ["discordPRLink": prLink]) } }
+                        }
+                        Section("Risky paths") {
                             ConfigLabeledField(title: "Risky path globs", text: $riskyGlobs)
                             Toggle("Use default risky paths", isOn: $riskyUseDefault)
                             Button("Save risky paths") { Task { await postHost("risky", ["globs": riskyGlobs, "useDefault": riskyUseDefault]) } }
+                        }
+                        Section("Resume") {
                             Toggle("Resume active runs", isOn: $resume)
                             Button("Save resume") { Task { await postHost("resume", ["enabled": resume]) } }
+                        }
+                        Section("Storage") {
                             ConfigLabeledField(title: "Global storage backend", text: $storageBackend)
                             ConfigLabeledField(title: "Global storage bucket", text: $storageBucket)
                             ConfigLabeledField(title: "Global storage prefix", text: $storagePrefix)
@@ -286,13 +318,10 @@ struct ConfigView: View {
                         }
                         if let message { Text(message).foregroundStyle(.secondary) }
                     }
-                    Color.clear
-                        .frame(height: TabBarInset.bottom(focused: model.focusedSessionId != nil))
-                        .accessibilityHidden(true)
-                    }
                 }
             }
         }
+        .clearsFloatingTabBar()
         .navigationTitle("Config")
         .task { await load() }
     }
@@ -665,7 +694,6 @@ struct ConfigProjectView: View {
                 ContentUnavailableView("Admin only", systemImage: "lock")
             } else {
                 LoadBox(state: state, retry: { Task { await load() } }) { snap in
-                    VStack(spacing: 0) {
                     Form {
                         Section("Current") {
                             Text(snap.display).font(.footnote.monospaced())
@@ -1242,13 +1270,10 @@ struct ConfigProjectView: View {
                         }
                         if let message { Text(message) }
                     }
-                    Color.clear
-                        .frame(height: TabBarInset.bottom(focused: model.focusedSessionId != nil))
-                        .accessibilityHidden(true)
-                    }
                 }
             }
         }
+        .clearsFloatingTabBar()
         .navigationTitle(project)
         .task { await load() }
     }
