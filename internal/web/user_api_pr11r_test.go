@@ -37,6 +37,7 @@ func TestUserAPISessionClaimAndResetRefuseTerminalLabel(t *testing.T) {
 
 func TestUserAPIPRReviewRequestStoresNote(t *testing.T) {
 	f := newAuthFixture(t, func(cfg *config.Config) {
+		setProjectRepos(cfg, "proj", config.GitHubRepoRef{Owner: "acme", Repo: "app"})
 		cfg.WebAuth.Features.PRReviews = true
 	})
 	enableUserAPI(t, f.cfg)
@@ -55,6 +56,7 @@ func TestUserAPIPRReviewRequestStoresNote(t *testing.T) {
 
 func TestUserAPIPRTeamReviewAcceptsCommentedAndMirror(t *testing.T) {
 	f := newAuthFixture(t, func(cfg *config.Config) {
+		setProjectRepos(cfg, "proj", config.GitHubRepoRef{Owner: "acme", Repo: "app"})
 		cfg.WebAuth.Features.PRReviews = true
 		cfg.WebAuth.Features.GitHubWrites = true
 	})

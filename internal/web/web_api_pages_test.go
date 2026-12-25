@@ -69,6 +69,7 @@ func TestWebAPISessionGetPageFields(t *testing.T) {
 
 func TestWebAPIPRGetReviewersAndMergeMethod(t *testing.T) {
 	f := newAuthFixture(t, func(c *config.Config) {
+		setProjectRepos(c, "proj", config.GitHubRepoRef{Owner: "acme", Repo: "app"})
 		c.WebAuth.Features.PRReviews = true
 		c.WebMergeMethod = "rebase"
 	})

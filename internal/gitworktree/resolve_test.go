@@ -62,9 +62,8 @@ func mkRepo(t *testing.T, dir string) string {
 // TestResolveLocalRepoRefusesToLeaveTheProject is a containment rule, not a
 // validation nicety. repo reaches here from a `?repo=` query string on the
 // commits browser, the commit detail page and search; the only upstream check
-// is a catalog lookup that config.ResolveRepoPicker skips entirely when the
-// catalog is empty (an unconfigured multi-repo project, or a discovery
-// failure). A joined `../other-project` would then resolve to a checkout the
+// is the catalog lookup in config.ResolveRepoPicker, and a path that forgot
+// it must still stay inside the project. A joined `../other-project` would then resolve to a checkout the
 // viewer's project ACL was never consulted about, because the ACL only sees
 // the project that was named in the path.
 func TestResolveLocalRepoRefusesToLeaveTheProject(t *testing.T) {

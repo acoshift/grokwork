@@ -383,8 +383,8 @@ func TestCodeRepoQueryCannotEscape(t *testing.T) {
 		if strings.Contains(body, "SECRET_CODE_LEAK") || strings.Contains(body, `id="code-tree"`) {
 			t.Fatalf("repo %q escaped: %s", repo, body)
 		}
-		if !strings.Contains(body, "single path element") {
-			t.Fatalf("repo %q did not hit ResolveLocalRepo: %s", repo, body)
+		if !strings.Contains(body, "no GitHub repos configured") {
+			t.Fatalf("repo %q was not refused by the picker: %s", repo, body)
 		}
 	}
 	if called {

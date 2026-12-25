@@ -3,6 +3,7 @@ package config
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -99,6 +100,37 @@ func TestResolveRepoPicker(t *testing.T) {
 	}
 	if _, err := ResolveRepoPicker(cat, "x", "y"); err == nil {
 		t.Fatal("expected error for unknown")
+	}
+	for _, cat := range [][]GitHubRepoRef{nil, {}} {
+		if r, err := ResolveRepoPicker(cat, "a", "one"); err == nil {
+			t.Fatalf("empty catalog accepted %+v", r)
+		}
+	}
+}
+
+// A git call that fails once must not leave the project without repositories
+// until the cache expires.
+func TestRepoDiscoveryDoesNotCacheNothing(t *testing.T) {
+	cfg := &Config{Projects: ProjectsMap{"app": {Path: "/a"}}}
+	calls, fail := 0, true
+	run := func(context.Context, string, string, ...string) ([]byte, error) {
+		calls++
+		if fail {
+			return nil, errors.New("git failed")
+		}
+		return []byte("https://github.com/acme/app.git"), nil
+	}
+	if repos, err := cfg.ProjectRepoCatalogWith(t.Context(), "app", run); err != nil || len(repos) != 0 {
+		t.Fatalf("repos=%v err=%v", repos, err)
+	}
+	fail = false
+	repos, err := cfg.ProjectRepoCatalogWith(t.Context(), "app", run)
+	if err != nil || len(repos) != 1 || repos[0].Slug() != "acme/app" {
+		t.Fatalf("repos=%v err=%v", repos, err)
+	}
+	before := calls
+	if _, err := cfg.ProjectRepoCatalogWith(t.Context(), "app", run); err != nil || calls != before {
+		t.Fatalf("found repositories were not cached: calls %d to %d, err=%v", before, calls, err)
 	}
 }
 

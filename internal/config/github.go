@@ -191,18 +191,21 @@ func (c *Config) discoverGitHubRepos(ctx context.Context, project, path string, 
 			}
 		}
 	}
-	c.catalogCache[project] = catalogCacheEntry{repos: out, at: time.Now()}
+	// Nothing found may be a failed or cancelled git call, and a project without
+	// repositories refuses them all, so look again next time.
+	if len(out) > 0 {
+		c.catalogCache[project] = catalogCacheEntry{repos: out, at: time.Now()}
+	}
 	return append([]GitHubRepoRef(nil), out...), nil
 }
 
 // ResolveRepoPicker picks owner/repo from query against catalog (default first).
+// The catalog is the limit of what a project's members reach with the host's gh
+// login, so an empty one refuses every name.
 func ResolveRepoPicker(catalog []GitHubRepoRef, owner, repo string) (GitHubRepoRef, error) {
 	owner = strings.TrimSpace(owner)
 	repo = strings.TrimSpace(repo)
 	if len(catalog) == 0 {
-		if owner != "" && repo != "" {
-			return GitHubRepoRef{Owner: owner, Repo: repo}, nil
-		}
 		return GitHubRepoRef{}, fmt.Errorf("no GitHub repos configured or discovered for project")
 	}
 	if owner == "" && repo == "" {

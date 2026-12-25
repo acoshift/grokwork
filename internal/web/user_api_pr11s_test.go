@@ -33,6 +33,7 @@ func TestUserAPICaseCloseStoresResolution(t *testing.T) {
 
 func TestUserAPIPRTeamReviewAndRequestStoreHeadSHA(t *testing.T) {
 	f := newAuthFixture(t, func(cfg *config.Config) {
+		setProjectRepos(cfg, "proj", config.GitHubRepoRef{Owner: "acme", Repo: "app"})
 		cfg.WebAuth.Features.PRReviews = true
 	})
 	enableUserAPI(t, f.cfg)

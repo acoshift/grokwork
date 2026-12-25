@@ -637,9 +637,8 @@ func (s *Server) searchCommits(ctx *hime.Context, project, needle string, allowe
 	// The catalog is the authorization boundary for ?owner=/?repo= (see
 	// resolveCatalogRepo): a repo the viewer may read is one this project
 	// declares or discovers. So a discovery *failure* is reported rather than
-	// swallowed — dropping the error would silently empty the catalog, and an
-	// empty catalog is exactly the state in which the picker stops checking
-	// anything.
+	// swallowed — dropping the error would read as a project with no
+	// repositories.
 	catalog, catErr := s.cfg.ProjectRepoCatalogWith(cctx, project, nil)
 	if catErr != nil {
 		res.CommitNote = catErr.Error()

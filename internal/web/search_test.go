@@ -570,7 +570,7 @@ func TestSearchRankingPutsIdentityMatchesFirst(t *testing.T) {
 // issues are filtered on the project stamped on the record; a commit scan is
 // filtered on the project *named in the query*, and then reads whatever path
 // ?owner=/?repo= resolve to. When the named project declares no GitHub catalog,
-// config.ResolveRepoPicker returns the submitted pair verbatim — so a joined
+// config.ResolveRepoPicker once returned the submitted pair verbatim — so a joined
 // `../secret` used to read a sibling project's log through a project the viewer
 // legitimately holds, with searchVisible none the wiser.
 func TestSearchCommitRepoCannotEscapeTheNamedProject(t *testing.T) {

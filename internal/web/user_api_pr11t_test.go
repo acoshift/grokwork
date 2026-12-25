@@ -12,6 +12,7 @@ import (
 
 func TestUserAPIPRTeamReviewRefusesRequestChangesHyphen(t *testing.T) {
 	f := newAuthFixture(t, func(cfg *config.Config) {
+		setProjectRepos(cfg, "proj", config.GitHubRepoRef{Owner: "acme", Repo: "app"})
 		cfg.WebAuth.Features.PRReviews = true
 	})
 	enableUserAPI(t, f.cfg)
@@ -44,6 +45,7 @@ func TestReviewstoreNormalizeVerdictRejectsRequestChangesHyphen(t *testing.T) {
 
 func TestUserAPIUpdateBranchRefusesMovedExpectedHead(t *testing.T) {
 	f := newAuthFixture(t, func(cfg *config.Config) {
+		setProjectRepos(cfg, "proj", config.GitHubRepoRef{Owner: "acme", Repo: "app"})
 		cfg.WebAuth.Features.GitHubWrites = true
 	})
 	enableUserAPI(t, f.cfg)
