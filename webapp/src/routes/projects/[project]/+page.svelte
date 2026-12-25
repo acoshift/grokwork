@@ -4,17 +4,20 @@
 	import { device } from '#lib/device.svelte.ts';
 	import { plural } from '#lib/format.ts';
 	import { me } from '#lib/me.svelte.ts';
-	import { sessionPath, to } from '#lib/nav.ts';
+	import { to } from '#lib/nav.ts';
 	import { projectNav } from '#lib/projects.ts';
 	import { Resource } from '#lib/query.svelte.ts';
 	import type { ProjectOverview } from '#lib/types.ts';
-	import { Act, Page, Row, Section, State, Status } from '#lib/ui/index.ts';
+	import { Act, Page, Row, Section, State } from '#lib/ui/index.ts';
+	import { shell } from '#lib/ui/shell.svelte.ts';
+	import RunRows from '#lib/views/RunRows.svelte';
 	import SessionRows from '#lib/views/SessionRows.svelte';
 	import Tiles from '#lib/views/Tiles.svelte';
 
 	const project = $derived(page.params.project!);
 	const base = $derived(path('projects', project));
 	const overview = new Resource<ProjectOverview>(() => base, { live: ['dashboard', 'ship', 'cases', 'history', 'config'] });
+	const runs = $derived((shell.projects?.data?.runs ?? []).filter((r) => r.project === project));
 </script>
 
 <Page title={project} back={device.phone ? '/' : undefined}>
@@ -37,13 +40,9 @@
 					{ label: 'CI failing', value: o.checksFailing ?? 0, bad: !!o.checksFailing, href: `${base}/ship?state=failing` }
 				]}
 			/>
-			{#if o.runs?.length}
+			{#if shell.projects?.data}
 				<Section title="Running now">
-					{#each o.runs as r (r.sessionId)}
-						<Row href={to(sessionPath(r.sessionId), { project })} title={r.activity || 'Working'} trail={r.elapsed}>
-							{#snippet meta()}<Status text="running" />{#if r.queueLen}<span>{r.queueLen} queued</span>{/if}{/snippet}
-						</Row>
-					{/each}
+					{#if runs.length}<RunRows {runs} />{:else}<Row sub="Nothing is running." />{/if}
 				</Section>
 			{/if}
 			<Section title="Recent sessions">

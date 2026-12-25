@@ -2,10 +2,11 @@
 	import { device } from '#lib/device.svelte.ts';
 	import { ago, plural } from '#lib/format.ts';
 	import { me } from '#lib/me.svelte.ts';
-	import { sessionPath, to } from '#lib/nav.ts';
+	import { to } from '#lib/nav.ts';
 	import type { ProjectName } from '#lib/types.ts';
-	import { Act, Board, Empty, Page, Row, Section, State, Status, type Col } from '#lib/ui/index.ts';
+	import { Act, Board, Empty, Page, Row, Section, State, type Col } from '#lib/ui/index.ts';
 	import { shell } from '#lib/ui/shell.svelte.ts';
+	import RunRows from '#lib/views/RunRows.svelte';
 
 	const num = (n?: number) => (n ? String(n) : undefined);
 	const cols: Col<ProjectName>[] = [
@@ -28,17 +29,11 @@
 			{#snippet children(data)}
 				{const active = $derived(data.projects.filter((p) => !p.inactive))}
 				{const inactive = $derived(data.projects.filter((p) => p.inactive))}
-				{#if data.runs?.length}
-					<div class={{ pad: device.mac }}>
-						<Section title="Running now">
-							{#each data.runs as r (r.sessionId)}
-								<Row href={to(sessionPath(r.sessionId))} title={r.activity || 'Working'} trail={r.elapsed}>
-									{#snippet meta()}<Status text="running" /><span>{r.project}</span>{#if r.queueLen}<span>{r.queueLen} queued</span>{/if}{/snippet}
-								</Row>
-							{/each}
-						</Section>
-					</div>
-				{/if}
+				<div class={{ pad: device.mac }}>
+					<Section title="Running now">
+						{#if data.runs?.length}<RunRows runs={data.runs} project />{:else}<Row sub="Nothing is running." />{/if}
+					</Section>
+				</div>
 				{#if active.length}
 					<Board label="Projects" rows={active} {cols} key={(p) => p.name} href={(p) => `/projects/${encodeURIComponent(p.name)}`} />
 				{:else}
