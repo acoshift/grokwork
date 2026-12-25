@@ -53,7 +53,8 @@ var webAppMoved = []struct {
 	{regexp.MustCompile(`^(/projects/[^/]+/deploys/[^/]+)/log(?:\.txt)?$`), "$1"},
 	{regexp.MustCompile(`^/(?:issues|commits)$`), "/"},
 	{regexp.MustCompile(`^(/sessions/[^/]+/(?:artifacts|run/files|turns/[^/]+/files)/[^/]+)$`), "/api/web/v1$1"},
-	{regexp.MustCompile(`^(/projects/[^/]+/files/(?:download|preview))$`), "/api/web/v1$1"},
+	// The API wraps a stored file in JSON, so a link to one opens the files page.
+	{regexp.MustCompile(`^(/projects/[^/]+/files)/(?:download|preview)$`), "$1"},
 }
 
 func webAppMovedTo(u *url.URL) string {
