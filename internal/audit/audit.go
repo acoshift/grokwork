@@ -69,6 +69,7 @@ const (
 	ActionSessionHandOff        = "session.handoff"
 	ActionSessionWatch          = "session.watch"
 	ActionSessionUnwatch        = "session.unwatch"
+	ActionSessionWake           = "session.wake"         // set or clear the Grok Build agent woken on idle
 	ActionSessionIssueLink      = "session.issue.link"   // bind a GitHub/Linear ticket to a unit
 	ActionSessionIssueUnlink    = "session.issue.unlink" // drop one binding (or all, detail.scope=all)
 	ActionErrorResolve          = "error.resolve"        // web write-back: provider status resolved|open

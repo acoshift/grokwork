@@ -492,7 +492,7 @@ func (b *Bot) drainTaskQueue(ctx context.Context, cancel context.CancelFunc, ite
 		next, ok := b.finishRun(item.threadID)
 		if !ok {
 			b.tryCleanupTerminalPR(item.threadID)
-			b.notifyAgentChats(item.threadID, outcome)
+			b.sessionIdle(item.threadID, outcome)
 			return
 		}
 		if b.stopping.Load() {

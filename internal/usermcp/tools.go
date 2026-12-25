@@ -31,6 +31,7 @@ const (
 	ToolSessionDequeue  = "session_dequeue"
 	ToolSessionWatch    = "session_watch"
 	ToolSessionUnwatch  = "session_unwatch"
+	ToolSessionWake     = "session_wake"
 
 	ToolProjectAgentSend = "project_agent_send"
 
@@ -148,6 +149,7 @@ type Gates struct {
 	Deploy        bool
 	Storage       bool
 	ProjectAgent  bool
+	GrokBuildHook bool
 }
 
 // ToolDefs returns the full first-cut grokwork-user catalog.
@@ -189,6 +191,8 @@ func ToolDefs() []ToolDef {
 		{Name: ToolSessionDequeue, Description: "Remove a queued follow-up. index is the queue position.", InputSchema: obj(map[string]any{"sessionId": str, "index": num}, "sessionId")},
 		{Name: ToolSessionWatch, Description: "Watch a session for run-finished pings.", InputSchema: obj(map[string]any{"sessionId": str}, "sessionId")},
 		{Name: ToolSessionUnwatch, Description: "Stop watching a session.", InputSchema: obj(map[string]any{"sessionId": str}, "sessionId")},
+
+		{Name: ToolSessionWake, Description: "For Grok Build agents: get a message in your own chat each time this session goes idle (its run ended and nothing is queued), instead of polling session_status. Call it once per session, right after the tool that started or continued it. agentId is your own agent id (bc-...); leave it empty to stop. One agent per session: a new id replaces the last. If the reply says idle is true, the session is already idle and no message is coming for that run, so read it now with session_get.", InputSchema: obj(map[string]any{"sessionId": str, "agentId": str}, "sessionId")},
 
 		{Name: ToolProjectAgentSend, Description: "Send a message to the caller's own chat with a project's agent, for example to hand over a plan. The agent starts and follows sessions on that project as the caller. It merges, closes, and deploys with no confirm step when the message asks for it. It sees its own chat and this message, not your conversation, and it cannot open files: put the whole plan in message and say what to do with it. Returns at once with the chat's sessionId; a message sent while the agent works is queued. When session_status shows idle, read the reply with session_get, where a turn of kind notice is a status line and not a reply. The agent does not wait for the sessions it starts, so do not ask it to report back: its reply names them, and session_status and session_get follow them.", InputSchema: obj(map[string]any{
 			"project": str, "message": str,
@@ -333,6 +337,8 @@ func ToolAllowed(name string, g Gates) bool {
 		return g.PRReviews && member(g)
 	case ToolPRMerge:
 		return g.Merge && member(g)
+	case ToolSessionWake:
+		return g.GrokBuildHook && member(g)
 	case ToolProjectAgentSend:
 		return g.ProjectAgent && member(g)
 	case ToolDeployTrigger, ToolDeployCancel, ToolDeployRedeploy:

@@ -85,6 +85,7 @@ func (s *Store) RewriteActor(same func(actorID string) bool, to string) (int, er
 		rewriteOne(&e.EscalatedBy)
 		rewriteOne(&e.ResolvedBy)
 		rewriteOne(&e.ReopenedBy)
+		rewriteOne(&e.WakeActorID)
 		e.CoOwnerIDs = rewriteList(e.CoOwnerIDs)
 		e.WatcherIDs = rewriteList(e.WatcherIDs)
 		for i := range e.Checkpoints {

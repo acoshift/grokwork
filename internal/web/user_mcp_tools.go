@@ -127,6 +127,8 @@ func userMCPFeatureOff(name string, g usermcp.Gates) bool {
 		return !g.PRReviews
 	case usermcp.ToolPRMerge:
 		return !g.Merge
+	case usermcp.ToolSessionWake:
+		return !g.GrokBuildHook
 	case usermcp.ToolProjectAgentSend:
 		return !g.ProjectAgent
 	case usermcp.ToolDeployTrigger, usermcp.ToolDeployCancel, usermcp.ToolDeployRedeploy:

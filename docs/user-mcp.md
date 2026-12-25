@@ -39,6 +39,26 @@ JSON-RPC MCP (`initialize`, `tools/list`, `tools/call`, `ping`). GET is 405.
 - `session_cancel` stops the agent and `session_dequeue` drops a waiting message. The other session and case tools refuse a chat.
 - A message sent while the agent works is queued. While it works **on Grok** the message is refused instead: a Grok chat can reach the MCP servers in the host's Grok login, and if this server is one of them, the agent could keep messaging itself.
 
+## Wake a Grok Build agent when a session goes idle
+
+A Grok Build agent does not have to poll `session_status`. It calls `session_wake` with the `sessionId` and its own `agentId` (`bc-…`), and grokwork messages that agent through the Cursor Cloud Agents API each time the session goes idle. The agent then reads the session with `session_get` and goes on with `session_continue`.
+
+Turn it on in `config.json` and restart grokwork:
+
+```json
+"grokBuildHook": { "enabled": true, "userIds": ["<your actor id, from whoami>"] }
+```
+
+Put the Cursor API key in the `GROK_WORK_CURSOR_API_KEY` environment variable, or in `grokBuildHook.apiKey`. It must be able to message the agent: use a key of the account that owns the agent. Set `webPublicBaseURL` too, or the message carries only the path of the session page.
+
+- **Who may use it.** The key can message every agent its owner has, so only the accounts in `userIds` can set a wake. For everyone else the tool does not exist. An empty list allows nobody.
+- **When it sends.** Once per idle: the run ended and nothing is queued. A run with a follow-up behind it sends nothing.
+- **What it sends.** Session id, project, result (`completed`, `failed`, or `stopped` when a user stopped it), label, and link. Never the goal, a prompt, or a reply.
+- **Busy agents.** The message is sent as a steer, so a working agent gets it in its current turn.
+- **Already idle.** If the reply to `session_wake` has `idle: true`, no message is coming for the run that ended. Read the session right away.
+- **Which agent.** One per session; a new `agentId` replaces the last, and an empty one stops the messages. Use the id of a top-level chat: Cursor refuses messages to a subagent that only its parent can drive.
+- **Failures.** Only a rate limit or a failed connection is retried, a few times. Other errors are logged and not retried, because the API could deliver the message twice. A message still waiting for a retry is lost if grokwork restarts.
+
 ## Attach files
 
 `session_start`, `session_continue`, and `case_create` take `uploads`, a list of up to 10 upload ids. File bytes do not go through the MCP call (its body is capped at 1 MiB, and base64 would fill the model's context):
