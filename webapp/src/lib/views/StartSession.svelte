@@ -31,6 +31,7 @@
 	const mode = $derived(chosen !== undefined && modes.includes(chosen) ? chosen : modes[0]);
 	const std = $derived(overview.data?.defaultMode ?? '');
 
+	let name = $state('');
 	let prompt = $state(param('prompt'));
 	let model = $state('');
 	let files = $state.raw<File[]>([]);
@@ -43,6 +44,7 @@
 		await act(async () =>
 			start(path('projects', project, 'sessions'), {
 				prompt: prompt.trim(),
+				...(name.trim() ? { title: name.trim() } : {}),
 				...(mode ? { mode } : {}),
 				...(model ? { model } : {}),
 				...(files.length ? { attachments: await encodeAll(files) } : {})
@@ -64,6 +66,7 @@
 			/>
 			{#if project}{#key project}<ModelField {project} bind:value={model} />{/key}{/if}
 			<Field label="Task" rows={8} placeholder="What should be done?" bind:value={prompt} autofocus />
+			<Field label="Title" placeholder="Optional. Made from the task when empty" bind:value={name} />
 			<div class="hrow">
 				<label class="attach">
 					Attach files

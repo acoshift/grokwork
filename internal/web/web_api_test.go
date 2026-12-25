@@ -279,6 +279,8 @@ func TestOldUIIsOff(t *testing.T) {
 		"/projects/webapp/deploys/d1/log.txt": "/projects/webapp/deploys/d1",
 		"/account/tokens":                     "/account",
 		"/projects/a%2Fb/today":               "/today?project=a%2Fb",
+		"/projects/webapp/commits/abc/file":   "/projects/webapp/commits/abc/diff",
+		"/prs/a/b/1/diff/file":                "/prs/a/b/1/diff",
 		"/projects/webapp/code/raw?path=a.go": "/projects/webapp/code?path=a.go",
 		"/projects/webapp/files/download":     "/projects/webapp/files",
 		"/history/1":                          "/sessions/1",

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { withQuery } from '#lib/api.ts';
 	import { device } from '#lib/device.svelte.ts';
-	import { ago, exact, title } from '#lib/format.ts';
+	import { ago, exact, label, person, plural, title } from '#lib/format.ts';
 	import { me } from '#lib/me.svelte.ts';
 	import { param, sessionPath, setParam, to } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
@@ -22,24 +22,32 @@
 		['closed', 'Case closed'],
 		['all', 'All']
 	];
+	const picked = $derived(project || param('project'));
 	const show = $derived(param('state') || 'active');
-	const mine = $derived(param('mine') === '1');
+	const mine = $derived(param('mine') === '1' || param('owner') === 'mine');
 	const q = $derived(param('q'));
 	let limit = $state(100);
-	const list = new Resource<SessionList>(() => withQuery('/sessions', { project, state: show, mine, q, limit }), {
+	const list = new Resource<SessionList>(() => withQuery('/sessions', { project: picked, state: show, mine, q, limit }), {
 		live: ['dashboard', 'history', 'ship'],
 	});
+	async function anyone() {
+		await setParam('owner', undefined);
+		await setParam('mine', undefined);
+	}
+	const projects = $derived(!project && (me.who?.projects.length ?? 0) > 1 ? me.who!.projects : []);
 	const filters = $derived<MenuItem[]>([
-		{ label: 'Anyone’s', checked: !mine, onclick: () => setParam('mine', undefined) },
+		{ label: 'Anyone’s', checked: !mine, onclick: anyone },
 		{ label: 'Mine', checked: mine, onclick: () => setParam('mine', '1') },
-		...STATES.map(([v, label], i) => ({ label, checked: show === v, gap: i === 0, onclick: () => setParam('state', v === 'active' ? undefined : v) }))
+		...STATES.map(([v, name], i) => ({ label: name, checked: show === v, gap: i === 0, onclick: () => setParam('state', v === 'active' ? undefined : v) })),
+		...(projects.length ? [{ label: 'All projects', checked: !picked, gap: true, onclick: () => setParam('project', undefined) }] : []),
+		...projects.map((p) => ({ label: p, checked: picked === p, onclick: () => setParam('project', p) }))
 	]);
-	const subtitle = $derived([project, STATES.find((s) => s[0] === show)?.[1], mine ? 'mine' : ''].filter(Boolean).join(', '));
+	const subtitle = $derived([picked, STATES.find((s) => s[0] === show)?.[1], mine ? 'mine' : ''].filter(Boolean).join(', '));
 
 	// Filters travel with the link so the list beside the session stays the same.
 	const href = (s: SessionRow) =>
-		to(sessionPath(s.sessionId), { project, state: param('state'), mine, q });
-	const startAt = $derived(project || (me.who?.projects.length === 1 ? me.who.projects[0] : ''));
+		to(sessionPath(s.sessionId), { project: picked, state: param('state'), mine, q });
+	const startAt = $derived(picked || (me.who?.projects.length === 1 ? me.who.projects[0] : ''));
 	const canStart = $derived(me.who?.projects.some((p) => me.canStart(p)));
 </script>
 
@@ -69,7 +77,11 @@
 									{#each s.prs ?? [] as pr (pr.url || pr.number)}
 										{#if !device.mac}<Status text="#{pr.number} {pr.failing ? 'CI failing' : (pr.state ?? '').toLowerCase()}" />{:else}<span class="mono">#{pr.number}</span>{/if}
 									{/each}
-									{#if !project}<span>{s.project}</span>{/if}
+									{#if s.caseKey}<span class="mono">{s.caseKey}</span>{/if}
+									{#if s.phase === 'closed'}<span>{s.resolution ? `closed: ${label(s.resolution).toLowerCase()}` : 'case closed'}</span>{/if}
+									{#if !picked}<span>{s.project}</span>{/if}
+									{#if s.lastUser}<span>{person(s.lastUser)}</span>{/if}
+									{#if s.turnCount}<span>{plural(s.turnCount, 'turn')}</span>{/if}
 									<span class="when" title={exact(s.updatedAt)}>{ago(s.updatedAt, !device.phone)}</span>
 								</span>
 							</a>

@@ -10,7 +10,7 @@
 	const project = $derived(page.params.project!);
 	let title = $state('');
 	let notes = $state('');
-	let severity = $state('');
+	let severity = $state('medium');
 	let customerRef = $state('');
 	let files = $state.raw<File[]>([]);
 	let busy = $state(false);

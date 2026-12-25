@@ -4,7 +4,7 @@
 	import { me } from '#lib/me.svelte.ts';
 	import { open, prPath, to } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
-	import type { CommitRevertResult, CommitRow } from '#lib/types.ts';
+	import type { CherryPickResult, CommitRevertResult, CommitRow, ProjectOverview } from '#lib/types.ts';
 	import { Btn, Field, FormSheet, KV, Row, Section, State } from '#lib/ui/index.ts';
 	import { dialogs } from '#lib/ui/dialogs.svelte.ts';
 	import Dispatch from './Dispatch.svelte';
@@ -18,6 +18,22 @@
 	const one = new Resource<CommitRow>(() => withQuery(at, where));
 	let reverting = $state(false);
 	let target = $state('');
+
+	const overview = new Resource<ProjectOverview>(() => path('projects', project));
+	// Some projects move a branch to a commit instead of copying commits onto it.
+	const force = $derived(!!overview.data?.forcePushTargets);
+	const onto = $derived(one.data?.cherryPickTargets ?? []);
+	let picking = $state(false);
+	async function pick() {
+		const base = path('projects', project, 'commits');
+		if (force) {
+			await post(base + '/force-push', { target, sha, ...where });
+			return dialogs.say(`${target} now points at ${sha7(sha)}.`);
+		}
+		const r = await post<CherryPickResult>(base + '/cherrypick', { target, shas: [sha], ...where });
+		if (r.conflict && r.jobId) return void (await open(path('projects', project, 'cherrypick', r.jobId)));
+		dialogs.say(r.noop ? `${target} already has this commit’s changes. Nothing was pushed.` : `Picked ${sha7(sha)} onto ${target}.`);
+	}
 
 	async function revert() {
 		const r = await post<CommitRevertResult>(at + '/revert', { target, ...where });
@@ -45,6 +61,14 @@
 					{#snippet facts()}<span class="mono">{c.shortSha || sha7(sha)}</span><span>{c.authorName}</span><span>{exact(c.authorDate)}</span>{/snippet}
 					<Btn primary icon="diff" href={to(at + '/diff', { repo: slug })}>{plural(c.files?.length, 'file')} +{c.totalAdds ?? 0} −{c.totalDels ?? 0}</Btn>
 					<Btn icon="code" href={to(path('projects', project, 'code'), { commit: sha, repo: slug })}>Browse code</Btn>
+					{#if onto.length && overview.data && me.canPick(project)}
+						<Btn
+							onclick={() => {
+								target = onto[0];
+								picking = true;
+							}}>{force ? 'Force-push…' : 'Cherry-pick…'}</Btn
+						>
+					{/if}
 					{#if targets.length && me.canPick(project)}
 						<Btn
 							onclick={() => {
@@ -67,7 +91,7 @@
 						{/if}
 					</div>
 					<div class="stack">
-						<Section title="Details"><KV label="Commit" value={c.sha} mono /><KV label="Author" value={c.authorName} /></Section>
+						<Section title="Details"><KV label="Commit" value={c.sha} mono /><KV label="Author" value={c.authorName} /><KV label="Email" value={c.authorEmail} /></Section>
 						<Dispatch {project} kind="review" heading="Review this commit" body={where} actions={[{ label: 'Review commit', icon: 'reviews', path: at + '/review' }]} />
 					</div>
 				</div>
@@ -81,6 +105,15 @@
 			submit={revert}
 		>
 			<Field label="Branch" bind:value={target} options={targets.map((t) => t.branch)} />
+		</FormSheet>
+		<FormSheet
+			title="{force ? 'Force-push' : 'Cherry-pick'} {sha7(sha)}"
+			ok={force ? 'Force-push' : 'Cherry-pick'}
+			note={force ? 'The branch is moved to this commit on the remote. Commits only on that branch are dropped from it.' : 'Copies this commit onto the branch and pushes it.'}
+			bind:open={picking}
+			submit={pick}
+		>
+			<Field label="Branch" bind:value={target} options={onto} />
 		</FormSheet>
 	{/snippet}
 </State>

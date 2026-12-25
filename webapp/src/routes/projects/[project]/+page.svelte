@@ -2,6 +2,7 @@
 	import { page } from '$app/state';
 	import { path } from '#lib/api.ts';
 	import { device } from '#lib/device.svelte.ts';
+	import { plural } from '#lib/format.ts';
 	import { me } from '#lib/me.svelte.ts';
 	import { sessionPath, to } from '#lib/nav.ts';
 	import { projectNav } from '#lib/projects.ts';
@@ -31,8 +32,8 @@
 			<Tiles
 				tiles={[
 					{ label: 'Running', value: o.running ?? 0, href: `${base}/sessions?state=running` },
-					{ label: 'Open cases', value: o.casesOpen ?? 0, href: base + '/cases' },
-					{ label: 'Open PRs', value: o.openPRs ?? 0, href: base + '/ship' },
+					{ label: o.engineering ? `Open cases, ${o.engineering} with engineering` : 'Open cases', value: o.casesOpen ?? 0, href: base + '/cases' },
+					{ label: o.draft ? `Open PRs, ${plural(o.draft, 'draft')}` : 'Open PRs', value: o.openPRs ?? 0, href: base + '/ship' },
 					{ label: 'CI failing', value: o.checksFailing ?? 0, bad: !!o.checksFailing, href: `${base}/ship?state=failing` }
 				]}
 			/>

@@ -1041,6 +1041,7 @@ export interface WorkflowRow {
 	id?: number;
 	name?: string;
 	path?: string;
+	state?: string;
 	dispatchable?: boolean;
 	inputs?: DispatchInput[];
 	branches?: string[];
@@ -1272,6 +1273,9 @@ export interface ProjectAgentTask {
 	goal?: string;
 	label?: string;
 	caseKey?: string;
+	running?: boolean;
+	prs?: TrackedPR[];
+	updatedAt?: string;
 }
 
 export interface ProjectAgentQueueItem {

@@ -1,14 +1,15 @@
 <script lang="ts">
 	import { withQuery } from '#lib/api.ts';
 	import { ago, label } from '#lib/format.ts';
-	import { fromServer, isExternal, prPath, sessionPath, to } from '#lib/nav.ts';
+	import { fromServer, isExternal, param, prPath, sessionPath, to } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
 	import type { TodayBoard, TodayItem } from '#lib/types.ts';
 	import { Empty, Page, Row, Section, State, Status } from '#lib/ui/index.ts';
+	import ProjectPick from './ProjectPick.svelte';
 	import SessionRows from './SessionRows.svelte';
 
-	let { project, back }: { project?: string; back?: string } = $props();
-	const today = new Resource<TodayBoard>(() => withQuery('/today', { project }), { live: ['cases', 'ship', 'history', 'dashboard'] });
+	const project = $derived(param('project'));
+	const today = new Resource<TodayBoard>(() => withQuery('/today', { project }), { live: ['cases', 'ship', 'inbox', 'history', 'dashboard'] });
 
 	function href(i: TodayItem) {
 		if (i.caseKey) return to(`/cases/${encodeURIComponent(i.caseKey)}`);
@@ -20,7 +21,9 @@
 	}
 </script>
 
-<Page title="Today" subtitle={project} {back}>
+{#snippet controls()}<ProjectPick />{/snippet}
+
+<Page title="Today" subtitle={project} {controls}>
 	<State of={today}>
 		{#snippet children(t)}
 			{#if !t.waiting?.length && !t.sessions?.length}

@@ -8,10 +8,11 @@
 	import type { CaseList, CaseRow } from '#lib/types.ts';
 	import { Act, Board, Empty, Menu, Page, Pop, State, type Col, type MenuItem } from '#lib/ui/index.ts';
 	import CaseView from './CaseView.svelte';
+	import ProjectPick from './ProjectPick.svelte';
 
 	let { project = '' }: { project?: string } = $props();
 	const f = $derived({ scope: param('scope') || 'open', phase: param('phase'), owner: param('owner'), severity: param('severity'), sla: param('sla') });
-	const list = new Resource<CaseList>(() => withQuery(project ? path('projects', project, 'cases') : '/cases', f), { live: ['cases', 'dashboard'] });
+	const list = new Resource<CaseList>(() => withQuery(project ? path('projects', project, 'cases') : '/cases', project ? f : { ...f, project: param('project') }), { live: ['cases', 'dashboard'] });
 	const n = $derived(list.data);
 
 	const count = (name: string, c?: number) => (c === undefined ? name : `${name} (${c})`);
@@ -39,7 +40,9 @@
 		{ label: 'Phase', width: 11, status: true, text: (c) => c.phase },
 		{ label: 'Severity', width: 9, status: true, text: (c) => c.severity, sort: (c) => ['critical', 'high', 'medium', 'low', ''].indexOf(c.severity ?? '') },
 		{ label: 'SLA', width: 15, status: true, tone: (c) => (c.slaBreached ? 'bad' : c.slaHeld ? 'warning' : undefined), text: (c) => c.slaBadge?.replace(/^SLA · /, ''), sort: (c) => (c.slaBreached ? 0 : 1) },
-		{ label: 'Now', width: 12, status: true, text: (c) => (c.running ? 'running' : c.needsEngineer ? 'needs engineer' : c.prChecksFailing ? 'CI failing' : undefined) },
+		{ label: 'Now', width: 12, status: true, text: (c) => (c.running ? 'running' : c.needsEngineer ? 'needs engineer' : undefined) },
+		{ label: 'PR', width: 11, status: true, tone: (c) => (c.prChecksFailing ? 'bad' : undefined), text: (c) => (c.prNumber ? `#${c.prNumber} ${c.prChecksFailing ? 'CI failing' : (c.prState ?? '').toLowerCase()}` : undefined) },
+		{ label: 'Customer ref', width: 11, text: (c) => c.customerRef, list: false },
 		{ label: 'Owner', width: 10, text: (c) => c.engineerName || c.ownerName },
 		...(project ? [] : [{ label: 'Project', width: 10, text: (c: CaseRow) => c.project }]),
 		{ label: 'Updated', width: 10, text: (c) => ago(c.updatedAt, true), sort: (c) => -Date.parse(c.updatedAt || '1970-01-01') }
@@ -48,6 +51,7 @@
 </script>
 
 {#snippet controls()}
+	{#if !project}<ProjectPick />{/if}
 	<Pop label="Phase" options={phases} value={f.phase} onpick={(v) => setParam('phase', v)} />
 	<Pop label="Owner" options={owners} value={f.owner} onpick={(v) => setParam('owner', v)} />
 {/snippet}
@@ -71,7 +75,7 @@
 	<State of={list}>
 		{#snippet children(data)}
 			{#if data.cases.length}
-				<Board label="Cases" rows={data.cases} {cols} key={id} href={(c) => path('cases', id(c))} selected={sel} onselect={(k) => setParam('sel', k)} min={1080} />
+				<Board label="Cases" rows={data.cases} {cols} key={id} href={(c) => path('cases', id(c))} selected={sel} onselect={(k) => setParam('sel', k)} min={1180} />
 			{:else}
 				<Empty icon="cases" title="No cases" text={data.total ? 'Change the filter to see others.' : 'Cases filed here or from Discord show up in this list.'} />
 			{/if}

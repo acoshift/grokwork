@@ -6,7 +6,7 @@
 	import { Resource } from '#lib/query.svelte.ts';
 	import type { ActionRun, ActionsList, DispatchInput, ProjectOverview } from '#lib/types.ts';
 	import { device } from '#lib/device.svelte.ts';
-	import { Act, Field, FormSheet, Pop, Toggle, type Col } from '#lib/ui/index.ts';
+	import { Act, Field, FormSheet, Pop, Row, Section, Status, Toggle, type Col } from '#lib/ui/index.ts';
 	import ActionRunView from './ActionRunView.svelte';
 	import RecordBoard from './RecordBoard.svelte';
 	import { repoParam, repoSlug } from './repo';
@@ -72,6 +72,22 @@
 {/snippet}
 
 <RecordBoard title="Actions" one="run" icon="play" {project} of={list} rows={(d) => d.runs ?? []} {cols} key={(r) => String(r.id)} href={(r) => withQuery(path('projects', project, 'actions', r.id), { repo: repoSlug(where.owner, where.repo) })} {controls} {actions} empty="No workflow runs." min={760}>
+	{#snippet below(d)}
+		{#if d.workflows?.length}
+			<div class="flows">
+				<Section title="Workflows">
+					{#each d.workflows as w (w.path || w.id)}
+						<Row title={w.name || w.path} sub={w.path}>
+							{#snippet meta()}
+								{#if w.state && w.state !== 'active'}<Status text={w.state} />{/if}
+								<span>{w.dispatchable ? (w.locked ? (w.branches?.length ? `Runs by hand on ${w.branches.join(', ')} only` : 'No branch may run it by hand') : 'Runs by hand') : 'Runs on its own events only'}</span>
+							{/snippet}
+						</Row>
+					{/each}
+				</Section>
+			</div>
+		{/if}
+	{/snippet}
 	{#snippet detail(id)}<ActionRunView {project} {id} {...where} pane />{/snippet}
 </RecordBoard>
 
@@ -86,3 +102,12 @@
 		{/if}
 	{/each}
 </FormSheet>
+
+<style>
+	.flows {
+		padding: 16px 0;
+	}
+	:global([data-ui='mac']) .flows {
+		padding: 16px 18px;
+	}
+</style>

@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { page } from '$app/state';
-	import { path, post } from '#lib/api.ts';
+	import { path, post, withQuery } from '#lib/api.ts';
 	import { ago } from '#lib/format.ts';
+	import { param } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
 	import type { LiveRun, PRDetail } from '#lib/types.ts';
 	import { Composer, Empty, Markdown, Page, State } from '#lib/ui/index.ts';
@@ -11,20 +12,21 @@
 
 	const p = $derived(page.params as { owner: string; repo: string; n: string });
 	const at = $derived(path('prs', p.owner, p.repo, p.n));
-	const thread = new Resource<LiveRun>(() => at + '/ask', { live: ['history'], poll: (d) => (d?.running ? 2000 : 0) });
-	const pr = new Resource<PRDetail>(() => at);
+	const project = $derived(param('project'));
+	const thread = new Resource<LiveRun>(() => withQuery(at + '/ask', { project }), { live: ['history'], poll: (d) => (d?.running ? 2000 : 0) });
+	const pr = new Resource<PRDetail>(() => withQuery(at, { project }));
 	let model = $state('');
 	let scroller = $state<HTMLElement>();
 	const pinned = stick(() => scroller, () => at);
 </script>
 
-<Page title="Ask" subtitle={pr.data?.title ?? `#${p.n}`} inline back={at} bind:scroller>
+<Page title="Ask" subtitle={pr.data?.title ?? `#${p.n}`} inline back={withQuery(at, { project })} bind:scroller>
 	{#snippet bottom()}
 		<Composer
 			label="Ask about this pull request…"
 			draft={'ask' + at}
 			send={async (prompt) => {
-				await post(at + '/ask', { prompt, ...(model ? { model } : {}) });
+				await post(at + '/ask', { prompt, ...(project ? { project } : {}), ...(model ? { model } : {}) });
 				await thread.reload();
 				pinned.now();
 			}}

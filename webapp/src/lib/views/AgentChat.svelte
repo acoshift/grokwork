@@ -34,7 +34,7 @@
 	<div class="stack">
 		<Section title="Sessions it started" foot={c?.tasks?.length ? undefined : 'Sessions the agent starts for you are listed here.'}>
 			{#each c?.tasks ?? [] as t (t.sessionId)}
-				<Row href={to(sessionPath(t.sessionId))} title={title(t.goal, t.caseKey || t.sessionId)}>{#snippet meta()}<Status text={t.label} />{#if t.caseKey}<span class="mono">{t.caseKey}</span>{/if}{/snippet}</Row>
+				<Row href={to(sessionPath(t.sessionId))} title={title(t.goal, t.caseKey || t.sessionId)}>{#snippet meta()}<Status text={t.running ? 'running' : t.label} />{#if t.caseKey}<span class="mono">{t.caseKey}</span>{/if}{#each t.prs ?? [] as pr (pr.url || pr.number)}<span class="mono">#{pr.number}</span>{/each}<span>{ago(t.updatedAt)}</span>{/snippet}</Row>
 			{/each}
 		</Section>
 		{#if c?.queue?.length}
@@ -91,7 +91,7 @@
 						<article>
 							{#if t.runKind !== 'report' && t.prompt}<div class="ask"><Markdown text={t.prompt} {project} {repos} /></div>{/if}
 							{#if t.response}<Markdown text={t.response} {project} {repos} />{/if}
-							{#if t.error}<p class="bad"><Icon name="warn" size={16} />{t.error}</p>{/if}
+							{#if t.error || t.status === 'cancelled' || t.status === 'error'}<p class="bad"><Icon name="warn" size={16} />{t.error || (t.status === 'cancelled' ? 'Stopped.' : 'This turn failed.')}</p>{/if}
 							<span class="small sec" title={exact(t.at)}>{ago(t.at)}</span>
 						</article>
 					{/if}

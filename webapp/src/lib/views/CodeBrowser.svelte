@@ -1,11 +1,15 @@
 <script lang="ts">
-	import { path, post, withQuery } from '#lib/api.ts';
+	import { get, path, post, withQuery } from '#lib/api.ts';
 	import { device } from '#lib/device.svelte.ts';
+	import { tick } from 'svelte';
+	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
 	import { bytes, plural, sha7 } from '#lib/format.ts';
 	import { me } from '#lib/me.svelte.ts';
 	import { param, setParam, to } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
 	import type { CodeEntry, CodeList, CodeRead, ProjectOverview } from '#lib/types.ts';
+	import { fromBase64, saveAs } from '#lib/ui/files.ts';
 	import { Btn, Empty, Icon, Menu, Page, Pop, Search, State } from '#lib/ui/index.ts';
 	import { act } from '#lib/ui/dialogs.svelte.ts';
 	import { repoParam, repoSlug } from './repo';
@@ -28,6 +32,26 @@
 	const refs = $derived([...(list.data?.branches ?? []), ...(list.data?.tags ?? []).map((t) => ({ value: t.ref, label: t.label || t.ref }))]);
 	const lines = $derived(read.data?.tokens ?? read.data?.content?.replace(/\n$/, '').split('\n').map((t) => [['', t]]) ?? []);
 
+	// An old link names a file in ?path=.
+	$effect(() => {
+		if (dir && !file && /^not a directory$/i.test(list.error)) void goto(link({ file: dir, path: dir.split('/').slice(0, -1).join('/') }) + location.hash, { replace: true });
+	});
+	// A line in the address, as #L12 or #L12-L20.
+	const marked = $derived.by(() => {
+		const m = /^#L(\d+)(?:-L?(\d+))?$/.exec(page.url.hash);
+		return m ? [+m[1], +(m[2] ?? m[1])] : [0, 0];
+	});
+	let jumped = '';
+	$effect(() => {
+		const spot = file + page.url.hash;
+		if (!marked[0] || !lines.length || jumped === spot) return;
+		jumped = spot;
+		void tick().then(() => document.getElementById('L' + marked[0])?.scrollIntoView({ block: 'center' }));
+	});
+	async function save() {
+		const r = await get<{ content?: string; encoding?: string }>(withQuery(base + '/raw', { ...at, path: file }));
+		saveAs(r.encoding === 'base64' ? fromBase64(r.content ?? '', 'application/octet-stream') : new Blob([r.content ?? '']), file.split('/').pop()!);
+	}
 	async function jump(key: string, v: string) {
 		for (const k of ['file', 'path', ...(key === 'commit' ? [] : ['commit'])]) await setParam(k, undefined);
 		await setParam(key, v);
@@ -88,6 +112,9 @@
 				<header>
 					<strong class="grow name">{f.path ?? file}</strong>
 					<span class="sec small">{[lines.length && !note ? plural(lines.length, 'line') : '', bytes(f.size)].filter(Boolean).join(', ')}</span>
+					{#if lines.length > 1 && !note}<input class="line" inputmode="numeric" aria-label="Go to line" placeholder="Line" onchange={(ev) => +ev.currentTarget.value > 0 && (location.hash = 'L' + Math.min(+ev.currentTarget.value, lines.length))} />{/if}
+					{#if f.commit}<Btn icon="history" plain label="View commit" href={to(path('projects', project, 'commits', f.commit), { repo: slug })} />{/if}
+					{#if !f.submodule && !f.symlink && !f.tooBig && !f.missingObject}<Btn icon="download" plain label="Download file" onclick={save} />{/if}
 					<Btn icon="copy" plain label="Copy path" done="Path copied." onclick={() => navigator.clipboard.writeText(f.path ?? file)} />
 				</header>
 				{#if note}<p class="sec note">{note}</p>
@@ -95,7 +122,7 @@
 					{#if f.lfs}<p class="sec note">A Git LFS pointer. The real contents are not in this view.</p>{/if}
 					<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 					<div class="code" tabindex="0" role="region" aria-label="Contents of {f.path}">
-						<ol>{#each lines as line, i (i)}<li><code>{#each line as t, j (j)}{#if t[0]}<span class={t[0]}>{t[1]}</span>{:else}{t[1]}{/if}{/each}{'\n'}</code></li>{/each}</ol>
+						<ol>{#each lines as line, i (i)}<li id="L{i + 1}" class={{ marked: i + 1 >= marked[0] && i < marked[1] }}><a class="ln" href="#L{i + 1}" aria-label="Line {i + 1}">{i + 1}</a><code>{#each line as t, j (j)}{#if t[0]}<span class={t[0]}>{t[1]}</span>{:else}{t[1]}{/if}{/each}{'\n'}</code></li>{/each}</ol>
 					</div>
 				{/if}
 			</div>
@@ -145,7 +172,7 @@
 		background: var(--cell);
 		overflow: clip;
 	}
-	a {
+	nav a {
 		display: flex;
 		align-items: center;
 		gap: 9px;
@@ -153,10 +180,10 @@
 		padding: 6px 16px;
 		text-decoration: none;
 	}
-	a + a {
+	nav a + a {
 		border-top: 0.5px solid var(--line);
 	}
-	a > span:first-child {
+	nav a > span:first-child {
 		display: flex;
 	}
 	.name {
@@ -201,7 +228,6 @@
 		min-width: 100%;
 		padding: 8px 0;
 		list-style: none;
-		counter-reset: n;
 		font-family: var(--mono);
 		font-size: 12px;
 		line-height: 18px;
@@ -209,13 +235,29 @@
 	}
 	li {
 		display: flex;
-		counter-increment: n;
 		/* Long files stay quick to scroll. */
 		content-visibility: auto;
 		contain-intrinsic-height: auto 18px;
 	}
-	li::before {
-		content: counter(n);
+	.marked,
+	.marked .ln {
+		background: color-mix(in srgb, var(--orange) 16%, var(--cell));
+	}
+	.line {
+		width: 64px;
+		height: 30px;
+		padding: 0 8px;
+		border: 0;
+		border-radius: 8px;
+		background: var(--fill);
+		color: var(--ink);
+		font-size: 16px;
+	}
+	:global([data-ui='mac']) .line {
+		height: 24px;
+		font-size: 12px;
+	}
+	.ln {
 		position: sticky;
 		left: 0;
 		flex: none;
@@ -224,6 +266,7 @@
 		background: var(--cell);
 		color: var(--ter);
 		text-align: right;
+		text-decoration: none;
 		user-select: none;
 	}
 	code {
@@ -247,7 +290,7 @@
 		color: var(--blue);
 	}
 	@media (hover: hover) {
-		a:hover {
+		nav a:hover {
 			background: var(--fill);
 		}
 	}
@@ -264,7 +307,7 @@
 	:global([data-ui='mac']) nav {
 		border-radius: 0;
 	}
-	:global([data-ui='mac']) a {
+	:global([data-ui='mac']) nav a {
 		min-height: 26px;
 		padding: 2px 8px;
 		border-radius: 6px;

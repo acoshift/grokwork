@@ -35,7 +35,13 @@
 								{/if}
 							{/each}
 						</Section>
-						{#if picked}{#key picked.id}<LogBlock title={picked.name ?? ''} url={at + '/job'} query={{ job: picked.id, ...where }} />{/key}{/if}
+						{#if picked}
+							{#if picked.status !== 'completed'}
+								<Section title="Log: {picked.name}" padded>
+									<p class="sec">GitHub has the log only after the job ends.{#if picked.url?.startsWith('https://')} <a href={picked.url} target="_blank" rel="noopener noreferrer">Watch it on GitHub</a>{/if}</p>
+								</Section>
+							{:else}{#key picked.id}<LogBlock title={picked.name ?? ''} url={at + '/job'} query={{ job: picked.id, ...where }} href={picked.url} />{/key}{/if}
+						{/if}
 					</div>
 					<Section title="Details">
 						<KV label="Branch" value={r.branch} mono /><KV label="Commit" value={sha7(r.headSha)} mono /><KV label="Event" value={r.event} /><KV label="Attempt" value={r.attempt} />

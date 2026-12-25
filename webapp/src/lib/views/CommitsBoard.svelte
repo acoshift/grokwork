@@ -39,7 +39,7 @@
 		} else {
 			const r = await post<CherryPickResult>(base + '/cherrypick', { target, shas, ...where });
 			if (r.conflict && r.jobId) return void (await open(path('projects', project, 'cherrypick', r.jobId)));
-			dialogs.say(`Picked ${plural(shas.length, 'commit')} onto ${target}.`);
+			dialogs.say(r.noop ? `${target} already has these changes. Nothing was pushed.` : `Picked ${plural(shas.length, 'commit')} onto ${target}.`);
 		}
 		picked = undefined;
 		await list.reload();
@@ -55,12 +55,12 @@
 {#snippet controls()}
 	{#if list.data?.refs?.length}<Pop label="Branch" value={param('ref') || list.data.ref || ''} options={list.data.refs} onpick={(v) => change('ref', v)} />{/if}
 	<RepoPick repos={overview.data?.githubRepos} />
-	{#if targets.length}
+	{#if targets.length && me.canPick(project)}
 		{#if picked}
 			<Btn onclick={() => (picked = undefined)}>Stop picking</Btn>
 			<Btn
 				primary
-				disabled={force ? picked.length !== 1 : !picked.length}
+				disabled={force ? picked.length !== 1 : !picked.length || picked.length > 20}
 				onclick={() => {
 					target = targets[0];
 					sheet = true;
@@ -88,7 +88,7 @@
 	{/if}
 {/snippet}
 
-<RecordBoard title="Commits" one="commit" icon="history" {project} of={list} rows={(d) => d.commits} {cols} key={(c) => c.sha} href={(c) => withQuery(path('projects', project, 'commits', c.sha), { repo: repoSlug(where.owner, where.repo) })} {controls} {actions} checked={picked} oncheck={(k) => (picked = force ? k.slice(-1) : k)}>
+<RecordBoard title="Commits" one="commit" icon="history" {project} of={list} rows={(d) => d.commits} {cols} key={(c) => c.sha} href={(c) => withQuery(path('projects', project, 'commits', c.sha), { repo: repoSlug(where.owner, where.repo) })} {controls} {actions} checked={picked} oncheck={(k) => (picked = force ? k.slice(-1) : k)} canCheck={(c) => force || !picked || picked.length < 20 || picked.includes(c.sha)}>
 	{#snippet detail(sha)}<CommitView {project} {sha} {...where} pane />{/snippet}
 	{#snippet above(d)}
 		{#if d.openCherryPickJob}

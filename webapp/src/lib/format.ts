@@ -3,6 +3,7 @@ export type Tone = 'good' | 'active' | 'warning' | 'bad' | 'merged' | 'neutral';
 /** The server's status words in reading form: CHANGES_REQUESTED, needs_review. */
 export function label(raw: string | undefined): string {
 	const words = (raw ?? '').replaceAll('_', ' ').trim();
+	if (words.toLowerCase() === 'ci') return 'CI';
 	const plain = words === words.toUpperCase() && !/\d/.test(words) ? words.toLowerCase() : words;
 	return plain.charAt(0).toUpperCase() + plain.slice(1);
 }
