@@ -19,11 +19,14 @@
 	{#if run.prompt}<div class="ask"><Markdown text={run.prompt} {project} {repos} /></div>{/if}
 	{#if run.liveText}<Markdown text={run.liveText} {project} {repos} />{/if}
 	{#if id}<SessionFiles {id} {files} from="run" />{/if}
-	{#if run.phases}<p class="small sec">{run.phases}</p>{/if}
+	<!-- The server marks the current step in bold, as in Discord. -->
+	{#if run.phases}<p class="small sec">{#each run.phases.split('**') as part, i (i)}{#if i % 2}<strong>{part}</strong>{:else}{part}{/if}{/each}</p>{/if}
 	<div class="now">
 		<Spinner size={15} label="Running" />
-		<span class="grow">{run.activity || 'Working'}</span>
-		<span class="sec nums">{run.elapsed}</span>
+		<div class="what">
+			<span class="act" title={run.activity}>{run.activity || 'Working'}</span>
+			<span class="time sec nums">{run.elapsed}</span>
+		</div>
 		{#if onstop}<Btn onclick={onstop} confirm={stop}>Stop</Btn>{/if}
 	</div>
 </article>
@@ -47,10 +50,42 @@
 		align-items: center;
 		gap: 10px;
 		min-height: 48px;
-		padding: 6px 8px 6px 14px;
-		border-radius: 99px;
+		padding: 8px 8px 8px 14px;
+		border-radius: 20px;
 		box-shadow: inset 0 0 0 0.5px var(--line);
 		font-size: 14px;
+		line-height: 19px;
+	}
+	.what {
+		flex: 1;
+		min-width: 0;
+		display: flex;
+		align-items: center;
+		gap: 10px;
+	}
+	/* Commands and paths can be long, and change every few seconds. */
+	.act {
+		flex: 1;
+		min-width: 0;
+		display: -webkit-box;
+		-webkit-box-orient: vertical;
+		-webkit-line-clamp: 2;
+		line-clamp: 2;
+		overflow: hidden;
+		overflow-wrap: anywhere;
+	}
+	.time {
+		flex: none;
+		white-space: nowrap;
+	}
+	:global([data-ui='phone']) .what {
+		flex-direction: column;
+		align-items: stretch;
+		gap: 1px;
+	}
+	:global([data-ui='phone']) .time {
+		font-size: 13px;
+		line-height: 17px;
 	}
 	:global([data-ui='mac']) .ask {
 		padding: 9px 12px;
@@ -59,7 +94,9 @@
 	}
 	:global([data-ui='mac']) .now {
 		min-height: 38px;
+		padding-block: 6px;
 		border-radius: 8px;
 		font-size: 13px;
+		line-height: 17px;
 	}
 </style>
