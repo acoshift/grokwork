@@ -36,6 +36,9 @@ type Caps struct {
 	// the host's ProjectAgentHost as the person in the chat, so it is never
 	// combined with the caps above.
 	ProjectAgent bool
+	// ProjectAgentReadOnly limits ProjectAgent to tools that change nothing, for
+	// a turn nobody asked for.
+	ProjectAgentReadOnly bool
 }
 
 // DefaultShipCaps is the unrestricted ship/fix tool set (rev 3).

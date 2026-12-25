@@ -34,6 +34,9 @@ const (
 	KindStartExplain
 	KindStartPlan
 	KindStartOperate
+	// KindAgentReport is a project-agent turn that grokwork starts itself, to
+	// report on sessions the chat started. ParseMessage never returns it.
+	KindAgentReport
 	KindCase
 	KindEscalate
 	KindCloseCase

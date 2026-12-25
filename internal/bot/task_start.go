@@ -527,6 +527,9 @@ func preserveWorkflowFields(next *sessionstore.Entry, prev sessionstore.Entry) {
 	if len(next.AgentUnits) == 0 {
 		next.AgentUnits = prev.AgentUnits
 	}
+	if len(next.AgentReportUnits) == 0 {
+		next.AgentReportUnits = prev.AgentReportUnits
+	}
 	if next.WakeAgentID == "" {
 		next.WakeAgentID, next.WakeActorID = prev.WakeAgentID, prev.WakeActorID
 	}

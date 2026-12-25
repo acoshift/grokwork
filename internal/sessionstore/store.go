@@ -113,6 +113,11 @@ type Entry struct {
 	// each chat shows its own tasks.
 	AgentUnits []string `json:"agentUnits,omitempty"`
 
+	// AgentReportUnits are the chats whose agent reports back when this session
+	// next goes idle. Starting or continuing it adds the chat, and going idle
+	// clears the list, so runs other people start later wake nobody.
+	AgentReportUnits []string `json:"agentReportUnits,omitempty"`
+
 	// WakeAgentID is the Grok Build agent (bc-…) woken each time this session
 	// goes idle, and WakeActorID the account that asked for it.
 	WakeAgentID string `json:"wakeAgentId,omitempty"`

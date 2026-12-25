@@ -33,6 +33,8 @@ const (
 	needsNothingMore projectAgentNeed = iota
 	needsGitHubWrites
 	needsMerge
+	// readsOnly tools change nothing. They are all that a report turn gets.
+	readsOnly
 )
 
 // projectAgentTools is every tool the agent may call. A tool added to the user
@@ -41,37 +43,37 @@ const (
 // and workflow dispatch; abandoning or claiming a session; files; config, members, and tokens;
 // and messaging a project agent, which would be itself.
 var projectAgentTools = map[string]projectAgentNeed{
-	usermcp.ToolProjectGet:    needsNothingMore,
-	usermcp.ToolSessionsList:  needsNothingMore,
-	usermcp.ToolSessionGet:    needsNothingMore,
-	usermcp.ToolSessionStatus: needsNothingMore,
-	usermcp.ToolSessionDiff:   needsNothingMore,
-	usermcp.ToolSearch:        needsNothingMore,
-	usermcp.ToolCasesList:     needsNothingMore,
-	usermcp.ToolCaseGet:       needsNothingMore,
-	usermcp.ToolIssuesList:    needsNothingMore,
-	usermcp.ToolIssueGet:      needsNothingMore,
-	usermcp.ToolLinearList:    needsNothingMore,
-	usermcp.ToolLinearGet:     needsNothingMore,
-	usermcp.ToolClickUpList:   needsNothingMore,
-	usermcp.ToolClickUpGet:    needsNothingMore,
-	usermcp.ToolErrorsList:    needsNothingMore,
-	usermcp.ToolErrorGet:      needsNothingMore,
-	usermcp.ToolPRGet:         needsNothingMore,
-	usermcp.ToolPRDiff:        needsNothingMore,
-	usermcp.ToolCommitsList:   needsNothingMore,
-	usermcp.ToolCommitGet:     needsNothingMore,
-	usermcp.ToolCommitDiff:    needsNothingMore,
-	usermcp.ToolCodeList:      needsNothingMore,
-	usermcp.ToolCodeRead:      needsNothingMore,
-	usermcp.ToolTodayList:     needsNothingMore,
-	usermcp.ToolShipList:      needsNothingMore,
-	usermcp.ToolReviewsList:   needsNothingMore,
-	usermcp.ToolDeployList:    needsNothingMore,
-	usermcp.ToolDeployGet:     needsNothingMore,
-	usermcp.ToolDeployLog:     needsNothingMore,
-	usermcp.ToolActionsList:   needsNothingMore,
-	usermcp.ToolActionsRun:    needsNothingMore,
+	usermcp.ToolProjectGet:    readsOnly,
+	usermcp.ToolSessionsList:  readsOnly,
+	usermcp.ToolSessionGet:    readsOnly,
+	usermcp.ToolSessionStatus: readsOnly,
+	usermcp.ToolSessionDiff:   readsOnly,
+	usermcp.ToolSearch:        readsOnly,
+	usermcp.ToolCasesList:     readsOnly,
+	usermcp.ToolCaseGet:       readsOnly,
+	usermcp.ToolIssuesList:    readsOnly,
+	usermcp.ToolIssueGet:      readsOnly,
+	usermcp.ToolLinearList:    readsOnly,
+	usermcp.ToolLinearGet:     readsOnly,
+	usermcp.ToolClickUpList:   readsOnly,
+	usermcp.ToolClickUpGet:    readsOnly,
+	usermcp.ToolErrorsList:    readsOnly,
+	usermcp.ToolErrorGet:      readsOnly,
+	usermcp.ToolPRGet:         readsOnly,
+	usermcp.ToolPRDiff:        readsOnly,
+	usermcp.ToolCommitsList:   readsOnly,
+	usermcp.ToolCommitGet:     readsOnly,
+	usermcp.ToolCommitDiff:    readsOnly,
+	usermcp.ToolCodeList:      readsOnly,
+	usermcp.ToolCodeRead:      readsOnly,
+	usermcp.ToolTodayList:     readsOnly,
+	usermcp.ToolShipList:      readsOnly,
+	usermcp.ToolReviewsList:   readsOnly,
+	usermcp.ToolDeployList:    readsOnly,
+	usermcp.ToolDeployGet:     readsOnly,
+	usermcp.ToolDeployLog:     readsOnly,
+	usermcp.ToolActionsList:   readsOnly,
+	usermcp.ToolActionsRun:    readsOnly,
 
 	// These start or steer work. Their handlers check who may do so.
 	usermcp.ToolSessionStart:       needsNothingMore,
@@ -136,8 +138,10 @@ var projectAgentStarts = map[string]bool{
 
 // errFor returns why caps do not cover the need, or nil. It names the grant so
 // the person can ask for it.
-func (n projectAgentNeed) errFor(caps config.Capabilities) error {
+func (n projectAgentNeed) errFor(cred agentauth.Cred, caps config.Capabilities) error {
 	switch {
+	case cred.Caps.ProjectAgentReadOnly && n != readsOnly:
+		return errors.New("this turn only reports on sessions that ended, so it can read but not change anything: suggest the next step instead")
 	case n == needsMerge && !caps.Merge:
 		return errors.New("your role on this project does not include the merge capability")
 	case n == needsGitHubWrites && !caps.GithubWrites:
@@ -177,7 +181,7 @@ func (s *Server) ProjectAgentTools(cred agentauth.Cred) ([]agentmcp.ToolDef, err
 	var out []agentmcp.ToolDef
 	for _, d := range usermcp.ToolsFor(s.userMCPGates(p)) {
 		need, ok := projectAgentTools[d.Name]
-		if !ok || need.errFor(caps) != nil {
+		if !ok || need.errFor(cred, caps) != nil {
 			continue
 		}
 		out = append(out, agentmcp.ToolDef{
@@ -221,7 +225,7 @@ func (s *Server) ProjectAgentCall(ctx context.Context, cred agentauth.Cred, name
 	if !ok {
 		return deny("not_offered", fmt.Errorf("the project agent has no tool %q", name))
 	}
-	if err := need.errFor(s.cfg.ResolveCapabilities(cred.Project, p.ActorID)); err != nil {
+	if err := need.errFor(cred, s.cfg.ResolveCapabilities(cred.Project, p.ActorID)); err != nil {
 		return deny("capability", err)
 	}
 	// Refused rather than replaced: acting on this project when another one was

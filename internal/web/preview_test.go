@@ -341,6 +341,7 @@ func TestPreviewServer(t *testing.T) {
 		{At: previewStamp(-40 * time.Minute), Prompt: "Merge #131", Status: "error", Error: "Interrupted by a restart. Nothing was re-run. Send the message again if you still want it."},
 		{At: previewStamp(-20 * time.Minute), Prompt: "Fix whatever is failing on 128", Response: "The lint job fails on `payment_retry.go`. A session already covers that pull request, so I continued it instead of starting another:\n\n1. Format the file.\n2. Answer the review about the retry limit."},
 		{At: previewStamp(-10 * time.Minute), RunKind: bot.RunKindNotice, Response: "Finished: [Fix flaky checkout test and stabilise the payment retry queue](/sessions/1390000000000000001?project=webapp) · [#128](https://github.com/acme/webapp/pull/128) open"},
+		{At: previewStamp(-9 * time.Minute), RunKind: bot.RunKindReport, Prompt: "Session 1390000000000000001 finished", Response: "The flaky checkout fix is done. [#128](https://github.com/acme/webapp/pull/128) is open and its checks pass. Do you want me to merge it?"},
 	} {
 		turn.Project, turn.User, turn.UserID = "webapp", "mint", "111111111111111111"
 		if err := hist.Append("w_preview_agent", turn); err != nil {

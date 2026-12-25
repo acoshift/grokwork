@@ -30,11 +30,23 @@ const (
 	ModeChat = "chat"
 	// RunKindChat marks a project-agent turn in history.
 	RunKindChat = "chat"
+	// RunKindReport marks a turn grokwork started so the agent could report on
+	// sessions that ended. Its prompt is not a message from anyone.
+	RunKindReport = "report"
 	// RunKindNotice marks a line grokwork wrote into a chat. No model ran.
 	RunKindNotice = "notice"
 )
 
 const chatInterruptedMsg = "Interrupted by a restart. Nothing was re-run. Send the message again if you still want it."
+
+const reportInterruptedMsg = "Interrupted by a restart before the agent could report. Ask it how the sessions went."
+
+func chatInterruptedError(runKind string) string {
+	if runKind == RunKindReport {
+		return reportInterruptedMsg
+	}
+	return chatInterruptedMsg
+}
 
 // newConversationNotice marks where the agent's memory starts. conversationTurns
 // finds the marker by this text, including ones already in history, so changing
@@ -371,7 +383,7 @@ You coordinate the work. You do not do it yourself: you have no shell, no files,
 - Before you start a session, look for one that already covers the work (sessions_list, search) and continue that instead.
 - Merging, closing, and deploying take effect at once. Do one only when %[2]s asked for exactly that. If it is not clear which pull request, commit, or environment they mean, ask first.
 - When you deploy, name the service, the environment, and the commit in your reply.
-- Sessions, merges, and deploys run in the background. Say what you started and end your turn; do not wait or poll. When a session finishes, a notice appears in this chat. Merges and deploys give no notice. You run again only when %[2]s writes, so never promise to report back later.
+- Sessions, merges, and deploys run in the background. Say what you started and end your turn; do not wait or poll. When a session you started or continued finishes or fails, you get a turn to report the result to %[2]s, so you may say that you will. Merges, deploys, and sessions somebody stopped give you no turn: never promise to report back on those.
 - If a tool refuses, say why. Do not look for a way around it.
 - Look things up instead of guessing. Link the sessions, issues, and pull requests you mention.
 - Answer briefly, in the language %[2]s writes in.
@@ -391,14 +403,18 @@ func (b *Bot) dropInterruptedChat(threadID string, j runjournal.Journal) {
 		if b.history == nil {
 			break
 		}
+		runKind := RunKindChat
+		if rec.SnapRunKind == RunKindReport {
+			runKind = RunKindReport
+		}
 		if err := b.history.Append(threadID, history.Turn{
 			User:    Actor{ID: rec.Actor.ID, DisplayName: rec.Actor.DisplayName}.String(),
 			UserID:  rec.Actor.ID,
 			Prompt:  rec.Prompt,
 			Status:  "error",
-			Error:   chatInterruptedMsg,
+			Error:   chatInterruptedError(runKind),
 			Project: rec.Project,
-			RunKind: RunKindChat,
+			RunKind: runKind,
 			Mode:    ModeChat,
 		}); err != nil {
 			log.Printf("error: record interrupted chat turn thread=%s: %v", threadID, err)

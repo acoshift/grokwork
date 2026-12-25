@@ -308,7 +308,7 @@ func mcpCapsForRun(agent grokrun.Agent, pol RunPolicy, always bool) (agentauth.C
 		return agentauth.Caps{}, false
 	}
 	if pol.PrefixKind == "chat" {
-		return agentauth.Caps{ProjectAgent: true}, true
+		return agentauth.Caps{ProjectAgent: true, ProjectAgentReadOnly: pol.RunKind == RunKindReport}, true
 	}
 	if pol.Mode == ModeOperate || pol.PrefixKind == "operate" {
 		caps := agentauth.DefaultInvestigateCaps()

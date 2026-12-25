@@ -318,3 +318,15 @@ func TestAgentTasksFollowStartedSessions(t *testing.T) {
 		t.Errorf("back link: %q %v", label, ok)
 	}
 }
+
+func TestAgentPageReportIsNotAMessage(t *testing.T) {
+	f := projectAgentFixture(t)
+	sid, _ := f.login(t, "member-1", config.WebRoleMember)
+	if err := f.srv.history.Append("w_mine", history.Turn{Project: "proj", Status: "done", RunKind: bot.RunKindReport, Prompt: "Session w_here finished", Response: "Login works again."}); err != nil {
+		t.Fatal(err)
+	}
+	body := f.do("GET", "/projects/proj/agent", sid, nil).Body.String()
+	if !strings.Contains(body, "Login works again.") || strings.Contains(body, "Session w_here finished") {
+		t.Errorf("the report is missing, or its prompt is shown as a message")
+	}
+}

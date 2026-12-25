@@ -248,3 +248,29 @@ func TestProjectAgentToolsOverTheBridge(t *testing.T) {
 		t.Fatal("a chat with no host must be refused")
 	}
 }
+
+// A report turn is one nobody asked for. It must not be able to start work, which
+// would end and wake it again.
+func TestProjectAgentReportTurnOnlyReads(t *testing.T) {
+	f := projectAgentFixture(t)
+	cred := chatCred("allow-user")
+	cred.Caps.ProjectAgentReadOnly = true
+	names := toolNames(t, f.srv, cred)
+	if !slices.Contains(names, usermcp.ToolSessionGet) || !slices.Contains(names, usermcp.ToolPRGet) {
+		t.Errorf("a report cannot read: %v", names)
+	}
+	for name, need := range projectAgentTools {
+		if need == readsOnly {
+			if projectAgentStarts[name] {
+				t.Errorf("%s starts work but is marked read-only", name)
+			}
+			continue
+		}
+		if slices.Contains(names, name) {
+			t.Errorf("offered %s", name)
+		}
+		if _, err := f.srv.ProjectAgentCall(t.Context(), cred, name, nil); err == nil || !strings.Contains(err.Error(), "only reports") {
+			t.Errorf("%s: err=%v", name, err)
+		}
+	}
+}

@@ -34,8 +34,8 @@ JSON-RPC MCP (`initialize`, `tools/list`, `tools/call`, `ping`). GET is 405.
 
 - The agent sees that chat and your `message`, not the conversation you are sending from, and it cannot open files. Put the whole plan in the message and say what to do with it.
 - There is no confirm step. If the message asks for a merge or a deploy, the agent does it with your permissions.
-- The call returns at once with the chat's `sessionId`. Poll `session_status` until it is idle, then read the reply with `session_get`. A turn whose `kind` is `notice` is a status line from grokwork, not a reply. `project_get` also returns the id, as `agentSessionId`.
-- The agent does not wait for the sessions it starts. Its reply names them: follow each one with `session_status` and `session_get`, or send the agent another message later.
+- The call returns at once with the chat's `sessionId`. Poll `session_status` until it is idle, then read the reply with `session_get`. A turn whose `kind` is `notice` is a status line from grokwork, not a reply. One whose `kind` is `report` is the agent reporting on sessions that ended, which nobody sent a message for. `project_get` also returns the id, as `agentSessionId`.
+- The agent does not wait for the sessions it starts. Its reply names them, and it writes a report in the chat when they finish or fail. To follow one yourself, use `session_status` and `session_get`.
 - `session_cancel` stops the agent and `session_dequeue` drops a waiting message. The other session and case tools refuse a chat.
 - A message sent while the agent works is queued. While it works **on Grok** the message is refused instead: a Grok chat can reach the MCP servers in the host's Grok login, and if this server is one of them, the agent could keep messaging itself.
 

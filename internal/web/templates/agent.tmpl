@@ -90,10 +90,13 @@
       {{if ne $t.Status "done"}}<div class="bubble-note muted">{{$t.DisplayError}}</div>
       {{else if not $t.Response}}<div class="bubble-body muted">(no reply)</div>{{end}}
     </div>
+    {{/* A report answers the notice below it, not a message. */}}
+    {{if ne $t.RunKind "report"}}
     <div class="bubble user">
       <div class="bubble-label">You</div>
       <div class="bubble-body md">{{githubMarkdown $.Project $t.Prompt}}</div>
     </div>
+    {{end}}
   </article>
   {{end}}
   {{end}}

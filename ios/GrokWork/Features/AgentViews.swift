@@ -190,7 +190,7 @@ struct ProjectAgentView: View {
                 .foregroundStyle(.secondary)
         } else {
             VStack(alignment: .leading, spacing: 6) {
-                if let prompt = turn.prompt, !prompt.isEmpty {
+                if turn.runKind != "report", let prompt = turn.prompt, !prompt.isEmpty {
                     Text("You").font(.caption).foregroundStyle(.secondary)
                     MarkdownText(prompt)
                 }

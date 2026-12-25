@@ -2307,7 +2307,10 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 		streamer = newStreamPosterWith(noopMessenger{}, threadID)
 	}
 	// Seed web session-detail "current turn" before the first delta.
-	b.publishRunPrompt(threadID, b.userFacingPrompt(threadID, parsed.Prompt))
+	// Nobody wrote the prompt of a report turn, so it is not shown as a message.
+	if parsed.Kind != KindAgentReport {
+		b.publishRunPrompt(threadID, b.userFacingPrompt(threadID, parsed.Prompt))
+	}
 
 	stopProgress := make(chan struct{})
 	var progressWG sync.WaitGroup
@@ -2517,7 +2520,12 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 		prefix = operatePromptPrefix(wtBranch)
 	case "chat":
 		prefix = projectAgentPromptPrefix(agentCLI.Agent, proj.Name, actor) +
-			b.projectAgentRecord(threadID) + b.agentTaskState(threadID) + "The message:\n\n"
+			b.projectAgentRecord(threadID) + b.agentTaskState(threadID)
+		if parsed.Kind == KindAgentReport {
+			prefix += agentReportPromptPrefix(actor)
+		} else {
+			prefix += "The message:\n\n"
+		}
 	case "none":
 		// Should not reach here (bail above); refuse remote prefix.
 		prefix = investigatePromptPrefix(wtBranch, pol.InvestigateShell)
@@ -2994,8 +3002,8 @@ func (b *Bot) recordTurnActorPolicy(threadID string, actor Actor, m *discordgo.M
 	case result.Cancelled:
 		status = "cancelled"
 		errMsg = "Cancelled"
-		if pol.RunKind == RunKindChat && b.stopping.Load() {
-			errMsg = chatInterruptedMsg
+		if pol.PrefixKind == "chat" && b.stopping.Load() {
+			errMsg = chatInterruptedError(pol.RunKind)
 		}
 	case result.MaxTurnsReached:
 		status = "error"
@@ -3067,7 +3075,11 @@ func (b *Bot) resolveRunPolicy(threadID, project string, item taskItem, shipMode
 	if b != nil && b.sessions != nil {
 		if e, ok := b.sessions.Get(threadID); ok {
 			if e.IsProjectAgent() {
-				return projectAgentRunPolicy(agent)
+				pol := projectAgentRunPolicy(agent)
+				if item.parsed.Kind == KindAgentReport {
+					pol.RunKind = RunKindReport
+				}
+				return pol
 			}
 			sessionMode = e.Mode
 			if sessionPhase == "" {
@@ -3344,6 +3356,9 @@ func (b *Bot) snapshotPolicyOntoItem(item *taskItem, project string) {
 	item.snapMode = pol.Mode
 	item.snapPhase = pol.Phase
 	item.snapRunKind = pol.RunKind
+	if item.parsed.Kind == KindAgentReport {
+		item.snapRunKind = RunKindReport // tells a restart whose turn it cut off
+	}
 	item.snapAllowPR = pol.AllowPR
 	item.snapAllowDirect = pol.AllowDirectShip
 	item.policyCoerced = pol.Coerced
