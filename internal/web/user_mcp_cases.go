@@ -1431,6 +1431,11 @@ func (s *Server) userMCPErrorGet(p userMCPPrincipal, args map[string]any) (map[s
 		hits = s.bot.FindByError(project, src, id, loc, name)
 	}
 	out["sessions"] = s.userMCPBoundSessionsJSON(hits)
+	// Only sessions that can take the work come back, so these are the same list.
+	out["fixHits"] = out["sessions"]
+	if s.grokInvestigateLacksMCP(project, "") {
+		out["investigateNote"] = errorGrokBannerCopy(s.cfg.ResolveCapabilities(project, p.ActorID).CanShip())
+	}
 	return out, nil
 }
 

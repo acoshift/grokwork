@@ -758,25 +758,9 @@ func (s *Server) setProjectStorage(ctx *hime.Context) error {
 			CredentialsFile: credentialsFile,
 		})
 		msg = fmt.Sprintf("Updated file storage for project %q", name)
-		// Non-blocking isolation warnings when override reuses the global root.
 		if err == nil {
-			if st := s.cfg.ProjectStorage(name); st != nil {
-				if g := s.cfg.GlobalStorage(); g != nil {
-					switch st.Backend {
-					case config.StorageBackendGCS:
-						if st.GCSBucket == g.GCSBucket && g.GCSBucket != "" {
-							op := strings.TrimSpace(st.Prefix)
-							gp := strings.TrimSpace(g.Prefix)
-							if op != "" && op != gp {
-								if want, jerr := config.JoinStoragePrefix(g.Prefix, name); jerr == nil {
-									if st.Prefix != want && !strings.HasPrefix(st.Prefix, want+"/") {
-										msg += ". Warning: this project uses the same bucket as the global default without the isolated prefix " + want + ". Other projects may see the same objects."
-									}
-								}
-							}
-						}
-					}
-				}
+			if warn := s.projectStorageWarning(name); warn != "" {
+				msg += ". " + warn
 			}
 		}
 	default:

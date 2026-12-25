@@ -335,7 +335,24 @@ func (s *Server) userMCPDeployList(p userMCPPrincipal, args map[string]any) (map
 			s.cfg.ResolveCapabilities(project, p.ActorID).CanShip(),
 	}
 	s.userMCPAttachDeployPipeline(p, project, args, result)
+	can := map[string]bool{}
+	for _, env := range result["environments"].([]string) {
+		can[env] = s.userMCPCanDeploy(p, project, env)
+	}
+	result["canDeploy"] = can
 	return result, nil
+}
+
+// userMCPCanDeploy is what the trigger checks before it runs anything.
+func (s *Server) userMCPCanDeploy(p userMCPPrincipal, project, env string) bool {
+	if !s.cfg.FeatureDeploy() || !config.RoleAtLeast(p.Role, config.WebRoleMember) {
+		return false
+	}
+	required := ""
+	if policy, ok := s.cfg.ProjectDeployEnv(project, env); ok {
+		required = policy.RequireCapability
+	}
+	return deploy.CapabilityAllows(s.cfg.ResolveCapabilities(project, p.ActorID), required)
 }
 
 // userMCPAttachDeployPipeline fills the selected catalog repo's service ×
@@ -445,7 +462,9 @@ func (s *Server) userMCPDeployGet(p userMCPPrincipal, args map[string]any) (map[
 		return nil, err
 	}
 	s.fillDeployRunDisplay(p, &run)
-	return userMCPDeployRunJSON(run), nil
+	out := userMCPDeployRunJSON(run)
+	out["canDeploy"] = s.userMCPCanDeploy(p, run.Project, run.Env)
+	return out, nil
 }
 
 // fillDeployRunDisplay copies the commit subject and actor display name onto a

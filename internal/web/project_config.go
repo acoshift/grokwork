@@ -306,22 +306,7 @@ func (s *Server) projectConfigTab(ctx *hime.Context, tab, tmpl string, fill func
 func (s *Server) projectConfigPage(ctx *hime.Context) error {
 	return s.projectConfigTab(ctx, "access", "project_config", func(d *pageData) {
 		item := &d.ProjectItem
-		// The name directory is keyed by bare Discord snowflake, so every id
-		// asked about is reduced to its subject and non-Discord actors are not
-		// asked about at all.
-		var nameIDs []string
-		want := func(id string) {
-			if config.IsDiscordActor(id) {
-				nameIDs = append(nameIDs, config.ActorSubject(id))
-			}
-		}
-		for _, id := range item.MemberIDs {
-			want(id)
-		}
-		for _, m := range item.CapabilityByUser {
-			want(m.ID)
-		}
-		names := s.resolveDiscordUserNames(nameIDs)
+		names := s.projectMemberNames(item)
 		d.DiscordUserNames = names
 		d.Members = s.buildMemberRoster(item, names)
 		d.TeamRoster = s.buildTeamRoster(item, names)

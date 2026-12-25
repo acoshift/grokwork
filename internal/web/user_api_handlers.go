@@ -546,9 +546,6 @@ func (s *Server) userAPIWorktreesPrune(w http.ResponseWriter, r *http.Request, p
 func (s *Server) userAPIWorktreesPruneIdle(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
 	s.userAPICall(w, r, p, usermcp.ToolWorktreesPruneIdle, nil)
 }
-func (s *Server) userAPIConfigGet(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
-	s.userAPICall(w, r, p, usermcp.ToolConfigGet, userAPIQueryArgs(r))
-}
 func (s *Server) userAPITokensList(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
 	s.userAPICall(w, r, p, usermcp.ToolAPITokensList, nil)
 }

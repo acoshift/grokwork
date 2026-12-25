@@ -1554,7 +1554,7 @@ func (s *Server) userMCPWorktreesList(p userMCPPrincipal, project string) (map[s
 			"idlePastTTL":  w.IdlePastTTL,
 		})
 	}
-	return map[string]any{"worktrees": rows}, nil
+	return map[string]any{"worktrees": rows, "idleTTLDays": s.cfg.WorktreeIdleTTLDaysValue()}, nil
 }
 
 func userMCPCommitJSON(c ghpr.CommitSummary) map[string]any {

@@ -819,7 +819,12 @@ func (s *Server) userAPILiveActivityDelete(w http.ResponseWriter, r *http.Reques
 }
 
 func (s *Server) userAPIConfigWrite(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
+	action := r.PathValue("action")
+	if action == "" && strings.HasSuffix(r.URL.Path, "/config/model-rates/official") {
+		action = "model-rates/official"
+	}
 	if err := s.userMCPRequireAdmin(p); err != nil {
+		s.auditUserP(p, audit.ActionAccessDeny, err, map[string]any{"config": action, "reason": "forbidden"})
 		writeUserAPIError(w, http.StatusForbidden, "forbidden", "forbidden")
 		return
 	}
@@ -827,11 +832,13 @@ func (s *Server) userAPIConfigWrite(w http.ResponseWriter, r *http.Request, p us
 	if !ok {
 		return
 	}
-	action := r.PathValue("action")
-	if action == "" && strings.HasSuffix(r.URL.Path, "/config/model-rates/official") {
-		action = "model-rates/official"
+	if action == "project-clone" {
+		out, err := s.userAPIProjectClone(r.Context(), p, args)
+		s.writeUserAPIResult(w, err, out)
+		return
 	}
 	out, err := s.userAPIApplyConfig(p, action, args)
+	s.auditConfigWrite(p, action, userMCPConfigProjectName(args), args, err)
 	s.writeUserAPIResult(w, err, out)
 }
 
@@ -892,7 +899,7 @@ func (s *Server) userAPIApplyConfig(p userMCPPrincipal, action string, args map[
 		return map[string]any{"ok": err == nil, "apnsEnabled": s.cfg.APNsEnabled()}, err
 	case "project-add":
 		err := s.cfg.AddProject(project, argString(args, "path"))
-		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionConfigAddProject, err, map[string]any{"name": project, "source": p.auditSource()}, p.TokenID)
+		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionConfigAddProject, err, map[string]any{"name": project, "via": "path", "source": p.auditSource()}, p.TokenID)
 		return map[string]any{"ok": err == nil, "project": project}, err
 	case "project-remove":
 		err := s.cfg.RemoveProject(project)
@@ -962,6 +969,7 @@ func (s *Server) userAPIApplyConfig(p userMCPPrincipal, action string, args map[
 			item, _ := s.userMCPProjectConfigItem(project)
 			repos = githubReposFromText(item.GitHubReposText)
 		}
+		sortGitHubRepos(repos)
 		err := s.cfg.SetProjectGitHubRepos(project, repos)
 		return map[string]any{"ok": err == nil}, err
 	case "project-fetch":

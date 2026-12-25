@@ -277,6 +277,18 @@ func TestUserAPIDeployListMarksGatedEnv(t *testing.T) {
 	if gated["prod"] != true || gated["dev"] != false {
 		t.Fatalf("gated=%v", out["gated"])
 	}
+	// member-1 can ship but not approve, and deploys are off until the feature is on.
+	if can, _ := out["canDeploy"].(map[string]any); can["prod"] != false || can["dev"] != false {
+		t.Fatalf("feature off: canDeploy=%v", out["canDeploy"])
+	}
+	f.cfg.WebAuth.Features.Deploy = true
+	w = userAPIReq(t, f.srv, http.MethodGet, "/api/user/v1/projects/proj/deploys", secret, "", "")
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if can, _ := out["canDeploy"].(map[string]any); can["prod"] != false || can["dev"] != true {
+		t.Fatalf("canDeploy=%v", out["canDeploy"])
+	}
 }
 
 func TestUserAPIAdminConfigGetIncludesWritableFields(t *testing.T) {

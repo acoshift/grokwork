@@ -1,7 +1,9 @@
 package web
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -32,28 +34,31 @@ func (s *Server) addProjectFromPath(ctx *hime.Context) error {
 
 func (s *Server) addProjectFromClone(ctx *hime.Context) error {
 	name := strings.TrimSpace(ctx.PostFormValue("name"))
-	remote := strings.TrimSpace(ctx.PostFormValue("remote"))
-	branch := strings.TrimSpace(ctx.PostFormValue("branch"))
-
-	var parsed gitworktree.CloneRemote
-	fail := func(err error) error {
-		err = fmt.Errorf("%s", gitworktree.ScrubCloneText(err.Error()))
-		detail := map[string]any{"name": name, "via": "clone"}
-		if parsed.Spec != "" {
-			detail["remote"] = parsed.AuditLabel()
-		}
-		s.auditAction(ctx, audit.ActionConfigAddProject, err, detail)
+	detail, err := s.cloneProject(ctx.Context(), name, ctx.PostFormValue("remote"), ctx.PostFormValue("branch"))
+	s.auditAction(ctx, audit.ActionConfigAddProject, err, detail)
+	if err != nil {
 		return s.projectNewRedirect(ctx, err)
+	}
+	return s.projectConfigRedirect(ctx, name, fmt.Sprintf("Added project %q", name), nil)
+}
+
+// cloneProject clones a repository into the repos root and adds it as a project.
+// It returns the detail for the caller's audit row, on failure too. The error is
+// safe to show: git's own text can hold a credential from the remote's URL.
+func (s *Server) cloneProject(ctx context.Context, name, remote, branch string) (map[string]any, error) {
+	detail := map[string]any{"name": name, "via": "clone"}
+	fail := func(err error) (map[string]any, error) {
+		return detail, errors.New(cmp.Or(gitworktree.ScrubCloneText(err.Error()), "could not add project"))
 	}
 
 	if err := validCloneProjectName(name); err != nil {
 		return fail(err)
 	}
-	var err error
-	parsed, err = gitworktree.ParseCloneRemote(remote)
+	parsed, err := gitworktree.ParseCloneRemote(strings.TrimSpace(remote))
 	if err != nil {
 		return fail(err)
 	}
+	detail["remote"] = parsed.AuditLabel()
 
 	s.cloneMu.Lock()
 	defer s.cloneMu.Unlock()
@@ -82,9 +87,9 @@ func (s *Server) addProjectFromClone(ctx *hime.Context) error {
 	if clone == nil {
 		clone = gitworktree.CloneAt
 	}
-	cctx, cancel := context.WithTimeout(ctx.Context(), cloneTimeout)
+	cctx, cancel := context.WithTimeout(ctx, cloneTimeout)
 	defer cancel()
-	if err := clone(cctx, parsed.Spec, temp, branch); err != nil {
+	if err := clone(cctx, parsed.Spec, temp, strings.TrimSpace(branch)); err != nil {
 		removeCloneDir(incoming, temp)
 		return fail(err)
 	}
@@ -104,10 +109,7 @@ func (s *Server) addProjectFromClone(ctx *hime.Context) error {
 		removeCloneDir(root, dest)
 		return fail(err)
 	}
-	s.auditAction(ctx, audit.ActionConfigAddProject, nil, map[string]any{
-		"name": name, "via": "clone", "remote": parsed.AuditLabel(),
-	})
-	return s.projectConfigRedirect(ctx, name, fmt.Sprintf("Added project %q", name), nil)
+	return detail, nil
 }
 
 func (s *Server) projectNewRedirect(ctx *hime.Context, err error) error {
