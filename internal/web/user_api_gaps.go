@@ -664,8 +664,7 @@ func (s *Server) userAPIConfigWrite(w http.ResponseWriter, r *http.Request, p us
 	if !ok {
 		return
 	}
-	if action == "project-clone" {
-		out, err := s.userAPIProjectClone(r.Context(), p, args)
+	if out, ok, err := s.userAPIProjectRepoAction(p, action, args); ok {
 		s.writeUserAPIResult(w, err, out)
 		return
 	}
@@ -1336,6 +1335,9 @@ func (s *Server) listInstalledSkills() []skills.Info {
 				continue
 			}
 			projects[p.Name] = p.Path
+			if dir, ok := s.cfg.ProjectPath(p.Name); ok {
+				projects[p.Name] = dir
+			}
 		}
 	}
 	return skills.List(skills.ListOpts{Projects: projects})

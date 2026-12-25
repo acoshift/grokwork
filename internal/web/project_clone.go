@@ -1,91 +1,13 @@
 package web
 
 import (
-	"cmp"
-	"context"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 	"unicode"
 	"unicode/utf8"
-
-	"github.com/acoshift/grokwork/internal/gitworktree"
 )
-
-const cloneTimeout = 10 * time.Minute
-
-// cloneProject clones a repository into the repos root and adds it as a project.
-// It returns the detail for the caller's audit row, on failure too. The error is
-// safe to show: git's own text can hold a credential from the remote's URL.
-func (s *Server) cloneProject(ctx context.Context, name, remote, branch string) (map[string]any, error) {
-	detail := map[string]any{"name": name, "via": "clone"}
-	fail := func(err error) (map[string]any, error) {
-		return detail, errors.New(cmp.Or(gitworktree.ScrubCloneText(err.Error()), "could not add project"))
-	}
-
-	if err := validCloneProjectName(name); err != nil {
-		return fail(err)
-	}
-	parsed, err := gitworktree.ParseCloneRemote(strings.TrimSpace(remote))
-	if err != nil {
-		return fail(err)
-	}
-	detail["remote"] = parsed.AuditLabel()
-
-	s.cloneMu.Lock()
-	defer s.cloneMu.Unlock()
-
-	root, err := resolveReposRoot(s.cfg.ReposRoot())
-	if err != nil {
-		return fail(err)
-	}
-	dest, err := cloneDest(root, name)
-	if err != nil {
-		return fail(err)
-	}
-	if err := s.rejectCloneTarget(name, dest); err != nil {
-		return fail(err)
-	}
-
-	incoming := filepath.Join(root, ".incoming")
-	if err := os.MkdirAll(incoming, 0o755); err != nil {
-		return fail(err)
-	}
-	temp, err := os.MkdirTemp(incoming, "c-")
-	if err != nil {
-		return fail(err)
-	}
-	clone := s.cloneRepo
-	if clone == nil {
-		clone = gitworktree.CloneAt
-	}
-	cctx, cancel := context.WithTimeout(ctx, cloneTimeout)
-	defer cancel()
-	if err := clone(cctx, parsed.Spec, temp, strings.TrimSpace(branch)); err != nil {
-		removeCloneDir(incoming, temp)
-		return fail(err)
-	}
-	if !gitworktree.IsRepo(temp) {
-		removeCloneDir(incoming, temp)
-		return fail(fmt.Errorf("clone did not produce a git repository"))
-	}
-	if err := os.Rename(temp, dest); err != nil {
-		removeCloneDir(incoming, temp)
-		return fail(fmt.Errorf("checkout path already exists"))
-	}
-	if !gitworktree.IsRepo(dest) {
-		removeCloneDir(root, dest)
-		return fail(fmt.Errorf("clone did not produce a git repository"))
-	}
-	if err := s.cfg.AddProject(name, dest); err != nil {
-		removeCloneDir(root, dest)
-		return fail(err)
-	}
-	return detail, nil
-}
 
 func validCloneProjectName(name string) error {
 	if name == "" {
@@ -123,39 +45,6 @@ func resolveReposRoot(root string) (string, error) {
 	return resolved, nil
 }
 
-func cloneDest(root, name string) (string, error) {
-	dest := filepath.Join(root, name)
-	rel, err := filepath.Rel(root, dest)
-	if err != nil || rel != name {
-		return "", fmt.Errorf("invalid clone destination")
-	}
-	return dest, nil
-}
-
-func (s *Server) rejectCloneTarget(name, dest string) error {
-	if _, ok := s.cfg.ProjectPath(name); ok {
-		return fmt.Errorf("project %q already exists", name)
-	}
-	if _, err := os.Lstat(dest); err == nil {
-		return fmt.Errorf("checkout path already exists")
-	} else if !os.IsNotExist(err) {
-		return err
-	}
-	inside, err := dirInside(s.cfg.WorktreesRoot(), dest)
-	if err != nil {
-		return err
-	}
-	if inside {
-		return fmt.Errorf("clone directory collides with the worktree directory")
-	}
-	for _, p := range s.cfg.Snapshot().Projects {
-		if pathsSame(p.Path, dest) {
-			return fmt.Errorf("checkout path already exists")
-		}
-	}
-	return nil
-}
-
 func dirInside(parent, child string) (bool, error) {
 	parent = filepath.Clean(parent)
 	child = filepath.Clean(child)
@@ -176,17 +65,6 @@ func dirInside(parent, child string) (bool, error) {
 		return true, nil
 	}
 	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)), nil
-}
-
-func pathsSame(a, b string) bool {
-	a = filepath.Clean(a)
-	b = filepath.Clean(b)
-	if a == b {
-		return true
-	}
-	ar, aerr := filepath.EvalSymlinks(a)
-	br, berr := filepath.EvalSymlinks(b)
-	return aerr == nil && berr == nil && ar == br
 }
 
 // removeCloneDir deletes dir only when it is a real directory inside parent.

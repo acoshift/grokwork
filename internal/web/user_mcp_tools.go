@@ -805,6 +805,7 @@ func (s *Server) userMCPCompletionJSON(sessionID string) map[string]any {
 			risky = []string{}
 		}
 		return map[string]any{
+			"projectFiles": userMCPStringList(c.ProjectFiles), "projectFilesShared": c.ProjectFilesShared,
 			"status":      c.Status,
 			"fileCount":   c.Diff.FileCount,
 			"insertions":  c.Diff.Insertions,

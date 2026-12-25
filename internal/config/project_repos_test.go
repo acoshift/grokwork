@@ -46,3 +46,30 @@ func TestEmptyManagedProjectShowsNoOuterRepository(t *testing.T) {
 		t.Fatalf("value=%q", v)
 	}
 }
+
+// The Grok Origin setting names one repository: it follows the only one in a
+// managed folder, and none of several.
+func TestGrokOriginSettingsReachTheOnlyRepository(t *testing.T) {
+	c := &Config{DataDir: t.TempDir()}
+	root := filepath.Join(c.ReposRoot(), "shop")
+	api := filepath.Join(root, "api")
+	if err := os.MkdirAll(filepath.Join(api, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	c.Projects = ProjectsMap{"shop": {Path: root, PreferGrokOrigin: true, GrokOriginRepo: "o/api"}}
+	if got, _ := c.ProjectPath("shop"); got != api {
+		t.Fatalf("path=%q", got)
+	}
+	if got := c.GrokOriginSettingsForPath(api); got.Repo != "o/api" {
+		t.Fatalf("one repository: %+v", got)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "ui", ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got := c.GrokOriginSettingsForPath(api); got.Repo != "" {
+		t.Fatalf("two repositories: %+v", got)
+	}
+	if got, _ := c.ProjectPath("shop"); got != root {
+		t.Fatalf("path=%q", got)
+	}
+}

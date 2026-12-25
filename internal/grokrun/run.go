@@ -21,9 +21,11 @@ type Options struct {
 	// Agent selects the coding CLI. Zero value is AgentGrok.
 	Agent Agent
 	// Bin is the CLI binary (path or PATH name) for Agent.
-	Bin       string
-	Prompt    string
-	Cwd       string
+	Bin    string
+	Prompt string
+	Cwd    string
+	// AddDirs are more folders the agent may use besides Cwd.
+	AddDirs   []string
 	SessionID string
 	// ForceNewSession with non-empty SessionID uses -s instead of --resume.
 	ForceNewSession bool
@@ -257,7 +259,41 @@ func runWithRetry(ctx context.Context, opt Options) Result {
 	return res
 }
 
+// shortenAddedDirs replaces the path of an added folder with the folder's name.
+// Activity lines may be shown where a local path must not be. A line is cut to a
+// fixed length first, so it can also end in the middle of the path.
+func shortenAddedDirs(line string, dirs []string) string {
+	for _, dir := range dirs {
+		dir = strings.TrimRight(dir, "/")
+		if dir == "" {
+			continue
+		}
+		name := filepath.Base(dir)
+		forms := []string{dir}
+		if r, err := filepath.EvalSymlinks(dir); err == nil && r != dir {
+			forms = append(forms, r)
+		}
+		for _, p := range forms {
+			line = strings.ReplaceAll(line, p, name)
+			body, cut := strings.CutSuffix(line, "…")
+			if !cut {
+				continue
+			}
+			for i := range len(body) {
+				if body[i] == '/' && strings.HasPrefix(p, body[i:]) {
+					line = body[:i] + name + "/…"
+					break
+				}
+			}
+		}
+	}
+	return line
+}
+
 func runOnce(ctx context.Context, opt Options) Result {
+	if show := opt.OnActivity; show != nil && len(opt.AddDirs) > 0 {
+		opt.OnActivity = func(line string) { show(shortenAddedDirs(line, opt.AddDirs)) }
+	}
 	if opt.Timeout > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, opt.Timeout)

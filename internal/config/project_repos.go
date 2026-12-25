@@ -64,6 +64,28 @@ func (c *Config) ProjectManaged(project string) bool {
 	return ok && c.managedPathLocked(pc.Path)
 }
 
+// ProjectRoot is the project's folder as configured.
+func (c *Config) ProjectRoot(project string) (string, bool) {
+	if c == nil {
+		return "", false
+	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	pc, ok := c.Projects[strings.TrimSpace(project)]
+	return pc.Path, ok
+}
+
+// ProjectFolder is the folder grokwork made for a project to hold its
+// repositories and project files. ok is false for every other project, and for
+// one whose folder is itself a repository.
+func (c *Config) ProjectFolder(project string) (root string, ok bool) {
+	root, ok = c.ProjectRoot(project)
+	if !ok || !c.ProjectManaged(project) || hasGitDir(root) {
+		return "", false
+	}
+	return root, true
+}
+
 func (c *Config) managedPathLocked(path string) bool {
 	root := c.reposRootLocked()
 	if root == "" || strings.TrimSpace(path) == "" {
@@ -93,4 +115,37 @@ func ProjectCheckouts(path string) []string {
 		return []string{path}
 	}
 	return childRepos(path)
+}
+
+// ProjectRepoAdded makes a repository that was just put in the project's folder
+// part of its catalog. A catalog that is typed in is the limit of what members
+// reach, so it is extended; a discovered one is only read again.
+func (c *Config) ProjectRepoAdded(project string, ref GitHubRepoRef) error {
+	return c.changeProjectRepos(project, ref, func(repos []GitHubRepoRef) []GitHubRepoRef { return append(repos, ref) })
+}
+
+// ProjectRepoRemoved is the reverse of ProjectRepoAdded.
+func (c *Config) ProjectRepoRemoved(project string, ref GitHubRepoRef) error {
+	return c.changeProjectRepos(project, ref, func(repos []GitHubRepoRef) []GitHubRepoRef { return repos })
+}
+
+func (c *Config) changeProjectRepos(project string, ref GitHubRepoRef, change func([]GitHubRepoRef) []GitHubRepoRef) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.invalidateCatalogCacheLocked(project)
+	pc, ok := c.Projects[project]
+	if !ok {
+		return nil
+	}
+	repos := pc.GitHub.NormalizedRepos()
+	if len(repos) == 0 || !ref.Valid() {
+		return nil
+	}
+	repos = change(slices.DeleteFunc(repos, func(r GitHubRepoRef) bool { return strings.EqualFold(r.Slug(), ref.Slug()) }))
+	pc.GitHub = nil
+	if len(repos) > 0 {
+		pc.GitHub = &ProjectGitHubConfig{Repos: repos}
+	}
+	c.Projects[project] = pc
+	return c.saveLocked()
 }

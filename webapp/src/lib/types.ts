@@ -246,6 +246,8 @@ export interface SessionCompletion {
 	deletions?: number;
 	uncommitted?: boolean;
 	risky?: string[];
+	projectFiles?: string[];
+	projectFilesShared?: boolean;
 }
 
 export interface LastVerify {

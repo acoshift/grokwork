@@ -28,6 +28,14 @@
 
 	/** DefaultDeployStepTimeoutMaxMs. The server sends it when none is set. */
 	const STEP_MAX = 3_600_000;
+	interface Repo {
+		name: string;
+		state: 'ready' | 'cloning' | 'failed';
+		remote?: string;
+		spec?: string;
+		branch?: string;
+		error?: string;
+	}
 	interface Team {
 		key: string;
 		label?: string;
@@ -125,6 +133,39 @@
 </script>
 
 <SettingsFrame title="Settings" subtitle={project} {base} back={path('projects', project)} panes={PROJECT} of={conf} {pick} {project}>
+	{#snippet lead(pane, c)}
+		{#if pane === 'repo' && c.repositories}
+			{const repos = $derived(list<Repo>(c.repositories))}
+			<Section title="Repositories">
+				{#snippet actions()}
+					{#if !repos.some((r) => r.state !== 'failed')}
+						<ItemSheet
+							label="Add repository…"
+							title="Add a repository"
+							action="project-repo-add"
+							extra={{ project }}
+							asks={[
+								{ key: 'remote', label: 'Git repository', mono: true, placeholder: 'https://github.com/owner/name.git', help: 'Cloned with the server’s own Git login.' },
+								{ key: 'branch', label: 'Branch', mono: true, optional: true, help: 'Empty uses the repository’s default.' }
+							]}
+							saved={reload}
+						/>
+					{/if}
+				{/snippet}
+				{#each repos as r (r.name)}
+					<Row title={r.name} mono sub={r.error || r.remote}>
+						{#snippet meta()}{#if r.state === 'cloning'}<Status text="cloning" as="active" />{:else if r.state === 'failed'}<Status text="clone failed" />{/if}{/snippet}
+						{#snippet end()}
+							{#if r.state === 'failed'}<Btn onclick={async () => (await post('/config/project-repo-add', { project, remote: r.spec, branch: r.branch }), reload())}>Retry</Btn>{/if}
+							{#if r.state !== 'cloning'}
+								<Remove what="repository {r.name}" action="project-repo-remove" body={{ project, repo: r.name }} message={r.state === 'failed' ? undefined : 'Its folder is moved away on the server, and nothing is deleted. Sessions that use it must be finished first.'} saved={reload} />
+							{/if}
+						{/snippet}
+					</Row>
+				{:else}<Row sub="No repository yet. Sessions can start once there is one." />{/each}
+			</Section>
+		{/if}
+	{/snippet}
 	{#snippet extra(pane, c)}
 		{#if pane === 'general'}
 			<Section>

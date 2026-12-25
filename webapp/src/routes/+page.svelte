@@ -1,4 +1,5 @@
 <script lang="ts">
+	import NewProject from '#lib/config/NewProject.svelte';
 	import { device } from '#lib/device.svelte.ts';
 	import { ago, plural } from '#lib/format.ts';
 	import { me } from '#lib/me.svelte.ts';
@@ -22,6 +23,7 @@
 
 <Page title="Projects" flush status={shell.projects?.data ? plural(shell.projects.data.projects.length, 'project') : ' '}>
 	{#snippet actions()}
+		{#if me.isAdmin}<NewProject toolbar />{/if}
 		{#if canStart}<Act icon="plus" label="New session" primary href={to('/start')} />{/if}
 	{/snippet}
 	{#if shell.projects}
@@ -37,7 +39,7 @@
 				{#if active.length}
 					<Board label="Projects" rows={active} {cols} key={(p) => p.name} href={(p) => `/projects/${encodeURIComponent(p.name)}`} />
 				{:else}
-					<Empty icon="projects" title="No projects" text={me.isAdmin ? 'Add one in Config.' : 'Ask an admin to add you to a project.'} />
+					<Empty icon="projects" title="No projects" text={me.isAdmin ? 'Create one to start.' : 'Ask an admin to add you to a project.'} />
 				{/if}
 				{#if inactive.length}
 					<details class={{ pad: device.mac }}>

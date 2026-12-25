@@ -38,3 +38,25 @@ func FastForwardCheckout(ctx context.Context, repo, preferred string) error {
 	}
 	return runGit(ctx, repo, "merge", "--ff-only", "--quiet", remoteRef)
 }
+
+// OriginURL is the origin remote of a checkout.
+func OriginURL(ctx context.Context, repo string) (string, error) {
+	return gitOutput(ctx, repo, "remote", "get-url", "origin")
+}
+
+// LinkedWorktrees counts the worktrees of a main checkout besides itself. One
+// whose folder is gone does not count.
+func LinkedWorktrees(ctx context.Context, repo string) (int, error) {
+	_ = pruneStaleWorktrees(ctx, repo)
+	out, err := gitOutput(ctx, repo, "worktree", "list", "--porcelain")
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for line := range strings.SplitSeq(out, "\n") {
+		if strings.HasPrefix(line, "worktree ") {
+			n++
+		}
+	}
+	return max(n-1, 0), nil
+}

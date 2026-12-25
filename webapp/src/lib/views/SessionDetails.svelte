@@ -90,12 +90,14 @@
 			{/each}
 		</Section>
 	{/if}
-	{#if c && (c.status || c.fileCount)}
+	{#if c && (c.status || c.fileCount || c.projectFiles?.length)}
 		<Section title="Last run">
 			{#if c.status}<KV label="Result"><Status text={c.status} /></KV>{/if}
 			{#if c.fileCount}<KV label="Changes">{plural(c.fileCount, 'file')} <span class="add">+{c.insertions ?? 0}</span> <span class="del">−{c.deletions ?? 0}</span></KV>{/if}
 			{#if c.uncommitted}<KV label="Worktree"><Status text="Uncommitted changes" /></KV>{/if}
 			{#if c.risky?.length}<KV label="Risky paths" value={c.risky.join(', ')} mono />{/if}
+			{#if c.projectFiles?.length}<KV label="Project files" value={c.projectFiles.join(', ')} mono />{/if}
+			{#if c.projectFiles?.length && c.projectFilesShared}<Row sub="Another session was running too, so some of these changes may be its own." />{/if}
 		</Section>
 	{/if}
 	{#if s.lastVerify}

@@ -1778,12 +1778,22 @@ func (c *Config) Snapshot() Snapshot {
 	return snap
 }
 
+// ProjectPath is where the project's work happens: its main checkout, or the
+// folder that holds its repositories. A folder grokwork made that holds one
+// repository answers with that repository, so it works like any project that is
+// a repository itself. ProjectRoot is always the folder.
 func (c *Config) ProjectPath(name string) (string, bool) {
 	c.mu.RLock()
-	defer c.mu.RUnlock()
 	pc, ok := c.Projects[name]
+	managed := ok && c.managedPathLocked(pc.Path)
+	c.mu.RUnlock()
 	if !ok {
 		return "", false
+	}
+	if managed {
+		if repos := ProjectCheckouts(pc.Path); len(repos) == 1 {
+			return repos[0], true
+		}
 	}
 	return pc.Path, true
 }

@@ -194,7 +194,7 @@ func (b *Bot) StartTask(opts StartTaskOpts) (queuePos int, err error) {
 		hooked.Kind = kind
 		b.startTaskHook(hooked)
 	}
-	if err := b.requireTaskModel(threadID); err != nil {
+	if err := b.requireCanRun(threadID, opts.Proj.Name); err != nil {
 		return 0, err
 	}
 	taskID := runjournal.NewTaskID()

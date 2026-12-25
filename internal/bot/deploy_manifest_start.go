@@ -46,6 +46,9 @@ func (b *Bot) StartDeployManifestDraft(opts DeployManifestOpts) (FixStartResult,
 	if !ok || strings.TrimSpace(cwd) == "" {
 		return FixStartResult{}, fmt.Errorf("unknown project %q", project)
 	}
+	if err := b.requireProjectRepo(project); err != nil {
+		return FixStartResult{}, err
+	}
 	// A model is only resolved and stamped when one was actually requested;
 	// leaving it unstamped lets run start apply the config default, which is the
 	// same contract StartWebTask uses.

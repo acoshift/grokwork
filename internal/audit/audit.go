@@ -13,14 +13,16 @@ import (
 
 // Common action kinds (extensible — any non-empty Action is allowed).
 const (
-	ActionConfigAddProject       = "config.add_project"
-	ActionConfigRemoveProject    = "config.remove_project"
-	ActionConfigSetLinear        = "config.set_project_linear"
-	ActionConfigSetClickUp       = "config.set_project_clickup"
-	ActionConfigSetFigma         = "config.set_project_figma"
-	ActionConfigSetErrorsGCP     = "config.set_project_errors_gcp"
-	ActionConfigSetErrorsSentry  = "config.set_project_errors_sentry"
-	ActionConfigSetErrorsDeploys = "config.set_project_errors_deploys"
+	ActionConfigAddProject        = "config.add_project"
+	ActionConfigAddProjectRepo    = "config.add_project_repo"
+	ActionConfigRemoveProjectRepo = "config.remove_project_repo"
+	ActionConfigRemoveProject     = "config.remove_project"
+	ActionConfigSetLinear         = "config.set_project_linear"
+	ActionConfigSetClickUp        = "config.set_project_clickup"
+	ActionConfigSetFigma          = "config.set_project_figma"
+	ActionConfigSetErrorsGCP      = "config.set_project_errors_gcp"
+	ActionConfigSetErrorsSentry   = "config.set_project_errors_sentry"
+	ActionConfigSetErrorsDeploys  = "config.set_project_errors_deploys"
 
 	ActionConfigGenerateErrorsDeploysToken = "config.generate_project_errors_deploys_token"
 

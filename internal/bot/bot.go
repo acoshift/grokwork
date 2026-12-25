@@ -28,6 +28,7 @@ import (
 	"github.com/acoshift/grokwork/internal/history"
 	"github.com/acoshift/grokwork/internal/identity"
 	"github.com/acoshift/grokwork/internal/inbox"
+	"github.com/acoshift/grokwork/internal/projfiles"
 	"github.com/acoshift/grokwork/internal/projmemory"
 	"github.com/acoshift/grokwork/internal/reviewstore"
 	"github.com/acoshift/grokwork/internal/runjournal"
@@ -115,10 +116,14 @@ type Bot struct {
 	history  *history.Store
 	reviews  *reviewstore.Store
 	memory   *projmemory.Store
-	states   sync.Map // threadID → *threadState
-	runs     *runjournal.Store
-	events   *timeline.Store
-	inbox    *inbox.Store
+	// projectFiles keeps the history of project files that are in no repository.
+	projectFiles *projfiles.Store
+	fileRunsMu   sync.Mutex
+	fileRuns     map[string]map[string]bool // project folder → running sessions that can change its files
+	states       sync.Map                   // threadID → *threadState
+	runs         *runjournal.Store
+	events       *timeline.Store
+	inbox        *inbox.Store
 	// identity resolves a login to the account it belongs to. Installed once at
 	// startup via SetIdentity and read-only thereafter; see identity.go for why
 	// every Discord-born actor id passes through it.
@@ -297,6 +302,7 @@ func New(cfg *config.Config, sessions *sessionstore.Store, hist *history.Store) 
 		} else {
 			b.reviews = rev
 		}
+		b.projectFiles = projfiles.New(cfg.DataDir)
 		if mem, err := projmemory.New(cfg.DataDir); err != nil {
 			log.Printf("error: project memory is unavailable: %v", err)
 		} else {
@@ -1867,7 +1873,7 @@ func (b *Bot) handleTaskOrigin(
 	log.Printf("task: project=%s cwd=%s", proj.Name, proj.Cwd)
 
 	// Before the thread is opened: a run that cannot start must not leave one.
-	if err := b.requireTaskModel(m.ChannelID); err != nil {
+	if err := b.requireCanRun(m.ChannelID, proj.Name); err != nil {
 		d := map[string]any{"origin": origin, "kind": taskAuditKind(parsed.Kind)}
 		maps.Copy(d, detail)
 		b.auditCmd(audit.ActionSessionStart, b.actorFromUser(m.Author), m.ChannelID, proj.Name, err, d)
@@ -2242,6 +2248,8 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 	// from the Discord API.
 	present := s != nil && b.hasDiscordSurface(threadID)
 
+	proj = b.sessionProject(threadID, proj)
+
 	// Bind owner before the run so /cancel is gated for multi-person threads
 	// even on the first task (session used to be written only after grok exits).
 	b.bindThreadOwnerActor(threadID, proj.Name, actor)
@@ -2250,7 +2258,7 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 	b.refreshProjectAgentModel(threadID)
 	// Every start path checks this before it creates anything. It is checked again
 	// here for work that waited in the queue while config changed.
-	if err := b.requireTaskModel(threadID); err != nil {
+	if err := b.requireCanRun(threadID, proj.Name); err != nil {
 		log.Printf("error: start thread=%s: %v", threadID, err)
 		pol := b.resolveRunPolicy(threadID, proj.Name, item, shipMode, actor, b.threadCLI(threadID).Agent)
 		b.recordFailedStart(ctx, item, actor, pol, err.Error(), time.Since(job.start))
@@ -2601,6 +2609,8 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 	if !chat {
 		prefix = b.memoryPromptBlock(proj.Name, pol) + prefix
 	}
+	files := b.projectFilesForRun(threadID, proj.Name, pol)
+	prefix += files.prompt(runCwd)
 	if !chat && b.borrowedPRCheckout(proj, threadID, runCwd, wtBranch) {
 		prefix += borrowedCheckoutNote()
 	}
@@ -2639,11 +2649,13 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 	log.Printf("task: running agent=%s bin=%s yolo=%v mode=%s allowPR=%v allowDirect=%v tools=%v mcp=%v maxTurns=%d timeout=%s cwd=%s stream=true",
 		agentCLI.Agent, agentCLI.Bin, pol.Yolo, pol.Mode, pol.AllowPR, pol.AllowDirectShip, pol.Tools != nil, mcpOK, maxTurns, timeout, runCwd)
 
+	files = b.projectFilesRunStart(threadID, files)
 	result := grokrun.Run(ctx, grokrun.Options{
 		Agent:           agentCLI.Agent,
 		Bin:             agentCLI.Bin,
 		Prompt:          prompt,
 		Cwd:             runCwd,
+		AddDirs:         files.dirs(),
 		SessionID:       sessionID,
 		ForceNewSession: forceNew,
 		Yolo:            pol.Yolo,
@@ -2678,6 +2690,7 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 			})
 		},
 	})
+	fileChanges := b.projectFilesRunEnd(threadID, files, actor)
 	streamer.Flush()
 	b.patchJournal(threadID, func(j *runjournal.Journal) {
 		j.GrokPID = 0
@@ -2978,7 +2991,7 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 		// web-native unit a completion record at all — it passes s (possibly nil)
 		// and decides internally.
 		if pol.PostCompletion == "eng" {
-			b.postCompletionSummary(s, threadID, proj.Name, runCwd, wtBranch, elapsed, result.Code, result.Cancelled)
+			b.postCompletionSummary(s, threadID, proj.Name, runCwd, wtBranch, elapsed, result.Code, result.Cancelled, fileChanges)
 		}
 		// The brief is a pinned Discord message, so it stays presentation-gated.
 		if present {

@@ -18,9 +18,11 @@
 		pick?: (c: Conf) => Conf | undefined;
 		project?: string;
 		models?: { group: string; options: { value: string; label: string }[] }[];
+		/** Shown above the pane's forms. */
+		lead?: Snippet<[string, Conf]>;
 		extra: Snippet<[string, Conf]>;
 	}
-	let { title, subtitle, base, back, panes, of, pick = (c) => c, project, models, extra }: Props = $props();
+	let { title, subtitle, base, back, panes, of, pick = (c) => c, project, models, lead, extra }: Props = $props();
 	const asked = $derived(panes.find((p) => p.id === param('pane')));
 	const pane = $derived(asked ?? (device.phone ? undefined : panes[0]));
 </script>
@@ -48,6 +50,7 @@
 						{const conf = $derived(pick(data))}
 						{#if conf}
 							{#key pane.id}
+								{@render lead?.(pane.id, conf)}
 								{#each pane.forms as form (form.action)}<ConfigForm {form} {conf} {project} {models} saved={() => of.reload()} />{/each}
 								{@render extra(pane.id, conf)}
 							{/key}

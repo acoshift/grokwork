@@ -344,6 +344,9 @@ func (b *Bot) startFixReuse(threadID, project, cwd string, tracked sessionstore.
 
 func (b *Bot) startFixCreate(project, cwd string, tracked sessionstore.TrackedIssue, prompt string, opts FixStartOpts, cli config.AgentCLI, stampCLI bool, attachmentPaths []string) (FixStartResult, error) {
 	// Before anything is created, so a refusal leaves no empty session or thread.
+	if err := b.requireProjectRepo(project); err != nil {
+		return FixStartResult{}, err
+	}
 	if !stampCLI {
 		if err := b.requireTaskModel(""); err != nil {
 			return FixStartResult{}, err
@@ -411,6 +414,9 @@ func (b *Bot) canCreateDiscordThread() bool {
 
 // startWebNativeUnit allocates w_* + binds via bind, then StartTask (branch grok/web/ via unit id).
 func (b *Bot) startWebNativeUnit(project, cwd, prompt string, kind Kind, actor Actor, attachmentPaths []string, bind func(unitID string) error) (FixStartResult, error) {
+	if err := b.requireProjectRepo(project); err != nil {
+		return FixStartResult{}, err
+	}
 	unitID, err := b.allocWebNativeUnit(project, bind)
 	if err != nil {
 		return FixStartResult{}, err

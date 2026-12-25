@@ -32,6 +32,9 @@ func (grokDriver) args(in argInput) []string {
 	if opt.Yolo {
 		args = append(args, "--yolo")
 	}
+	for _, dir := range opt.AddDirs {
+		args = append(args, "--add-dir", dir)
+	}
 	if opt.Model != "" {
 		model, effort := grokCLIModel(opt.Model)
 		args = append(args, "-m", model)

@@ -92,7 +92,7 @@ func (b *Bot) runIdleRepoFetchCycle(reason string) {
 		}
 		for _, repo := range checkouts {
 			opts := gitworktree.FetchOpts{PreferGrokOrigin: t.PreferGrokOrigin, GrokOriginRepo: t.GrokOriginRepo}
-			if repo != t.Path {
+			if repo != t.Path && len(checkouts) > 1 {
 				// The Grok Origin setting names one repository. Using it for
 				// each child would fetch that one's branches into all of them.
 				opts = gitworktree.FetchOpts{}

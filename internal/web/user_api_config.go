@@ -2,7 +2,7 @@ package web
 
 import (
 	"cmp"
-	"context"
+	"errors"
 	"net/http"
 	"slices"
 	"strings"
@@ -44,6 +44,9 @@ func (s *Server) userAPIConfigGet(w http.ResponseWriter, r *http.Request, p user
 }
 
 func (s *Server) addProjectSettingsJSON(row map[string]any, item *config.ProjectItem) {
+	if repos := s.projectReposJSON(userMCPCtx(), item.Name); repos != nil {
+		row["repositories"] = repos
+	}
 	row["primaryBranchInvalid"] = item.PrimaryBranchInvalid
 	row["cherryPickTargetsText"] = item.CherryPickTargetsText
 	row["cherryPickTargetsInvalid"] = item.CherryPickTargetsInvalid
@@ -279,14 +282,28 @@ func (s *Server) auditConfigWrite(p userMCPPrincipal, action, project string, ar
 	s.auditUserP(p, name, err, detail)
 }
 
-func (s *Server) userAPIProjectClone(ctx context.Context, p userMCPPrincipal, args map[string]any) (map[string]any, error) {
-	name := strings.TrimSpace(argString(args, "name"))
-	detail, err := s.cloneProject(ctx, name, argString(args, "remote"), argString(args, "branch"))
-	s.auditUserP(p, audit.ActionConfigAddProject, err, detail)
-	if err != nil {
-		return nil, err
+// userAPIProjectRepoAction runs the config actions that make a project and change
+// its repositories. They write their own audit rows. ok is false for any other action.
+func (s *Server) userAPIProjectRepoAction(p userMCPPrincipal, action string, args map[string]any) (out map[string]any, ok bool, err error) {
+	project := strings.TrimSpace(cmp.Or(argString(args, "project"), argString(args, "name")))
+	switch action {
+	case "project-create", "project-clone":
+		// project-clone is the older name, from when a project needed a repository.
+		if action == "project-clone" && strings.TrimSpace(argString(args, "remote")) == "" {
+			return nil, true, errors.New("repository is required")
+		}
+		err = s.createProject(p, project, argString(args, "remote"), argString(args, "branch"))
+	case "project-repo-add":
+		err = s.addProjectRepo(p, project, argString(args, "remote"), argString(args, "branch"))
+	case "project-repo-remove":
+		err = s.removeProjectRepo(p, project, argString(args, "repo"))
+	default:
+		return nil, false, nil
 	}
-	return map[string]any{"ok": true, "project": name}, nil
+	if err != nil {
+		return nil, true, err
+	}
+	return map[string]any{"ok": true, "project": project}, true, nil
 }
 
 // sortGitHubRepos puts repos in name order: the first one is the default on pages

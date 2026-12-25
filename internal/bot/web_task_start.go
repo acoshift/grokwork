@@ -92,6 +92,9 @@ func (b *Bot) StartWebTask(opts StartWebTaskOpts) (FixStartResult, error) {
 			return FixStartResult{}, err
 		}
 	}
+	if err := b.requireProjectRepo(project); err != nil {
+		return FixStartResult{}, err
+	}
 	// Same stance for a named model: reject rather than silently downgrade to the
 	// default, so a forged form value is visible instead of ignored.
 	model := strings.TrimSpace(opts.Model)

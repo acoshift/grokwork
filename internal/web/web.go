@@ -142,9 +142,11 @@ type Server struct {
 	// cloneRepo, when set, replaces git/gh clone for adding a project.
 	// nil → gitworktree.CloneAt.
 	cloneRepo func(ctx context.Context, remote, dest, branch string) error
-	// cloneMu serializes clone-and-register so two posts cannot remove each
-	// other's checkout. It is not held across other config writes.
-	cloneMu sync.Mutex
+	// repoJobs are the repositories on their way into a project.
+	repoJobs *repoJobs
+	// projectCreateMu serializes making a project's folder and registering it.
+	// It is not held across other config writes, or a clone.
+	projectCreateMu sync.Mutex
 	// liveMu guards liveCache. SSE connections share host-wide fingerprints so
 	// an idle tab does not re-walk sessions, history, and boards every 2s.
 	liveMu    sync.Mutex
@@ -187,7 +189,8 @@ func New(cfg *config.Config, sessions *sessionstore.Store, hist *history.Store, 
 	if err != nil {
 		panic("web: ios devices: " + err.Error())
 	}
-	s := &Server{cfg: cfg, sessions: sessions, history: hist, bot: b, webSessions: webSess, webUsers: webUsers, audit: auditLog, deploys: deployEngine, identity: b.Identity(), apiTokens: tokens, loginTokens: loginTokens, iosDevices: iosDevices, mcpStarts: newStartKeys(cfg.DataDir)}
+	s := &Server{cfg: cfg, sessions: sessions, history: hist, bot: b, webSessions: webSess, webUsers: webUsers, audit: auditLog, deploys: deployEngine, identity: b.Identity(), apiTokens: tokens, loginTokens: loginTokens, iosDevices: iosDevices, mcpStarts: newStartKeys(cfg.DataDir), repoJobs: newRepoJobs()}
+	sweepIncoming(cfg.ReposRoot())
 	b.SetProjectAgentHost(s)
 	s.wireDeployNotifier()
 	s.startIOSPush()
@@ -256,6 +259,7 @@ func (s *Server) ListenAndServe() error {
 // Shutdown stops the HTTP server.
 func (s *Server) Shutdown() error {
 	s.stopping.Store(true)
+	s.repoJobs.stop()
 	return s.app.Shutdown()
 }
 

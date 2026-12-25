@@ -141,14 +141,16 @@ func TestUserAPIProjectClone(t *testing.T) {
 		t.Fatalf("member clone status=%d calls=%d", code, calls)
 	}
 	admin := mintUserAPIAdminToken(t, f.srv)
-	if code, out := configAPI(t, f, admin, "project-clone", body); code != http.StatusOK || calls != 1 {
+	code, out := configAPI(t, f, admin, "project-clone", body)
+	f.srv.repoJobs.wg.Wait()
+	if code != http.StatusOK || calls != 1 {
 		t.Fatalf("clone status=%d calls=%d %v", code, calls, out)
 	}
 	if _, ok := f.cfg.ProjectPath("app"); !ok {
 		t.Fatal("project was not added")
 	}
 	evs, _ := f.srv.audit.ReadDay(time.Now())
-	if ev := evs[len(evs)-1]; ev.Action != audit.ActionConfigAddProject || ev.Detail["via"] != "clone" || ev.Detail["remote"] != "acoshift/grokwork" {
+	if ev := evs[len(evs)-1]; ev.Action != audit.ActionConfigAddProjectRepo || !ev.OK || ev.Detail["remote"] != "acoshift/grokwork" {
 		t.Fatalf("row=%+v", ev)
 	}
 	for _, bad := range []string{

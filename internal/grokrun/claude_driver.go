@@ -58,6 +58,10 @@ func (claudeDriver) args(in argInput) []string {
 	if opt.Yolo {
 		args = append(args, "--permission-mode", "bypassPermissions")
 	}
+	for _, dir := range opt.AddDirs {
+		// One argument each: the flag takes a list and would swallow the next.
+		args = append(args, "--add-dir="+dir)
+	}
 	if opt.Model != "" {
 		model, effort := claudeCLIModel(opt.Model)
 		args = append(args, "--model", model)

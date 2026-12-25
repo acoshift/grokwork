@@ -366,7 +366,11 @@ type CompletionCardInput struct {
 	// SessionURL is the admin web UI session page (continue / inspect on web).
 	SessionURL string
 	Diff       DiffSummary
-	Queued     int
+	// ProjectFiles are changed files of the project folder that are in no repository.
+	ProjectFiles []string `json:",omitempty"`
+	// ProjectFilesShared: another session ran at the same time and may have made some.
+	ProjectFilesShared bool `json:",omitempty"`
+	Queued             int
 }
 
 // completionHasContent reports whether the completion card has anything useful.
@@ -374,7 +378,7 @@ type CompletionCardInput struct {
 // recording them would replace the real diff summary with a red "uncommitted" badge.
 func completionHasContent(in CompletionCardInput) bool {
 	d := in.Diff
-	if d.HasCommits || d.Dirty || d.FileCount > 0 {
+	if d.HasCommits || d.Dirty || d.FileCount > 0 || len(in.ProjectFiles) > 0 {
 		return true
 	}
 	if in.PRNumber > 0 || strings.TrimSpace(in.PRURL) != "" {
@@ -470,6 +474,14 @@ func completionRiskLabel(risky []string) string {
 	return risk
 }
 
+func completionFilesLabel(in CompletionCardInput) string {
+	label := completionRiskLabel(in.ProjectFiles)
+	if label != "" && in.ProjectFilesShared {
+		label += " (another session was running too)"
+	}
+	return label
+}
+
 func completionPRField(in CompletionCardInput) (name, value string) {
 	if len(in.ExtraPRs) > 1 {
 		var b strings.Builder
@@ -542,6 +554,11 @@ func FormatCompletionEmbed(in CompletionCardInput) (*discordgo.MessageEmbed, boo
 			Name: "Working tree", Value: codeBlockField(truncateRunes(d.DirtyStat, 400)), Inline: false,
 		})
 	}
+	if files := completionFilesLabel(in); files != "" {
+		emb.Fields = append(emb.Fields, &discordgo.MessageEmbedField{
+			Name: "Project files", Value: truncateRunes(files, maxEmbedFieldValue), Inline: false,
+		})
+	}
 	if risk := completionRiskLabel(d.Risky); risk != "" {
 		emb.Fields = append(emb.Fields, &discordgo.MessageEmbedField{
 			Name: "Risk", Value: truncateRunes(risk, maxEmbedFieldValue), Inline: false,
@@ -604,6 +621,9 @@ func FormatCompletionCard(in CompletionCardInput) string {
 		lines = append(lines, "```")
 		lines = append(lines, trimmed)
 		lines = append(lines, "```")
+	}
+	if files := completionFilesLabel(in); files != "" {
+		lines = append(lines, "**project files:** "+files)
 	}
 	if risk := completionRiskLabel(d.Risky); risk != "" {
 		lines = append(lines, "**risk:** "+risk)
@@ -695,7 +715,7 @@ func truncateRunes(s string, n int) string {
 // nil session, which is why a web-native unit — every commit review, every PR
 // dispatch — never got a completion summary anywhere: the diff stats and risky
 // paths were computed only as a side effect of posting a message.
-func (b *Bot) postCompletionSummary(s *discordgo.Session, threadID, project, cwd, branch string, elapsed time.Duration, resultCode int, cancelled bool) {
+func (b *Bot) postCompletionSummary(s *discordgo.Session, threadID, project, cwd, branch string, elapsed time.Duration, resultCode int, cancelled bool, files changedFiles) {
 	if threadID == "" || cancelled {
 		return
 	}
@@ -752,16 +772,17 @@ func (b *Bot) postCompletionSummary(s *discordgo.Session, threadID, project, cwd
 	}
 
 	in := CompletionCardInput{
-		Status:     status,
-		Project:    project,
-		Elapsed:    elapsed,
-		Branch:     branch,
-		PRURL:      prURL,
-		PRNumber:   prNum,
-		ExtraPRs:   extraPRs,
-		SessionURL: b.sessionWebURL(threadID),
-		Diff:       diff,
-		Queued:     b.queueLen(threadID),
+		Status:       status,
+		Project:      project,
+		Elapsed:      elapsed,
+		Branch:       branch,
+		PRURL:        prURL,
+		PRNumber:     prNum,
+		ExtraPRs:     extraPRs,
+		SessionURL:   b.sessionWebURL(threadID),
+		Diff:         diff,
+		ProjectFiles: files.Paths, ProjectFilesShared: files.Shared,
+		Queued: b.queueLen(threadID),
 	}
 	// Durable first, render second: the record is the same for both surfaces, and
 	// a Discord failure below must not lose it.

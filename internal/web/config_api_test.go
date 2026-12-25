@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/acoshift/grokwork/internal/audit"
 	"github.com/acoshift/grokwork/internal/config"
@@ -277,7 +278,7 @@ func TestConfigAPIProjectCloneNames(t *testing.T) {
 	}
 	// A remote that is refused may be a private path, so no row holds it.
 	clone("app", "file:///tmp/secret-repo").want(400).wantNot("secret-repo")
-	if ev := lastAuditRow(t, srv, audit.ActionConfigAddProject, false); ran || ev.Detail["via"] != "clone" || ev.Detail["remote"] != nil {
+	if ev := lastAuditRow(t, srv, audit.ActionConfigAddProject, false); ran || ev.Detail["via"] != "create" || ev.Detail["remote"] != nil {
 		t.Fatalf("ran=%v audit=%+v", ran, ev)
 	}
 	c.post("/config/project-add", map[string]any{"name": "nope", "path": "relative/path"}).want(400)
@@ -291,6 +292,7 @@ func TestConfigAPIProjectCloneNames(t *testing.T) {
 		t.Fatal(err)
 	}
 	clone("app", "acoshift/grokwork").want(200)
+	srv.repoJobs.wg.Wait()
 	if _, ok := cfg.ProjectPath("app"); !ok {
 		t.Fatal("clone not registered")
 	}
@@ -299,7 +301,47 @@ func TestConfigAPIProjectCloneNames(t *testing.T) {
 	}
 }
 
-// A clone that fails leaves nothing behind and harms nothing.
+// An empty project works without a repository, and a removed project's name is free.
+func TestConfigAPIProjectCreateEmpty(t *testing.T) {
+	srv, cfg, _ := testServer(t)
+	c := signInOpen(t, srv)
+	c.post("/config/project-create", map[string]any{"name": "shop"}).want(200)
+	first, _ := cfg.ProjectRoot("shop")
+	if repos := srv.projectReposJSON(t.Context(), "shop"); repos == nil || len(repos) != 0 {
+		t.Fatalf("repos=%v", repos)
+	}
+	c.post("/config/project-create", map[string]any{"name": "shop"}).want(400, "already exists")
+	if err := cfg.RemoveProject("shop"); err != nil {
+		t.Fatal(err)
+	}
+	c.post("/config/project-create", map[string]any{"name": "shop"}).want(200)
+	second, _ := cfg.ProjectRoot("shop")
+	if filepath.Base(first) != "shop" || filepath.Base(second) != "shop-2" {
+		t.Fatalf("first=%q second=%q", first, second)
+	}
+	// A folder that was already on the host is not ours to change.
+	c.post("/config/project-repo-add", map[string]any{"project": "proj", "remote": "a/b"}).want(400, "create a new project")
+	c.post("/config/project-repo-add", map[string]any{"project": "none", "remote": "a/b"}).want(404)
+}
+
+// A restart in the middle of a clone leaves nothing behind.
+func TestSweepIncoming(t *testing.T) {
+	root := t.TempDir()
+	left := filepath.Join(root, ".incoming", "c-1")
+	if err := os.MkdirAll(filepath.Join(left, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	sweepIncoming(root)
+	for range 200 {
+		if _, err := os.Lstat(left); os.IsNotExist(err) {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("still there")
+}
+
+// A clone that fails leaves the project with an error, and harms nothing.
 func TestConfigAPIProjectCloneFailures(t *testing.T) {
 	args := map[string]any{"name": "app", "remote": "acoshift/grokwork"}
 	t.Run("swapped for a symlink", func(t *testing.T) {
@@ -315,29 +357,67 @@ func TestConfigAPIProjectCloneFailures(t *testing.T) {
 			}
 			return os.Symlink(keep, dest)
 		}
-		signInOpen(t, srv).post("/config/project-clone", args).want(400)
+		signInOpen(t, srv).post("/config/project-clone", args).want(200)
+		srv.repoJobs.wg.Wait()
 		if b, err := os.ReadFile(marker); err != nil || string(b) != "stay" {
 			t.Fatalf("symlink target damaged: %v %q", err, b)
 		}
-		if _, ok := cfg.ProjectPath("app"); ok {
-			t.Fatal("project registered")
+		if repos := srv.projectReposJSON(t.Context(), "app"); len(repos) != 1 || repos[0]["state"] != repoStateFailed {
+			t.Fatalf("repos=%v", repos)
+		}
+		root, _ := cfg.ProjectRoot("app")
+		if _, err := os.Lstat(filepath.Join(root, "grokwork")); !os.IsNotExist(err) {
+			t.Fatalf("checkout left behind: %v", err)
 		}
 	})
-	t.Run("name taken meanwhile", func(t *testing.T) {
+	t.Run("then tried again", func(t *testing.T) {
 		srv, cfg, _ := testServer(t)
-		other := t.TempDir()
+		fail := true
 		srv.cloneRepo = func(ctx context.Context, remote, dest, branch string) error {
-			if err := cloneTo(ctx, remote, dest, branch); err != nil {
-				return err
+			if fail {
+				return errors.New("no access to " + dest)
 			}
-			return cfg.AddProject("app", other)
+			return cloneTo(ctx, remote, dest, branch)
 		}
-		signInOpen(t, srv).post("/config/project-clone", args).want(400)
-		if got, _ := cfg.ProjectPath("app"); got != other {
+		c := signInOpen(t, srv)
+		c.post("/config/project-create", args).want(200)
+		srv.repoJobs.wg.Wait()
+		repos := srv.projectReposJSON(t.Context(), "app")
+		if len(repos) != 1 || repos[0]["error"] != "no access to grokwork" {
+			t.Fatalf("repos=%v", repos)
+		}
+		if ev := lastAuditRow(t, srv, audit.ActionConfigAddProjectRepo, false); ev.Detail["name"] != "app" {
+			t.Fatalf("audit=%+v", ev)
+		}
+		fail = false
+		again := map[string]any{"project": "app", "remote": "acoshift/grokwork"}
+		c.post("/config/project-repo-add", again).want(200)
+		srv.repoJobs.wg.Wait()
+		root, _ := cfg.ProjectRoot("app")
+		if got, _ := cfg.ProjectPath("app"); got != filepath.Join(root, "grokwork") {
 			t.Fatalf("path=%q", got)
 		}
-		if _, err := os.Lstat(filepath.Join(cfg.ReposRoot(), "app")); !os.IsNotExist(err) {
-			t.Fatalf("checkout left behind: %v", err)
+		// One repository at most for now.
+		c.post("/config/project-repo-add", map[string]any{"project": "app", "remote": "acoshift/other"}).want(400, "already has a repository")
+	})
+	t.Run("project removed meanwhile", func(t *testing.T) {
+		srv, cfg, _ := testServer(t)
+		started, finish := make(chan struct{}), make(chan struct{})
+		srv.cloneRepo = func(ctx context.Context, remote, dest, branch string) error {
+			close(started)
+			<-finish
+			return cloneTo(ctx, remote, dest, branch)
+		}
+		signInOpen(t, srv).post("/config/project-create", args).want(200)
+		<-started
+		root, _ := cfg.ProjectRoot("app")
+		if err := cfg.RemoveProject("app"); err != nil {
+			t.Fatal(err)
+		}
+		close(finish)
+		srv.repoJobs.wg.Wait()
+		if entries, err := os.ReadDir(root); err != nil || len(entries) != 0 {
+			t.Fatalf("%v %v", entries, err)
 		}
 	})
 	t.Run("into the worktree folder", func(t *testing.T) {

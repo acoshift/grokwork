@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -695,6 +696,12 @@ func (c *Config) GrokOriginSettingsForPath(path string) GrokOriginSettings {
 	if c == nil || path == "" {
 		return GrokOriginSettings{}
 	}
+	// The setting names one repository, so it also covers the only one in a
+	// folder grokwork made, and none when there are several.
+	folder := ""
+	if dir := filepath.Dir(path); slices.Equal(ProjectCheckouts(dir), []string{path}) {
+		folder = dir
+	}
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	names := make([]string, 0, len(c.Projects))
@@ -704,7 +711,8 @@ func (c *Config) GrokOriginSettingsForPath(path string) GrokOriginSettings {
 	slices.Sort(names)
 	for _, n := range names {
 		pc := c.Projects[n]
-		if pc.Disabled || strings.TrimSpace(pc.Path) != path {
+		own := strings.TrimSpace(pc.Path)
+		if pc.Disabled || own != path && (folder == "" || own != folder || !c.managedPathLocked(own)) {
 			continue
 		}
 		return GrokOriginSettings{Prefer: pc.PreferGrokOrigin, Repo: pc.GrokOriginRepo}

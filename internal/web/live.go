@@ -370,6 +370,7 @@ func (s *Server) fpConfig() string {
 	fmt.Fprintf(&b, "ttl=%d af=%v max=%d riskyDef=%v turns=%d timeoutMs=%d\n",
 		snap.WorktreeIdleTTLDays, snap.AutoFixCI, snap.AutoFixCIMax, snap.RiskyPathUseDefault,
 		snap.MaxTurns, snap.TimeoutMs)
+	fmt.Fprintf(&b, "%s\n", s.repoJobs.fingerprint())
 	fmt.Fprintf(&b, "risky=%s\n", snap.RiskyPathGlobsText)
 	fmt.Fprintf(&b, "invite=%s|%s\n", snap.ClientID, snap.InviteURL)
 	for _, p := range snap.Projects {

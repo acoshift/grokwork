@@ -8,6 +8,7 @@
 	import { Btn, Empty, KV, Row, Section, State, Status, Toggle } from '#lib/ui/index.ts';
 	import { act } from '#lib/ui/dialogs.svelte.ts';
 	import ItemSheet from './ItemSheet.svelte';
+	import NewProject from './NewProject.svelte';
 	import Remove from './Remove.svelte';
 	import { GLOBAL, type Conf } from './schema';
 	import SettingsFrame from './SettingsFrame.svelte';
@@ -212,18 +213,7 @@
 		{:else if pane === 'projects'}
 			<Section title="Projects">
 				{#snippet actions()}
-					<ItemSheet
-						label="Clone…"
-						title="Clone a repository"
-						ok="Clone"
-						action="project-clone"
-						asks={[
-							{ key: 'remote', label: 'Repository', mono: true, placeholder: 'https://github.com/owner/name.git', help: 'Cloned with the server’s own Git login.' },
-							{ key: 'branch', label: 'Branch', mono: true, optional: true, help: 'Empty uses the repository’s default.' },
-							{ key: 'name', label: 'Project name', help: 'Also the name of its folder on the server.' }
-						]}
-						saved={added}
-					/>
+					<NewProject />
 					<ItemSheet label="Add folder…" title="Add a folder on the server" action="project-add" asks={[{ key: 'name', label: 'Name' }, { key: 'path', label: 'Folder on the server', mono: true }]} saved={added} />
 				{/snippet}
 				{#each projects(c) as p (p.name)}
