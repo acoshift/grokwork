@@ -135,7 +135,10 @@
 		position: absolute;
 		inset: 0 0 auto;
 		z-index: 4;
-		display: flex;
+		/* Equal sides keep the title in the middle of the screen, whatever buttons
+		   there are. A long title takes the free space before it is cut. */
+		display: grid;
+		grid-template-columns: 1fr minmax(0, auto) 1fr;
 		align-items: center;
 		gap: 8px;
 		padding: calc(10px + var(--safe-t)) 16px 10px;
@@ -162,7 +165,16 @@
 		align-items: center;
 		gap: 8px;
 	}
+	.lead {
+		grid-area: 1 / 1;
+		justify-self: start;
+	}
+	.acts {
+		grid-area: 1 / 3;
+		justify-self: end;
+	}
 	.name {
+		grid-area: 1 / 2;
 		flex: 1;
 		min-width: 0;
 		text-align: center;
@@ -265,6 +277,7 @@
 
 	:global([data-ui='mac']) .bar {
 		position: static;
+		display: flex;
 		flex: none;
 		height: 52px;
 		padding: 0 14px 0 18px;
