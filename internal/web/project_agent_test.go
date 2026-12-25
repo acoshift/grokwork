@@ -39,6 +39,8 @@ func agentFixture(t *testing.T) (f *authFixture, hold string) {
 		t.Fatal(err)
 	}
 	f.cfg.ClaudeBin = bin
+	// A chat follows the task model, and these want its own default CLI.
+	f.cfg.Model = ""
 	f.cfg.GrokBin = writeWebFakeGrok(t)
 	f.cfg.TimeoutMs = 5000
 	f.cfg.WorktreeIsolation = new(false)
@@ -268,6 +270,7 @@ func TestAgentPageShowsNewestTurnsFirst(t *testing.T) {
 // rewrites the entry, and belongs to every chat that worked on it.
 func TestAgentTasksFollowStartedSessions(t *testing.T) {
 	f, _ := agentFixture(t)
+	f.cfg.Model = "grok-4.5"
 	chats := map[string]string{"member-1": "w_a", "allow-user": "w_b"}
 	for actor, id := range chats {
 		if err := f.srv.sessions.Set(id, sessionstore.Entry{Project: "proj", OwnerID: actor, SessionKind: sessionstore.SessionKindProjectAgent}); err != nil {

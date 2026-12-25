@@ -14,6 +14,7 @@ import (
 func TestStopCancelsBackgroundContext(t *testing.T) {
 	dir := t.TempDir()
 	cfg := &config.Config{
+		Model:      "grok-4.5",
 		Projects:   config.PathProjects(map[string]string{"p": dir}),
 		DataDir:    filepath.Join(dir, "data"),
 		ConfigPath: filepath.Join(dir, "config.json"),

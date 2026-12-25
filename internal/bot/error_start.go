@@ -227,6 +227,12 @@ func (b *Bot) startErrorReuse(threadID, project, cwd string, tracked sessionstor
 }
 
 func (b *Bot) startErrorCreate(project, cwd string, tracked sessionstore.TrackedError, prompt string, kind Kind, opts ErrorStartOpts, cli config.AgentCLI, stampCLI bool) (FixStartResult, error) {
+	// Before anything is created, so a refusal leaves no empty session or thread.
+	if !stampCLI {
+		if err := b.requireTaskModel(""); err != nil {
+			return FixStartResult{}, err
+		}
+	}
 	bind := func(unitID, discordURL string) error {
 		if err := b.bindError(unitID, project, tracked, opts.Actor, discordURL, true); err != nil {
 			return err

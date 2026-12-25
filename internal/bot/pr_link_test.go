@@ -12,6 +12,7 @@ import (
 func TestDiscordPRURLModes(t *testing.T) {
 	gh := "https://github.com/acme/app/pull/9"
 	b := &Bot{cfg: &config.Config{
+		Model:            "grok-4.5",
 		WebPublicBaseURL: "https://ui.example",
 		DiscordPRLink:    config.DiscordPRLinkWeb,
 	}}
@@ -45,6 +46,7 @@ func TestDiscordPRURLModes(t *testing.T) {
 
 func TestDiscordPRInfosRewrites(t *testing.T) {
 	b := &Bot{cfg: &config.Config{
+		Model:            "grok-4.5",
 		WebPublicBaseURL: "http://127.0.0.1:8787",
 		DiscordPRLink:    "web",
 	}}

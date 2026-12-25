@@ -279,6 +279,7 @@ func TestNotifyRunDoneDM(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := &config.Config{
+		Model:            "grok-4.5",
 		DataDir:          dir,
 		NotifyOnDone:     config.NotifyOnDoneAlways,
 		WebPublicBaseURL: "https://grok.example/",

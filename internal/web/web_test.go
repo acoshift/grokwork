@@ -42,6 +42,7 @@ func testServer(t *testing.T) (*Server, *config.Config, string) {
 	}
 	cfgPath := filepath.Join(dir, "config.json")
 	cfg := &config.Config{
+		Model:           "grok-4.5",
 		DiscordToken:    "tok",
 		DiscordClientID: "424242424242424242",
 		Projects: config.ProjectsMap{
@@ -250,7 +251,7 @@ func TestPagesRender(t *testing.T) {
 		{"/config/run", `name="maxConcurrentRunsUser"`},
 		{"/config/run", `placeholder="unlimited"`},
 		{"/config/agent", `id="page-config-agent"`},
-		{"/config/agent", `name="agent"`},
+		{"/config/agent", `name="model"`},
 		{"/config/agent", `name="claudeBin"`},
 		{"/config/agent", `name="grokBin"`},
 		{"/config/agent", `name="model"`},
@@ -2594,7 +2595,6 @@ func TestConfigAddsPersist(t *testing.T) {
 
 	// Settings: default coding agent
 	reqAgent := httptest.NewRequest(http.MethodPost, "/config/agent", strings.NewReader(url.Values{
-		"agent":                     {"grok"},
 		"claudeBin":                 {"/opt/claude"},
 		"model":                     {"claude-opus-5-high"},
 		"summarizeModel":            {"claude-haiku-4-5-high"},
@@ -2609,8 +2609,7 @@ func TestConfigAddsPersist(t *testing.T) {
 	if wAgent.Code != http.StatusSeeOther && wAgent.Code != http.StatusFound {
 		t.Fatalf("agent settings status=%d body=%s", wAgent.Code, wAgent.Body.String())
 	}
-	// The model name selects the CLI: "claude-opus-5-high" routes to claude even though
-	// the fallback agent is grok.
+	// The model name selects the CLI: "claude-opus-5-high" routes to claude.
 	agentCLI := cfg.ResolveAgentCLI("")
 	if agentCLI.Agent != grokrun.AgentClaude || agentCLI.Bin != "/opt/claude" || agentCLI.Model != "claude-opus-5-high" {
 		t.Fatalf("agent settings not applied: %+v", agentCLI)
@@ -2650,7 +2649,7 @@ func TestConfigAddsPersist(t *testing.T) {
 	// A model that is not one of the offered options must not be persisted — the
 	// dropdown is the whole allowed set, so a hand-crafted POST cannot widen it.
 	reqBadModel := httptest.NewRequest(http.MethodPost, "/config/agent", strings.NewReader(url.Values{
-		"agent": {"grok"}, "model": {"not-a-model"},
+		"model": {"not-a-model"},
 	}.Encode()))
 	reqBadModel.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	h.ServeHTTP(httptest.NewRecorder(), reqBadModel)
@@ -2658,24 +2657,13 @@ func TestConfigAddsPersist(t *testing.T) {
 		t.Fatalf("rejected model overwrote config: %q", got)
 	}
 	reqBadAsk := httptest.NewRequest(http.MethodPost, "/config/agent", strings.NewReader(url.Values{
-		"agent": {"grok"}, "model": {"claude-opus-5-high"}, "askModel": {"not-a-model"},
+		"model": {"claude-opus-5-high"}, "askModel": {"not-a-model"},
 	}.Encode()))
 	reqBadAsk.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	h.ServeHTTP(httptest.NewRecorder(), reqBadAsk)
 	if got := cfg.Snapshot().AskModel; got != "grok-4.6-high" {
 		t.Fatalf("rejected ask model overwrote config: %q", got)
 	}
-	// An unknown agent is rejected instead of silently falling back.
-	reqBadAgent := httptest.NewRequest(http.MethodPost, "/config/agent", strings.NewReader(url.Values{
-		"agent": {"gpt"},
-	}.Encode()))
-	reqBadAgent.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	wBadAgent := httptest.NewRecorder()
-	h.ServeHTTP(wBadAgent, reqBadAgent)
-	if got := cfg.ResolveAgentCLI("").Agent; got != grokrun.AgentClaude {
-		t.Fatalf("rejected agent overwrote config: %q", got)
-	}
-
 	// Settings: worktree dir + idle TTL
 	customWT := filepath.Join(t.TempDir(), "custom-worktrees")
 	reqTTL := httptest.NewRequest(http.MethodPost, "/config/worktrees", strings.NewReader(url.Values{

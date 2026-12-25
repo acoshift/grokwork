@@ -121,7 +121,6 @@
     "credentialsFile": "/etc/grokwork/gcs-key.json"
   },
   "grokBin": "grok",
-  "agent": "grok",
   "claudeBin": "claude",
   "claudeExtraArgs": [],
   "claudeIncludeAnthropicEnv": false,

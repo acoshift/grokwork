@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -26,17 +27,45 @@ func (a AgentCLI) CLI() grokrun.CLI {
 // name from any supported CLI, and grokrun.AgentForModel decides which CLI it
 // belongs to. Two rules keep that from doing damage:
 //
-//  1. A name it does not recognize never guesses — it falls back to the
-//     configured `agent`, and the CLI itself reports an unknown model loudly.
+//  1. The task model is required, because nothing else says which CLI to run.
+//     When it is unset, disabled, or names no CLI, a new session is refused
+//     (TaskAgentCLI) rather than run on a guess.
 //  2. Inference only chooses the agent for sessions that have not stamped one.
 //     A stamped session keeps its CLI (its session id is not portable), and a
 //     model belonging to a different agent is simply not passed, so that run
 //     uses its own CLI's default model. Editing `model` therefore never
 //     invalidates an existing thread's transcript.
 
-// DefaultAgent is the agent for sessions that have not stamped one: the agent
-// that owns `model`, or the explicitly configured `agent` when the model name
-// identifies nothing.
+// ErrNoTaskModel means config names no usable task model, so a session that has
+// not stamped its own CLI cannot run.
+var ErrNoTaskModel = errors.New("no usable Tasks model")
+
+// TaskAgentCLI is the invocation for a session that names no model of its own.
+// It fails with ErrNoTaskModel when the task model is unset, disabled, or names
+// no CLI.
+func (c *Config) TaskAgentCLI() (AgentCLI, error) {
+	const fix = "an admin must choose one in Settings, under Agent and models"
+	if c == nil {
+		return AgentCLI{}, fmt.Errorf("%w: %s", ErrNoTaskModel, fix)
+	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	model := strings.TrimSpace(c.Model)
+	if model == "" {
+		return AgentCLI{}, fmt.Errorf("%w: %s", ErrNoTaskModel, fix)
+	}
+	if !c.modelAllowedLocked(model) {
+		return AgentCLI{}, fmt.Errorf("%w: %q is disabled, so %s", ErrNoTaskModel, model, fix)
+	}
+	a, ok := grokrun.AgentForModel(model)
+	if !ok {
+		return AgentCLI{}, fmt.Errorf("%w: %q is neither a Grok nor a Claude model, so %s", ErrNoTaskModel, model, fix)
+	}
+	return c.cliLocked(a, model), nil
+}
+
+// DefaultAgent is the agent that owns the task model, for labels. It answers grok
+// when there is no usable task model; a run must use TaskAgentCLI, which refuses.
 func (c *Config) DefaultAgent() grokrun.Agent {
 	if c == nil {
 		return grokrun.AgentGrok
@@ -52,8 +81,7 @@ func (c *Config) defaultAgentLocked() grokrun.Agent {
 			return a
 		}
 	}
-	agent, _ := grokrun.ParseAgent(c.Agent)
-	return agent
+	return grokrun.AgentGrok
 }
 
 // ModelAgent reports which agent owns the configured task model, and whether the
@@ -78,7 +106,7 @@ func (c *Config) SummarizeModelAgent() (grokrun.Agent, bool) {
 	return grokrun.AgentForModel(c.SummarizeModel)
 }
 
-// TaskModel is the configured task model. Empty means "let the CLI pick".
+// TaskModel is the configured task model. Empty means none is set.
 func (c *Config) TaskModel() string {
 	if c == nil {
 		return ""
@@ -90,7 +118,7 @@ func (c *Config) TaskModel() string {
 
 // EffectiveReviewModel is the model a review session runs on when the dispatch UI
 // does not name one: the configured review model, else the task model. Empty means
-// "let the CLI pick", same as Model.
+// neither is usable, so the dispatch is refused.
 //
 // It must agree with ReviewAgentCLI("") — this is what the dispatch modal renders as
 // its "Default (…)" option, and a label naming a model the run will not use is worse
@@ -118,7 +146,7 @@ func (c *Config) EffectiveReviewModel() string {
 
 // EffectiveAskModel is the model an in-page PR Ask runs on when the composer does
 // not name one: the configured ask model, else EffectiveReviewModel (review, then
-// task). Empty means "let the CLI pick".
+// task). Empty means none is usable, so the ask is refused.
 //
 // It must agree with AskAgentCLI("") — the Ask confirm modal's "Default (…)"
 // option. An uncurated or disabled stored name is not usable as an *ask* model, so
@@ -143,11 +171,11 @@ func (c *Config) EffectiveAskModel() string {
 // Unlike ResolveAgentCLI, the *model* leads: the agent is whoever owns the name,
 // because a caller asking for "claude-opus-5" is asking for claude. Only curated
 // names are accepted, so a forged form value can never reach the CLI. Empty means
-// "no preference" and falls back to global config.
+// "no preference" and falls back to the task model (see TaskAgentCLI).
 func (c *Config) RequestedAgentCLI(model string) (AgentCLI, error) {
 	m := strings.TrimSpace(model)
 	if m == "" {
-		return c.ResolveAgentCLI(""), nil
+		return c.TaskAgentCLI()
 	}
 	if !grokrun.IsKnownModel(m) || !c.ModelAllowed(m) {
 		return AgentCLI{}, fmt.Errorf("model %q is not a known model", m)
@@ -182,10 +210,10 @@ func (c *Config) ReviewAgentCLI(model string) (AgentCLI, error) {
 	}
 	// EffectiveReviewModel already dropped an uncurated stored name, so what is left
 	// is either curated or the task model — and a hand-set task model may itself be
-	// uncurated, which is legal there and reaches the CLI via ResolveAgentCLI.
+	// uncurated, which is legal there and reaches the CLI via TaskAgentCLI.
 	cli, err := c.RequestedAgentCLI(c.EffectiveReviewModel())
 	if err != nil {
-		return c.ResolveAgentCLI(""), nil
+		return c.TaskAgentCLI()
 	}
 	return cli, nil
 }
@@ -203,13 +231,14 @@ func (c *Config) AskAgentCLI(model string) (AgentCLI, error) {
 	}
 	cli, err := c.RequestedAgentCLI(c.EffectiveAskModel())
 	if err != nil {
-		return c.ResolveAgentCLI(""), nil
+		return c.TaskAgentCLI()
 	}
 	return cli, nil
 }
 
 // ResolveAgentCLI returns how to run the named agent. An empty or unrecognized
-// name resolves to the default agent (see DefaultAgent).
+// name resolves to the default agent (see DefaultAgent), which is right for a label
+// but not for starting a run: use TaskAgentCLI there.
 func (c *Config) ResolveAgentCLI(agent string) AgentCLI {
 	if c == nil {
 		return AgentCLI{Agent: grokrun.AgentGrok, Bin: grokrun.AgentGrok.DefaultBin()}
@@ -263,8 +292,7 @@ func (c *Config) cliLocked(a grokrun.Agent, model string) AgentCLI {
 
 // ProjectAgentCLI is the invocation for a chat with a project's agent. It takes
 // the first of projectAgentModel and the task model that is enabled and names a
-// CLI. Otherwise it is claude on its own default model, whatever the fallback
-// agent: grok cannot attach one named MCP server without also attaching every
+// CLI. Otherwise it is claude on its own default model: grok cannot attach one named MCP server without also attaching every
 // server in the operator's own config, so a chat runs on it only when a model
 // setting says so.
 func (c *Config) ProjectAgentCLI() AgentCLI {
@@ -438,7 +466,7 @@ func modelGroups(current string, deny []string) []ModelGroup {
 }
 
 // checkModelChoiceLocked reports why a submitted model may not be persisted.
-// Empty is always allowed (means "let the CLI pick"), and so is the value already
+// Empty is always allowed (the setting is unset), and so is the value already
 // stored, so a save never destroys one an operator set by hand. Anything else
 // must be curated and enabled, which is what the dropdowns offer.
 func (c *Config) checkModelChoiceLocked(label, submitted, current string) error {
@@ -455,10 +483,9 @@ func (c *Config) checkModelChoiceLocked(label, submitted, current string) error 
 }
 
 // AgentSettings is the editable agent configuration written by the web UI.
-// Model fields hold a name from any supported CLI; empty means "let the CLI pick".
+// Model fields hold a name from any supported CLI.
 type AgentSettings struct {
-	// Agent is the fallback used when Model does not identify one.
-	Agent string
+	// Model is the task model. While it is empty, new sessions are refused.
 	Model string
 	// SummarizeModel applies to thread-title summarization only. Empty falls back
 	// to Model.
@@ -480,11 +507,6 @@ type AgentSettings struct {
 // Existing sessions keep the agent they were stamped with; only new sessions
 // pick up a changed default.
 func (c *Config) SetAgentSettings(in AgentSettings) error {
-	name, ok := grokrun.ParseAgent(in.Agent)
-	if !ok {
-		return fmt.Errorf("agent %q is not a known coding CLI (want %s)",
-			in.Agent, grokrun.KnownAgents())
-	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for _, f := range []struct{ label, submitted, current string }{
@@ -498,7 +520,6 @@ func (c *Config) SetAgentSettings(in AgentSettings) error {
 			return err
 		}
 	}
-	c.Agent = name.String()
 	c.Model = strings.TrimSpace(in.Model)
 	c.SummarizeModel = strings.TrimSpace(in.SummarizeModel)
 	c.ReviewModel = strings.TrimSpace(in.ReviewModel)

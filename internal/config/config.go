@@ -73,11 +73,6 @@ type Config struct {
 	Projects            ProjectsMap       `json:"projects"`
 	Channels            map[string]string `json:"channels"` // channel ID → project name
 	GrokBin             string            `json:"grokBin"`
-	// Agent is the default coding CLI for new sessions: "grok" (default) or
-	// "claude". Sessions stamp the agent they were created with and keep it,
-	// since a session id cannot be resumed by the other CLI. A stored "cursor"
-	// is retired (that CLI merged into grok) and rewritten to grok on load.
-	Agent string `json:"agent,omitempty"`
 	// ClaudeBin is the claude CLI binary. Empty → "claude" on PATH.
 	ClaudeBin string `json:"claudeBin,omitempty"`
 	// SummarizeModel overrides Model for thread-title summarization only. That
@@ -368,9 +363,7 @@ type Snapshot struct {
 	HTTPListen   string
 	GrokBin      string
 	Model        string
-	// Agent is the default coding CLI for new sessions ("grok" or "claude").
-	Agent     string
-	ClaudeBin string
+	ClaudeBin    string
 	// SummarizeModel / ReviewModel / AskModel are the raw configured values
 	// (empty = "use the next fallback"), not the effective ones, so the config
 	// form shows a placeholder rather than a fabricated value.
@@ -395,13 +388,11 @@ type Snapshot struct {
 	AskAgentKnown       bool
 	// ModelLimits / SummarizeLimits / ReviewLimits / AskLimits are the currently
 	// selected (or fallback) CLI's harness caveats, so the config page can paint
-	// them without a second lookup. FallbackLimits is the empty "CLI default"
-	// option — the configured agent, not the inferred one.
+	// them without a second lookup.
 	ModelLimits     string
 	SummarizeLimits string
 	ReviewLimits    string
 	AskLimits       string
-	FallbackLimits  string
 	// ModelGroups / SummarizeModelGroups / ReviewModelGroups / AskModelGroups
 	// are the dropdown options for each field: the enabled models grouped by
 	// agent, and the configured value when it is not curated.
@@ -913,13 +904,10 @@ func Load() (*Config, error) {
 		c.ClaudeBin = grokrun.AgentClaude.DefaultBin()
 	}
 	retireCursorSettings(&c)
-	// Reject an unknown agent rather than silently running the default: a typo
-	// would otherwise route every session to the wrong CLI.
-	if _, ok := grokrun.ParseAgent(c.Agent); !ok {
-		return nil, fmt.Errorf("agent %q is not a known coding CLI (want %s)",
-			c.Agent, grokrun.KnownAgents())
-	}
 	c.DisabledModels = normalizeDisabledModels(c.DisabledModels)
+	if _, err := c.TaskAgentCLI(); err != nil {
+		fmt.Fprintf(os.Stderr, "[warn] new sessions cannot start: %v\n", err)
+	}
 	if c.MaxTurns <= 0 {
 		c.MaxTurns = DefaultMaxTurns
 	}
@@ -953,10 +941,6 @@ func Load() (*Config, error) {
 // boot and run rather than fail load or exec a binary that is gone. The rewrite
 // is in memory; the next explicit save persists it and drops cursorBin.
 func retireCursorSettings(c *Config) {
-	if grokrun.RetiredCursorAgent(c.Agent) {
-		fmt.Fprintf(os.Stderr, "[warn] agent %q is retired (cursor-agent merged into the grok CLI); using grok\n", c.Agent)
-		c.Agent = string(grokrun.AgentGrok)
-	}
 	migrate := func(label string, field *string) {
 		next, changed := grokrun.MigrateRetiredCursorModel(*field)
 		if !changed {
@@ -996,7 +980,6 @@ func (c *Config) saveLocked() error {
 		Projects                  ProjectsMap          `json:"projects"`
 		Channels                  map[string]string    `json:"channels"`
 		GrokBin                   string               `json:"grokBin"`
-		Agent                     string               `json:"agent,omitempty"`
 		ClaudeBin                 string               `json:"claudeBin,omitempty"`
 		SummarizeModel            string               `json:"summarizeModel,omitempty"`
 		ReviewModel               string               `json:"reviewModel,omitempty"`
@@ -1052,7 +1035,6 @@ func (c *Config) saveLocked() error {
 		Projects:                  cloneProjectsMap(c.Projects),
 		Channels:                  cloneStringMap(c.Channels),
 		GrokBin:                   c.GrokBin,
-		Agent:                     c.Agent,
 		ClaudeBin:                 c.ClaudeBin,
 		SummarizeModel:            c.SummarizeModel,
 		ReviewModel:               c.ReviewModel,
@@ -1739,7 +1721,6 @@ func (c *Config) Snapshot() Snapshot {
 		timeoutMs = DefaultTimeoutMs
 	}
 	agent := c.defaultAgentLocked()
-	rawFallback, _ := grokrun.ParseAgent(c.Agent)
 	// Runs treat a disabled default as unset, so the page must too.
 	enabledAgent := func(model string) (grokrun.Agent, bool) {
 		if !c.modelAllowedLocked(model) {
@@ -1782,7 +1763,6 @@ func (c *Config) Snapshot() Snapshot {
 		HTTPListen:                c.HTTPListen,
 		GrokBin:                   c.GrokBin,
 		Model:                     c.Model,
-		Agent:                     agent.String(),
 		ClaudeBin:                 claudeBin,
 		SummarizeModel:            strings.TrimSpace(c.SummarizeModel),
 		ReviewModel:               strings.TrimSpace(c.ReviewModel),
@@ -1801,7 +1781,6 @@ func (c *Config) Snapshot() Snapshot {
 		SummarizeLimits:           summarizeAgent.Limitations(),
 		ReviewLimits:              reviewAgent.Limitations(),
 		AskLimits:                 askAgent.Limitations(),
-		FallbackLimits:            rawFallback.Limitations(),
 		ModelGroups:               modelGroups(c.Model, c.DisabledModels),
 		SummarizeModelGroups:      modelGroups(c.SummarizeModel, c.DisabledModels),
 		ReviewModelGroups:         modelGroups(c.ReviewModel, c.DisabledModels),

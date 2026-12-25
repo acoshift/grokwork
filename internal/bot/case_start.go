@@ -55,6 +55,12 @@ func (b *Bot) StartCase(opts StartCaseOpts) (FixStartResult, error) {
 	severity := normalizeSeverity(opts.Severity)
 	ref := strings.TrimSpace(opts.Ref)
 	notes := strings.TrimSpace(opts.Notes)
+	// Only a case with something to investigate starts a run (see finish).
+	if notes != "" || len(opts.AttachmentPaths) > 0 {
+		if err := b.requireTaskModel(""); err != nil {
+			return FixStartResult{}, err
+		}
+	}
 
 	bind := func(threadID, discordURL string) error {
 		if err := b.bindWebStartedSession(threadID, project, clampGoal(title), opts.Actor, discordURL, true); err != nil {

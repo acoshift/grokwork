@@ -223,6 +223,7 @@ func TestPrViewCwdFallsBackWithoutGitRoot(t *testing.T) {
 	}
 
 	cfg := &config.Config{
+		Model:    "grok-4.5",
 		Projects: config.PathProjects(map[string]string{"deploys": proj}),
 		DataDir:  root,
 	}

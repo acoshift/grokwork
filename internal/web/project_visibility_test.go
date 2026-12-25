@@ -29,6 +29,7 @@ func twoProjectAuthServer(t *testing.T) *Server {
 	}
 	cfgPath := filepath.Join(dir, "config.json")
 	cfg := &config.Config{
+		Model:               "grok-4.5",
 		DiscordToken:        "tok",
 		DiscordClientID:     "424242424242424242",
 		DiscordClientSecret: "client-secret",

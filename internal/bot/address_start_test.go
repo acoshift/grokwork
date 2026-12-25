@@ -25,6 +25,7 @@ func testAddressBot(t *testing.T) (*Bot, string) {
 		t.Fatal(err)
 	}
 	cfg := &config.Config{
+		Model:   "grok-4.5",
 		GrokBin: writeFakeGrok(t),
 		// Never leave ClaudeBin unset: it normalizes to "claude" and execs the real
 		// CLI — see writeFakeClaude.
@@ -272,7 +273,7 @@ func TestStartAddressCICreateStampsReviewModel(t *testing.T) {
 	b, _ := testAddressBot(t)
 	t.Cleanup(func() { WaitIdleForTest(b, 5*time.Second) })
 	setAgentSettingsKeepBins(t, b.cfg, config.AgentSettings{
-		Agent: "grok", Model: "grok-4.5-high", ReviewModel: "claude-opus-5-high",
+		Model: "grok-4.5-high", ReviewModel: "claude-opus-5-high",
 	})
 	res, err := b.StartAddressCI(AddressCIOpts{
 		Project: "app", Owner: "acme", Repo: "app", Number: 21,

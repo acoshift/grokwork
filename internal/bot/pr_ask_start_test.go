@@ -164,7 +164,7 @@ func TestStartPRAskStampsReviewModel(t *testing.T) {
 	b, _ := testFixBot(t)
 	t.Cleanup(func() { WaitIdleForTest(b, 5*time.Second) })
 	setAgentSettingsKeepBins(t, b.cfg, config.AgentSettings{
-		Agent: "grok", Model: "grok-4.5-high", ReviewModel: "claude-opus-5-high",
+		Model: "grok-4.5-high", ReviewModel: "claude-opus-5-high",
 	})
 	res, err := b.StartPRAsk(prAskOpts())
 	if err != nil {
@@ -180,7 +180,7 @@ func TestStartPRAskStampsAskModel(t *testing.T) {
 	b, _ := testFixBot(t)
 	t.Cleanup(func() { WaitIdleForTest(b, 5*time.Second) })
 	setAgentSettingsKeepBins(t, b.cfg, config.AgentSettings{
-		Agent: "grok", Model: "grok-4.5-high", ReviewModel: "claude-opus-5-high", AskModel: "grok-4.6-high",
+		Model: "grok-4.5-high", ReviewModel: "claude-opus-5-high", AskModel: "grok-4.6-high",
 	})
 	res, err := b.StartPRAsk(prAskOpts())
 	if err != nil {
@@ -196,7 +196,7 @@ func TestStartPRAskExplicitModelBeatsAskModel(t *testing.T) {
 	b, _ := testFixBot(t)
 	t.Cleanup(func() { WaitIdleForTest(b, 5*time.Second) })
 	setAgentSettingsKeepBins(t, b.cfg, config.AgentSettings{
-		Agent: "grok", Model: "grok-4.5-high", ReviewModel: "claude-opus-5-high", AskModel: "grok-4.6-high",
+		Model: "grok-4.5-high", ReviewModel: "claude-opus-5-high", AskModel: "grok-4.6-high",
 	})
 	o := prAskOpts()
 	o.Model = "claude-opus-5-high"
@@ -214,7 +214,7 @@ func TestStartPRAskReuseKeepsStamp(t *testing.T) {
 	b, _ := testFixBot(t)
 	t.Cleanup(func() { WaitIdleForTest(b, 5*time.Second) })
 	setAgentSettingsKeepBins(t, b.cfg, config.AgentSettings{
-		Agent: "grok", Model: "grok-4.5-high", ReviewModel: "claude-opus-5-high", AskModel: "grok-4.6-high",
+		Model: "grok-4.5-high", ReviewModel: "claude-opus-5-high", AskModel: "grok-4.6-high",
 	})
 	first, err := b.StartPRAsk(prAskOpts())
 	if err != nil {
@@ -222,7 +222,7 @@ func TestStartPRAskReuseKeepsStamp(t *testing.T) {
 	}
 	waitHistory(t, b, first.ThreadID, 1)
 	setAgentSettingsKeepBins(t, b.cfg, config.AgentSettings{
-		Agent: "grok", Model: "grok-4.5-high", ReviewModel: "claude-opus-5-high", AskModel: "claude-opus-5-high",
+		Model: "grok-4.5-high", ReviewModel: "claude-opus-5-high", AskModel: "claude-opus-5-high",
 	})
 	second, err := b.StartPRAsk(prAskOpts())
 	if err != nil {

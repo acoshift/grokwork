@@ -47,7 +47,7 @@
           <span class="drill-t">Coding agent</span>
           <span class="drill-s">default CLI for new sessions</span>
         </span>
-        <span class="drill-v">{{if eq .Config.Agent "claude"}}Claude{{else}}Grok{{end}}{{if and .Config.Model (not (.Config.ModelDisabled .Config.Model))}} · {{.Config.Model}}{{end}}</span>
+        <span class="drill-v">{{if .Config.ModelAgentKnown}}{{if eq .Config.ModelAgent "claude"}}Claude{{else}}Grok{{end}} · {{.Config.Model}}{{else}}No task model{{end}}</span>
       </a>
       <a class="drill" href="{{route "config.models"}}">
         <span class="drill-main">

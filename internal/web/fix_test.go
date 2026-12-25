@@ -551,7 +551,7 @@ func setIssueViewLabels(t *testing.T, srv *Server, labelsJSON string) {
 func TestIssueDetailShowsFixWhenNotPlan(t *testing.T) {
 	srv, cfg, _ := fixEnabledServer(t)
 	setAgentSettingsKeepBins(t, cfg, config.AgentSettings{
-		Agent: "grok", Model: "grok-4.5-high",
+		Model: "grok-4.5-high",
 	})
 	setIssueViewLabels(t, srv, `[{"name":"bug"}]`)
 	sid, _, err := srv.LoginAs("member-1", "M", config.WebRoleMember)
@@ -588,7 +588,7 @@ func TestIssueDetailShowsFixWhenNotPlan(t *testing.T) {
 func TestIssueDetailShowsImplementWhenPlan(t *testing.T) {
 	srv, cfg, _ := fixEnabledServer(t)
 	setAgentSettingsKeepBins(t, cfg, config.AgentSettings{
-		Agent: "grok", Model: "grok-4.5-high",
+		Model: "grok-4.5-high",
 	})
 	setIssueViewLabels(t, srv, `[{"name":"plan"}]`)
 	sid, _, err := srv.LoginAs("member-1", "M", config.WebRoleMember)
@@ -649,7 +649,7 @@ func TestIssueImplementModelPickStampsSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	setAgentSettingsKeepBins(t, cfg, config.AgentSettings{
-		Agent: "grok", Model: "grok-4.5-high",
+		Model: "grok-4.5-high",
 	})
 	setIssueViewLabels(t, srv, `[{"name":"plan"}]`)
 	var got bot.StartTaskOpts
@@ -705,7 +705,7 @@ func TestIssueImplementRefusesNonPlanLabel(t *testing.T) {
 func TestIssuesListShowsBulkFixWhenAllowed(t *testing.T) {
 	srv, cfg, _ := fixEnabledServer(t)
 	setAgentSettingsKeepBins(t, cfg, config.AgentSettings{
-		Agent: "grok", Model: "grok-4.5-high",
+		Model: "grok-4.5-high",
 	})
 	srv.ghRunner = func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
 		joined := name + " " + strings.Join(args, " ")
@@ -892,7 +892,7 @@ func TestBulkFixModelPickStampsSessions(t *testing.T) {
 		t.Fatal(err)
 	}
 	setAgentSettingsKeepBins(t, cfg, config.AgentSettings{
-		Agent: "grok", Model: "grok-4.5-high",
+		Model: "grok-4.5-high",
 	})
 	spy := &bot.FakeThreadAPI{NextMsg: "m1", NextTh: "bulk-model-th"}
 	bot.SetThreadAPIForTest(b, spy)
@@ -951,7 +951,7 @@ func TestIssuesListHidesModelPickerWithoutShipCaps(t *testing.T) {
 		t.Fatal(err)
 	}
 	setAgentSettingsKeepBins(t, cfg, config.AgentSettings{
-		Agent: "grok", Model: "grok-4.5-high",
+		Model: "grok-4.5-high",
 	})
 	srv.ghRunner = func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
 		if strings.Contains(strings.Join(args, " "), "issue list") {

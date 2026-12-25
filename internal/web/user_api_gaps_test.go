@@ -1086,7 +1086,7 @@ func TestUserAPIAdminPartialWritesKeepStored(t *testing.T) {
 	admin := mintUserAPIAdminToken(t, f.srv)
 
 	if err := f.cfg.SetAgentSettings(config.AgentSettings{
-		Agent: "grok", Model: "grok-4.6-high", GrokBin: "/opt/grok", ClaudeBin: "/opt/claude", IncludeAnthropicEnv: true,
+		Model: "grok-4.6-high", GrokBin: "/opt/grok", ClaudeBin: "/opt/claude", IncludeAnthropicEnv: true,
 		ProjectAgentModel: "claude-sonnet-5-6-low",
 	}); err != nil {
 		t.Fatal(err)

@@ -29,9 +29,25 @@ func (b *Bot) threadCLI(threadID string) config.AgentCLI {
 		// Ran before the agent was recorded: grok, with the global model.
 		return b.cfg.PinnedAgentCLI("", "")
 	default:
-		// No run yet: whatever config currently says.
+		// No run yet: whatever config currently says. Starting a run also needs
+		// requireTaskModel, since this answers grok when config names no model.
 		return b.cfg.ResolveAgentCLI("")
 	}
+}
+
+// requireTaskModel fails with config.ErrNoTaskModel when a run on this thread
+// would take its CLI from config and config names no usable task model. A thread
+// that already has its CLI is not affected. Pass "" for a session that does not
+// exist yet.
+func (b *Bot) requireTaskModel(threadID string) error {
+	if b == nil || b.cfg == nil {
+		return nil
+	}
+	if e, ok := b.session(threadID); ok && (strings.TrimSpace(e.Agent) != "" || strings.TrimSpace(e.SessionID) != "") {
+		return nil
+	}
+	_, err := b.cfg.TaskAgentCLI()
+	return err
 }
 
 // ThreadAgent names the CLI this thread's runs use, for surfaces that only need

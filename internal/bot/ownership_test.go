@@ -66,6 +66,7 @@ func TestCanControlThreadProjectAdminOverrides(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := &config.Config{
+		Model:   "grok-4.5",
 		DataDir: dir,
 		Projects: config.ProjectsMap{
 			"app": {
@@ -137,6 +138,7 @@ func TestCanControlThreadDiscordModNoLongerBypasses(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := &config.Config{
+		Model:   "grok-4.5",
 		DataDir: dir,
 		Projects: config.ProjectsMap{
 			"app": {
@@ -192,6 +194,7 @@ func TestActorAdminsProjectRequiresMembership(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := &config.Config{
+		Model:   "grok-4.5",
 		DataDir: dir,
 		Projects: config.ProjectsMap{
 			"app": {

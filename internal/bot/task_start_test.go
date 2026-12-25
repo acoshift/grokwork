@@ -27,6 +27,7 @@ func testBotWithData(t *testing.T) (*Bot, string) {
 	}
 	// Minimal git repo so worktree Ensure can work when isolation is on — disable isolation for simpler tests.
 	cfg := &config.Config{
+		Model:             "grok-4.5",
 		GrokBin:           "false", // overridden per-test when running executeTask
 		Projects:          config.PathProjects(map[string]string{"app": proj}),
 		Channels:          map[string]string{"ch1": "app"},

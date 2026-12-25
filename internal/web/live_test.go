@@ -31,6 +31,7 @@ func TestLiveHTTPLaunch(t *testing.T) {
 	}
 	cfgPath := filepath.Join(dir, "config.json")
 	cfg := &config.Config{
+		Model:        "grok-4.5",
 		DiscordToken: "tok",
 		Projects: config.ProjectsMap{
 			"proj": {Path: proj, AllowedUserIDs: []string{"u0"}},

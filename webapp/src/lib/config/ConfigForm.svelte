@@ -94,7 +94,7 @@
 						bind:value={() => now[f.key] as string, (v) => (edits[f.key] = v)}
 						type={f.type === 'secret' ? 'password' : f.type === 'number' ? 'number' : 'text'}
 						rows={f.type === 'area' || f.type === 'lines' ? 5 : 0}
-						options={f.type === 'model' ? [{ value: '', label: 'Default' }, ...models] : f.options}
+						options={f.type === 'model' ? [{ value: '', label: f.unset ?? 'Default' }, ...models] : f.options}
 						placeholder={f.type === 'secret' && f.isSet?.(conf) ? 'Stored. Type to replace it.' : f.placeholder}
 						help={f.help}
 						mono={f.mono}

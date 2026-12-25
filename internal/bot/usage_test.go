@@ -149,6 +149,7 @@ func TestRecordTurnPersistsUsageAndModel(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := &config.Config{
+		Model:    "grok-4.5",
 		Projects: config.PathProjects(map[string]string{"app": proj}),
 		DataDir:  dir,
 	}

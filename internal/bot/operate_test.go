@@ -186,6 +186,7 @@ func TestOpsLogRejectsOptionRef(t *testing.T) {
 func TestScrubOpsReplacesRoots(t *testing.T) {
 	dir := t.TempDir()
 	b := &Bot{cfg: &config.Config{
+		Model:    "grok-4.5",
 		DataDir:  dir + "/data",
 		Projects: config.ProjectsMap{"app": {Path: dir + "/proj"}},
 	}}

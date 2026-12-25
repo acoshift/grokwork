@@ -1547,7 +1547,7 @@ func TestCommitDetailModelConfirmWiring(t *testing.T) {
 		t.Fatal(err)
 	}
 	setAgentSettingsKeepBins(t, cfg, config.AgentSettings{
-		Agent: "grok", Model: "grok-4.5-high", ReviewModel: "claude-opus-5-high",
+		Model: "grok-4.5-high", ReviewModel: "claude-opus-5-high",
 	})
 	const sha = "abcdef0123456789abcdef0123456789abcdef01"
 	srv.ghRunner = func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {

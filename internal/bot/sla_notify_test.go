@@ -28,6 +28,7 @@ func newSLABot(t *testing.T) (*Bot, *sessionstore.Store, *inbox.Store) {
 		t.Fatal(err)
 	}
 	cfg := &config.Config{
+		Model: "grok-4.5",
 		Projects: config.ProjectsMap{"alpha": {
 			Path: filepath.Join(dir, "alpha"),
 			SLA: map[string]config.SLATarget{

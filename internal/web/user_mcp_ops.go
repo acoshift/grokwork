@@ -1463,7 +1463,6 @@ func (s *Server) userMCPConfigGet(p userMCPPrincipal, args map[string]any) (map[
 	return map[string]any{
 		"httpListen":                snap.HTTPListen,
 		"model":                     snap.Model,
-		"agent":                     snap.Agent,
 		"grokBin":                   snap.GrokBin,
 		"claudeBin":                 snap.ClaudeBin,
 		"claudeIncludeAnthropicEnv": snap.ClaudeIncludeAnthropicEnv,

@@ -191,6 +191,7 @@ func TestEnsureCaseShellAndCloseFreeze(t *testing.T) {
 		t.Fatal(err)
 	}
 	b := &Bot{sessions: store, cfg: &config.Config{
+		Model:    "grok-4.5",
 		Projects: config.ProjectsMap{"app": {Path: dir, AllowedUserIDs: []string{"u1"}}},
 	}}
 	actor := Actor{ID: "u1", DisplayName: "Sup"}
@@ -301,6 +302,7 @@ func TestStartFixOnCaseDeniedWithoutEscalateCaps(t *testing.T) {
 	// Builtin "operator" = Investigate only (no FileEscalation/StartSessions/GithubWrites).
 	// Builtin "investigator" includes FileEscalation (may escalate by design).
 	cfg := &config.Config{
+		Model: "grok-4.5",
 		Projects: config.ProjectsMap{
 			"app": {
 				Path:             dir,

@@ -104,6 +104,8 @@ func (b *Bot) StartWebTask(opts StartWebTaskOpts) (FixStartResult, error) {
 		if cli, err = b.cfg.RequestedAgentCLI(model); err != nil {
 			return FixStartResult{}, err
 		}
+	} else if err := b.requireTaskModel(""); err != nil {
+		return FixStartResult{}, err
 	}
 
 	bind := func(threadID, discordURL string) error {

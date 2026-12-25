@@ -2,6 +2,7 @@ package config
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -238,13 +239,12 @@ func TestSetAgentSettingsRefusesDisabledName(t *testing.T) {
 	for name, in := range map[string]AgentSettings{
 		"task": {Model: off}, "title": {SummarizeModel: off}, "ask": {AskModel: off}, "project agent": {ProjectAgentModel: off},
 	} {
-		in.Agent = "grok"
 		if err := cfg.SetAgentSettings(in); err == nil || !strings.Contains(err.Error(), "is disabled") {
 			t.Errorf("%s: err=%v", name, err)
 		}
 	}
 	// API clients send back what they read, so the stored name must still save.
-	if err := cfg.SetAgentSettings(AgentSettings{Agent: "grok", ReviewModel: off}); err != nil {
+	if err := cfg.SetAgentSettings(AgentSettings{ReviewModel: off}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -267,7 +267,7 @@ func TestRequestedAgentCLIRejectsDisabledName(t *testing.T) {
 }
 
 func TestUnstampedResolutionSkipsDisabledDefault(t *testing.T) {
-	cfg, err := loadAgentConfig(t, `, "agent": "grok", "model": "claude-opus-5-high"`)
+	cfg, err := loadAgentConfig(t, `, "model": "claude-opus-5-high"`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -282,12 +282,8 @@ func TestUnstampedResolutionSkipsDisabledDefault(t *testing.T) {
 	if got.Model == "claude-opus-5-high" {
 		t.Fatalf("unstamped resolution returned the disabled default: %+v", got)
 	}
-	empty, err := cfg.RequestedAgentCLI("")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if empty.Model == "claude-opus-5-high" {
-		t.Fatalf("empty request returned the disabled default: %+v", empty)
+	if _, err := cfg.RequestedAgentCLI(""); !errors.Is(err, ErrNoTaskModel) {
+		t.Fatalf("an empty request must be refused: err=%v", err)
 	}
 }
 

@@ -385,6 +385,7 @@ func TestNotePRMergedRetriesAfterSendFailure(t *testing.T) {
 func TestHistoricalMergedPRDoesNotNotifyOnSeed(t *testing.T) {
 	dir := t.TempDir()
 	cfg := &config.Config{
+		Model:      "grok-4.5",
 		Projects:   config.PathProjects(map[string]string{"app": dir}),
 		Channels:   map[string]string{"chan-app": "app"},
 		DataDir:    filepath.Join(dir, "data"),
@@ -431,6 +432,7 @@ func mergeJobBot(t *testing.T) (*Bot, ghpr.Runner) {
 	t.Helper()
 	dir := t.TempDir()
 	cfg := &config.Config{
+		Model:      "grok-4.5",
 		Projects:   config.PathProjects(map[string]string{"app": dir}),
 		Channels:   map[string]string{"chan-app": "app"},
 		DataDir:    dir + "/data",
@@ -461,6 +463,7 @@ func mergeSessionBot(t *testing.T) (*Bot, string) {
 	}
 	initGitRepo(t, repo)
 	cfg := &config.Config{
+		Model:                "grok-4.5",
 		GrokBin:              writeFakeGrok(t),
 		ClaudeBin:            writeFakeClaude(t),
 		Projects:             config.PathProjects(map[string]string{"app": repo}),

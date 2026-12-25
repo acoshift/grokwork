@@ -8,12 +8,12 @@ import (
 	"github.com/acoshift/grokwork/internal/grokrun"
 )
 
-// Only a named model puts the chat on grok, never the fallback agent, and the
+// Only a named model puts the chat on grok, never a stored `agent`, and the
 // config page must name the model that runs.
 func TestProjectAgentModel(t *testing.T) {
 	for _, tc := range []struct{ name, extra, want string }{
 		{"nothing set", ``, ""},
-		{"grok as the fallback agent only", `, "agent": "grok"`, ""},
+		{"a stored agent is ignored", `, "agent": "grok"`, ""},
 		{"a name neither CLI owns", `, "agent": "grok", "model": "my-custom-model"`, ""},
 		{"follows a claude task model", `, "model": "claude-opus-5-6-medium"`, "claude-opus-5-6-medium"},
 		{"follows a grok task model", `, "model": "grok-4.6-high"`, "grok-4.6-high"},
@@ -50,7 +50,7 @@ func TestSetProjectAgentModel(t *testing.T) {
 		t.Fatal(err)
 	}
 	set := func(c *Config, model string) error {
-		return c.SetAgentSettings(AgentSettings{Agent: "grok", Model: "grok-4.6-high", ProjectAgentModel: model})
+		return c.SetAgentSettings(AgentSettings{Model: "grok-4.6-high", ProjectAgentModel: model})
 	}
 	if err := set(cfg, "claude-sonnet-5-6-low"); err != nil {
 		t.Fatal(err)
@@ -88,7 +88,7 @@ func TestProjectAgentModelByHand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := cfg.SetAgentSettings(AgentSettings{Agent: "grok", ProjectAgentModel: "sonnet"}); err != nil {
+	if err := cfg.SetAgentSettings(AgentSettings{ProjectAgentModel: "sonnet"}); err != nil {
 		t.Fatal(err)
 	}
 	groups := cfg.Snapshot().ProjectAgentModelGroups

@@ -109,7 +109,7 @@ func TestDisabledModelsConfigPageAndSave(t *testing.T) {
 func TestAttachModelPickerSkipsDisabledDefaultLabel(t *testing.T) {
 	srv, cfg, _ := testServer(t)
 	if err := cfg.SetAgentSettings(config.AgentSettings{
-		Agent: "grok", Model: "claude-opus-5-high",
+		Model:   "claude-opus-5-high",
 		GrokBin: "grok", ClaudeBin: "claude",
 	}); err != nil {
 		t.Fatal(err)
@@ -149,7 +149,7 @@ func TestConfigModelSelectsOfferOnlyEnabled(t *testing.T) {
 		return w.Body.String()
 	}
 	const off = "claude-opus-5-high"
-	if err := cfg.SetAgentSettings(config.AgentSettings{Agent: "grok", Model: off, ReviewModel: off, ProjectAgentModel: off}); err != nil {
+	if err := cfg.SetAgentSettings(config.AgentSettings{Model: off, ReviewModel: off, ProjectAgentModel: off}); err != nil {
 		t.Fatal(err)
 	}
 	option, note := `<option value="`+off+`"`, "<strong>"+off+"</strong> is saved here but"

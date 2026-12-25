@@ -22,6 +22,7 @@ func TestIdleFetchSkipsDisabledProject(t *testing.T) {
 	mins := 1
 	dir := t.TempDir()
 	cfg := &config.Config{
+		Model:   "grok-4.5",
 		GrokBin: "false",
 		Projects: config.ProjectsMap{
 			"live":  {Path: livePath, RepoFetchIntervalMinutes: &mins},

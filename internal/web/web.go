@@ -1993,8 +1993,12 @@ func (s *Server) generateProjectVerify(ctx *hime.Context) error {
 		OnThought:   func(delta string) { _ = stream.ThoughtDelta(delta) },
 		OnActivity:  func(line string) { _ = stream.Activity(line) },
 	}
-	// Verify suggestion runs on the host default agent: it is not tied to a session.
-	raw, err := suggest(ctx.Context(), s.cfg.ResolveAgentCLI("").CLI(), path, 3*time.Minute, hooks)
+	// Verify suggestion runs on the task model: it is not tied to a session.
+	cli, err := s.cfg.TaskAgentCLI()
+	if err != nil {
+		return fail(err.Error())
+	}
+	raw, err := suggest(ctx.Context(), cli.CLI(), path, 3*time.Minute, hooks)
 	s.auditAction(ctx, "config.generate_project_verify", err, map[string]any{
 		"name": name,
 	})
@@ -2233,11 +2237,9 @@ func (s *Server) configPageRedirect(ctx *hime.Context, routeName, okMsg string, 
 	return ctx.RedirectTo(routeName, map[string]string{"ok": okMsg})
 }
 
-// updateAgentSettings persists the default coding CLI and its claude-side
-// binary/model. Sessions already stamped with an agent are unaffected.
+// updateAgentSettings persists the default models and the CLI binaries. Sessions already stamped with an agent are unaffected.
 func (s *Server) updateAgentSettings(ctx *hime.Context) error {
 	in := config.AgentSettings{
-		Agent:             strings.TrimSpace(ctx.PostFormValue("agent")),
 		Model:             strings.TrimSpace(ctx.PostFormValue("model")),
 		SummarizeModel:    strings.TrimSpace(ctx.PostFormValue("summarizeModel")),
 		ReviewModel:       strings.TrimSpace(ctx.PostFormValue("reviewModel")),
@@ -2254,7 +2256,7 @@ func (s *Server) updateAgentSettings(ctx *hime.Context) error {
 	if err != nil {
 		return s.configPageRedirect(ctx, "config.agent", "", err)
 	}
-	msg := fmt.Sprintf("Default agent: %s", s.cfg.DefaultAgent().Label())
+	msg := "No Tasks model is set, so new sessions cannot start"
 	if model, ok := s.cfg.ModelAgent(); ok {
 		msg = fmt.Sprintf("Model %q runs on %s", in.Model, model.Label())
 	}

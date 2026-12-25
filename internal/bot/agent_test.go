@@ -1,7 +1,9 @@
 package bot
 
 import (
+	"errors"
 	"testing"
+	"time"
 
 	"github.com/acoshift/grokwork/internal/config"
 	"github.com/acoshift/grokwork/internal/grokrun"
@@ -24,7 +26,7 @@ func pinBot(t *testing.T, cfg *config.Config) (*Bot, *sessionstore.Store) {
 // handed claude grok's tool names on a thread's first run — an allowlist of zero
 // real tools, i.e. a confidently empty investigation.
 func TestFirstRunInvestigateToolsFollowResolvedAgent(t *testing.T) {
-	cfg := &config.Config{Agent: "claude", GrokBin: "grok", ClaudeBin: "claude"}
+	cfg := &config.Config{Model: "sonnet", GrokBin: "grok", ClaudeBin: "claude"}
 	b, _ := pinBot(t, cfg)
 	item := taskItem{
 		parsed:   Parsed{Kind: KindStartInvestigate, Prompt: "look around"},
@@ -50,7 +52,7 @@ func TestFirstRunInvestigateToolsFollowResolvedAgent(t *testing.T) {
 // reach it: its session id belongs to that CLI, and a mid-thread model change
 // makes the thread answer inconsistently.
 func TestThreadCLIPinnedAgainstConfigChanges(t *testing.T) {
-	cfg := &config.Config{Agent: "grok", Model: "grok-4.5", GrokBin: "grok", ClaudeBin: "claude"}
+	cfg := &config.Config{Model: "grok-4.5", GrokBin: "grok", ClaudeBin: "claude"}
 	b, store := pinBot(t, cfg)
 
 	if err := store.Set("t1", sessionstore.Entry{
@@ -64,8 +66,7 @@ func TestThreadCLIPinnedAgainstConfigChanges(t *testing.T) {
 	}
 
 	// Repoint global config entirely; the thread must not move.
-	cfg.Model = "grok-4.5"
-	cfg.Agent = "grok"
+	cfg.Model = "grok-4.6"
 	if got := b.threadCLI("t1"); got.Agent != grokrun.AgentClaude || got.Model != "sonnet" {
 		t.Fatalf("config change leaked into a live session: %+v", got)
 	}
@@ -80,7 +81,7 @@ func TestThreadCLIPinnedAgainstConfigChanges(t *testing.T) {
 // Sessions created before agents were selectable carry no stamp. They ran on grok
 // with whatever the global model was, and must keep doing exactly that.
 func TestThreadCLILegacySessionStaysGrok(t *testing.T) {
-	cfg := &config.Config{Agent: "claude", Model: "grok-4.5", GrokBin: "grok", ClaudeBin: "claude"}
+	cfg := &config.Config{Model: "grok-4.5", GrokBin: "grok", ClaudeBin: "claude"}
 	b, store := pinBot(t, cfg)
 	if err := store.Set("t2", sessionstore.Entry{SessionID: "sess-legacy"}); err != nil {
 		t.Fatal(err)
@@ -100,7 +101,7 @@ func TestThreadCLILegacySessionStaysGrok(t *testing.T) {
 // Before the first run there is nothing to protect, so global config decides —
 // and once stamped, it does not.
 func TestThreadCLIUnstartedSessionFollowsConfig(t *testing.T) {
-	cfg := &config.Config{Agent: "grok", Model: "grok-4.5", GrokBin: "grok", ClaudeBin: "claude"}
+	cfg := &config.Config{Model: "grok-4.5", GrokBin: "grok", ClaudeBin: "claude"}
 	b, store := pinBot(t, cfg)
 	// An entry with no session id yet (e.g. a case opened before any run).
 	if err := store.Set("t3", sessionstore.Entry{Project: "p"}); err != nil {
@@ -109,15 +110,14 @@ func TestThreadCLIUnstartedSessionFollowsConfig(t *testing.T) {
 	if got := b.threadCLI("t3"); got.Agent != grokrun.AgentGrok {
 		t.Fatalf("cli=%+v, want the configured grok", got)
 	}
-	cfg.Agent = "claude"
-	cfg.Model = ""
+	cfg.Model = "sonnet"
 	if got := b.threadCLI("t3"); got.Agent != grokrun.AgentClaude {
 		t.Fatalf("cli=%+v, want config to still decide before the first run", got)
 	}
 
 	// Stamping fixes it from then on, even against a further config change.
 	b.ensureSessionCLI("t3", cfg.ResolveAgentCLI(""))
-	cfg.Agent = "grok"
+	cfg.Model = "grok-4.5"
 	if got := b.threadCLI("t3"); got.Agent != grokrun.AgentClaude {
 		t.Fatalf("stamp not honored: %+v", got)
 	}
@@ -126,7 +126,7 @@ func TestThreadCLIUnstartedSessionFollowsConfig(t *testing.T) {
 // ensureSessionCLI must never move an already-stamped thread, whatever config now
 // says — the thread's session id belongs to the CLI it was created on.
 func TestEnsureSessionCLILeavesStampedThreadAlone(t *testing.T) {
-	cfg := &config.Config{Agent: "grok", GrokBin: "grok", ClaudeBin: "claude"}
+	cfg := &config.Config{GrokBin: "grok", ClaudeBin: "claude"}
 	b, store := pinBot(t, cfg)
 	if err := store.Set("t4", sessionstore.Entry{SessionID: "s", Agent: "claude", Model: "sonnet"}); err != nil {
 		t.Fatal(err)
@@ -143,7 +143,7 @@ func TestEnsureSessionCLILeavesStampedThreadAlone(t *testing.T) {
 // session id is discarded, so nothing about the thread depends on who wrote it.
 // The task model stays pinned either way.
 func TestThreadSummarizeCLICrossesAgentsForCheapTitles(t *testing.T) {
-	cfg := &config.Config{Agent: "grok", Model: "grok-4.5", SummarizeModel: "haiku", GrokBin: "grok", ClaudeBin: "claude"}
+	cfg := &config.Config{Model: "grok-4.5", SummarizeModel: "haiku", GrokBin: "grok", ClaudeBin: "claude"}
 	b, store := pinBot(t, cfg)
 
 	// Claude thread + claude title model: the title model applies.
@@ -216,7 +216,7 @@ func TestSameAgentTreatsEmptyAsGrok(t *testing.T) {
 // A host-wide disable must not restamp an already-running session: the stamp is
 // the CLI that owns the transcript.
 func TestThreadCLIStampedModelSurvivesLaterDisable(t *testing.T) {
-	cfg := &config.Config{Agent: "grok", Model: "grok-4.5", GrokBin: "grok", ClaudeBin: "claude"}
+	cfg := &config.Config{Model: "grok-4.5", GrokBin: "grok", ClaudeBin: "claude"}
 	b, store := pinBot(t, cfg)
 	if err := store.Set("t-stamp", sessionstore.Entry{
 		SessionID: "sess-stamp", Agent: "claude", Model: "claude-opus-5",
@@ -338,5 +338,59 @@ func TestBuildRunPolicyExplainFileReadNoShell(t *testing.T) {
 		if pol.InvestigateShell || pol.Yolo || pol.IncludeGHToken || pol.AllowPR {
 			t.Fatalf("agent=%s explain must stay non-ship file-only: %+v", agent, pol)
 		}
+	}
+}
+
+// Without a task model nothing says which CLI to run, so every start that names
+// no model is refused before it creates a session or a thread. A session that
+// already has its CLI goes on.
+func TestStartWithoutTaskModelIsRefused(t *testing.T) {
+	b, _ := testFixBot(t)
+	t.Cleanup(func() { WaitIdleForTest(b, 5*time.Second) })
+	fake := &fakeThreadAPI{nextMsg: "m1", nextTh: "th-1"}
+	b.threadAPI = fake
+	b.cfg.Model = ""
+	actor := Actor{ID: "u1", DisplayName: "U"}
+	for name, start := range map[string]func() (FixStartResult, error){
+		"task": func() (FixStartResult, error) {
+			return b.StartWebTask(StartWebTaskOpts{Project: "app", Prompt: "do it", Actor: actor})
+		},
+		"fix": func() (FixStartResult, error) {
+			return b.StartFix(FixStartOpts{Kind: FixKindGitHub, Project: "app", Owner: "acme", Repo: "app", Number: 9, Actor: actor, ForceNew: true})
+		},
+		"case with notes": func() (FixStartResult, error) {
+			return b.StartCase(StartCaseOpts{Project: "app", Title: "broken", Notes: "since today", Actor: actor})
+		},
+	} {
+		if _, err := start(); !errors.Is(err, config.ErrNoTaskModel) {
+			t.Errorf("%s: err=%v", name, err)
+		}
+	}
+	if n := len(b.sessions.List()); n != 0 {
+		t.Errorf("a refused start left %d sessions", n)
+	}
+	if len(fake.sends) != 0 {
+		t.Errorf("a refused start posted to Discord: %v", fake.sends)
+	}
+
+	// Filing a case runs nothing until there is something to investigate.
+	if _, err := b.StartCase(StartCaseOpts{Project: "app", Title: "broken", Actor: actor}); err != nil {
+		t.Errorf("a case without a run must still be filed: %v", err)
+	}
+	if _, err := b.StartWebTask(StartWebTaskOpts{Project: "app", Prompt: "do it", Actor: actor, Model: "grok-4.6-high", WebNative: true}); err != nil {
+		t.Errorf("a named model needs no task model: %v", err)
+	}
+	if err := b.sessions.Set("old", sessionstore.Entry{Project: "app", Agent: "grok", SessionID: "s"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.requireTaskModel("old"); err != nil {
+		t.Errorf("a stamped session must go on: %v", err)
+	}
+	// Work that was queued before the model was cleared must not run on a guess.
+	if got := b.executeTask(t.Context(), taskItem{threadID: "fresh", proj: projectRef{Name: "app", Cwd: t.TempDir()}, actor: actor}, &runJob{start: time.Now()}); got != outcomeError {
+		t.Errorf("outcome=%v", got)
+	}
+	if e, _ := b.sessions.Get("fresh"); e.Agent != "" {
+		t.Errorf("a refused run stamped %q", e.Agent)
 	}
 }

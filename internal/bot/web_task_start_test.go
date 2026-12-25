@@ -344,6 +344,7 @@ func TestImproveWebTaskGoalSkipsEditedGoal(t *testing.T) {
 func TestStartWebTaskInvestigatorDeniedFixMode(t *testing.T) {
 	dir := t.TempDir()
 	cfg := &config.Config{
+		Model: "grok-4.5",
 		Projects: config.ProjectsMap{
 			"app": {
 				Path:             dir,
@@ -415,6 +416,7 @@ func TestWantsFixStartMode(t *testing.T) {
 
 func TestRequireCanStartFixInvestigator(t *testing.T) {
 	cfg := &config.Config{
+		Model: "grok-4.5",
 		Projects: config.ProjectsMap{
 			"app": {
 				Path:             t.TempDir(),
@@ -437,7 +439,8 @@ func TestRequireCanStartFixInvestigator(t *testing.T) {
 // Discord "/start investigate" (mode select → KindStartInvestigate → snapshot).
 func TestStartWebTaskInvestigateNonShip(t *testing.T) {
 	cfg := &config.Config{
-		Yolo: new(true),
+		Model: "grok-4.5",
+		Yolo:  new(true),
 		Projects: config.ProjectsMap{
 			"app": {
 				Path:           t.TempDir(),

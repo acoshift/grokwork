@@ -121,6 +121,7 @@ func TestCheckpointCreateRestoreK8(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := &config.Config{
+		Model:    "grok-4.5",
 		Projects: config.PathProjects(map[string]string{"app": repo}),
 	}
 	b := New(cfg, store, nil)
@@ -188,6 +189,7 @@ func TestVerifyCommandsRoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.json")
 	cfg := &config.Config{
+		Model:      "grok-4.5",
 		Projects:   config.PathProjects(map[string]string{"app": dir}),
 		ConfigPath: cfgPath,
 	}

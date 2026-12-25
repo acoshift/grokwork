@@ -15,6 +15,7 @@ import (
 func TestListCaseBoard(t *testing.T) {
 	dir := t.TempDir()
 	cfg := &config.Config{
+		Model: "grok-4.5",
 		Projects: config.PathProjects(map[string]string{
 			"alpha": filepath.Join(dir, "alpha"),
 			"beta":  filepath.Join(dir, "beta"),
@@ -145,6 +146,7 @@ func TestListCaseBoard(t *testing.T) {
 func TestListCaseBoardOwnerFilter(t *testing.T) {
 	dir := t.TempDir()
 	cfg := &config.Config{
+		Model:    "grok-4.5",
 		Projects: config.PathProjects(map[string]string{"alpha": filepath.Join(dir, "alpha")}),
 		DataDir:  dir,
 	}
@@ -249,6 +251,7 @@ func TestListCaseBoardSLAFilter(t *testing.T) {
 	}
 	minutes := func(n int) *int { return &n }
 	cfg := &config.Config{
+		Model: "grok-4.5",
 		Projects: config.ProjectsMap{"alpha": {
 			Path: proj,
 			// One hour to first response, four to resolve; low has no SLA at all.

@@ -34,6 +34,7 @@ func TestShipRowFromCase(t *testing.T) {
 func TestListShipBoard(t *testing.T) {
 	dir := t.TempDir()
 	cfg := &config.Config{
+		Model: "grok-4.5",
 		Projects: config.PathProjects(map[string]string{
 			"alpha": filepath.Join(dir, "alpha"),
 			"beta":  filepath.Join(dir, "beta"),
@@ -187,6 +188,7 @@ func TestListShipBoard(t *testing.T) {
 func TestShipBoardMergesUnitsOnOnePR(t *testing.T) {
 	dir := t.TempDir()
 	cfg := &config.Config{
+		Model:    "grok-4.5",
 		Projects: config.PathProjects(map[string]string{"alpha": filepath.Join(dir, "alpha")}),
 		DataDir:  dir,
 	}
@@ -275,6 +277,7 @@ func TestShipBoardMergesUnitsOnOnePR(t *testing.T) {
 func TestShipBoardOmitsShadowImportedPR(t *testing.T) {
 	dir := t.TempDir()
 	cfg := &config.Config{
+		Model:    "grok-4.5",
 		Projects: config.PathProjects(map[string]string{"alpha": filepath.Join(dir, "alpha")}),
 		DataDir:  dir,
 	}

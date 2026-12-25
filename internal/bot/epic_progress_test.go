@@ -20,6 +20,7 @@ func epicProgressBot(t *testing.T, featureOn bool) (*Bot, *sessionstore.Store) {
 		t.Fatal(err)
 	}
 	cfg := &config.Config{
+		Model:   "grok-4.5",
 		DataDir: dir,
 		WebAuth: &config.WebAuthConfig{
 			Enabled:  true,

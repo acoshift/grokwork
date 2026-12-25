@@ -42,7 +42,6 @@ struct ConfigView: View {
     @State private var reviewModel = ""
     @State private var askModel = ""
     @State private var userMCP = false
-    @State private var agent = ""
     @State private var modelName = ""
     @State private var notify = "errors"
     @State private var newProject = ""
@@ -95,7 +94,6 @@ struct ConfigView: View {
                 LoadBox(state: state, retry: { Task { await load() } }) { snap in
                     Form {
                         Section("Overview") {
-                            LabeledContent("Agent", value: snap.agent ?? "—")
                             LabeledContent("Model", value: snap.model ?? "—")
                             LabeledContent("Summarize model", value: snap.summarizeModel ?? "—")
                             LabeledContent("Review model", value: snap.reviewModel ?? "—")
@@ -118,7 +116,6 @@ struct ConfigView: View {
                             Button("Save user MCP") { Task { await saveUserMCP() } }
                         }
                         Section("Agent and models") {
-                            ConfigLabeledField(title: "Agent", text: $agent)
                             ConfigLabeledField(title: "Model", text: $modelName)
                             ConfigLabeledField(title: "Summarize model", text: $summarizeModel)
                             ConfigLabeledField(title: "Review model", text: $reviewModel)
@@ -333,7 +330,6 @@ struct ConfigView: View {
             let snap: ConfigSnapshot = try await model.get(UserAPI.path("config"))
             userMCP = snap.userMCPEnabled ?? false
             userAPI = snap.userAPIEnabled ?? false
-            agent = snap.agent ?? ""
             modelName = snap.model ?? ""
             notify = snap.notifyOnDone ?? "errors"
             guild = snap.discordGuildID ?? ""
@@ -459,7 +455,6 @@ struct ConfigView: View {
 
     private func saveAgent() async {
         _ = try? await model.post(UserAPI.path("config", "agent"), body: ConfigFieldSave.agent(
-            agent: agent,
             model: modelName,
             summarizeModel: summarizeModel,
             reviewModel: reviewModel,

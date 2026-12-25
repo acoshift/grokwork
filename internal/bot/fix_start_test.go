@@ -22,6 +22,7 @@ func testFixBot(t *testing.T) (*Bot, string) {
 		t.Fatal(err)
 	}
 	cfg := &config.Config{
+		Model:   "grok-4.5",
 		GrokBin: writeFakeGrok(t),
 		// Never leave ClaudeBin unset: it normalizes to "claude" and execs the real
 		// CLI — see writeFakeClaude.
@@ -570,7 +571,6 @@ func TestStartFixNamedModelStampsOnCreate(t *testing.T) {
 	b.threadAPI = fake
 	// Pin task model so an empty pick would not accidentally look like a stamp.
 	b.cfg.Model = "grok-4.5"
-	b.cfg.Agent = "grok"
 
 	res, err := b.StartFix(FixStartOpts{
 		Kind: FixKindGitHub, Project: "app",

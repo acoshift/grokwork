@@ -59,6 +59,8 @@ func (b *Bot) StartDeployManifestDraft(opts DeployManifestOpts) (FixStartResult,
 		if cli, err = b.cfg.RequestedAgentCLI(model); err != nil {
 			return FixStartResult{}, err
 		}
+	} else if err := b.requireTaskModel(""); err != nil {
+		return FixStartResult{}, err
 	}
 
 	path := strings.TrimSpace(opts.ManifestPath)

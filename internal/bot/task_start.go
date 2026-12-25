@@ -194,6 +194,9 @@ func (b *Bot) StartTask(opts StartTaskOpts) (queuePos int, err error) {
 		hooked.Kind = kind
 		b.startTaskHook(hooked)
 	}
+	if err := b.requireTaskModel(threadID); err != nil {
+		return 0, err
+	}
 	taskID := runjournal.NewTaskID()
 	matCtx, matCancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	paths, _, copied, matErr := b.materializeTaskFiles(matCtx, threadID, taskID, nil, opts.AttachmentPaths, nil)

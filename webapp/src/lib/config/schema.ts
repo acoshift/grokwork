@@ -12,6 +12,8 @@ export interface FieldSpec {
 	/** Reads the stored value. Defaults to the same key. */
 	from?: (c: Conf) => unknown;
 	options?: { value: string; label: string }[];
+	/** For a model: what the empty choice is called. */
+	unset?: string;
 	help?: string;
 	placeholder?: string;
 	mono?: boolean;
@@ -90,11 +92,10 @@ export const GLOBAL: Pane[] = [
 		forms: [
 			{
 				action: 'agent',
-				title: 'Agent',
+				title: 'Models',
 				foot: 'A session keeps the agent and model it began with. The project agent’s chat is the exception: it moves on its next message.',
 				fields: [
-					{ key: 'agent', label: 'Coding agent', type: 'select', options: opts(['grok', 'Grok'], ['claude', 'Claude']) },
-					{ key: 'model', label: 'Tasks', type: 'model' },
+					{ key: 'model', label: 'Tasks', type: 'model', unset: 'Not set', help: 'Required. New sessions run on this model unless a person picks another, and it decides whether they use Grok or Claude.' },
 					{ key: 'reviewModel', label: 'Reviews', type: 'model' },
 					{ key: 'askModel', label: 'Questions on a pull request', type: 'model' },
 					{ key: 'projectAgentModel', label: 'Project agent', type: 'model' },

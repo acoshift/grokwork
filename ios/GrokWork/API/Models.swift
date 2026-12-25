@@ -1949,7 +1949,6 @@ struct HistoryList: Decodable {
 
 struct ConfigSnapshot: Decodable {
     var model: String?
-    var agent: String?
     var notifyOnDone: String?
     var userMCPEnabled: Bool?
     var userAPIEnabled: Bool?
@@ -2124,7 +2123,6 @@ enum ConfigFieldSave {
     }
 
     static func agent(
-        agent: String,
         model: String,
         summarizeModel: String,
         reviewModel: String,
@@ -2137,7 +2135,6 @@ enum ConfigFieldSave {
         claudeEnvLoaded: Bool
     ) -> [String: Any] {
         var body: [String: Any] = [
-            "agent": agent,
             "model": model,
             "summarizeModel": summarizeModel,
             "reviewModel": reviewModel,

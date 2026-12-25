@@ -269,7 +269,7 @@ func TestIssueDetailRendersBreakdown(t *testing.T) {
 func TestIssueDetailShowsPlanModelConfirm(t *testing.T) {
 	srv, cfg, _ := fixEnabledServer(t)
 	setAgentSettingsKeepBins(t, cfg, config.AgentSettings{
-		Agent: "grok", Model: "grok-4.5-high", ReviewModel: "claude-opus-5-high",
+		Model: "grok-4.5-high", ReviewModel: "claude-opus-5-high",
 	})
 	if err := cfg.SetProjectCapabilityByUser("proj", "member-1", "builder"); err != nil {
 		t.Fatal(err)
@@ -305,7 +305,7 @@ func TestIssueDetailShowsPlanModelConfirm(t *testing.T) {
 func TestIssueDetailReplanShowsModelConfirm(t *testing.T) {
 	srv, cfg, _ := fixEnabledServer(t)
 	setAgentSettingsKeepBins(t, cfg, config.AgentSettings{
-		Agent: "grok", Model: "grok-4.5-high", ReviewModel: "claude-opus-5-high",
+		Model: "grok-4.5-high", ReviewModel: "claude-opus-5-high",
 	})
 	if err := cfg.SetProjectCapabilityByUser("proj", "member-1", "builder"); err != nil {
 		t.Fatal(err)
@@ -346,7 +346,7 @@ func TestIssuePlanModelPickStampsSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	setAgentSettingsKeepBins(t, cfg, config.AgentSettings{
-		Agent: "grok", Model: "grok-4.5-high", ReviewModel: "grok-4.5-high",
+		Model: "grok-4.5-high", ReviewModel: "grok-4.5-high",
 	})
 	sid, csrf, err := srv.LoginAs("member-1", "M", config.WebRoleMember)
 	if err != nil {
@@ -380,7 +380,7 @@ func TestIssuePlanModelGateForInvestigator(t *testing.T) {
 		t.Fatal(err)
 	}
 	setAgentSettingsKeepBins(t, cfg, config.AgentSettings{
-		Agent: "grok", Model: "grok-4.5-high",
+		Model: "grok-4.5-high",
 	})
 	sid, csrf, err := srv.LoginAs("member-1", "M", config.WebRoleMember)
 	if err != nil {

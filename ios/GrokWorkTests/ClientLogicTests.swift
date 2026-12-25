@@ -580,7 +580,7 @@ final class ClientLogicTests: XCTestCase {
 
     func testAdminSaveBodiesOmitUnloadedSecretsAndKeepLoadedSiblings() {
         let unloadedAgent = ConfigFieldSave.agent(
-            agent: "grok", model: "grok-4", summarizeModel: "", reviewModel: "", askModel: "",
+            model: "grok-4", summarizeModel: "", reviewModel: "", askModel: "",
             grokBin: "", grokBinLoaded: false, claudeBin: "", claudeBinLoaded: false,
             claudeIncludeAnthropicEnv: false, claudeEnvLoaded: false
         )
@@ -588,7 +588,7 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertNil(unloadedAgent["claudeBin"])
         XCTAssertNil(unloadedAgent["claudeIncludeAnthropicEnv"])
         let loadedAgent = ConfigFieldSave.agent(
-            agent: "claude", model: "opus", summarizeModel: "haiku", reviewModel: "sonnet", askModel: "haiku",
+            model: "opus", summarizeModel: "haiku", reviewModel: "sonnet", askModel: "haiku",
             grokBin: "/opt/grok", grokBinLoaded: true, claudeBin: "", claudeBinLoaded: true,
             claudeIncludeAnthropicEnv: true, claudeEnvLoaded: true
         )

@@ -18,6 +18,7 @@ func TestTouchSessionTurnCreatesShell(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := &config.Config{
+		Model:    "grok-4.5",
 		DataDir:  dir,
 		Projects: config.PathProjects(map[string]string{"app": filepath.Join(dir, "app")}),
 	}

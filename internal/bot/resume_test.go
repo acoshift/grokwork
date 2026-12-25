@@ -32,6 +32,7 @@ echo '{"type":"end","sessionId":"sess-from-fake","stopReason":"EndTurn","num_tur
 func testBotWithResume(t *testing.T, dataDir, projectPath, grokBin string, resume *bool) *Bot {
 	t.Helper()
 	cfg := &config.Config{
+		Model:             "grok-4.5",
 		DataDir:           dataDir,
 		GrokBin:           grokBin,
 		Projects:          config.ProjectsMap{"app": {Path: projectPath}},

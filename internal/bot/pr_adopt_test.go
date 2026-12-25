@@ -106,6 +106,7 @@ func TestResolveRunCwdAdoptsImportedPRHead(t *testing.T) {
 	runGitIn(t, proj, "checkout", primary)
 
 	cfg := &config.Config{
+		Model:             "grok-4.5",
 		GrokBin:           "false",
 		Projects:          config.PathProjects(map[string]string{"app": proj}),
 		Channels:          map[string]string{"ch1": "app"},
@@ -180,6 +181,7 @@ func TestResolveRunCwdContinuesWhenPRBranchCheckedOut(t *testing.T) {
 	runGitIn(t, landing, "checkout", "-b", "blog/author-mdx-format")
 
 	cfg := &config.Config{
+		Model:             "grok-4.5",
 		GrokBin:           "false",
 		Projects:          config.PathProjects(map[string]string{"healthathome": parent}),
 		Channels:          map[string]string{"ch1": "healthathome"},
@@ -246,6 +248,7 @@ func TestResolveRunCwdMissingProjectCheckout(t *testing.T) {
 	dir := t.TempDir()
 	missing := filepath.Join(dir, "gone")
 	cfg := &config.Config{
+		Model:             "grok-4.5",
 		GrokBin:           "false",
 		Projects:          config.PathProjects(map[string]string{"healthathome": missing}),
 		Channels:          map[string]string{"ch1": "healthathome"},
@@ -287,6 +290,7 @@ func TestResolveRunCwdContinuesInProjectCheckout(t *testing.T) {
 	runGitIn(t, proj, "checkout", "-b", "feat-x")
 
 	cfg := &config.Config{
+		Model:             "grok-4.5",
 		GrokBin:           "false",
 		Projects:          config.PathProjects(map[string]string{"app": proj}),
 		Channels:          map[string]string{"ch1": "app"},
@@ -348,6 +352,7 @@ func TestResolveRunCwdContinuesInExistingCheckout(t *testing.T) {
 	runGitIn(t, proj, "worktree", "add", other, "chore/bun-1.4.4-node-24.22.1")
 
 	cfg := &config.Config{
+		Model:             "grok-4.5",
 		GrokBin:           "false",
 		Projects:          config.PathProjects(map[string]string{"app": proj}),
 		Channels:          map[string]string{"ch1": "app"},
@@ -422,6 +427,7 @@ func TestResolveRunCwdRefusesPRBranchInOtherUnitWorktree(t *testing.T) {
 	runGitIn(t, proj, "checkout", primary)
 
 	cfg := &config.Config{
+		Model:             "grok-4.5",
 		GrokBin:           "false",
 		Projects:          config.PathProjects(map[string]string{"app": proj}),
 		Channels:          map[string]string{"ch1": "app"},
@@ -473,6 +479,7 @@ func TestStoredRunCwdSkipsBorrowedCheckout(t *testing.T) {
 	dir := t.TempDir()
 	proj := filepath.Join(dir, "proj")
 	cfg := &config.Config{
+		Model:      "grok-4.5",
 		DataDir:    filepath.Join(dir, "data"),
 		ConfigPath: filepath.Join(dir, "config.json"),
 		Projects:   config.PathProjects(map[string]string{"app": proj}),

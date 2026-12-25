@@ -29,15 +29,15 @@
       <div>
         <label for="model">Task model</label>
         <select id="model" name="model" data-model-limits="model-limits">
-          <option value=""{{if .Config.FallbackLimits}} data-limits="{{.Config.FallbackLimits}}"{{end}}>CLI default</option>
+          <option value="">Not set</option>
           {{template "model_optgroups" .Config.ModelGroups}}
         </select>
         <p class="sub" style="margin:0.35rem 0 0" id="model-agent">
           {{if .Config.ModelDisabled .Config.Model}}{{template "model_disabled_note" .Config.Model}}
           {{else if .Config.Model}}
             {{if .Config.ModelAgentKnown}}→ runs on <strong>{{if eq .Config.ModelAgent "claude"}}Claude{{else}}Grok{{end}}</strong>
-            {{else}}→ name not recognized, using the fallback agent{{end}}
-          {{else}}→ fallback agent, each CLI picks its own default model{{end}}
+            {{else}}Name not recognized: new sessions cannot start{{end}}
+          {{else}}Required: new sessions cannot start without it{{end}}
         </p>
         <p class="model-limits" id="model-limits"{{if not .Config.ModelLimits}} hidden{{end}}>{{.Config.ModelLimits}}</p>
       </div>
@@ -66,7 +66,7 @@
           {{if .Config.ModelDisabled .Config.ReviewModel}}{{template "model_disabled_note" .Config.ReviewModel}}
           {{else if .Config.ReviewModel}}
             {{if .Config.ReviewAgentKnown}}→ runs on <strong>{{if eq .Config.ReviewAgent "claude"}}Claude{{else}}Grok{{end}}</strong>
-            {{else}}→ name not recognized, using the fallback agent{{end}}
+            {{else}}→ name not recognized, using the task model{{end}}
           {{else}}→ same as the task model{{end}}
         </p>
         <p class="model-limits" id="review-limits"{{if not .Config.ReviewLimits}} hidden{{end}}>{{.Config.ReviewLimits}}</p>
@@ -81,7 +81,7 @@
           {{if .Config.ModelDisabled .Config.AskModel}}{{template "model_disabled_note" .Config.AskModel}}
           {{else if .Config.AskModel}}
             {{if .Config.AskAgentKnown}}→ runs on <strong>{{if eq .Config.AskAgent "claude"}}Claude{{else}}Grok{{end}}</strong>
-            {{else}}→ name not recognized, using the fallback agent{{end}}
+            {{else}}→ name not recognized, using the task model{{end}}
           {{else}}→ same as the review model{{end}}
         </p>
         <p class="model-limits" id="ask-limits"{{if not .Config.AskLimits}} hidden{{end}}>{{.Config.AskLimits}}</p>
@@ -101,15 +101,8 @@
       </div>
     </div>
 
-    <h2 style="margin:1.25rem 0 0.35rem">Binaries &amp; fallback</h2>
-    <div class="inline" style="grid-template-columns: 1fr 1fr 1fr;">
-      <div>
-        <label for="agent">Fallback agent</label>
-        <select id="agent" name="agent">
-          <option value="grok" {{if eq .Config.Agent "grok"}}selected{{end}}>Grok</option>
-          <option value="claude" {{if eq .Config.Agent "claude"}}selected{{end}}>Claude</option>
-        </select>
-      </div>
+    <h2 style="margin:1.25rem 0 0.35rem">Binaries</h2>
+    <div class="inline" style="grid-template-columns: 1fr 1fr;">
       <div>
         <label for="grok-bin">Grok binary</label>
         <input id="grok-bin" type="text" name="grokBin" value="{{.Config.GrokBin}}" placeholder="grok" autocomplete="off">
@@ -119,10 +112,6 @@
         <input id="claude-bin" type="text" name="claudeBin" value="{{.Config.ClaudeBin}}" placeholder="claude" autocomplete="off">
       </div>
     </div>
-    <p class="sub" style="margin:0.5rem 0 0">
-      The fallback agent is used when the model field is blank or its name identifies neither CLI.
-      An unrecognized name is passed through unchanged, so the CLI reports it.
-    </p>
 
     {{/* .switch is an icon-only control (fixed 2.9rem box, knob absolutely
          covering it), so its text label sits beside it, not inside. */}}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -1855,6 +1856,17 @@ func (b *Bot) handleTaskOrigin(
 	}
 	log.Printf("task: project=%s cwd=%s", proj.Name, proj.Cwd)
 
+	// Before the thread is opened: a run that cannot start must not leave one.
+	if err := b.requireTaskModel(m.ChannelID); err != nil {
+		d := map[string]any{"origin": origin, "kind": taskAuditKind(parsed.Kind)}
+		maps.Copy(d, detail)
+		b.auditCmd(audit.ActionSessionStart, b.actorFromUser(m.Author), m.ChannelID, proj.Name, err, d)
+		if _, sendErr := discordReply(s, m.ChannelID, "Could not start: "+err.Error()+".", ref(m)); sendErr != nil {
+			log.Printf("error: reply no-task-model: %v", sendErr)
+		}
+		return
+	}
+
 	titlePrompt := parsed.Prompt
 	if titlePrompt == "" || titlePrompt == "Please review the attached files." || titlePrompt == "Please review the referenced message." {
 		switch {
@@ -2226,6 +2238,24 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 	// Stamp sticky ShipMode from project config on first run (thread-sticky thereafter).
 	shipMode := b.ensureShipMode(threadID, proj.Name)
 	b.refreshProjectAgentModel(threadID)
+	// Every start path checks this before it creates anything. It is checked again
+	// here for work that waited in the queue while config changed.
+	if err := b.requireTaskModel(threadID); err != nil {
+		log.Printf("error: start thread=%s: %v", threadID, err)
+		b.appendTimeline(threadID, timeline.KindNotice, timeline.Notice{
+			Level: "warn",
+			Text:  "Could not start the run: " + err.Error(),
+		})
+		b.appendTimeline(threadID, timeline.KindRunDone, timeline.RunDone{
+			Status:  "error",
+			Error:   err.Error(),
+			Elapsed: formatElapsed(time.Since(job.start)),
+		})
+		if present {
+			b.postOrEditThreadStatus(s, threadID, item.statusMsgID, "Could not start: "+err.Error()+".", actionBarDone(threadID, b.sessionWebURL(threadID)))
+		}
+		return outcomeError
+	}
 	// Resolve the agent once, before anything derived from it. Two things depend on
 	// getting this before the run rather than after: investigate tool names are
 	// agent-specific vocabulary, and the stamp is what makes the choice survive a

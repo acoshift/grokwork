@@ -14,6 +14,7 @@ import (
 func TestApplyPRTerminalStateMultiSession(t *testing.T) {
 	dir := t.TempDir()
 	cfg := &config.Config{
+		Model:      "grok-4.5",
 		Projects:   config.PathProjects(map[string]string{"p": dir}),
 		Channels:   map[string]string{"c": "p"},
 		DataDir:    filepath.Join(dir, "data"),

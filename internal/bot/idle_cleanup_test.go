@@ -84,6 +84,7 @@ func TestPruneIdleWorktrees(t *testing.T) {
 	}
 
 	cfg := &config.Config{
+		Model:    "grok-4.5",
 		Projects: config.PathProjects(map[string]string{"app": repo}),
 		DataDir:  data,
 	}
@@ -165,6 +166,7 @@ func TestListAndPruneWorktree(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := &config.Config{
+		Model:    "grok-4.5",
 		Projects: config.PathProjects(map[string]string{"app": repo}),
 		DataDir:  data,
 	}
@@ -245,6 +247,7 @@ func TestListWorktreesHealsStaleDataDirCwd(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := &config.Config{
+		Model:    "grok-4.5",
 		Projects: config.PathProjects(map[string]string{"app": repo}),
 		DataDir:  data,
 	}
@@ -288,6 +291,7 @@ func TestPruneIdleNowUsesConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := &config.Config{
+		Model:               "grok-4.5",
 		Projects:            config.PathProjects(map[string]string{"app": repo}),
 		DataDir:             data,
 		WorktreeIdleTTLDays: new(30),
@@ -390,6 +394,7 @@ func TestPruneTerminalSessions(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := &config.Config{
+		Model:    "grok-4.5",
 		Projects: config.PathProjects(map[string]string{"app": t.TempDir()}),
 		DataDir:  data,
 	}
@@ -487,6 +492,7 @@ func TestSweepTerminalSessionsDropsStaleFiles(t *testing.T) {
 	}
 
 	cfg := &config.Config{
+		Model:    "grok-4.5",
 		Projects: config.PathProjects(map[string]string{"app": t.TempDir()}),
 		DataDir:  data,
 	}

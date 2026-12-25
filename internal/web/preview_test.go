@@ -54,6 +54,7 @@ func TestPreviewServer(t *testing.T) {
 		return p
 	}
 	cfg := &config.Config{
+		Model:           "grok-4.5",
 		DiscordToken:    "tok",
 		DiscordClientID: "424242424242424242",
 		Projects: config.ProjectsMap{

@@ -178,6 +178,7 @@ func resolveConflictsBot(t *testing.T) (*Bot, string) {
 	}
 	initGitRepo(t, repo)
 	cfg := &config.Config{
+		Model:                "grok-4.5",
 		GrokBin:              writeFakeGrok(t),
 		ClaudeBin:            writeFakeClaude(t),
 		Projects:             config.PathProjects(map[string]string{"app": repo}),

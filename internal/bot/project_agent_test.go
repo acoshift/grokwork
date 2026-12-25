@@ -47,6 +47,8 @@ printf '%s\n' '{"type":"result","subtype":"success","session_id":"sess-chat","re
 		t.Fatal(err)
 	}
 	b.cfg.ClaudeBin = bin
+	// A chat follows the task model, and these want its own default CLI.
+	b.cfg.Model = ""
 	b.cfg.WebAuth = &config.WebAuthConfig{Enabled: true, Features: config.WebAuthFeatures{ProjectAgent: true}}
 	if err := b.ensureAgentPlaneForTest(); err != nil {
 		t.Fatal(err)
@@ -93,7 +95,7 @@ printf '{"type":"text","data":"Hello from Grok."}\n{"type":"end","stopReason":"e
 	b.cfg.GrokBin = bin
 	return func(model string) {
 		t.Helper()
-		if err := b.cfg.SetAgentSettings(config.AgentSettings{Agent: "claude", ProjectAgentModel: model, ClaudeBin: b.cfg.ClaudeBin, GrokBin: bin}); err != nil {
+		if err := b.cfg.SetAgentSettings(config.AgentSettings{ProjectAgentModel: model, ClaudeBin: b.cfg.ClaudeBin, GrokBin: bin}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -390,7 +392,7 @@ func TestProjectAgentModelChangeReachesTheChat(t *testing.T) {
 	b, dir := projectAgentBot(t)
 	setModel := func(chat, task string) {
 		t.Helper()
-		if err := b.cfg.SetAgentSettings(config.AgentSettings{Agent: "claude", Model: task, ProjectAgentModel: chat, ClaudeBin: b.cfg.ClaudeBin, GrokBin: b.cfg.GrokBin}); err != nil {
+		if err := b.cfg.SetAgentSettings(config.AgentSettings{Model: task, ProjectAgentModel: chat, ClaudeBin: b.cfg.ClaudeBin, GrokBin: b.cfg.GrokBin}); err != nil {
 			t.Fatal(err)
 		}
 	}

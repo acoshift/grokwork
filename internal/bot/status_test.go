@@ -25,6 +25,7 @@ func TestStatusSnapshot(t *testing.T) {
 	}
 
 	cfg := &config.Config{
+		Model: "grok-4.5",
 		Projects: config.ProjectsMap{
 			"app": {Path: dir, AllowedUserIDs: []string{"u1"}},
 			"api": {Path: dir},

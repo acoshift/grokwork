@@ -30,6 +30,7 @@ func auditCapsBot(t *testing.T) (*Bot, string) {
 		t.Fatal(err)
 	}
 	cfg := &config.Config{
+		Model:     "grok-4.5",
 		GrokBin:   "false", // a run that starts must die immediately
 		ClaudeBin: "false",
 		Projects: config.ProjectsMap{"app": {
@@ -114,6 +115,23 @@ func TestDiscordTaskCapabilityDenialIsAudited(t *testing.T) {
 	// Nothing ran: the row is not merely mislabelled, it describes a refusal.
 	if _, busy := b.getJob("th-1"); busy {
 		t.Fatal("denied task still claimed the thread")
+	}
+}
+
+// With no task model nothing says which CLI to run. The refusal is audited and
+// leaves no session behind.
+func TestDiscordTaskWithoutTaskModelIsRefused(t *testing.T) {
+	b, _ := auditCapsBot(t)
+	b.cfg.Model = ""
+	b.handleTask(auditTestSession(t), auditTestMessage("th-1", "u1", "<@botid> do the thing"), Parsed{
+		Kind: KindTask, Prompt: "do the thing",
+	})
+	ev := onlyEvent(t, b)
+	if ev.OK || ev.Action != audit.ActionSessionStart || ev.Actor != "u1" || !strings.Contains(ev.Error, "no usable Tasks model") {
+		t.Fatalf("event=%+v", ev)
+	}
+	if n := len(b.sessions.List()); n != 0 {
+		t.Fatalf("a refused task left %d sessions", n)
 	}
 }
 

@@ -1103,7 +1103,7 @@ func (s *Server) attachModelPicker(d *pageData, project, def string) {
 	}
 	d.ModelDefaultLabel = def
 	if d.ModelDefaultLabel == "" {
-		d.ModelDefaultLabel = "CLI default"
+		d.ModelDefaultLabel = "not set"
 	}
 	fallback := grokrun.AgentGrok
 	if s.cfg != nil {
@@ -1112,12 +1112,12 @@ func (s *Server) attachModelPicker(d *pageData, project, def string) {
 	d.ModelDefaultLimits = grokrun.LimitationsForModel(def, fallback)
 	d.ReviewModelDefaultLabel = strings.TrimSpace(s.cfg.EffectiveReviewModel())
 	if d.ReviewModelDefaultLabel == "" {
-		d.ReviewModelDefaultLabel = "CLI default"
+		d.ReviewModelDefaultLabel = "not set"
 	}
 	d.ReviewModelDefaultLimits = grokrun.LimitationsForModel(s.cfg.EffectiveReviewModel(), fallback)
 	d.AskModelDefaultLabel = strings.TrimSpace(s.cfg.EffectiveAskModel())
 	if d.AskModelDefaultLabel == "" {
-		d.AskModelDefaultLabel = "CLI default"
+		d.AskModelDefaultLabel = "not set"
 	}
 	d.AskModelDefaultLimits = grokrun.LimitationsForModel(s.cfg.EffectiveAskModel(), fallback)
 	if s.cfg.AgentMCPEnabled() && s.cfg.ProjectAgentMCPAlways(project) {

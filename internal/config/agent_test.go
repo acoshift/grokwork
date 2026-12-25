@@ -1,8 +1,10 @@
 package config
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/acoshift/grokwork/internal/grokrun"
@@ -45,26 +47,12 @@ func TestAgentDefaultsToGrok(t *testing.T) {
 	}
 }
 
-// A typo must fail loudly: silently routing every session to grok would be very
-// hard to notice from the outside.
-func TestAgentUnknownNameRejected(t *testing.T) {
-	if _, err := loadAgentConfig(t, `, "agent": "gpt"`); err == nil {
-		t.Fatal("expected load to reject an unknown agent")
-	}
-	if _, err := loadAgentConfig(t, `, "agent": "claude"`); err != nil {
-		t.Fatalf("claude should be accepted: %v", err)
-	}
-}
-
 // A stored cursor-agent choice boots as grok. The CLI merged into grok, so an
 // old config must not fail load or keep selecting a binary that is gone.
 func TestRetiredCursorAgentLoadsAsGrok(t *testing.T) {
 	cfg, err := loadAgentConfig(t, `, "agent": "cursor", "model": "cursor-grok-4.7-high", "reviewModel": "composer-2.5", "cursorBin": "/opt/cursor-agent"`)
 	if err != nil {
 		t.Fatalf("retired cursor config must load: %v", err)
-	}
-	if cfg.Agent != "grok" {
-		t.Fatalf("agent=%q", cfg.Agent)
 	}
 	if cfg.Model != "grok-4.7-high" {
 		t.Fatalf("model=%q", cfg.Model)
@@ -90,8 +78,7 @@ func TestRetiredCursorAgentLoadsAsGrok(t *testing.T) {
 	}
 }
 
-// The model name selects the CLI, so a Claude model routes to claude even when
-// the fallback agent says grok.
+// The model name selects the CLI. A stored `agent` from an old config is ignored.
 func TestModelNamePicksTheAgent(t *testing.T) {
 	cfg, err := loadAgentConfig(t, `,
 		"agent": "grok",
@@ -111,7 +98,7 @@ func TestModelNamePicksTheAgent(t *testing.T) {
 }
 
 // A retired cursor Claude id must not be handed to Claude Code. Load clears it
-// so the fallback agent runs with the CLI's own default model.
+// and new sessions are refused until a model is chosen.
 func TestRetiredCursorClaudeIDIsCleared(t *testing.T) {
 	cfg, err := loadAgentConfig(t, `,
 		"agent": "grok",
@@ -122,9 +109,8 @@ func TestRetiredCursorClaudeIDIsCleared(t *testing.T) {
 	if cfg.Model != "" {
 		t.Fatalf("model=%q, thinking id must be cleared", cfg.Model)
 	}
-	got := cfg.ResolveAgentCLI("")
-	if got.Agent != grokrun.AgentGrok || got.Bin != "grok" || got.Model != "" {
-		t.Fatalf("cli=%+v", got)
+	if _, err := cfg.TaskAgentCLI(); !errors.Is(err, ErrNoTaskModel) {
+		t.Fatalf("err=%v", err)
 	}
 }
 
@@ -177,22 +163,40 @@ func TestExplicitAgentWinsAndForeignModelIsDropped(t *testing.T) {
 	}
 }
 
-// An unrecognized name is never guessed at: it goes to the fallback agent and is
-// passed through so that CLI reports the bad model itself.
-func TestUnknownModelUsesFallbackAgentAndPassesThrough(t *testing.T) {
-	cfg, err := loadAgentConfig(t, `, "agent": "claude", "model": "some-self-hosted-42"`)
+// Only the task model says which CLI runs a new session, so without a usable one
+// every default is refused, and a stored `agent` from an old config does not help.
+func TestNoUsableTaskModelRefusesDefaults(t *testing.T) {
+	for name, tc := range map[string]struct{ extra, want string }{
+		"unset":        {`, "agent": "claude"`, "must choose one"},
+		"disabled":     {`, "model": "claude-opus-5-high", "disabledModels": ["claude-opus-5-high"]`, "is disabled"},
+		"unidentified": {`, "model": "some-self-hosted-42"`, "neither a Grok nor a Claude model"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg, err := loadAgentConfig(t, tc.extra)
+			if err != nil {
+				t.Fatalf("the config must still load: %v", err)
+			}
+			for what, resolve := range map[string]func(string) (AgentCLI, error){
+				"task": cfg.RequestedAgentCLI, "review": cfg.ReviewAgentCLI, "ask": cfg.AskAgentCLI,
+			} {
+				if _, err := resolve(""); !errors.Is(err, ErrNoTaskModel) || !strings.Contains(err.Error(), tc.want) {
+					t.Errorf("%s: err=%v", what, err)
+				}
+				if cli, err := resolve("grok-4.6-high"); err != nil || cli.Agent != grokrun.AgentGrok {
+					t.Errorf("%s with a named model: cli=%+v err=%v", what, cli, err)
+				}
+			}
+		})
+	}
+	// An uncurated name that still identifies a CLI is passed through.
+	cfg, err := loadAgentConfig(t, `, "model": "claude-custom-42"`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, known := cfg.ModelAgent(); known {
-		t.Fatal("an unknown name must not report a known agent")
-	}
-	got := cfg.ResolveAgentCLI("")
-	if got.Agent != grokrun.AgentClaude {
-		t.Fatalf("agent=%q, want the configured fallback", got.Agent)
-	}
-	if got.Model != "some-self-hosted-42" {
-		t.Fatalf("model=%q, custom ids must still reach the CLI", got.Model)
+	for _, resolve := range []func(string) (AgentCLI, error){cfg.ReviewAgentCLI, cfg.AskAgentCLI} {
+		if cli, err := resolve(""); err != nil || cli.Agent != grokrun.AgentClaude || cli.Model != "claude-custom-42" {
+			t.Fatalf("cli=%+v err=%v", cli, err)
+		}
 	}
 }
 
@@ -288,7 +292,7 @@ func TestAgentSettingsSurviveSaveRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	if reloaded.DefaultAgent() != grokrun.AgentClaude {
-		t.Fatalf("agent=%q", reloaded.Agent)
+		t.Fatalf("agent=%q", reloaded.DefaultAgent())
 	}
 	cli := reloaded.ResolveAgentCLI("claude")
 	if cli.Model != "opus" || len(cli.ExtraArgs) != 2 {
@@ -417,7 +421,6 @@ func TestReviewAgentCLIToleratesUncuratedStoredName(t *testing.T) {
 // are computed by different functions on different call paths.
 func TestEffectiveReviewModelMatchesWhatRuns(t *testing.T) {
 	for _, tc := range []struct{ name, extra string }{
-		{"both unset", ""},
 		{"task only", `, "model": "grok-4.5-high"`},
 		{"curated review model", `, "model": "grok-4.5-high", "reviewModel": "claude-opus-5-high"`},
 		{"uncurated review model", `, "model": "grok-4.5-high", "reviewModel": "gpt-9"`},
@@ -465,7 +468,6 @@ func TestSetAgentSettingsRoundTripsModels(t *testing.T) {
 		t.Fatal(err)
 	}
 	err = cfg.SetAgentSettings(AgentSettings{
-		Agent:          "grok",
 		Model:          "claude-opus-5-high",
 		SummarizeModel: "claude-haiku-4-5-high",
 		ReviewModel:    "claude-sonnet-5-high",
@@ -595,7 +597,6 @@ func TestAskAgentCLIToleratesUncuratedStoredName(t *testing.T) {
 
 func TestEffectiveAskModelMatchesWhatRuns(t *testing.T) {
 	for _, tc := range []struct{ name, extra string }{
-		{"both unset", ""},
 		{"task only", `, "model": "grok-4.5-high"`},
 		{"review only", `, "model": "grok-4.5-high", "reviewModel": "claude-opus-5-high"`},
 		{"curated ask model", `, "model": "grok-4.5-high", "reviewModel": "claude-opus-5-high", "askModel": "grok-4.6-high"`},
@@ -627,13 +628,13 @@ func TestSetAgentSettingsKeepsHandEditedAskModel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := cfg.SetAgentSettings(AgentSettings{Agent: "grok", AskModel: "invented"}); err == nil {
+	if err := cfg.SetAgentSettings(AgentSettings{AskModel: "invented"}); err == nil {
 		t.Fatal("want rejection of an uncurated ask model")
 	}
 	if got := cfg.Snapshot().AskModel; got != "gpt-9" {
 		t.Fatalf("rejected write overwrote askModel: %q", got)
 	}
-	if err := cfg.SetAgentSettings(AgentSettings{Agent: "grok", AskModel: "gpt-9"}); err != nil {
+	if err := cfg.SetAgentSettings(AgentSettings{AskModel: "gpt-9"}); err != nil {
 		t.Fatalf("re-saving the stored name must succeed: %v", err)
 	}
 	snap := cfg.Snapshot()

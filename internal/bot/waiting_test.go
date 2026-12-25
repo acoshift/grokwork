@@ -29,6 +29,7 @@ func waitingBot(t *testing.T) (*Bot, *sessionstore.Store, *history.Store) {
 		t.Fatal(err)
 	}
 	cfg := &config.Config{
+		Model: "grok-4.5",
 		Projects: config.ProjectsMap{
 			"alpha": {
 				Path: proj,

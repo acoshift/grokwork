@@ -290,8 +290,11 @@ func (s *Server) postCherryPickSuggest(ctx *hime.Context) error {
 		OnThought:   func(delta string) { _ = stream.ThoughtDelta(delta) },
 		OnActivity:  func(line string) { _ = stream.Activity(line) },
 	}
-	cli := s.cfg.ResolveAgentCLI("").CLI()
-	text, err := suggest(ctx.Context(), cli, j.Checkout, 3*time.Minute, j.Files, j.Target, j.Current, hooks)
+	cli, err := s.cfg.TaskAgentCLI()
+	if err != nil {
+		return fail(err.Error())
+	}
+	text, err := suggest(ctx.Context(), cli.CLI(), j.Checkout, 3*time.Minute, j.Files, j.Target, j.Current, hooks)
 	s.auditAction(ctx, audit.ActionGitCherryPickSuggest, err, map[string]any{
 		"project": j.Project, "job": j.ID, "files": len(j.Files),
 	})

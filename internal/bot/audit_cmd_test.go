@@ -241,6 +241,7 @@ func TestDiscordAccessDenyIsAudited(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := &config.Config{
+		Model: "grok-4.5",
 		// Membership is explicit here (PathProjects leaves it empty, which is a
 		// different refusal: "project has no members").
 		Projects:   config.ProjectsMap{"app": {Path: proj, AllowedUserIDs: []string{"u1"}}},
@@ -288,6 +289,7 @@ func TestDiscordAuditCarriesNoPathsOrPromptText(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := &config.Config{
+		Model: "grok-4.5",
 		Projects: config.ProjectsMap{"app": {
 			Path:           proj,
 			AllowedUserIDs: []string{"u1"},
@@ -374,6 +376,7 @@ func TestDiscordEscalateAuditMatchesWebActionName(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := &config.Config{
+		Model: "grok-4.5",
 		Projects: config.ProjectsMap{"app": {
 			Path:           proj,
 			SafeTeamMode:   new(true),

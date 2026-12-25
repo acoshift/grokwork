@@ -50,6 +50,7 @@ func TestResolveRunCwdWebVsDiscordPrefix(t *testing.T) {
 	}
 	initGitRepo(t, proj)
 	cfg := &config.Config{
+		Model:             "grok-4.5",
 		GrokBin:           "false",
 		Projects:          config.PathProjects(map[string]string{"app": proj}),
 		Channels:          map[string]string{"ch1": "app"},

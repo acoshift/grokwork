@@ -662,8 +662,12 @@ func (s *Server) userAPICherryPickSuggest(w http.ResponseWriter, r *http.Request
 	if suggest == nil {
 		suggest = grokrun.SuggestConflictResolution
 	}
-	cli := s.cfg.ResolveAgentCLI("").CLI()
-	text, err := suggest(r.Context(), cli, j.Checkout, 3*time.Minute, j.Files, j.Target, j.Current, nil)
+	cli, err := s.cfg.TaskAgentCLI()
+	if err != nil {
+		s.writeUserAPIResult(w, err, nil)
+		return
+	}
+	text, err := suggest(r.Context(), cli.CLI(), j.Checkout, 3*time.Minute, j.Files, j.Target, j.Current, nil)
 	s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionGitCherryPickSuggest, err, map[string]any{
 		"project": j.Project, "job": j.ID, "source": p.auditSource(),
 	}, p.TokenID)
@@ -1146,7 +1150,6 @@ func (s *Server) userAPIApplyConfig(p userMCPPrincipal, action string, args map[
 	case "agent":
 		snap := s.cfg.Snapshot()
 		err := s.cfg.SetAgentSettings(config.AgentSettings{
-			Agent:               argStringOrStored(args, "agent", snap.Agent),
 			Model:               argStringOrStored(args, "model", snap.Model),
 			SummarizeModel:      argStringOrStored(args, "summarizeModel", snap.SummarizeModel),
 			ReviewModel:         argStringOrStored(args, "reviewModel", snap.ReviewModel),
@@ -1380,7 +1383,11 @@ func (s *Server) userAPIGenerateProjectVerify(p userMCPPrincipal, project string
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
-	raw, err := suggest(ctx, s.cfg.ResolveAgentCLI("").CLI(), path, 3*time.Minute, nil)
+	cli, err := s.cfg.TaskAgentCLI()
+	if err != nil {
+		return nil, err
+	}
+	raw, err := suggest(ctx, cli.CLI(), path, 3*time.Minute, nil)
 	s.auditUserP(p, "config.generate_project_verify", err, map[string]any{"name": project})
 	if err != nil {
 		return nil, err

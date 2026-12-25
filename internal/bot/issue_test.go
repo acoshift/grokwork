@@ -162,6 +162,7 @@ func TestBindClickUpAndLinearCoexistence(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := &config.Config{
+		Model: "grok-4.5",
 		Projects: config.ProjectsMap{
 			"app": {
 				Path: dir,
@@ -238,6 +239,7 @@ func TestBindClickUpURLDoesNotDualBindLinear(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := &config.Config{
+		Model: "grok-4.5",
 		Projects: config.ProjectsMap{
 			"app": {
 				Path: dir,
@@ -281,6 +283,7 @@ func TestBindLinearURLNotStolenByClickUpPrefix(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := &config.Config{
+		Model: "grok-4.5",
 		Projects: config.ProjectsMap{
 			"app": {
 				Path: dir,

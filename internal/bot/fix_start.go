@@ -343,6 +343,12 @@ func (b *Bot) startFixReuse(threadID, project, cwd string, tracked sessionstore.
 }
 
 func (b *Bot) startFixCreate(project, cwd string, tracked sessionstore.TrackedIssue, prompt string, opts FixStartOpts, cli config.AgentCLI, stampCLI bool, attachmentPaths []string) (FixStartResult, error) {
+	// Before anything is created, so a refusal leaves no empty session or thread.
+	if !stampCLI {
+		if err := b.requireTaskModel(""); err != nil {
+			return FixStartResult{}, err
+		}
+	}
 	bind := func(unitID, discordURL string) error {
 		if err := b.bindFixIssue(unitID, project, tracked, opts.Actor, discordURL, true); err != nil {
 			return err

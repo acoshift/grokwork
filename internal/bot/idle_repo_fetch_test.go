@@ -134,6 +134,7 @@ func TestScheduleRepoFetchPreferFollowsProject(t *testing.T) {
 	parent := t.TempDir()
 	child := filepath.Join(parent, "api")
 	cfg := &config.Config{
+		Model: "grok-4.5",
 		Projects: config.ProjectsMap{
 			"proj": {Path: parent, PreferGrokOrigin: true, GrokOriginRepo: "user/app"},
 		},

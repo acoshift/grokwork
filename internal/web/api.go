@@ -73,6 +73,10 @@ func writeAPIError(w http.ResponseWriter, err error) {
 		writeAPIError(w, errAPI(http.StatusForbidden, "forbidden", err.Error()))
 		return
 	}
+	if errors.Is(err, config.ErrNoTaskModel) {
+		writeAPIError(w, errAPI(http.StatusConflict, "no_task_model", err.Error()))
+		return
+	}
 	writeAPIJSON(w, http.StatusInternalServerError, map[string]any{
 		"error": map[string]string{"code": "internal", "message": "internal error"},
 	})

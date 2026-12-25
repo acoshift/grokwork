@@ -12,7 +12,7 @@ func TestConfigHubShowsDefaultAgentAndModel(t *testing.T) {
 	for _, tc := range []struct{ name, model, want string }{
 		{"claude", "claude-opus-5-6-high", `<span class="drill-v">Claude · claude-opus-5-6-high</span>`},
 		{"grok", "grok-4.6", `<span class="drill-v">Grok · grok-4.6</span>`},
-		{"cli default", "", `<span class="drill-v">Grok</span>`},
+		{"not set", "", `<span class="drill-v">No task model</span>`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			srv, cfg, _ := testServer(t)

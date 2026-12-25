@@ -20,7 +20,8 @@ func TestStartExplainSnapshotPolicyNonShip(t *testing.T) {
 	}
 
 	cfg := &config.Config{
-		Yolo: new(true),
+		Model: "grok-4.5",
+		Yolo:  new(true),
 		Projects: config.ProjectsMap{
 			"app": {
 				Path:           filepath.Join(t.TempDir(), "app"),
