@@ -116,7 +116,13 @@ func toolFlags(tools *string, allowMCP bool) []string {
 const MaxTurnsUserMessage = "Reached max turns before a final reply. Partial work may exist in the agent session — send another task to continue."
 
 type Result struct {
-	Text                string
+	// Agent is the CLI that ran.
+	Agent Agent
+	Text  string
+	// Error is the reason the CLI itself gave for a failure (usage limit, API
+	// error), or the timeout notice. It is also folded into Text, after whatever
+	// the agent had already said, so it cannot be recovered from there.
+	Error               string
 	SessionID           string
 	Code                int
 	Stderr              string
@@ -221,6 +227,12 @@ type streamEvent struct {
 // grok only needs the second half: its -s is create-or-attach, but --resume fails
 // on an id it has no session for.
 func Run(ctx context.Context, opt Options) Result {
+	res := runWithRetry(ctx, opt)
+	res.Agent = opt.Agent
+	return res
+}
+
+func runWithRetry(ctx context.Context, opt Options) Result {
 	res := runOnce(ctx, opt)
 	if strings.TrimSpace(opt.SessionID) == "" || res.Cancelled {
 		return res
@@ -464,6 +476,7 @@ func runOnce(ctx context.Context, opt Options) Result {
 
 	res := Result{
 		Text:            text,
+		Error:           streamed.Error,
 		SessionID:       sessionID,
 		Code:            code,
 		Stderr:          stderr.String(),
@@ -518,6 +531,7 @@ func finishResult(ctx context.Context, opt Options, d driver, err error, stdout 
 	var usage *Usage
 	var numTurns int
 	maxTurns := false
+	errMsg := ""
 
 	if parsed, ok := d.decodeFinal(stdout); ok {
 		if parsed.Text != "" {
@@ -529,6 +543,7 @@ func finishResult(ctx context.Context, opt Options, d driver, err error, stdout 
 		usage = parsed.Usage
 		numTurns = parsed.NumTurns
 		maxTurns = parsed.MaxTurnsReached
+		errMsg = parsed.Error
 	} else if out == "" {
 		text = strings.TrimSpace(stderr)
 		if text == "" {
@@ -542,6 +557,7 @@ func finishResult(ctx context.Context, opt Options, d driver, err error, stdout 
 
 	res := Result{
 		Text:            text,
+		Error:           errMsg,
 		SessionID:       sessionID,
 		Code:            code,
 		Stderr:          stderr,
@@ -586,8 +602,10 @@ func contextResult(ctx context.Context, opt Options, stderr string, timeout time
 	switch {
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
 		log.Printf("grokrun: timeout after %s stderr=%q", timeout, truncate(stderr, 1000))
+		msg := fmt.Sprintf("Timed out after %s. Partial work may exist in the %s.", timeout, opt.Agent.SessionLabel())
 		return Result{
-			Text:      fmt.Sprintf("Timed out after %s. Partial work may exist in the %s.", timeout, opt.Agent.SessionLabel()),
+			Text:      msg,
+			Error:     msg,
 			SessionID: opt.SessionID,
 			Code:      124,
 			Stderr:    stderr,
@@ -608,6 +626,7 @@ func contextResult(ctx context.Context, opt Options, stderr string, timeout time
 
 type streamOut struct {
 	Text            string
+	Error           string
 	SessionID       string
 	Usage           *Usage
 	NumTurns        int
@@ -786,15 +805,15 @@ func SummarizeTitle(ctx context.Context, cli CLI, taskPrompt, cwd string, timeou
 
 	cli = cli.Resolved()
 	result := Run(ctx, Options{
-		Agent:            cli.Agent,
-		Bin:              cli.Bin,
-		Prompt:           prompt,
-		Cwd:              cwd,
-		Yolo:             false,
-		Model:            cli.Model,
-		MaxTurns:         1,
-		Timeout:          timeout,
-		Tools: &noTools,
+		Agent:    cli.Agent,
+		Bin:      cli.Bin,
+		Prompt:   prompt,
+		Cwd:      cwd,
+		Yolo:     false,
+		Model:    cli.Model,
+		MaxTurns: 1,
+		Timeout:  timeout,
+		Tools:    &noTools,
 		// The tools-off pin is ask_user_question, and this call has one turn.
 		// The model spends that turn asking which title to use; the CLI answers
 		// that nobody is there and exits before any title text. Denying the pin

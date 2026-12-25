@@ -465,6 +465,9 @@ func (claudeDriver) decodeFinal(stdout []byte) (finalOut, bool) {
 	}
 	if ev.Subtype == "error_max_turns" {
 		out.MaxTurnsReached = true
+	} else if ev.IsError {
+		out.Error = ev.failureText()
+		out.Text = out.Error
 	}
 	return out, true
 }

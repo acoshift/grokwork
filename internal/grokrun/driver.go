@@ -59,6 +59,7 @@ type argInput struct {
 // finalOut is the parsed result of a non-streaming run.
 type finalOut struct {
 	Text            string
+	Error           string
 	SessionID       string
 	Usage           *Usage
 	NumTurns        int
@@ -208,6 +209,11 @@ func (a *streamAccum) errorText(msg string) {
 		return
 	}
 	if msg == "" {
+		return
+	}
+	a.out.Error = msg
+	// claude also sends some failures (a usage limit) as an assistant message.
+	if strings.HasSuffix(strings.TrimSpace(a.b.String()), strings.TrimSpace(msg)) {
 		return
 	}
 	if a.b.Len() > 0 {

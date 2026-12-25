@@ -675,6 +675,9 @@ func TestDisplayError(t *testing.T) {
 	if got := (Turn{Status: "error", ExitCode: 1}).DisplayError(); got != "Grok exited with code 1" {
 		t.Fatalf("legacy exit: %q", got)
 	}
+	if got := (Turn{Status: "error", ExitCode: 1, Agent: "claude"}).DisplayError(); got != "Claude exited with code 1" {
+		t.Fatalf("legacy claude exit: %q", got)
+	}
 	if got := (Turn{Status: "cancelled"}).DisplayError(); got != "Cancelled" {
 		t.Fatalf("cancelled: %q", got)
 	}

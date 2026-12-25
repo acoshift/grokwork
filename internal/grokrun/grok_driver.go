@@ -141,6 +141,7 @@ func (grokDriver) decodeFinal(stdout []byte) (finalOut, bool) {
 	switch {
 	case parsed.Type == "error":
 		out.Text = parsed.Message
+		out.Error = parsed.Message
 	default:
 		out.Text = parsed.Text
 	}

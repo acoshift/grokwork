@@ -260,3 +260,22 @@ func TestPRTimelineRecordedWithoutDiscord(t *testing.T) {
 		t.Error("PR transition not recorded for a web-native unit")
 	}
 }
+
+func TestRunFailureReason(t *testing.T) {
+	const limit = "You've hit your 5-hour limit · resets 9pm (Asia/Bangkok)"
+	cases := []struct {
+		name   string
+		result grokrun.Result
+		want   string
+	}{
+		{"cli error after partial text", grokrun.Result{Agent: grokrun.AgentClaude, Code: 1, Text: "I'll look.\n\n" + limit, Error: limit}, limit},
+		{"multi-line cli error", grokrun.Result{Code: 1, Error: "Internal error: {\n  \"http_status\": 403\n}"}, `Internal error: { "http_status": 403 }`},
+		{"no reason, claude", grokrun.Result{Agent: grokrun.AgentClaude, Code: 1, Text: "partial"}, "Claude exited with code 1"},
+		{"no reason, grok", grokrun.Result{Agent: grokrun.AgentGrok, Code: 1, Text: "partial"}, "Grok exited with code 1"},
+	}
+	for _, tc := range cases {
+		if _, got := runTimelineOutcome(tc.result); got != tc.want {
+			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}

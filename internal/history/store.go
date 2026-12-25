@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/acoshift/grokwork/internal/atomicfile"
+	"github.com/acoshift/grokwork/internal/grokrun"
 )
 
 // Turn is one user→assistant exchange in a Discord thread.
@@ -131,7 +132,7 @@ func (t Turn) DisplayError() string {
 	switch t.Status {
 	case "error":
 		if t.ExitCode != 0 {
-			return fmt.Sprintf("Grok exited with code %d", t.ExitCode)
+			return fmt.Sprintf("%s exited with code %d", grokrun.Agent(t.Agent).Label(), t.ExitCode)
 		}
 		return "Run failed"
 	case "cancelled":

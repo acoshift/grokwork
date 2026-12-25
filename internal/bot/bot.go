@@ -3376,6 +3376,10 @@ func historyErrorFromResult(result grokrun.Result) string {
 	if result.MaxTurnsReached || strings.Contains(result.Text, "Reached max turns") {
 		return "Reached max turns before a final reply"
 	}
+	// One line: grok reports API errors as indented JSON.
+	if msg := strings.Join(strings.Fields(result.Error), " "); msg != "" {
+		return truncateRunes(msg, 240)
+	}
 	text := strings.TrimSpace(result.Text)
 	if text != "" {
 		first := text
@@ -3393,7 +3397,7 @@ func historyErrorFromResult(result grokrun.Result) string {
 		}
 	}
 	if result.Code != 0 {
-		return fmt.Sprintf("Grok exited with code %d", result.Code)
+		return fmt.Sprintf("%s exited with code %d", result.Agent.Label(), result.Code)
 	}
 	return "Run failed"
 }
