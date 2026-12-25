@@ -218,6 +218,9 @@ struct CommitDetailView: View {
     @State private var state: LoadState<CommitRow> = .idle
     @State private var extra = ""
     @State private var modelName = ""
+    @State private var revertTarget = ""
+    @State private var revertMessage: String?
+    @State private var revertPR: CommitRevertPR?
 
     var body: some View {
         LoadBox(state: state, retry: { Task { await load() } }) { commit in
@@ -247,6 +250,27 @@ struct CommitDetailView: View {
                     }
                     Button("Review commit") { Task { await review() } }
                 }
+                if CommitRevertGate.show(canRevert: model.gates?.canRevert(project) == true, targets: commit.revertTargets) {
+                    let targets = commit.revertTargets ?? []
+                    Picker("Branch", selection: $revertTarget) {
+                        ForEach(targets) { target in
+                            Text(target.label).tag(target.branch)
+                        }
+                    }
+                    ConfirmButton(title: "Revert", message: "Makes a commit that undoes this one on the branch you pick. It does not start an agent, does not force-push, and does not merge a PR.") {
+                        Task { await revert() }
+                    }
+                    .accessibilityLabel("Revert commit")
+                    Text("Undoes this commit on a branch that has it. It does not start an agent, does not force-push, and does not merge a PR.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                if let revertMessage {
+                    Text(revertMessage).font(.caption)
+                }
+                if let revertPR {
+                    NavigationLink("Open pull request", value: Route.pr(revertPR.owner, revertPR.repo, revertPR.number))
+                }
             }
         }
         .clearsFloatingTabBar()
@@ -257,7 +281,9 @@ struct CommitDetailView: View {
     private func load() async {
         state = .loading
         do {
-            state = .loaded(try await model.get(UserAPI.path("projects", project, "commits", sha), query: RepoQuery.build(owner: owner, repo: repo)))
+            let commit: CommitRow = try await model.get(UserAPI.path("projects", project, "commits", sha), query: RepoQuery.build(owner: owner, repo: repo))
+            revertTarget = CommitRevertGate.selected(revertTarget, targets: commit.revertTargets ?? [])
+            state = .loaded(commit)
         } catch {
             state = .failed(error.localizedDescription)
         }
@@ -269,6 +295,21 @@ struct CommitDetailView: View {
         if let result: StartResult = try? await model.post(UserAPI.path("projects", project, "commits", sha, "review"), body: body) {
             await model.focusSession(result.sessionId, startedOrContinued: true)
             model.pendingLink = .session(result.sessionId)
+        }
+    }
+
+    private func revert() async {
+        revertMessage = nil
+        revertPR = nil
+        do {
+            let result: CommitRevertResult = try await model.post(
+                UserAPI.path("projects", project, "commits", sha, "revert"),
+                body: CommitRevertPost.body(target: revertTarget, owner: owner, repo: repo)
+            )
+            revertMessage = CommitRevertCopy.message(result)
+            revertPR = CommitRevertCopy.pullRequest(result, owner: owner, repo: repo)
+        } catch {
+            revertMessage = error.localizedDescription
         }
     }
 }

@@ -26,6 +26,7 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertEqual(UserAPI.path("config", "projects", "app", "grok-origin"), "/api/user/v1/config/projects/app/grok-origin")
         XCTAssertEqual(UserAPI.path("config", "project-discord"), "/api/user/v1/config/project-discord")
         XCTAssertEqual(UserAPI.path("config", "project-storage"), "/api/user/v1/config/project-storage")
+        XCTAssertEqual(UserAPI.path("projects", "app", "commits", "abcdef123", "revert"), "/api/user/v1/projects/app/commits/abcdef123/revert")
     }
 
     func testHostURLRequiresHTTPS() throws {
@@ -72,6 +73,7 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertFalse(gates.canEditModelRates())
         XCTAssertFalse(gates.canAdminConfig())
         XCTAssertFalse(gates.canProjectAgent())
+        XCTAssertFalse(gates.canRevert("app"))
     }
 
     func testMemberGatesFollowFeaturesAndCaps() {
@@ -97,6 +99,8 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertFalse(gates.canProjectAgent())
         XCTAssertTrue(gates.canStartFixMode("app"))
         XCTAssertTrue(gates.canGenerateDeploy("app"))
+        XCTAssertTrue(gates.canRevert("app"))
+        XCTAssertTrue(gates.canCherryPick("app"))
     }
 
     func testInvestigatorCannotShipFixModesOrGenerateDeploy() {
@@ -113,6 +117,7 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertFalse(gates.canShip("app"))
         XCTAssertFalse(gates.canStartFixMode("app"))
         XCTAssertFalse(gates.canGenerateDeploy("app"))
+        XCTAssertFalse(gates.canRevert("app"))
         XCTAssertEqual(StartMode.visible(canShip: gates.canStartFixMode("app")), ["investigate", "explain"])
     }
 
@@ -1158,6 +1163,7 @@ final class ClientLogicTests: XCTestCase {
         let commit = try JSONDecoder().decode(CommitRow.self, from: Data(#"{"sha":"abcdef123","authorName":"Ada","authorEmail":"ada@example.com","authorDate":"2026-12-24T00:00:00Z","totalAdds":4,"totalDels":1,"files":[{"path":"a.go"}]}"#.utf8))
         XCTAssertEqual(commit.authorEmail, "ada@example.com")
         XCTAssertEqual(commit.totalAdds, 4)
+        XCTAssertNil(commit.revertTargets)
         let error = try JSONDecoder().decode(ErrorRow.self, from: Data(#"{"id":"e1","location":"checkout","resource":"api"}"#.utf8))
         XCTAssertEqual(error.resource, "api")
         let deploy = try JSONDecoder().decode(DeployRun.self, from: Data(#"{"id":"r1","service":"api","ref":"main","actorName":"Ada","status":"running","steps":[{"name":"build","status":"running"}]}"#.utf8))
@@ -1606,5 +1612,64 @@ final class ClientLogicTests: XCTestCase {
         let body = FilesUpload.body(key: "notes.txt", content: "YQ==", overwrite: true)
         XCTAssertEqual(body["overwrite"] as? Bool, true)
         XCTAssertEqual(FilesUpload.body(key: "notes.txt", content: "YQ==", overwrite: false)["overwrite"] as? Bool, false)
+    }
+
+    func testCommitRevertDecodeAndHideWhenNotAllowed() throws {
+        let allowed = try JSONDecoder().decode(CommitRow.self, from: Data(#"{"sha":"abcdef123","revertTargets":[{"branch":"main","pullRequest":true},{"branch":"staging","pullRequest":false}]}"#.utf8))
+        XCTAssertEqual(allowed.revertTargets?.count, 2)
+        XCTAssertEqual(allowed.revertTargets?.first?.branch, "main")
+        XCTAssertEqual(allowed.revertTargets?.first?.pullRequest, true)
+        XCTAssertEqual(allowed.revertTargets?.first?.label, "main (opens a pull request)")
+        XCTAssertEqual(allowed.revertTargets?.last?.branch, "staging")
+        XCTAssertEqual(allowed.revertTargets?.last?.pullRequest, false)
+        XCTAssertEqual(allowed.revertTargets?.last?.label, "staging (pushes directly)")
+        XCTAssertTrue(CommitRevertGate.show(canRevert: true, targets: allowed.revertTargets))
+        XCTAssertEqual(CommitRevertGate.selected("", targets: allowed.revertTargets ?? []), "main")
+        XCTAssertEqual(CommitRevertGate.selected("staging", targets: allowed.revertTargets ?? []), "staging")
+
+        let denied = try JSONDecoder().decode(CommitRow.self, from: Data(#"{"sha":"abcdef123","revertTargets":[]}"#.utf8))
+        XCTAssertEqual(denied.revertTargets, [])
+        XCTAssertFalse(CommitRevertGate.show(canRevert: true, targets: denied.revertTargets))
+        XCTAssertFalse(CommitRevertGate.show(canRevert: false, targets: allowed.revertTargets))
+        XCTAssertFalse(CommitRevertGate.show(canRevert: true, targets: nil))
+
+        let viewer = Gates(who: WhoAmI(
+            actorId: "u1",
+            displayName: "Viewer",
+            role: "viewer",
+            projects: ["app"],
+            features: .init(githubWrites: true, merge: true, startSessions: true, prReviews: true, deploy: true, storage: true),
+            capabilities: ["app": .init(startSessions: true, githubWrites: true, merge: true, canShip: true)]
+        ))
+        XCTAssertFalse(viewer.canRevert("app"))
+        XCTAssertFalse(CommitRevertGate.show(canRevert: viewer.canRevert("app"), targets: allowed.revertTargets))
+
+        let investigator = Gates(who: WhoAmI(
+            actorId: "u4",
+            displayName: "Investigator",
+            role: "member",
+            projects: ["app"],
+            features: .init(githubWrites: true, merge: false, startSessions: true, prReviews: true, deploy: true, storage: true),
+            capabilities: ["app": .init(investigate: true, startSessions: true, canShip: false)]
+        ))
+        XCTAssertFalse(investigator.canRevert("app"))
+        XCTAssertFalse(CommitRevertGate.show(canRevert: investigator.canRevert("app"), targets: allowed.revertTargets))
+
+        let body = CommitRevertPost.body(target: " staging ", owner: "acme", repo: "app")
+        XCTAssertEqual(body["target"] as? String, "staging")
+        XCTAssertEqual(body["owner"] as? String, "acme")
+        XCTAssertEqual(body["repo"] as? String, "app")
+        XCTAssertNil(CommitRevertPost.body(target: "", owner: "", repo: "")["target"])
+
+        let opened = try JSONDecoder().decode(CommitRevertResult.self, from: Data(#"{"ok":true,"status":"pr_opened","target":"main","sha":"abcdef123456","number":9,"url":"/prs/acme/app/9","pullRequest":"https://github.com/acme/app/pull/9"}"#.utf8))
+        XCTAssertEqual(opened.status, "pr_opened")
+        XCTAssertEqual(opened.number, 9)
+        XCTAssertEqual(opened.url, "/prs/acme/app/9")
+        XCTAssertEqual(CommitRevertCopy.message(opened), "Opened a pull request that reverts abcdef12 on main.")
+        XCTAssertEqual(CommitRevertCopy.pullRequest(opened, owner: "", repo: ""), CommitRevertPR(owner: "acme", repo: "app", number: 9))
+        let pushed = try JSONDecoder().decode(CommitRevertResult.self, from: Data(#"{"ok":true,"status":"pushed","target":"staging","from":"11111111aaaa","to":"22222222bbbb"}"#.utf8))
+        XCTAssertEqual(CommitRevertCopy.message(pushed), "Reverted on staging (11111111 → 22222222).")
+        let noop = try JSONDecoder().decode(CommitRevertResult.self, from: Data(#"{"ok":true,"status":"noop","target":"main"}"#.utf8))
+        XCTAssertEqual(CommitRevertCopy.message(noop), "main no longer has this commit's changes. Nothing pushed.")
     }
 }
