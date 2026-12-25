@@ -1,8 +1,9 @@
 <script module lang="ts">
 	import DOMPurify from 'dompurify';
 	import { Marked } from 'marked';
-	import { fromServer, isExternal } from '#lib/nav.ts';
+	import { fromServer, isExternal, prFromGitHub } from '#lib/nav.ts';
 	import { fileURL, path } from '#lib/api.ts';
+	import type { GitHubRepoRef } from '#lib/types.ts';
 
 	const marked = new Marked({ gfm: true, breaks: true });
 	const purify = DOMPurify();
@@ -12,7 +13,7 @@
 	// server who is reading.
 	const GITHUB_IMAGE = /^https:\/\/(github\.com\/user-attachments\/assets\/|(private-)?user-images\.githubusercontent\.com\/)/;
 
-	export function render(text: string, project?: string): string {
+	export function render(text: string, project?: string, repos: GitHubRepoRef[] = []): string {
 		const html = marked.parse(text, { async: false });
 		const body = purify.sanitize(html, {
 			RETURN_DOM: true,
@@ -32,7 +33,13 @@
 			img.replaceWith(a);
 		}
 		for (const a of body.querySelectorAll('a')) {
-			const href = fromServer(a.getAttribute('href') ?? '');
+			let href = fromServer(a.getAttribute('href') ?? '');
+			const pr = prFromGitHub(href, repos);
+			if (pr) {
+				// A bare address would still read as a link to GitHub.
+				if (prFromGitHub(a.textContent, repos)) a.textContent = pr.label;
+				href = pr.path;
+			}
 			if (!href) {
 				a.removeAttribute('href');
 				continue;
@@ -48,8 +55,9 @@
 </script>
 
 <script lang="ts">
-	let { text, project }: { text?: string; project?: string } = $props();
-	const html = $derived(render(text ?? '', project));
+	/** repos: link their pull requests to the page here, not to GitHub. */
+	let { text, project, repos }: { text?: string; project?: string; repos?: GitHubRepoRef[] } = $props();
+	const html = $derived(render(text ?? '', project, repos));
 </script>
 
 <div class="md">{@html html}</div>

@@ -40,4 +40,15 @@ export function fromServer(href: string | undefined): string {
 export const isExternal = (href: string) => !href.startsWith('/') || /^\/(\/|api\/)/.test(href);
 
 export const sessionPath = (id: string) => `/sessions/${encodeURIComponent(id)}`;
+/** The pull request page for a GitHub pull request address, or nothing when the
+ * repository is not one of repos: grokwork has no page for those. An address that
+ * goes on, to a comment or a commit, stays on GitHub, which can show that spot. */
+export function prFromGitHub(href: string, repos: { owner: string; repo: string }[]) {
+	const m = /^https:\/\/github\.com\/([^/?#]+)\/([^/?#]+)\/pull\/(\d+)\/?$/i.exec(href);
+	if (!m) return;
+	const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+	const r = repos.find((r) => same(r.owner, m[1]) && same(r.repo, m[2]));
+	return r && { path: prPath(r.owner, r.repo, +m[3]), label: `${r.owner}/${r.repo}#${m[3]}` };
+}
+
 export const prPath = (o?: string, r?: string, n?: number) => `/prs/${o}/${r}/${n}`;
