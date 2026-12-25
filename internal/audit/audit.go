@@ -93,6 +93,8 @@ const (
 	// and spend a login resolves to, so both the grant and every refusal are
 	// events — a refused link is exactly what a "someone tried to attach a login
 	// to my account" report is checked against.
+	ActionCursorKeySet   = "cursor_key.set" // a person's own key; detail never carries it
+	ActionCursorKeyClear = "cursor_key.clear"
 	ActionIdentityLink   = "identity.link"
 	ActionIdentityUnlink = "identity.unlink"
 	ActionAPITokenMint   = "api.token.mint"

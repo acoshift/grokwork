@@ -933,8 +933,8 @@ func Load() (*Config, error) {
 	c.ConfigPath = path
 	c.DataDir = filepath.Join(filepath.Dir(path), "data")
 
-	if h := c.GrokBuildHook; h != nil && h.Enabled && (len(h.UserIDs) == 0 || c.grokBuildAPIKeyLocked() == "") {
-		fmt.Fprintln(os.Stderr, "[warn] grokBuildHook is enabled but stays off: it needs userIds and a key (apiKey or GROK_WORK_CURSOR_API_KEY)")
+	if h := c.GrokBuildHook; h != nil && h.Enabled && len(h.UserIDs) == 0 {
+		fmt.Fprintln(os.Stderr, "[warn] grokBuildHook is enabled but stays off: userIds names nobody")
 	}
 
 	c.applyWebAuthBootstrap()

@@ -18,6 +18,7 @@ import (
 
 	"github.com/acoshift/grokwork/internal/audit"
 	"github.com/acoshift/grokwork/internal/config"
+	"github.com/acoshift/grokwork/internal/cursorkey"
 	"github.com/acoshift/grokwork/internal/deploy"
 	"github.com/acoshift/grokwork/internal/ghpr"
 	"github.com/acoshift/grokwork/internal/gitworktree"
@@ -253,6 +254,9 @@ type Bot struct {
 	mergeJobRev    uint64
 	mergeNotified  map[string]struct{}
 	mergeJobTick   time.Duration
+	// cursorKeys holds each account's own Cursor API key. Nil when the file
+	// could not be read.
+	cursorKeys *cursorkey.Store
 	// Test hooks. Nil in production.
 	mergeFixCIHook       func(MergeJob) (string, error)
 	mergeFixConflictHook func(MergeJob) (string, error)
@@ -276,6 +280,11 @@ func New(cfg *config.Config, sessions *sessionstore.Store, hist *history.Store) 
 			log.Printf("warn: runjournal: %v", err)
 		} else {
 			b.runs = store
+		}
+		if keys, err := cursorkey.New(cfg.DataDir); err != nil {
+			log.Printf("error: personal Cursor API keys are unavailable: %v", err)
+		} else {
+			b.cursorKeys = keys
 		}
 		if rev, err := reviewstore.New(cfg.DataDir); err != nil {
 			log.Printf("warn: reviewstore: %v", err)

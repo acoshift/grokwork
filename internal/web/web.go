@@ -254,6 +254,9 @@ func New(cfg *config.Config, sessions *sessionstore.Store, hist *history.Store, 
 	mux.Handle("GET /account", s.requireAuth(hime.Handler(s.accountPage)))
 	mux.Handle("POST /account/link", s.requireAccount(hime.Handler(s.postAccountLink)))
 	mux.Handle("POST /account/unlink", s.requireAccount(hime.Handler(s.postAccountUnlink)))
+	mux.Handle("GET /account/settings", s.requireAuth(hime.Handler(s.accountSettingsPage)))
+	mux.Handle("POST /account/settings/cursor-key", s.requireAccount(hime.Handler(s.postCursorKey)))
+	mux.Handle("POST /account/settings/cursor-key/clear", s.requireAccount(hime.Handler(s.postCursorKeyClear)))
 	// Login tokens are self-service, like /account, except a session that
 	// itself came from a token cannot open the page or change tokens.
 	mux.Handle("GET /account/tokens", s.requireLoginTokenManager(hime.Handler(s.loginTokensPage)))
@@ -747,6 +750,8 @@ type pageData struct {
 	// explaining the expiry, which is worth saying exactly when it bites and is
 	// noise on an account with no GitHub login at all.
 	AccountHandleStale bool
+	// AccountSettings is the /account/settings page.
+	AccountSettings accountSettings
 	// Login tokens (/account/tokens). The secret is set only on the create
 	// response. TokenSession hides the page from a session that logged in
 	// with a token. LoginTokensUnavailable is the auth-off explanation.
@@ -2694,6 +2699,9 @@ var webNamedRoutes = hime.Routes{
 	"account":                            "/account",
 	"account.link":                       "/account/link",
 	"account.unlink":                     "/account/unlink",
+	"account.settings":                   "/account/settings",
+	"account.settings.cursor_key":        "/account/settings/cursor-key",
+	"account.settings.cursor_key.clear":  "/account/settings/cursor-key/clear",
 	"account.tokens":                     "/account/tokens",
 	"account.tokens.revoke":              "/account/tokens/revoke",
 	"history":                            "/history",
@@ -2886,6 +2894,7 @@ func cloneWebApp() *hime.App {
 		tp.ParseFiles("project_config_danger", "layout.tmpl", "project_config_danger.tmpl", "project_config_shared.tmpl")
 		tp.ParseFiles("login", "layout.tmpl", "login.tmpl")
 		tp.ParseFiles("account", "layout.tmpl", "account.tmpl")
+		tp.ParseFiles("account_settings", "layout.tmpl", "account_settings.tmpl")
 		tp.ParseFiles("login_tokens", "layout.tmpl", "login_tokens.tmpl")
 		tp.ParseFiles("issues", "layout.tmpl", "issues.tmpl")
 		tp.ParseFiles("issue_new", "layout.tmpl", "issue_new.tmpl")

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/acoshift/grokwork/internal/config"
+	"github.com/acoshift/grokwork/internal/cursorkey"
 	"github.com/acoshift/grokwork/internal/grokbuild"
 	"github.com/acoshift/grokwork/internal/sessionstore"
 )
@@ -19,6 +20,27 @@ const (
 	wakeSendTimeout = 15 * time.Second
 	wakeMaxBackoff  = time.Minute
 )
+
+// CursorKeys returns the store of personal Cursor API keys, shared with the web
+// server. It may be nil, which the store's methods accept.
+func (b *Bot) CursorKeys() *cursorkey.Store {
+	if b == nil {
+		return nil
+	}
+	return b.cursorKeys
+}
+
+// cursorAPIKey is the key that wakes agents for this account: its own, else the
+// host's.
+func (b *Bot) cursorAPIKey(actorID string) string {
+	return cmp.Or(b.CursorKeys().Key(actorID), b.cfg.GrokBuildAPIKey())
+}
+
+// GrokBuildWakeAllowed reports whether the hook is on for this account and
+// there is a key to send with.
+func (b *Bot) GrokBuildWakeAllowed(actorID string) bool {
+	return b != nil && b.cfg.GrokBuildHookAllowed(actorID) && b.cursorAPIKey(actorID) != ""
+}
 
 // SetGrokBuildWake makes agentID the Grok Build agent that is woken each time
 // the session goes idle, or clears it when agentID is empty. The caller has
@@ -67,13 +89,13 @@ func (b *Bot) wakeGrokBuild(threadID string, outcome runOutcome) {
 	}
 	// Access can be taken away after the hook was set.
 	role, _ := b.cfg.ResolveWebRoleForConfig(e.WakeActorID)
-	if !b.cfg.GrokBuildHookAllowed(e.WakeActorID) || !config.RoleAtLeast(role, config.WebRoleMember) ||
+	if !b.GrokBuildWakeAllowed(e.WakeActorID) || !config.RoleAtLeast(role, config.WebRoleMember) ||
 		!b.cfg.CanAccessProject(e.Project, e.WakeActorID, role) || !e.ReadableBy(e.WakeActorID) {
-		log.Printf("wake: skip thread=%s: the hook is off or its user lost access", threadID)
+		log.Printf("wake: skip thread=%s: the hook is off, has no key, or its user lost access", threadID)
 		return
 	}
 	text := grokBuildWakeText(threadID, e, outcome, b.sessionWebURL(threadID))
-	client := &grokbuild.Client{APIKey: b.cfg.GrokBuildAPIKey(), Endpoint: b.wakeEndpoint}
+	client := &grokbuild.Client{APIKey: b.cursorAPIKey(e.WakeActorID), Endpoint: b.wakeEndpoint}
 	b.drainWG.Go(func() { b.sendGrokBuildWake(client, threadID, e.WakeAgentID, text) })
 }
 

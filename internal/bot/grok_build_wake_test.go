@@ -1,12 +1,15 @@
 package bot
 
 import (
+	"bytes"
 	"encoding/json"
 	"io"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -27,6 +30,7 @@ type cursorAPI struct {
 	statuses []int // answers before the 202s
 	texts    []string
 	calls    int
+	keys     []string // Authorization of each delivered message
 }
 
 func (a *cursorAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -40,7 +44,7 @@ func (a *cursorAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	text, _ := prompt["text"].(string)
 	// The API refuses a steer with any other top-level field.
 	if r.Method != http.MethodPost || r.URL.Path != "/v1/agents/"+wakeAgent+"/runs" ||
-		r.Header.Get("Authorization") != "Bearer test-key" ||
+		!strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ") ||
 		len(body) != 2 || body["delivery"] != "steer" || text == "" {
 		w.WriteHeader(http.StatusBadRequest)
 		return
@@ -52,6 +56,7 @@ func (a *cursorAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.texts = append(a.texts, text)
+	a.keys = append(a.keys, strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
 	w.WriteHeader(http.StatusAccepted)
 	_, _ = io.WriteString(w, `{"delivery":"queued"}`)
 }
@@ -226,6 +231,78 @@ func TestGrokBuildWakeStopBeforeRestart(t *testing.T) {
 	b.drainWG.Wait()
 	if texts, _ := api.got(); len(texts) != 1 || !strings.Contains(texts[0], "Result: stopped\n") {
 		t.Fatalf("wakes=%q", texts)
+	}
+}
+
+// The key of whoever set the wake is used, then the host's. The sessions run
+// for real, and nothing logged may contain either key.
+func TestGrokBuildWakePicksKey(t *testing.T) {
+	const own, other = "own-key-of-alice", "own-key-of-bob"
+	for _, tc := range []struct {
+		name  string
+		setup func(*testing.T, *Bot)
+		want  string
+	}{
+		{"own key over the host key", func(t *testing.T, b *Bot) { saveKey(t, b, alice.ID, own) }, own},
+		{"own key without a host key", func(t *testing.T, b *Bot) {
+			b.cfg.GrokBuildHook.APIKey = ""
+			saveKey(t, b, alice.ID, own)
+		}, own},
+		{"host key from config", func(t *testing.T, b *Bot) {}, "test-key"},
+		{"host key from the environment", func(t *testing.T, b *Bot) {
+			b.cfg.GrokBuildHook.APIKey = ""
+			t.Setenv("GROK_WORK_CURSOR_API_KEY", "env-key")
+		}, "env-key"},
+		{"host key once the own key is cleared", func(t *testing.T, b *Bot) {
+			saveKey(t, b, alice.ID, own)
+			if _, err := b.CursorKeys().Clear(alice.ID); err != nil {
+				t.Fatal(err)
+			}
+		}, "test-key"},
+		{"never another person's key", func(t *testing.T, b *Bot) { saveKey(t, b, "999", other) }, "test-key"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("GROK_WORK_CURSOR_API_KEY", "")
+			var logs bytes.Buffer
+			log.SetOutput(&logs)
+			t.Cleanup(func() { log.SetOutput(os.Stderr) })
+			b, api, hold := wakeBot(t, claudeSays("ok"))
+			tc.setup(t, b)
+			id := startWoken(t, b)
+			_ = os.Remove(hold)
+			waitWakes(t, b, id)
+			api.mu.Lock()
+			defer api.mu.Unlock()
+			if !slices.Equal(api.keys, []string{tc.want}) {
+				t.Fatalf("keys used=%q want %q", api.keys, tc.want)
+			}
+			for _, k := range []string{own, other, "test-key", "env-key"} {
+				if strings.Contains(logs.String(), k) || strings.Contains(api.texts[0], k) {
+					t.Fatalf("%q leaked", k)
+				}
+			}
+		})
+	}
+}
+
+func saveKey(t *testing.T, b *Bot, actorID, key string) {
+	t.Helper()
+	if _, err := b.CursorKeys().Set(actorID, key); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Your own key does not get you past userIds.
+func TestGrokBuildWakeOwnKeyKeepsGate(t *testing.T) {
+	b, _, _ := wakeBot(t, "")
+	saveKey(t, b, "999", "k")
+	if !b.GrokBuildWakeAllowed(alice.ID) || b.GrokBuildWakeAllowed("999") {
+		t.Fatal("userIds must decide")
+	}
+	saveKey(t, b, alice.ID, "k")
+	b.cfg.GrokBuildHook = nil
+	if b.GrokBuildWakeAllowed(alice.ID) {
+		t.Fatal("a key must not turn the hook on")
 	}
 }
 

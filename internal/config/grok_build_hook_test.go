@@ -20,11 +20,11 @@ func TestGrokBuildHookAllowed(t *testing.T) {
 		t.Fatal("userIds not honoured")
 	}
 	c.GrokBuildHook.APIKey = ""
-	if c.GrokBuildHookAllowed("42") {
-		t.Fatal("allowed with no key")
+	if c.GrokBuildAPIKey() != "" {
+		t.Fatal("key from nowhere")
 	}
 	t.Setenv("GROK_WORK_CURSOR_API_KEY", "env-key")
-	if !c.GrokBuildHookAllowed("42") || c.GrokBuildAPIKey() != "env-key" {
+	if c.GrokBuildAPIKey() != "env-key" {
 		t.Fatal("env key not used")
 	}
 	c.GrokBuildHook.UserIDs = nil
