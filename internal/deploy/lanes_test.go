@@ -78,9 +78,6 @@ func TestLaneStatesCurrentIsUnsupersededSuccess(t *testing.T) {
 	if st.Latest.ID != failed.ID {
 		t.Fatalf("Latest = %s, want the newest run %s", st.Latest.ID, failed.ID)
 	}
-	if st.LatestIsCurrent() {
-		t.Fatal("a failed attempt on top of a good deploy must not read as settled")
-	}
 	if st.Lane != live.Lane() {
 		t.Fatalf("Lane = %q, want %q", st.Lane, live.Lane())
 	}
@@ -122,10 +119,6 @@ func TestLaneStatesNeverPromotesASupersededRun(t *testing.T) {
 		t.Fatalf("a superseded run was promoted to current: %s (%s)",
 			st.Current.ID, st.Current.ShortSHA)
 	}
-	// It is also not something to chase: it succeeded, it is just not live.
-	if st.Unsettled() {
-		t.Fatal("a superseded success must not read as an unfinished attempt")
-	}
 	// Reading the whole store finds the live run again — nothing was lost.
 	all, _, err := s.LaneStates(0)
 	if err != nil {
@@ -135,7 +128,7 @@ func TestLaneStatesNeverPromotesASupersededRun(t *testing.T) {
 	if !full.HasCurrent || full.Current.ID != live.ID {
 		t.Fatalf("unbounded scan Current = %+v, want %s", full.Current, live.ID)
 	}
-	if full.Latest.ID != live.ID || !full.LatestIsCurrent() {
+	if full.Latest.ID != live.ID {
 		t.Fatalf("Latest = %s, want the newest-queued run %s", full.Latest.ID, live.ID)
 	}
 }
@@ -159,9 +152,6 @@ func TestLaneStatesNoSuccessStillReportsLane(t *testing.T) {
 	}
 	if st.Latest.ID != bad.ID {
 		t.Fatalf("Latest = %s, want %s", st.Latest.ID, bad.ID)
-	}
-	if st.LatestIsCurrent() {
-		t.Fatal("LatestIsCurrent must be false with no current deploy")
 	}
 }
 

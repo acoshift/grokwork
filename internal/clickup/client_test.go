@@ -24,7 +24,7 @@ func TestGetTaskNative(t *testing.T) {
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"id": "9hx", "custom_id": nil, "name": "Fix login",
-			"url": "https://app.clickup.com/t/9hx",
+			"url":                  "https://app.clickup.com/t/9hx",
 			"markdown_description": "body md",
 			"status":               map[string]string{"status": "in progress"},
 			"list":                 map[string]string{"id": "155"},
@@ -63,9 +63,9 @@ func TestGetTaskCustomID(t *testing.T) {
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"id": "abc1", "custom_id": "DEV-42", "name": "Ship",
-			"url": "https://app.clickup.com/t/999/DEV-42",
-			"status": map[string]string{"status": "to do"},
-			"list":   map[string]string{"id": "1"},
+			"url":     "https://app.clickup.com/t/999/DEV-42",
+			"status":  map[string]string{"status": "to do"},
+			"list":    map[string]string{"id": "1"},
 			"team_id": "999",
 		})
 	}))

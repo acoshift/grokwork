@@ -180,22 +180,3 @@ func TestSetProjectSLAClearsAndValidates(t *testing.T) {
 		t.Fatal("unknown project accepted")
 	}
 }
-
-// An empty form field is "no target", not zero: clearing a box has to remove the
-// deadline rather than set an impossible one.
-func TestParseSLAMinutes(t *testing.T) {
-	got, err := ParseSLAMinutes("  ")
-	if err != nil || got != nil {
-		t.Fatalf("empty = %v %v", got, err)
-	}
-	got, err = ParseSLAMinutes(" 90 ")
-	if err != nil || got == nil || *got != 90 {
-		t.Fatalf("90 = %v %v", got, err)
-	}
-	if _, err := ParseSLAMinutes("soon"); err == nil {
-		t.Fatal("non-numeric accepted")
-	}
-	if _, err := ParseSLAMinutes("-1"); err == nil {
-		t.Fatal("negative accepted")
-	}
-}

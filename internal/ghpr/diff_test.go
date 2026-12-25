@@ -30,10 +30,10 @@ func TestParseUnifiedDiff(t *testing.T) {
 		t.Fatalf("files=%d %+v", len(d.Files), d.Files)
 	}
 	if d.Files[0].PathNew != "foo.go" || d.Files[1].PathNew != "bar.go" {
-		t.Fatalf("paths=%v", d.FilePaths())
+		t.Fatalf("paths=%v", d.Files)
 	}
-	if d.HunkCount() != 2 {
-		t.Fatalf("hunks=%d", d.HunkCount())
+	if len(d.Files[0].Hunks) != 1 || len(d.Files[1].Hunks) != 1 {
+		t.Fatalf("hunks=%d and %d", len(d.Files[0].Hunks), len(d.Files[1].Hunks))
 	}
 	if !strings.HasPrefix(d.Files[0].Hunks[0].Header, "@@") {
 		t.Fatalf("header=%q", d.Files[0].Hunks[0].Header)
@@ -65,8 +65,12 @@ func TestParseUnifiedDiffCaps(t *testing.T) {
 	}
 	// Max hunks
 	d = ParseUnifiedDiff([]byte(samplePatch), DiffCaps{MaxHunks: 1, MaxFiles: 50, MaxPatchBytes: 1 << 20})
-	if d.HunkCount() != 1 || !d.Truncated {
-		t.Fatalf("hunks=%d trunc=%v", d.HunkCount(), d.Truncated)
+	hunks := 0
+	for _, f := range d.Files {
+		hunks += len(f.Hunks)
+	}
+	if hunks != 1 || !d.Truncated {
+		t.Fatalf("hunks=%d trunc=%v", hunks, d.Truncated)
 	}
 	// Empty / nil safe
 	d = ParseUnifiedDiff(nil, DiffCaps{})

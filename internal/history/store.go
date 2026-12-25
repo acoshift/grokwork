@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/acoshift/grokwork/internal/atomicfile"
-	"github.com/acoshift/grokwork/internal/grokrun"
 )
 
 // Turn is one user→assistant exchange in a Discord thread.
@@ -123,25 +122,6 @@ func (u *Usage) IsZero() bool {
 	return u == nil || (u.BilledTokens() == 0 && u.ContextTokens == 0)
 }
 
-// DisplayError returns a user-visible error line for the history UI.
-// Prefers the stored Error field; falls back to exit code for older records.
-func (t Turn) DisplayError() string {
-	if s := strings.TrimSpace(t.Error); s != "" {
-		return s
-	}
-	switch t.Status {
-	case "error":
-		if t.ExitCode != 0 {
-			return fmt.Sprintf("%s exited with code %d", grokrun.Agent(t.Agent).Label(), t.ExitCode)
-		}
-		return "Run failed"
-	case "cancelled":
-		return "Cancelled"
-	default:
-		return ""
-	}
-}
-
 // Thread is the full turn log for one Discord thread.
 type Thread struct {
 	ThreadID string `json:"threadId"`
@@ -172,17 +152,8 @@ type Summary struct {
 	SessionKind string // imported_pr / pr_review / empty ordinary work
 	Phase       string // case phase (incl. closed)
 	Resolution  string // case resolution when closed
-	// PRs is every tracked pull request, in store order. The primary fields
-	// below stay for a single slot (first open, else last).
+	// PRs is every tracked pull request, in store order.
 	PRs []SummaryPR
-	// Primary tracked PR (if any) for callers that still want one slot.
-	PRNumber int
-	PRState  string // OPEN | MERGED | CLOSED (raw; draft is SummaryPR.State)
-	PROwner  string
-	PRRepo   string
-	PRURL    string
-	PRTitle  string
-	HasPRs   bool
 	// AllPRsTerminal is true when the unit tracks ≥1 PR and none are open.
 	// Used by the sessions Active filter: shipped units drop off after recency
 	// even when the lifecycle label is still needs_review / in_progress.

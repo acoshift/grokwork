@@ -16,9 +16,6 @@ func TestExtractJobLogSummaryDockerBuildx(t *testing.T) {
 		"build\tCheckout\tCloning into '/home/runner/work/app'...",
 	}, "\n")
 	sum := ExtractJobLogSummary(log)
-	if sum.Empty() {
-		t.Fatal("expected images")
-	}
 	if len(sum.Images) != 2 {
 		t.Fatalf("images=%d %+v", len(sum.Images), sum.Images)
 	}
@@ -48,13 +45,13 @@ func TestExtractJobLogSummaryIgnoresNoise(t *testing.T) {
 		"build\tTest\tcoverage: 80.0% of statements",
 		"build\tLint\tRunning golangci-lint...",
 	}, "\n")
-	if !ExtractJobLogSummary(log).Empty() {
+	if len(ExtractJobLogSummary(log).Images) != 0 {
 		t.Fatalf("noise should not produce summary: %+v", ExtractJobLogSummary(log))
 	}
 }
 
 func TestExtractJobLogSummaryEmpty(t *testing.T) {
-	if !ExtractJobLogSummary("").Empty() || !ExtractJobLogSummary("   \n").Empty() {
+	if len(ExtractJobLogSummary("").Images) != 0 || len(ExtractJobLogSummary("   \n").Images) != 0 {
 		t.Fatal("empty log")
 	}
 }

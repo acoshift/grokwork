@@ -129,7 +129,7 @@ func TestSameUserQueueCanFillThreadCap(t *testing.T) {
 	for i := range maxFollowupQueue {
 		claimed, pos, err := b.claimOrEnqueue(threadID, &runJob{cancel: func() {}}, taskItem{
 			threadID: threadID, authorID: "alice",
-			parsed:   Parsed{Prompt: "q"},
+			parsed: Parsed{Prompt: "q"},
 		})
 		if err != nil || claimed || pos != i+1 {
 			t.Fatalf("enqueue %d: claimed=%v pos=%d err=%v", i, claimed, pos, err)

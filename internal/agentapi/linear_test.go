@@ -74,10 +74,10 @@ func TestGetLinearIssueIdentifierAndURL(t *testing.T) {
 				"issues": map[string]any{
 					"nodes": []map[string]any{{
 						"id": "uuid-1", "identifier": "ENG-123", "title": "Auth",
-						"url": "https://linear.app/acme/issue/ENG-123",
+						"url":         "https://linear.app/acme/issue/ENG-123",
 						"description": "secret-looking body",
-						"state": map[string]string{"name": "Todo"},
-						"team":  map[string]string{"key": "ENG"},
+						"state":       map[string]string{"name": "Todo"},
+						"team":        map[string]string{"key": "ENG"},
 					}},
 				},
 			},
@@ -167,10 +167,10 @@ func TestListLinearIssuesUsesCredProjectTeam(t *testing.T) {
 				"issues": map[string]any{
 					"nodes": []map[string]any{{
 						"id": "u1", "identifier": "ENG-9", "title": "One",
-						"url": "https://linear.app/acme/issue/ENG-9",
+						"url":         "https://linear.app/acme/issue/ENG-9",
 						"description": "must not appear on list row",
-						"state": map[string]string{"name": "Todo"},
-						"team":  map[string]string{"key": "ENG"},
+						"state":       map[string]string{"name": "Todo"},
+						"team":        map[string]string{"key": "ENG"},
 					}},
 				},
 			},

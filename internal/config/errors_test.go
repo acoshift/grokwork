@@ -26,8 +26,8 @@ func TestProjectErrorsAccessorsAndEnv(t *testing.T) {
 	if cfg.ProjectSentryEnabled("app") || cfg.ProjectDeploysErrorsEnabled("app") || cfg.ProjectGCPErrorsEnabled("app") {
 		t.Fatal("expected off")
 	}
-	if cfg.ProjectErrorsAnyEnabled("plain") {
-		t.Fatal("plain")
+	if cfg.AnyProjectErrorsEnabled() {
+		t.Fatal("expected every project off")
 	}
 
 	t.Setenv("SENTRY_AUTH_TOKEN_APP", "from-env")

@@ -41,24 +41,6 @@ type LaneState struct {
 	Latest Run
 }
 
-// LatestIsCurrent reports whether the newest run on the lane is the live one,
-// i.e. nothing has been attempted since the current deploy succeeded.
-func (l LaneState) LatestIsCurrent() bool {
-	return l.HasCurrent && l.Latest.ID == l.Current.ID
-}
-
-// Unsettled reports whether the lane's newest run is something an operator
-// still has to look at: a deploy in flight, or an attempt that did not succeed.
-//
-// A *succeeded* run that is not the current one does not count. That happens
-// when two runs on a lane finish out of order — the later-queued one lands
-// first and the engine stamps it superseded — and surfacing it would put a
-// green "succeeded" chip next to a different commit, which reads as a
-// contradiction rather than as news.
-func (l LaneState) Unsettled() bool {
-	return !l.LatestIsCurrent() && l.Latest.Status != StatusSucceeded
-}
-
 // LaneStates folds recent run records into one summary per lane, ordered by
 // project, service, environment.
 //

@@ -178,26 +178,6 @@ func TestModelOptionsMatchInference(t *testing.T) {
 	}
 }
 
-// Family grouping is derived from the catalog. Grok and Claude each have one
-// family, so the admin page does not add a second heading inside the agent.
-func TestModelFamilyFollowsCatalog(t *testing.T) {
-	if got := ModelFamily("not-a-model"); got != "" {
-		t.Fatalf("uncurated family=%q", got)
-	}
-	if got := ModelFamily("composer-2.5"); got != "" {
-		t.Fatalf("retired cursor id family=%q", got)
-	}
-	for _, opt := range ModelOptions() {
-		fam := ModelFamily(opt.Value)
-		if fam != opt.Agent.String() {
-			t.Errorf("%q agent=%s family=%q want the agent name", opt.Value, opt.Agent, fam)
-		}
-	}
-	if ModelFamilyLabel("grok") != "Grok" || ModelFamilyLabel("claude") != "Claude" {
-		t.Fatalf("labels grok=%q claude=%q", ModelFamilyLabel("grok"), ModelFamilyLabel("claude"))
-	}
-}
-
 func TestAgentForModel(t *testing.T) {
 	cases := []struct {
 		in   string

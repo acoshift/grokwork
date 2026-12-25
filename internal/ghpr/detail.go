@@ -376,15 +376,3 @@ func MergeStateBlockReason(status, reviewDecision string) string {
 		return ""
 	}
 }
-
-// MergeStateAllowsShip is true when the status is green enough for the PR
-// ship strip "ready" affordance. Empty keeps legacy mergeable-only logic
-// (field absent). UNKNOWN is not ready — still computing.
-func MergeStateAllowsShip(status string) bool {
-	switch strings.ToUpper(strings.TrimSpace(status)) {
-	case "", "CLEAN", "UNSTABLE":
-		return true
-	default:
-		return false
-	}
-}

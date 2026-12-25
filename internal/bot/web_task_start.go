@@ -158,7 +158,7 @@ func (b *Bot) StartWebTask(opts StartWebTaskOpts) (FixStartResult, error) {
 		if err != nil {
 			// Broken promise: the start page advertised a Discord destination, but the
 			// thread create failed. Fall back web-native and flag DiscordOffline so the
-			// session page surfaces the "discord=offline" flash. (The no-mapped-channel
+			// session page can say so. (The no-mapped-channel
 			// and gateway-down branches already showed "web-native" and do not flag.)
 			log.Printf("web-task: create Discord thread failed project=%s: %v — web-native fallback", project, err)
 			res, err := b.startWebNativeUnit(project, cwd, prompt, kind, opts.Actor, opts.AttachmentPaths, func(unitID string) error {

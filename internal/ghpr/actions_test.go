@@ -316,28 +316,6 @@ func TestListRemoteBranchesMasterPrimary(t *testing.T) {
 	}
 }
 
-func TestRunBucket(t *testing.T) {
-	cases := []struct {
-		status, conclusion, want string
-	}{
-		{"completed", "success", "pass"},
-		{"completed", "failure", "fail"},
-		{"completed", "timed_out", "fail"},
-		{"completed", "cancelled", "cancel"},
-		{"completed", "skipped", "skipping"},
-		{"in_progress", "", "pending"},
-		{"queued", "", "pending"},
-		{"in_progress", "success", "pending"}, // in-flight wins
-		{"", "", "other"},
-	}
-	for _, tc := range cases {
-		got := RunBucket(tc.status, tc.conclusion)
-		if got != tc.want {
-			t.Errorf("RunBucket(%q,%q)=%q want %q", tc.status, tc.conclusion, got, tc.want)
-		}
-	}
-}
-
 func TestParseWorkflowsJSONEmpty(t *testing.T) {
 	list, err := ParseWorkflowsJSON([]byte("[]"))
 	if err != nil || list != nil {

@@ -61,8 +61,6 @@ type WaitingRow struct {
 	PRNumber     int
 	PRURL        string
 	Owner        string
-	GHOwner      string
-	GHRepo       string
 }
 
 // WaitingBoard is the personal queue: Rows honor the cap; Matched is the
@@ -262,8 +260,6 @@ func (b *Bot) waitingRowFromEntry(threadID string, e sessionstore.Entry, now tim
 	if failPR.Number > 0 || failPR.URL != "" {
 		row.PRNumber = failPR.Number
 		row.PRURL = cmp.Or(strings.TrimSpace(failPR.URL), inboxPRPath(failPR.Owner, failPR.Repo, failPR.Number, e.Project))
-		row.GHOwner = failPR.Owner
-		row.GHRepo = failPR.Repo
 	}
 	return row, true
 }
@@ -295,8 +291,6 @@ func (b *Bot) waitingRowFromReview(req reviewstore.Request) WaitingRow {
 		PRNumber:  req.Number,
 		PRURL:     prURL,
 		Owner:     cmp.Or(strings.TrimSpace(req.ReviewerName), req.ReviewerID),
-		GHOwner:   req.Owner,
-		GHRepo:    req.Repo,
 	}
 }
 

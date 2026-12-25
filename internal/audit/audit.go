@@ -24,7 +24,6 @@ const (
 
 	ActionConfigGenerateErrorsDeploysToken = "config.generate_project_errors_deploys_token"
 
-	ActionConfigAddUser          = "config.add_user"
 	ActionConfigRemoveUser       = "config.remove_user"
 	ActionConfigSetTeam          = "config.set_team"
 	ActionConfigRemoveTeam       = "config.remove_team"

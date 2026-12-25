@@ -17,31 +17,10 @@ type LogImage struct {
 	Digest string
 }
 
-// ShortDigest returns a compact digest for chips (sha256: + 12 hex digits).
-func (i LogImage) ShortDigest() string {
-	d := strings.TrimSpace(i.Digest)
-	if d == "" {
-		return ""
-	}
-	const prefix = "sha256:"
-	if strings.HasPrefix(strings.ToLower(d), prefix) && len(d) > len(prefix)+12 {
-		return d[:len(prefix)+12]
-	}
-	if len(d) > 19 {
-		return d[:19]
-	}
-	return d
-}
-
 // JobLogSummary is a structured skim of a GitHub Actions job log — facts an
 // operator wants without scrolling the raw stream (docker images today).
 type JobLogSummary struct {
 	Images []LogImage
-}
-
-// Empty reports whether the summary has nothing to render.
-func (s JobLogSummary) Empty() bool {
-	return len(s.Images) == 0
 }
 
 // High-confidence docker image patterns from buildx / docker / build-push-action.

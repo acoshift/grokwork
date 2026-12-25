@@ -370,11 +370,8 @@ func (s *Store) CreateStepLog(id string, idx int, stepName string) (*os.File, er
 // ReadStepLogTail returns the last maxBytes of a step's log, plus whether it
 // was clipped.
 //
-// The live fragment re-renders whole rather than appending deltas: htmx bakes a
-// live region's hx-get URL at render time, so an "after=N" baked into it would
-// be replayed unchanged on every SSE tick — the same bytes forever. Re-reading a
-// bounded tail each tick is what the session page does too, and it is correct by
-// construction.
+// A client that follows a running step reads the whole tail again on every live
+// event and keeps no offset. The tail is bounded, so that is cheap.
 func (s *Store) ReadStepLogTail(id string, idx int, stepName string, maxBytes int64) ([]byte, bool, error) {
 	p, err := s.StepLogPath(id, idx, stepName)
 	if err != nil {
@@ -410,7 +407,7 @@ func (s *Store) ReadStepLogTail(id string, idx int, stepName string, maxBytes in
 	return buf[:n], clipped, nil
 }
 
-// LiveLogTailBytes bounds what the live fragment re-sends each tick.
+// LiveLogTailBytes bounds what one read of a running step's log returns.
 const LiveLogTailBytes = 64 << 10
 
 // ReadStepLog returns bytes after the given offset plus the new offset.

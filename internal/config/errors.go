@@ -182,11 +182,6 @@ func deploysBasicFromEnv(project string) (user, pass string) {
 	return strings.TrimSpace(os.Getenv("DEPLOYS_AUTH_USER_" + suf)), strings.TrimSpace(os.Getenv("DEPLOYS_AUTH_PASS_" + suf))
 }
 
-// ProjectErrorsAnyEnabled reports whether any error provider is opted in.
-func (c *Config) ProjectErrorsAnyEnabled(name string) bool {
-	return c.ProjectGCPErrorsEnabled(name) || c.ProjectSentryEnabled(name) || c.ProjectDeploysErrorsEnabled(name)
-}
-
 // AnyProjectErrorsEnabled reports whether any project has an error provider on.
 func (c *Config) AnyProjectErrorsEnabled() bool {
 	if c == nil {

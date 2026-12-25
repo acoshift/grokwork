@@ -91,7 +91,7 @@ func TestProjectAgentModelByHand(t *testing.T) {
 	if err := cfg.SetAgentSettings(AgentSettings{ProjectAgentModel: "sonnet"}); err != nil {
 		t.Fatal(err)
 	}
-	groups := cfg.Snapshot().ProjectAgentModelGroups
+	groups := cfg.PickerModelGroups(cfg.Snapshot().ProjectAgentModel)
 	i := slices.IndexFunc(groups, func(g ModelGroup) bool { return g.Agent == "claude" })
 	if i < 0 || len(groups) != 2 {
 		t.Fatalf("groups=%+v", groups)

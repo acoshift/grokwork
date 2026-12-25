@@ -615,16 +615,6 @@ func TeamRollup(bucket PRBucket, currentHead string) (label string, pending int,
 	}
 }
 
-// IsReviewFresh reports whether a single review matches current head.
-func IsReviewFresh(headSHA, currentHead string) bool {
-	headSHA = strings.TrimSpace(headSHA)
-	currentHead = strings.TrimSpace(currentHead)
-	if headSHA == "" || currentHead == "" {
-		return false
-	}
-	return shaEqual(headSHA, currentHead)
-}
-
 func shaEqual(a, b string) bool {
 	return strings.EqualFold(strings.TrimSpace(a), strings.TrimSpace(b))
 }

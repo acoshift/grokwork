@@ -160,25 +160,3 @@ func TestLowGraphQLBudgetPausesBackground(t *testing.T) {
 	}
 	b.pollPRStatuses(nil)
 }
-
-func TestFreshPolledPR(t *testing.T) {
-	b, _ := rateLimitPollBot(t)
-	if _, ok := b.FreshPolledPR("app", "acme", "app", 7); ok {
-		t.Fatal("unstamped view was treated as fresh")
-	}
-	b.NotePRViewed("acme", "app", 7)
-	got, ok := b.FreshPolledPR("app", "acme", "app", 7)
-	if !ok || got.Checks != "✓ 4" || got.HeadSHA != mergeHead || got.BaseSHA != mergeBase {
-		t.Fatalf("fresh=%+v ok=%v", got, ok)
-	}
-	b.viewMu.Lock()
-	b.viewAt[mergeStatusKey("acme", "app", 7)] = time.Now().Add(-prViewInterval - time.Second)
-	b.viewMu.Unlock()
-	if _, ok := b.FreshPolledPR("app", "acme", "app", 7); ok {
-		t.Fatal("expired view was treated as fresh")
-	}
-	b.pauseGitHubPoll(time.Now().Add(time.Minute))
-	if _, ok := b.FreshPolledPR("app", "acme", "app", 7); !ok {
-		t.Fatal("pause should keep serving the stored pull request")
-	}
-}

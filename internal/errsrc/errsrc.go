@@ -79,7 +79,7 @@ type Ref struct {
 }
 
 // CapSample trims and rune-caps a sample stack. Clients cap before returning
-// to MCP or templates.
+// to MCP or the web API.
 func CapSample(s string) string {
 	s = strings.TrimSpace(s)
 	if s == "" || utf8.RuneCountInString(s) <= SampleMaxRunes {

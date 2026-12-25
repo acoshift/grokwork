@@ -175,24 +175,6 @@ func minutesField(m *int) string {
 	return strconv.Itoa(*m)
 }
 
-// ParseSLAMinutes reads one form field. An empty field is "no target" (nil), not
-// zero, so clearing a box removes the deadline instead of setting an impossible
-// one.
-func ParseSLAMinutes(raw string) (*int, error) {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return nil, nil
-	}
-	n, err := strconv.Atoi(raw)
-	if err != nil {
-		return nil, fmt.Errorf("%q is not a number of minutes", raw)
-	}
-	if n < 0 {
-		return nil, fmt.Errorf("minutes must be >= 0")
-	}
-	return &n, nil
-}
-
 // slaConfigured reports whether any severity has a usable target, so the
 // settings page can say "no SLA configured" once instead of four times. Takes
 // the table rather than a project name: the snapshot builder calls it with the

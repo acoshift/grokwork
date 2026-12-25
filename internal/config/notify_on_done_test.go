@@ -62,7 +62,7 @@ func TestNotifyOnDoneDefaultsAndSet(t *testing.T) {
 		t.Fatalf("disk: %s", raw2)
 	}
 	snap := cfg.Snapshot()
-	if snap.NotifyOnDone != NotifyOnDoneLongOnly || snap.NotifyOnDoneLongMs != 120_000 {
+	if snap.NotifyOnDone != NotifyOnDoneLongOnly {
 		t.Fatalf("snap %+v", snap)
 	}
 }

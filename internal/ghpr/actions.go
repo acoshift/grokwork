@@ -258,38 +258,6 @@ func ListRemoteBranchesWith(ctx context.Context, run Runner, repoDir string) ([]
 	return parseRemoteBranches(raw), nil
 }
 
-// RunBucket maps a GitHub Actions status/conclusion pair onto the same badge
-// buckets used by checks: pass, fail, pending, skipping, cancel, other.
-func RunBucket(status, conclusion string) string {
-	st := strings.ToLower(strings.TrimSpace(status))
-	conc := strings.ToLower(strings.TrimSpace(conclusion))
-	// Not finished yet — treat as pending regardless of a stale conclusion.
-	switch st {
-	case "queued", "in_progress", "waiting", "requested", "pending", "waiting_for_progress":
-		return "pending"
-	}
-	switch conc {
-	case "success":
-		return "pass"
-	case "failure", "timed_out", "action_required", "startup_failure", "error":
-		return "fail"
-	case "cancelled", "canceled":
-		return "cancel"
-	case "skipped", "neutral", "stale":
-		return "skipping"
-	case "":
-		if st == "completed" {
-			return "other"
-		}
-		if st == "" {
-			return "other"
-		}
-		return "pending"
-	default:
-		return "other"
-	}
-}
-
 // ParseWorkflowsJSON parses gh workflow list --json output.
 func ParseWorkflowsJSON(raw []byte) ([]WorkflowInfo, error) {
 	raw = bytes.TrimSpace(raw)

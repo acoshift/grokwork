@@ -357,13 +357,12 @@ type ChannelItem struct {
 
 // Snapshot is a read-only copy of config fields used by the web UI.
 type Snapshot struct {
-	Projects     []ProjectItem
-	Channels     []ChannelItem
-	ProjectNames []string
-	HTTPListen   string
-	GrokBin      string
-	Model        string
-	ClaudeBin    string
+	Projects   []ProjectItem
+	Channels   []ChannelItem
+	HTTPListen string
+	GrokBin    string
+	Model      string
+	ClaudeBin  string
 	// SummarizeModel / ReviewModel / AskModel are the raw configured values
 	// (empty = "use the next fallback"), not the effective ones, so the config
 	// form shows a placeholder rather than a fabricated value.
@@ -374,46 +373,9 @@ type Snapshot struct {
 	// a new project-agent chat gets, empty when the claude CLI picks.
 	ProjectAgentModel string
 	ProjectAgentRuns  string
-	// ModelAgent / SummarizeModelAgent / ReviewModelAgent / AskModelAgent are
-	// the agents inferred from those model names, and *Known is false when the
-	// name identifies neither. The config page renders these so the derived
-	// agent is visible rather than implicit.
-	ModelAgent          string
-	ModelAgentKnown     bool
-	SummarizeAgent      string
-	SummarizeAgentKnown bool
-	ReviewAgent         string
-	ReviewAgentKnown    bool
-	AskAgent            string
-	AskAgentKnown       bool
-	// ModelLimits / SummarizeLimits / ReviewLimits / AskLimits are the currently
-	// selected (or fallback) CLI's harness caveats, so the config page can paint
-	// them without a second lookup.
-	ModelLimits     string
-	SummarizeLimits string
-	ReviewLimits    string
-	AskLimits       string
-	// ModelGroups / SummarizeModelGroups / ReviewModelGroups / AskModelGroups
-	// are the dropdown options for each field: the enabled models grouped by
-	// agent, and the configured value when it is not curated.
-	ModelGroups             []ModelGroup
-	SummarizeModelGroups    []ModelGroup
-	ReviewModelGroups       []ModelGroup
-	AskModelGroups          []ModelGroup
-	ProjectAgentModelGroups []ModelGroup
-	// ModelRates is the per-model price table for the config form (curated models
-	// first, then any uncurated name a model setting holds). ModelRatesSet counts the
-	// rows with at least one figure, which is what the hub row reports — a spend
-	// report with zero configured rates shows tokens only, and that is worth
-	// surfacing before someone goes looking for the dollars.
-	ModelRates    []ModelRateItem
-	ModelRatesSet int
-	// ModelAvailability is the admin enable/disable page: curated models grouped
-	// by agent (and by family when an agent has more than one). DisabledModelCount
-	// is what the hub row reports.
-	ModelAvailability         []ModelAvailGroup
-	DisabledModelCount        int
-	DisabledModels            []string
+	// ModelRates is the per-model price table (curated models first, then any
+	// uncurated name a model setting holds).
+	ModelRates                []ModelRateItem
 	ClaudeIncludeAnthropicEnv bool
 	MaxTurns                  int // effective (default 40)
 	TimeoutMs                 int // effective (default 1800000 = 30m)
@@ -426,10 +388,7 @@ type Snapshot struct {
 	// WorktreeDir is the configured override (empty = default under DataDir).
 	WorktreeDir string
 	// WorktreesRoot is the effective absolute root for new worktrees.
-	WorktreesRoot string
-	// ReposRoot is where "clone a repository" checkouts are created
-	// (<DataDir>/repos). Empty when DataDir is unset.
-	ReposRoot           string
+	WorktreesRoot       string
 	WorktreeIdleTTLDays int // effective value (default 30 when unset)
 	// TerminalSessionTTLDays effective (0 = disabled when unset).
 	TerminalSessionTTLDays int
@@ -460,8 +419,6 @@ type Snapshot struct {
 	FeaturePRReviews    bool
 	// NotifyOnDone effective: never | errors | always | long_only.
 	NotifyOnDone string
-	// NotifyOnDoneLongMs effective long_only threshold.
-	NotifyOnDoneLongMs int
 	// Host-wide storage default (raw). StorageConfigured is identity-based.
 	StorageBackend         string // "gcs" | "gdrive" | ""
 	StorageBucket          string
@@ -1720,46 +1677,13 @@ func (c *Config) Snapshot() Snapshot {
 	if timeoutMs <= 0 {
 		timeoutMs = DefaultTimeoutMs
 	}
-	agent := c.defaultAgentLocked()
-	// Runs treat a disabled default as unset, so the page must too.
-	enabledAgent := func(model string) (grokrun.Agent, bool) {
-		if !c.modelAllowedLocked(model) {
-			return "", false
-		}
-		return grokrun.AgentForModel(model)
-	}
-	modelAgent, modelAgentKnown := enabledAgent(c.Model)
-	if !modelAgentKnown {
-		modelAgent = agent
-	}
-	summarizeAgent, summarizeAgentKnown := enabledAgent(c.SummarizeModel)
-	if !summarizeAgentKnown {
-		summarizeAgent = modelAgent
-	}
-	reviewAgent, reviewAgentKnown := enabledAgent(c.ReviewModel)
-	if !reviewAgentKnown {
-		reviewAgent = modelAgent
-	}
-	askAgent, askAgentKnown := enabledAgent(c.AskModel)
-	if !askAgentKnown {
-		askAgent = modelAgent
-	}
 	claudeBin := strings.TrimSpace(c.ClaudeBin)
 	if claudeBin == "" {
 		claudeBin = grokrun.AgentClaude.DefaultBin()
 	}
-	rateItems := c.modelRateItemsLocked()
-	ratesSet := 0
-	for _, it := range rateItems {
-		if it.Configured {
-			ratesSet++
-		}
-	}
-	avail := modelAvailabilityFrom(c.DisabledModels)
 	snap := Snapshot{
 		Projects:                  projects,
 		Channels:                  channels,
-		ProjectNames:              names,
 		HTTPListen:                c.HTTPListen,
 		GrokBin:                   c.GrokBin,
 		Model:                     c.Model,
@@ -1769,28 +1693,7 @@ func (c *Config) Snapshot() Snapshot {
 		AskModel:                  strings.TrimSpace(c.AskModel),
 		ProjectAgentModel:         strings.TrimSpace(c.ProjectAgentModel),
 		ProjectAgentRuns:          c.projectAgentCLILocked().Model,
-		ModelAgent:                modelAgent.String(),
-		ModelAgentKnown:           modelAgentKnown,
-		SummarizeAgent:            summarizeAgent.String(),
-		SummarizeAgentKnown:       summarizeAgentKnown,
-		ReviewAgent:               reviewAgent.String(),
-		ReviewAgentKnown:          reviewAgentKnown,
-		AskAgent:                  askAgent.String(),
-		AskAgentKnown:             askAgentKnown,
-		ModelLimits:               modelAgent.Limitations(),
-		SummarizeLimits:           summarizeAgent.Limitations(),
-		ReviewLimits:              reviewAgent.Limitations(),
-		AskLimits:                 askAgent.Limitations(),
-		ModelGroups:               modelGroups(c.Model, c.DisabledModels),
-		SummarizeModelGroups:      modelGroups(c.SummarizeModel, c.DisabledModels),
-		ReviewModelGroups:         modelGroups(c.ReviewModel, c.DisabledModels),
-		AskModelGroups:            modelGroups(c.AskModel, c.DisabledModels),
-		ProjectAgentModelGroups:   modelGroups(c.ProjectAgentModel, c.DisabledModels),
-		ModelRates:                rateItems,
-		ModelRatesSet:             ratesSet,
-		ModelAvailability:         avail,
-		DisabledModelCount:        len(c.DisabledModels),
-		DisabledModels:            slices.Clone(c.DisabledModels),
+		ModelRates:                c.modelRateItemsLocked(),
 		ClaudeIncludeAnthropicEnv: c.ClaudeIncludeAnthropicEnv != nil && *c.ClaudeIncludeAnthropicEnv,
 		MaxTurns:                  maxTurns,
 		TimeoutMs:                 timeoutMs,
@@ -1800,7 +1703,6 @@ func (c *Config) Snapshot() Snapshot {
 		WorktreeIsolation:         c.WorktreeIsolationEnabled(),
 		WorktreeDir:               strings.TrimSpace(c.WorktreeDir),
 		WorktreesRoot:             c.worktreesRootLocked(),
-		ReposRoot:                 c.reposRootLocked(),
 		WorktreeIdleTTLDays:       idleDays,
 		TerminalSessionTTLDays:    termDays,
 		AutoFixCI:                 c.AutoFixCI != nil && *c.AutoFixCI,
@@ -1810,7 +1712,6 @@ func (c *Config) Snapshot() Snapshot {
 		BoardStaleDays:            boardStale,
 		BoardDigestChannel:        strings.TrimSpace(c.BoardDigestChannel),
 		NotifyOnDone:              notifyOnDoneEffectiveLocked(c.NotifyOnDone),
-		NotifyOnDoneLongMs:        notifyOnDoneLongMsEffectiveLocked(c.NotifyOnDoneLongMs),
 		ResumeActiveRuns:          c.ResumeActiveRuns == nil || *c.ResumeActiveRuns,
 		ShutdownTimeoutMs: func() int {
 			if c.ShutdownTimeoutMs <= 0 {

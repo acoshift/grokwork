@@ -50,8 +50,8 @@ func TestGetClickUpTaskCustomIDUsesWorkspace(t *testing.T) {
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"id": "abc", "custom_id": "DEV-12", "name": "Auth",
-			"url": "https://app.clickup.com/t/abc",
-			"status": map[string]string{"status": "open"},
+			"url":                  "https://app.clickup.com/t/abc",
+			"status":               map[string]string{"status": "open"},
 			"markdown_description": "body",
 		})
 	}))

@@ -233,9 +233,6 @@ func TestModelRateItemsCoverCuratedAndCustomModels(t *testing.T) {
 	}
 
 	snap := c.Snapshot()
-	if snap.ModelRatesSet != 2 {
-		t.Fatalf("ModelRatesSet=%d want 2", snap.ModelRatesSet)
-	}
 	if len(snap.ModelRates) != len(items) {
 		t.Fatalf("snapshot rows=%d want %d", len(snap.ModelRates), len(items))
 	}

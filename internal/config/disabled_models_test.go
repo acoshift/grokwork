@@ -25,8 +25,12 @@ func TestFreshConfigTreatsEveryCuratedModelEnabled(t *testing.T) {
 	if n := len(cfg.DisabledModelNames()); n != 0 {
 		t.Fatalf("denylist=%d want empty", n)
 	}
-	if cfg.Snapshot().DisabledModelCount != 0 {
-		t.Fatalf("snapshot count=%d", cfg.Snapshot().DisabledModelCount)
+}
+
+func disableModel(t *testing.T, cfg *Config, name string) {
+	t.Helper()
+	if err := cfg.SetDisabledModels(append(cfg.DisabledModelNames(), name)); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -35,12 +39,8 @@ func TestDisabledModelsRoundTripThroughLoadAndSave(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := cfg.SetModelDisabled("claude-opus-5-high", true); err != nil {
-		t.Fatal(err)
-	}
-	if err := cfg.SetModelDisabled("grok-4.5-high", true); err != nil {
-		t.Fatal(err)
-	}
+	disableModel(t, cfg, "claude-opus-5-high")
+	disableModel(t, cfg, "grok-4.5-high")
 	if cfg.ModelAllowed("claude-opus-5-high") || cfg.ModelAllowed("grok-4.5-high") {
 		t.Fatal("names still allowed after disable")
 	}
@@ -67,9 +67,7 @@ func TestSaveLockedPreservesDisabledModels(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := cfg.SetModelDisabled("claude-opus-5-high", true); err != nil {
-		t.Fatal(err)
-	}
+	disableModel(t, cfg, "claude-opus-5-high")
 	// An unrelated save is the trap: dropping disabledModels from the marshal
 	// whitelist would wipe the denylist while leaving rates intact.
 	if err := cfg.SetModelRates(map[string]ModelRate{
@@ -108,79 +106,12 @@ func TestSaveLockedPreservesDisabledModels(t *testing.T) {
 	}
 }
 
-func TestDisableAllClaudeAgentModels(t *testing.T) {
-	cfg, err := loadAgentConfig(t, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := cfg.SetAgentModelsDisabled("claude", true); err != nil {
-		t.Fatal(err)
-	}
-	for _, opt := range grokrun.ModelOptions() {
-		allowed := cfg.ModelAllowed(opt.Value)
-		if opt.Agent == grokrun.AgentClaude && allowed {
-			t.Errorf("claude %q still allowed", opt.Value)
-		}
-		if opt.Agent != grokrun.AgentClaude && !allowed {
-			t.Errorf("%s %q was disabled with Claude", opt.Agent, opt.Value)
-		}
-	}
-
-	// Individual re-enable of one Claude model after "disable all" works because
-	// the store is the expanded list, not a parallel agent flag.
-	if err := cfg.SetModelDisabled("claude-haiku-4-5-high", false); err != nil {
-		t.Fatal(err)
-	}
-	if !cfg.ModelAllowed("claude-haiku-4-5-high") {
-		t.Fatal("re-enable of one Claude model failed")
-	}
-	if cfg.ModelAllowed("claude-opus-5-high") {
-		t.Fatal("sibling Claude model was re-enabled")
-	}
-}
-
-func TestDisableGrokFamilyLeavesClaude(t *testing.T) {
-	cfg, err := loadAgentConfig(t, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := cfg.SetFamilyModelsDisabled("grok", "grok", true); err != nil {
-		t.Fatal(err)
-	}
-	var grok, claude int
-	for _, opt := range grokrun.ModelOptions() {
-		allowed := cfg.ModelAllowed(opt.Value)
-		switch opt.Agent {
-		case grokrun.AgentGrok:
-			grok++
-			if allowed {
-				t.Errorf("grok %q still allowed", opt.Value)
-			}
-		case grokrun.AgentClaude:
-			claude++
-			if !allowed {
-				t.Errorf("claude %q was disabled with grok", opt.Value)
-			}
-		default:
-			t.Errorf("unexpected agent %q on %q", opt.Agent, opt.Value)
-		}
-	}
-	if grok == 0 || claude == 0 {
-		t.Fatalf("catalog grok=%d claude=%d", grok, claude)
-	}
-	if err := cfg.SetFamilyModelsDisabled("cursor", "gpt", true); err == nil {
-		t.Fatal("retired cursor agent must be refused")
-	}
-}
-
 func TestPickerModelGroupsOmitsDisabledNames(t *testing.T) {
 	cfg, err := loadAgentConfig(t, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := cfg.SetModelDisabled("claude-opus-5-high", true); err != nil {
-		t.Fatal(err)
-	}
+	disableModel(t, cfg, "claude-opus-5-high")
 	seen := map[string]bool{}
 	for _, g := range cfg.PickerModelGroups("") {
 		for _, c := range g.Choices {
@@ -195,38 +126,25 @@ func TestPickerModelGroupsOmitsDisabledNames(t *testing.T) {
 	}
 }
 
-// The config page's defaults offer the same enabled set, even when the disabled
-// name is the one saved: runs already treat it as unset.
-func TestDefaultModelDropdownsOmitDisabledNames(t *testing.T) {
+// The disabled name is not offered even when it is the one saved: runs already
+// treat it as unset.
+func TestPickerModelGroupsOmitsADisabledDefault(t *testing.T) {
 	const off, on = "claude-opus-5-high", "claude-haiku-4-5-high"
-	cfg, err := loadAgentConfig(t, `, "agent": "grok", "model": "`+off+`", "summarizeModel": "`+off+`", "reviewModel": "`+off+`",
-		"askModel": "`+off+`", "projectAgentModel": "`+off+`", "disabledModels": ["`+off+`"]`)
+	cfg, err := loadAgentConfig(t, `, "model": "`+off+`", "disabledModels": ["`+off+`"]`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	snap := cfg.Snapshot()
-	for name, groups := range map[string][]ModelGroup{
-		"task": snap.ModelGroups, "title": snap.SummarizeModelGroups, "review": snap.ReviewModelGroups,
-		"ask": snap.AskModelGroups, "project agent": snap.ProjectAgentModelGroups,
-	} {
-		seen := map[string]bool{}
-		for _, g := range groups {
-			for _, c := range g.Choices {
-				seen[c.Value] = true
-				if c.Selected {
-					t.Errorf("%s: %q is selected, want the blank option", name, c.Value)
-				}
+	seen := map[string]bool{}
+	for _, g := range cfg.PickerModelGroups(off) {
+		for _, c := range g.Choices {
+			seen[c.Value] = true
+			if c.Selected {
+				t.Errorf("%q is selected, want the blank option", c.Value)
 			}
 		}
-		if seen[off] || !seen[on] {
-			t.Errorf("%s: offers disabled=%v enabled=%v", name, seen[off], seen[on])
-		}
 	}
-	if !snap.ModelDisabled(snap.Model) || snap.ModelDisabled(on) || snap.ModelDisabled("") {
-		t.Error("ModelDisabled is wrong")
-	}
-	if snap.ModelAgentKnown || snap.SummarizeAgentKnown || snap.ReviewAgentKnown || snap.AskAgentKnown || snap.ModelAgent != "grok" {
-		t.Errorf("the page names the CLI of a model that does not run: %+v", snap.ModelAgent)
+	if seen[off] || !seen[on] {
+		t.Errorf("offers disabled=%v enabled=%v", seen[off], seen[on])
 	}
 }
 
@@ -254,9 +172,7 @@ func TestRequestedAgentCLIRejectsDisabledName(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := cfg.SetModelDisabled("claude-opus-5-high", true); err != nil {
-		t.Fatal(err)
-	}
+	disableModel(t, cfg, "claude-opus-5-high")
 	if _, err := cfg.RequestedAgentCLI("claude-opus-5-high"); err == nil {
 		t.Fatal("disabled curated name must be refused")
 	}
@@ -275,9 +191,7 @@ func TestUnstampedResolutionSkipsDisabledDefault(t *testing.T) {
 	if before.Model != "claude-opus-5-high" || before.Agent != grokrun.AgentClaude {
 		t.Fatalf("before disable cli=%+v", before)
 	}
-	if err := cfg.SetModelDisabled("claude-opus-5-high", true); err != nil {
-		t.Fatal(err)
-	}
+	disableModel(t, cfg, "claude-opus-5-high")
 	got := cfg.ResolveAgentCLI("")
 	if got.Model == "claude-opus-5-high" {
 		t.Fatalf("unstamped resolution returned the disabled default: %+v", got)
@@ -292,40 +206,10 @@ func TestPinnedAgentCLIIgnoresDisable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := cfg.SetModelDisabled("claude-opus-5-high", true); err != nil {
-		t.Fatal(err)
-	}
+	disableModel(t, cfg, "claude-opus-5-high")
 	got := cfg.PinnedAgentCLI("claude", "claude-opus-5-high")
 	if got.Agent != grokrun.AgentClaude || got.Model != "claude-opus-5-high" {
 		t.Fatalf("pinned cli=%+v, stamped model must survive a later disable", got)
-	}
-}
-
-func TestModelAvailabilityIsFlatPerAgent(t *testing.T) {
-	cfg, err := loadAgentConfig(t, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var sawGrok, sawClaude bool
-	for _, g := range cfg.ModelAvailability() {
-		if g.Agent == "cursor" {
-			t.Fatal("cursor must not be an availability group")
-		}
-		if g.ShowFamilies {
-			t.Fatalf("%s is one family; the page must not extra-group it", g.Agent)
-		}
-		if len(g.Families) == 0 || len(g.Families[0].Choices) == 0 {
-			t.Fatalf("%s block is empty", g.Agent)
-		}
-		switch g.Agent {
-		case "grok":
-			sawGrok = true
-		case "claude":
-			sawClaude = true
-		}
-	}
-	if !sawGrok || !sawClaude {
-		t.Fatalf("availability grok=%v claude=%v", sawGrok, sawClaude)
 	}
 }
 
@@ -358,36 +242,16 @@ func TestLoadDropsUnknownDisabledNames(t *testing.T) {
 	}
 }
 
-func TestDisableRejectsUnknownNameAndEmptyAgent(t *testing.T) {
-	cfg, err := loadAgentConfig(t, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := cfg.SetModelDisabled("gpt-9", true); err == nil {
-		t.Fatal("unknown name must be refused")
-	}
-	if err := cfg.SetAgentModelsDisabled("", true); err == nil {
-		t.Fatal("empty agent must be refused (ParseAgent treats empty as grok)")
-	}
-	if err := cfg.SetFamilyModelsDisabled("grok", "", true); err == nil {
-		t.Fatal("empty family must be refused")
-	}
-}
-
 func TestEffectiveReviewModelSkipsDisabled(t *testing.T) {
 	cfg, err := loadAgentConfig(t, `, "model": "grok-4.5-high", "reviewModel": "claude-opus-5-high"`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := cfg.SetModelDisabled("claude-opus-5-high", true); err != nil {
-		t.Fatal(err)
-	}
+	disableModel(t, cfg, "claude-opus-5-high")
 	if got := cfg.EffectiveReviewModel(); got != "grok-4.5-high" {
 		t.Fatalf("effective review=%q want the task model", got)
 	}
-	if err := cfg.SetModelDisabled("grok-4.5-high", true); err != nil {
-		t.Fatal(err)
-	}
+	disableModel(t, cfg, "grok-4.5-high")
 	if got := cfg.EffectiveReviewModel(); got != "" {
 		t.Fatalf("both disabled: effective review=%q want empty", got)
 	}
@@ -398,9 +262,7 @@ func TestEffectiveAskModelSkipsDisabled(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := cfg.SetModelDisabled("grok-4.6-high", true); err != nil {
-		t.Fatal(err)
-	}
+	disableModel(t, cfg, "grok-4.6-high")
 	if got := cfg.EffectiveAskModel(); got != "claude-opus-5-high" {
 		t.Fatalf("effective ask=%q want the review model", got)
 	}
@@ -411,50 +273,13 @@ func TestEffectiveAskModelSkipsDisabled(t *testing.T) {
 	if cli.Model != "claude-opus-5-high" {
 		t.Fatalf("ask cli model=%q want the review model", cli.Model)
 	}
-	if err := cfg.SetModelDisabled("claude-opus-5-high", true); err != nil {
-		t.Fatal(err)
-	}
+	disableModel(t, cfg, "claude-opus-5-high")
 	if got := cfg.EffectiveAskModel(); got != "grok-4.5-high" {
 		t.Fatalf("effective ask=%q want the task model", got)
 	}
-	if err := cfg.SetModelDisabled("grok-4.5-high", true); err != nil {
-		t.Fatal(err)
-	}
+	disableModel(t, cfg, "grok-4.5-high")
 	if got := cfg.EffectiveAskModel(); got != "" {
 		t.Fatalf("all disabled: effective ask=%q want empty", got)
-	}
-}
-
-func TestSnapshotCarriesModelAvailability(t *testing.T) {
-	cfg, err := loadAgentConfig(t, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := cfg.SetModelDisabled("grok-4.5-high", true); err != nil {
-		t.Fatal(err)
-	}
-	snap := cfg.Snapshot()
-	if snap.DisabledModelCount != 1 {
-		t.Fatalf("count=%d", snap.DisabledModelCount)
-	}
-	if len(snap.ModelAvailability) == 0 {
-		t.Fatal("snapshot missing availability groups")
-	}
-	found := false
-	for _, g := range snap.ModelAvailability {
-		for _, f := range g.Families {
-			for _, c := range f.Choices {
-				if c.Value == "grok-4.5-high" {
-					found = true
-					if c.Enabled {
-						t.Fatal("snapshot still marks grok-4.5 enabled")
-					}
-				}
-			}
-		}
-	}
-	if !found {
-		t.Fatal("snapshot availability missing grok-4.5")
 	}
 }
 
@@ -463,9 +288,7 @@ func TestRequestedAgentCLIDisabledErrorMatchesUncurated(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := cfg.SetModelDisabled("grok-4.6-high", true); err != nil {
-		t.Fatal(err)
-	}
+	disableModel(t, cfg, "grok-4.6-high")
 	_, uncurated := cfg.RequestedAgentCLI("gpt-9")
 	_, disabled := cfg.RequestedAgentCLI("grok-4.6-high")
 	if uncurated == nil || disabled == nil {

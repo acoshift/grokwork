@@ -263,8 +263,8 @@ func TestSessionGetHostFieldsOmitCustomerBlob(t *testing.T) {
 		OwnerID: "own-1", OwnerName: "Owner",
 		EngineerID: "eng-1", EngineerName: "Eng",
 		Severity: "high", CustomerRef: "ZD-9",
-		RelatedCases: []string{"APP-1", "APP-1", "nope"},
-		OpenQuestions: []sessionstore.OpenQuestion{{ID: "q1", Text: "ship?"}},
+		RelatedCases:    []string{"APP-1", "APP-1", "nope"},
+		OpenQuestions:   []sessionstore.OpenQuestion{{ID: "q1", Text: "ship?"}},
 		Dossier:         &sessionstore.Dossier{Summary: "customer repro"},
 		CustomerUpdate:  "hi customer",
 		WatcherIDs:      []string{"w1"},
@@ -304,5 +304,3 @@ func TestSessionGetHostFieldsOmitCustomerBlob(t *testing.T) {
 		}
 	}
 }
-
-

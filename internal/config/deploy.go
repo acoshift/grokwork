@@ -441,7 +441,7 @@ type DeployEnvItem struct {
 }
 
 // deployItems builds the UI projection for one project. Values are deliberately
-// absent: the template can render what exists without being able to leak it.
+// absent: a client can show what exists without being able to leak it.
 func deployItems(d *ProjectDeployConfig) (enabled bool, manifestPath string, envs []DeployEnvItem) {
 	if d == nil {
 		return false, "", nil

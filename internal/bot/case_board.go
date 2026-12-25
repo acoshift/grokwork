@@ -39,8 +39,8 @@ type CaseRow struct {
 	Resolution     string // answered|fixed|duplicate|wontfix|escalated_external
 
 	// SLA standing, computed for this render (never stored — see case_sla.go).
-	// SLABadge is empty when the case has no SLA at all, which is what the
-	// template keys off.
+	// SLABadge is empty when the case has no SLA at all, which is how a
+	// client knows to show nothing.
 	SLA         CaseSLA
 	SLABreached bool
 	SLAHeld     bool
@@ -53,26 +53,18 @@ type CaseRow struct {
 	PRChecks        string
 	PRChecksFailing bool
 	PRURL           string
-	GHOwner         string
-	GHRepo          string
 }
 
 // CaseGroup is one phase lane of filtered rows, in pipeline order.
 type CaseGroup struct {
 	Phase string
-	Plain string // support-facing phrasing (CasePhasePlain)
 	Rows  []CaseRow
 }
 
 // CaseBoard is the support case pipeline for the web UI (K3: cases are
 // Mode=case sessions grouped by Phase, never by Label alone).
 type CaseBoard struct {
-	ProjectFilter  string
-	PhaseFilter    string
-	SeverityFilter string
-	Scope          string // "open" (default: hide closed) | "all"
-	OwnerFilter    string // "" | mine | unassigned
-	SLAFilter      string // "" | breached
+	ProjectFilter string
 
 	Groups []CaseGroup
 	Shown  int // rows after phase/severity/scope/owner/SLA filters
@@ -105,27 +97,6 @@ var CasePhaseOrder = []string{
 	sessionstore.PhaseFixing,
 	sessionstore.PhaseShipping,
 	sessionstore.PhaseClosed,
-}
-
-// CasePhasePlain maps a phase to the plain-language projection shown to
-// support alongside the technical phase name (design doc "Plain-language status").
-func CasePhasePlain(phase string) string {
-	switch phase {
-	case sessionstore.PhaseIntake:
-		return "New case"
-	case sessionstore.PhaseInvestigate:
-		return "Looking into it"
-	case sessionstore.PhaseAnswered:
-		return "Answer ready"
-	case sessionstore.PhaseFixing:
-		return "With engineering"
-	case sessionstore.PhaseShipping:
-		return "Fix in review"
-	case sessionstore.PhaseClosed:
-		return "Resolved"
-	default:
-		return ""
-	}
 }
 
 // normalizeCasePhase buckets unknown/empty phases as intake so no case can
@@ -253,12 +224,7 @@ func (b *Bot) ListCaseBoardQuery(q CaseBoardQuery) CaseBoard {
 	}
 	viewerID := strings.TrimSpace(q.ViewerID)
 	board := CaseBoard{
-		ProjectFilter:  strings.TrimSpace(q.Project),
-		PhaseFilter:    phaseFilter,
-		SeverityFilter: severityFilter,
-		Scope:          scope,
-		OwnerFilter:    ownerFilter,
-		SLAFilter:      slaFilter,
+		ProjectFilter: strings.TrimSpace(q.Project),
 	}
 	if b == nil || b.sessions == nil {
 		return board
@@ -360,7 +326,7 @@ func (b *Bot) ListCaseBoardQuery(q CaseBoardQuery) CaseBoard {
 			}
 		}
 		if len(group) > 0 {
-			board.Groups = append(board.Groups, CaseGroup{Phase: ph, Plain: CasePhasePlain(ph), Rows: group})
+			board.Groups = append(board.Groups, CaseGroup{Phase: ph, Rows: group})
 		}
 	}
 	board.Shown = len(rows)
@@ -407,8 +373,6 @@ func (b *Bot) caseRowFrom(threadID string, e sessionstore.Entry, phase string, s
 		row.PRChecks = strings.TrimSpace(pr.Checks)
 		row.PRChecksFailing = checksLookFailing(pr.Checks)
 		row.PRURL = pr.URL
-		row.GHOwner = pr.Owner
-		row.GHRepo = pr.Repo
 	}
 	return row
 }

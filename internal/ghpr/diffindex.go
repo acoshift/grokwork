@@ -36,7 +36,7 @@ type DiffIndex struct {
 	Truncated bool // file list capped
 }
 
-// FileCaps returns per-file DiffCaps for fragment rendering.
+// FileCaps returns per-file DiffCaps for reading one file's hunks.
 func FileCaps() DiffCaps {
 	return DiffCaps{MaxPatchBytes: DefaultFilePatchBytes, MaxFiles: 8, MaxHunks: DefaultFileHunks}
 }

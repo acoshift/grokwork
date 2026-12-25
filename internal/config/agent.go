@@ -84,18 +84,6 @@ func (c *Config) defaultAgentLocked() grokrun.Agent {
 	return grokrun.AgentGrok
 }
 
-// ModelAgent reports which agent owns the configured task model, and whether the
-// name identified one at all. The web UI shows this so the derived agent is never
-// a mystery.
-func (c *Config) ModelAgent() (grokrun.Agent, bool) {
-	if c == nil {
-		return grokrun.AgentGrok, false
-	}
-	c.mu.RLock()
-	defer c.mu.RUnlock()
-	return grokrun.AgentForModel(c.Model)
-}
-
 // SummarizeModelAgent is ModelAgent for the thread-title model.
 func (c *Config) SummarizeModelAgent() (grokrun.Agent, bool) {
 	if c == nil {
@@ -383,13 +371,13 @@ type ModelChoice struct {
 	Selected bool
 	// Agent is the CLI this name routes to (same as the enclosing group).
 	Agent string
-	// Limits is that CLI's harness caveat, copied onto the <option> so the
-	// picker and the confirm modal can show it without a second lookup.
+	// Limits is that CLI's harness caveat, copied onto the option so the
+	// picker can show it without a second lookup.
 	Limits string
 }
 
 // ModelGroup is one optgroup: the models belonging to a single CLI. Grouping is
-// computed here rather than in the template so the option list and its group
+// computed here rather than in the client so the option list and its group
 // label come from the same inference used at run time.
 type ModelGroup struct {
 	// Agent is the CLI these names route to.

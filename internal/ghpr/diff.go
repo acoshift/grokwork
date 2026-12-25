@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"strconv"
 	"strings"
 )
 
@@ -254,33 +253,4 @@ func parseDiffGitHeader(line string) (oldP, newP string) {
 		newP = strings.TrimPrefix(parts[1], "b/")
 	}
 	return oldP, newP
-}
-
-// FilePaths returns new paths (or old if new empty) for listing.
-func (d Diff) FilePaths() []string {
-	out := make([]string, 0, len(d.Files))
-	for _, f := range d.Files {
-		p := f.PathNew
-		if p == "" {
-			p = f.PathOld
-		}
-		if p != "" {
-			out = append(out, p)
-		}
-	}
-	return out
-}
-
-// HunkCount returns total hunks.
-func (d Diff) HunkCount() int {
-	n := 0
-	for _, f := range d.Files {
-		n += len(f.Hunks)
-	}
-	return n
-}
-
-// FormatStat returns a short "N files" summary.
-func (d Diff) FormatStat() string {
-	return strconv.Itoa(len(d.Files)) + " file(s), " + strconv.Itoa(d.HunkCount()) + " hunk(s)"
 }

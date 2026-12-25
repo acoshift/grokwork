@@ -43,11 +43,9 @@ type ShipPRRow struct {
 	GHOwner    string
 	GHRepo     string
 
-	ChecksFailing      bool
-	ChangesRequested   bool // true if GH CR or team sticky CR (attention sort)
-	ReviewApproved     bool // GH APPROVED
-	GHChangesRequested bool // GitHub reviewDecision only
-	GHReviewApproved   bool // GitHub reviewDecision only
+	ChecksFailing    bool
+	ChangesRequested bool // true if GH CR or team sticky CR (attention sort)
+	ReviewApproved   bool // GH APPROVED
 
 	// Team review (local reviewstore; Discord-attributed).
 	TeamRollup        string // reviewstore.Rollup*
@@ -232,39 +230,37 @@ func shipRowFrom(threadID string, e sessionstore.Entry, pr sessionstore.TrackedP
 	display := ghpr.DisplayState(info)
 	review := strings.ToUpper(strings.TrimSpace(pr.Review))
 	row := ShipPRRow{
-		ThreadID:           threadID,
-		Project:            e.Project,
-		OwnerID:            e.OwnerID,
-		OwnerName:          e.OwnerName,
-		Goal:               goal,
-		Label:              e.EffectiveLabel(),
-		LabelManual:        e.LabelManual,
-		Running:            running,
-		Queue:              queue,
-		UpdatedAt:          e.UpdatedAt,
-		CreatedAt:          pr.CreatedAt,
-		FromCase:           e.IsCase(),
-		CasePhase:          e.CasePhase(),
-		CaseTitle:          strings.TrimSpace(e.CustomerTitle),
-		URL:                pr.URL,
-		Number:             pr.Number,
-		State:              display,
-		RawState:           strings.ToUpper(strings.TrimSpace(pr.State)),
-		Title:              strings.TrimSpace(pr.Title),
-		Checks:             strings.TrimSpace(pr.Checks),
-		Review:             strings.TrimSpace(pr.Review),
-		HeadRef:            pr.HeadRef,
-		HeadSHA:            pr.HeadSHA,
-		BaseSHA:            pr.BaseSHA,
-		IsDraft:            pr.IsDraft,
-		GHOwner:            pr.Owner,
-		GHRepo:             pr.Repo,
-		ChecksFailing:      checksLookFailing(pr.Checks),
-		ChangesRequested:   review == "CHANGES_REQUESTED",
-		ReviewApproved:     review == "APPROVED",
-		GHChangesRequested: review == "CHANGES_REQUESTED",
-		GHReviewApproved:   review == "APPROVED",
-		Imported:           e.IsImportedPR(),
+		ThreadID:         threadID,
+		Project:          e.Project,
+		OwnerID:          e.OwnerID,
+		OwnerName:        e.OwnerName,
+		Goal:             goal,
+		Label:            e.EffectiveLabel(),
+		LabelManual:      e.LabelManual,
+		Running:          running,
+		Queue:            queue,
+		UpdatedAt:        e.UpdatedAt,
+		CreatedAt:        pr.CreatedAt,
+		FromCase:         e.IsCase(),
+		CasePhase:        e.CasePhase(),
+		CaseTitle:        strings.TrimSpace(e.CustomerTitle),
+		URL:              pr.URL,
+		Number:           pr.Number,
+		State:            display,
+		RawState:         strings.ToUpper(strings.TrimSpace(pr.State)),
+		Title:            strings.TrimSpace(pr.Title),
+		Checks:           strings.TrimSpace(pr.Checks),
+		Review:           strings.TrimSpace(pr.Review),
+		HeadRef:          pr.HeadRef,
+		HeadSHA:          pr.HeadSHA,
+		BaseSHA:          pr.BaseSHA,
+		IsDraft:          pr.IsDraft,
+		GHOwner:          pr.Owner,
+		GHRepo:           pr.Repo,
+		ChecksFailing:    checksLookFailing(pr.Checks),
+		ChangesRequested: review == "CHANGES_REQUESTED",
+		ReviewApproved:   review == "APPROVED",
+		Imported:         e.IsImportedPR(),
 	}
 	if row.RawState == "" && !ghpr.IsTerminal(display) {
 		row.RawState = "OPEN"

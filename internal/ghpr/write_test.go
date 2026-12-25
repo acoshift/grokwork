@@ -534,12 +534,6 @@ func TestMergeStateHelpers(t *testing.T) {
 	if MergeStateBlocksMerge("") || MergeStateBlocksMerge("CLEAN") {
 		t.Fatal("empty/CLEAN must not block")
 	}
-	if !MergeStateAllowsShip("") || !MergeStateAllowsShip("CLEAN") || !MergeStateAllowsShip("UNSTABLE") {
-		t.Fatal("expected allows ship")
-	}
-	if MergeStateAllowsShip("UNKNOWN") || MergeStateAllowsShip("BLOCKED") {
-		t.Fatal("UNKNOWN/BLOCKED must not be ship-ready")
-	}
 	if got := MergeStateBlockReason("BLOCKED", "REVIEW_REQUIRED"); !strings.Contains(got, "approving review") {
 		t.Fatalf("reason=%q", got)
 	}

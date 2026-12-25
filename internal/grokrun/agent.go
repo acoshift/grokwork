@@ -29,11 +29,6 @@ func ParseAgent(s string) (Agent, bool) {
 	}
 }
 
-// KnownAgents is the closed set ParseAgent accepts, for error messages.
-func KnownAgents() string {
-	return `"` + string(AgentGrok) + `" or "` + string(AgentClaude) + `"`
-}
-
 // RetiredCursorAgent reports a stored agent name from the removed cursor-agent
 // CLI. Callers run that session on grok and rewrite its model with
 // MigrateRetiredCursorModel. The name is not a selectable agent.
@@ -206,31 +201,6 @@ func IsKnownModel(name string) bool {
 		}
 	}
 	return false
-}
-
-// ModelFamily is the vendor family of a curated name within its agent. Empty
-// for a name that is not curated. Grok and Claude each have a single family
-// matching the agent, so the admin page leaves those lists flat.
-func ModelFamily(name string) string {
-	name = strings.TrimSpace(name)
-	for _, opt := range ModelOptions() {
-		if opt.Value == name {
-			return opt.Agent.String()
-		}
-	}
-	return ""
-}
-
-// ModelFamilyLabel is the operator-facing name of a family key.
-func ModelFamilyLabel(family string) string {
-	switch strings.ToLower(strings.TrimSpace(family)) {
-	case "claude":
-		return "Claude"
-	case "grok":
-		return "Grok"
-	default:
-		return strings.TrimSpace(family)
-	}
 }
 
 // Resolve maps the zero value to the default agent.

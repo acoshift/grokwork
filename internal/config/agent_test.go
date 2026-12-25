@@ -231,24 +231,8 @@ func TestSnapshotCarriesAgentSettings(t *testing.T) {
 	if snap.ClaudeBin != "/opt/claude" || snap.Model != "opus" {
 		t.Fatalf("snapshot=%+v", snap)
 	}
-	// The derived agents are rendered on the config page so inference is visible.
-	if snap.ModelAgent != "claude" || !snap.ModelAgentKnown {
-		t.Fatalf("model agent=%q known=%v", snap.ModelAgent, snap.ModelAgentKnown)
-	}
-	if snap.SummarizeAgent != "grok" || !snap.SummarizeAgentKnown {
-		t.Fatalf("summarize agent=%q known=%v", snap.SummarizeAgent, snap.SummarizeAgentKnown)
-	}
-	if snap.AskModel != "grok-4.6-high" || snap.AskAgent != "grok" || !snap.AskAgentKnown {
-		t.Fatalf("ask snapshot model=%q agent=%q known=%v", snap.AskModel, snap.AskAgent, snap.AskAgentKnown)
-	}
-	if snap.ModelLimits != grokrun.AgentClaude.Limitations() {
-		t.Fatalf("model limits=%q", snap.ModelLimits)
-	}
-	if snap.SummarizeLimits != grokrun.AgentGrok.Limitations() {
-		t.Fatalf("summarize limits=%q", snap.SummarizeLimits)
-	}
-	if snap.AskLimits != grokrun.AgentGrok.Limitations() {
-		t.Fatalf("ask limits=%q", snap.AskLimits)
+	if snap.SummarizeModel != "grok-code-fast-1" || snap.AskModel != "grok-4.6-high" {
+		t.Fatalf("snapshot title=%q ask=%q", snap.SummarizeModel, snap.AskModel)
 	}
 }
 
@@ -642,7 +626,7 @@ func TestSetAgentSettingsKeepsHandEditedAskModel(t *testing.T) {
 		t.Fatalf("askModel=%q", snap.AskModel)
 	}
 	found := false
-	for _, g := range snap.AskModelGroups {
+	for _, g := range cfg.PickerModelGroups(snap.AskModel) {
 		for _, c := range g.Choices {
 			if c.Value == "gpt-9" && c.Selected {
 				found = true
