@@ -99,6 +99,25 @@
 {{end}}
 {{end}}
 
+{{if .RevertTargets}}
+<div class="rail-group" id="commit-revert-actions">
+  <div class="rail-group-title">Revert</div>
+  <form method="post" action="/projects/{{.Project}}/commits/{{.Commit.SHA}}/revert" class="grok-dispatch" hx-boost="false"
+    data-confirm="Makes a commit that undoes this one on the branch you pick. It does not start an agent, does not force-push, and does not merge a PR."
+    data-confirm-title="Revert commit" data-confirm-ok="Revert" data-confirm-danger
+    data-confirm-select="target" data-confirm-select-label="Branch"
+    data-confirm-wait="Reverting the commit…">
+    {{template "csrf" .}}
+    <input type="hidden" name="owner" value="{{.ActiveOwner}}">
+    <input type="hidden" name="repo" value="{{.ActiveRepo}}">
+    {{/* Hidden: the confirm modal clones its options. Scripting off posts the first target. */}}
+    <select name="target" hidden>{{range .RevertTargets}}<option value="{{.Branch}}">{{.Branch}} ({{if .PR}}opens a pull request{{else}}pushes directly{{end}})</option>{{end}}</select>
+    <div class="form-actions"><button type="submit">Revert</button></div>
+  </form>
+  <p class="rail-note">Undoes this commit on a branch that has it. It does not start an agent, does not force-push, and does not merge a PR.</p>
+</div>
+{{end}}
+
 </aside>
 </div>{{/* /pr-cols */}}
 

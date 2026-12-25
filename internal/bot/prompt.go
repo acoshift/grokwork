@@ -446,7 +446,7 @@ func HelpText() string {
 		"• `/start investigate|fix|explain|plan|operate <task>` — set session mode and run",
 		"• `/investigate <task>` — read-only investigate (no PR / no direct ship)",
 		"• `/plan <task>` — read-only plan; host files a GitHub issue labelled `plan`",
-		"• `/operate <task>` — operations only (deploy, GitHub Actions, cherry-pick, fast-forward); no code edits, no PR",
+		"• `/operate <task>` — operations only (deploy, GitHub Actions, cherry-pick, fast-forward, revert); no code edits",
 		"• `/case [severity] [ref:ID] <title>` — open a support case (Mode=case, phase intake)",
 		"• `/escalate [note]` — case → phase fixing (Mode stays case); next run gets escalation package",
 		"• `/answer [note]` — case → answered (knowledge path)",

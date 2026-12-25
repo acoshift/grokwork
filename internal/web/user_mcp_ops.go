@@ -80,6 +80,9 @@ func (s *Server) callUserMCPOps(p userMCPPrincipal, name string, args map[string
 	case usermcp.ToolCodeFetch:
 		out, err := s.userMCPRepoFetch(p, args, "code")
 		return out, err, true
+	case usermcp.ToolCommitRevert:
+		out, err := s.userMCPCommitRevert(p, args)
+		return out, err, true
 	case usermcp.ToolCommitsCherryPick:
 		out, err := s.userMCPCommitsCherryPick(p, args)
 		return out, err, true

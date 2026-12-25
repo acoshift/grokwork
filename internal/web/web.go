@@ -385,6 +385,7 @@ func New(cfg *config.Config, sessions *sessionstore.Store, hist *history.Store, 
 	mux.Handle("POST /projects/{project}/commits/fetch", s.requireMember(hime.Handler(s.postCommitsFetch)))
 	mux.Handle("POST /projects/{project}/commits/cherrypick", s.requireMember(hime.Handler(s.postCommitsCherryPick)))
 	mux.Handle("POST /projects/{project}/commits/force-push", s.requireMember(hime.Handler(s.postCommitsForcePush)))
+	mux.Handle("POST /projects/{project}/commits/{sha}/revert", s.requireMember(hime.Handler(s.postCommitRevert)))
 	mux.Handle("GET /projects/{project}/cherrypick/{id}", s.requireAuth(hime.Handler(s.cherryPickConflictPage)))
 	mux.Handle("POST /projects/{project}/cherrypick/{id}/file", s.requireMember(hime.Handler(s.postCherryPickFile)))
 	mux.Handle("POST /projects/{project}/cherrypick/{id}/ours", s.requireMember(hime.Handler(s.postCherryPickOurs)))
@@ -909,6 +910,8 @@ type pageData struct {
 	CherryPickTargets []string
 	CanCherryPick     bool
 	ForcePushTargets  bool
+	// RevertTargets is empty when the viewer cannot revert.
+	RevertTargets     []bot.RevertTarget
 	OpenCherryPickJob *gitworktree.Job
 	CherryPickJob     gitworktree.Job
 	CherryPickFiles   []cherryPickFileView

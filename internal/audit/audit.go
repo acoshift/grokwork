@@ -84,6 +84,7 @@ const (
 	ActionGitCherryPickAbort    = "git.cherrypick.abort"
 	ActionGitCherryPickSuggest  = "git.cherrypick.suggest" // one-shot conflict resolution, no session
 	ActionGitForcePush          = "git.forcepush"          // point an allowlisted target branch at one SHA (create, FF, or lease)
+	ActionGitRevert             = "git.revert"             // revert one commit through a PR or a push
 	ActionGitSync               = "git.sync"               // fetch + merge origin primary into a unit branch
 	ActionGitCheckpoint         = "git.checkpoint"         // bot-owned local checkpoint ref
 	ActionGitCheckpointRestore  = "git.checkpoint_restore" // hard reset a unit worktree to a checkpoint

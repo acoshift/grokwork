@@ -85,7 +85,7 @@ func TestProjectAgentCatalogFollowsRoleAndCapability(t *testing.T) {
 		}
 	}
 	never := []string{
-		usermcp.ToolPRGitHubReview, usermcp.ToolPRTeamReview, usermcp.ToolCommitsCherryPick, usermcp.ToolActionsDispatch,
+		usermcp.ToolPRGitHubReview, usermcp.ToolPRTeamReview, usermcp.ToolCommitsCherryPick, usermcp.ToolCommitRevert, usermcp.ToolActionsDispatch,
 		usermcp.ToolSessionReset, usermcp.ToolSessionClaim, usermcp.ToolPRAsk, usermcp.ToolFilesUpload, usermcp.ToolFilesDelete,
 		usermcp.ToolConfigGet, usermcp.ToolConfigProjectMembersAdd, usermcp.ToolAPITokensMint, usermcp.ToolWorktreesPrune,
 		usermcp.ToolProjectAgentSend,

@@ -108,6 +108,7 @@ const (
 	ToolCommitsFetch                  = "commits_fetch"
 	ToolCodeFetch                     = "code_fetch"
 	ToolCommitsCherryPick             = "commits_cherrypick"
+	ToolCommitRevert                  = "commit_revert"
 	ToolConfigGet                     = "config_get"
 	ToolConfigProjectDisabled         = "config_project_disabled"
 	ToolConfigProjectMembersAdd       = "config_project_members_add"
@@ -273,6 +274,7 @@ func ToolDefs() []ToolDef {
 		{Name: ToolFilesDelete, Description: "Delete a project storage object.", InputSchema: obj(map[string]any{"project": str, "key": str}, "project", "key")},
 		{Name: ToolCommitsFetch, Description: "Fetch origin for a project repo.", InputSchema: obj(map[string]any{"project": str, "repo": str}, "project")},
 		{Name: ToolCodeFetch, Description: "Fetch origin for the code browser.", InputSchema: obj(map[string]any{"project": str, "repo": str}, "project")},
+		{Name: ToolCommitRevert, Description: "Revert one commit on a branch that has it. Empty target is the project primary. commit_get revertTargets lists the branches and whether each opens a pull request or is pushed directly. Never force-pushes and never merges: status pr_opened means a person still has to merge the pull request. A conflict is an error and pushes nothing.", InputSchema: obj(map[string]any{"project": str, "sha": str, "target": str, "repo": str}, "project", "sha")},
 		{Name: ToolCommitsCherryPick, Description: "Cherry-pick commits onto an allowlisted branch.", InputSchema: obj(map[string]any{"project": str, "target": str, "shas": map[string]any{"type": "array", "items": str}, "repo": str}, "project", "target", "shas")},
 		{Name: ToolConfigGet, Description: "Read non-secret host and project config. Web admin only.", InputSchema: obj(map[string]any{"project": str})},
 		{Name: ToolConfigProjectDisabled, Description: "Turn a project's background jobs on or off. Web admin only.", InputSchema: obj(map[string]any{"project": str, "disabled": boolean}, "project", "disabled")},
@@ -329,7 +331,7 @@ func ToolAllowed(name string, g Gates) bool {
 		ToolIssueFix, ToolIssueImplement, ToolIssuePlan, ToolIssueItemStart, ToolLinearFix, ToolClickUpFix, ToolErrorInvestigate, ToolErrorFix, ToolErrorResolve,
 		ToolPRAddressCI, ToolPRAddressReview, ToolPRAgentReview, ToolPRAsk, ToolPRResolveConflicts, ToolCommitReview, ToolDeployGenerate:
 		return g.StartSessions && member(g)
-	case ToolSessionWatch, ToolSessionUnwatch, ToolCommitsFetch, ToolCodeFetch, ToolCommitsCherryPick:
+	case ToolSessionWatch, ToolSessionUnwatch, ToolCommitsFetch, ToolCodeFetch, ToolCommitsCherryPick, ToolCommitRevert:
 		return member(g)
 	case ToolIssueCreate, ToolIssueComment, ToolIssueClose, ToolPRComment, ToolPRClose, ToolPRGitHubReview, ToolPRUpdateBranch, ToolActionsDispatch:
 		return g.GitHubWrites && member(g)

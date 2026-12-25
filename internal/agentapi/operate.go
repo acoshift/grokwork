@@ -8,7 +8,7 @@ import (
 	"github.com/acoshift/grokwork/internal/audit"
 )
 
-// OperateHost runs deploy, Actions dispatch, cherry-pick, and fast-forward for one session.
+// OperateHost runs deploy, Actions dispatch, cherry-pick, fast-forward, and revert for one session.
 // The project is the credential's project. Callers do not pass a project name.
 type OperateHost interface {
 	OpsCatalog(ctx context.Context, cred agentauth.Cred, owner, repo string) (OpsCatalogResult, error)
@@ -18,6 +18,7 @@ type OperateHost interface {
 	OpsDispatch(ctx context.Context, cred agentauth.Cred, req OpsDispatchRequest) (OpsDispatchResult, error)
 	OpsCherryPick(ctx context.Context, cred agentauth.Cred, req OpsCherryPickRequest) (OpsCherryPickResult, error)
 	OpsFastForward(ctx context.Context, cred agentauth.Cred, req OpsFastForwardRequest) (OpsFastForwardResult, error)
+	OpsRevert(ctx context.Context, cred agentauth.Cred, req OpsRevertRequest) (OpsRevertResult, error)
 }
 
 // OpsRepo is one GitHub repo the project can operate on. No local path.
@@ -50,6 +51,18 @@ type OpsCherryInfo struct {
 	ForcePush bool     `json:"forcePush"`
 }
 
+// OpsRevertTarget is one branch OpsRevert accepts. PullRequest means the revert
+// opens a pull request into Branch instead of pushing onto it.
+type OpsRevertTarget struct {
+	Branch      string `json:"branch"`
+	PullRequest bool   `json:"pullRequest"`
+}
+
+// OpsRevertInfo is the revert part of the catalog. The primary comes first.
+type OpsRevertInfo struct {
+	Targets []OpsRevertTarget `json:"targets,omitempty"`
+}
+
 // OpsActionsInfo is whether GitHub Actions dispatch is enabled for this host.
 type OpsActionsInfo struct {
 	Feature bool `json:"feature"`
@@ -68,6 +81,7 @@ type OpsCatalogResult struct {
 	Repos      []OpsRepo      `json:"repos,omitempty"`
 	Deploy     OpsDeployInfo  `json:"deploy"`
 	CherryPick OpsCherryInfo  `json:"cherryPick"`
+	Revert     OpsRevertInfo  `json:"revert"`
 	Actions    OpsActionsInfo `json:"actions"`
 	Tip        OpsTip         `json:"tip,omitzero"`
 }
@@ -193,6 +207,25 @@ type OpsFastForwardResult struct {
 	To     string `json:"to"`
 }
 
+// OpsRevertRequest reverts one commit. Empty Target means the project primary.
+type OpsRevertRequest struct {
+	SHA    string
+	Target string
+	Owner  string
+	Repo   string
+}
+
+// OpsRevertResult is pr_opened, pr_exists, pushed, or noop (already reverted).
+type OpsRevertResult struct {
+	Status      string `json:"status"`
+	Target      string `json:"target"`
+	SHA         string `json:"sha"`
+	From        string `json:"from,omitempty"`
+	To          string `json:"to,omitempty"`
+	Branch      string `json:"branch,omitempty"`
+	PullRequest string `json:"pullRequest,omitempty"`
+}
+
 func (s *Service) operateCred(token, action string, auditDeny bool) (agentauth.Cred, error) {
 	cred, err := s.verify(token)
 	if err != nil {
@@ -276,4 +309,13 @@ func (s *Service) OpsFastForward(ctx context.Context, token string, req OpsFastF
 		return OpsFastForwardResult{}, err
 	}
 	return s.Operate.OpsFastForward(ctx, cred, req)
+}
+
+// OpsRevert reverts one commit through a pull request or a push.
+func (s *Service) OpsRevert(ctx context.Context, token string, req OpsRevertRequest) (OpsRevertResult, error) {
+	cred, err := s.operateCred(token, audit.ActionGitRevert, true)
+	if err != nil {
+		return OpsRevertResult{}, err
+	}
+	return s.Operate.OpsRevert(ctx, cred, req)
 }
