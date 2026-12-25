@@ -21,6 +21,8 @@ func TestParseGitHubRemoteURL(t *testing.T) {
 		{"https://github.com/acme/app.git", "acme", "app", true},
 		{"https://github.com/acme/app", "acme", "app", true},
 		{"ssh://git@" + "github.com/acme/app.git", "acme", "app", true},
+		{"https://x-access-token:secret@" + "github.com/acme/app.git", "acme", "app", true},
+		{"https://github.com@" + "evil.example/acme/app", "", "", false},
 		{"https://gitlab.com/acme/app", "", "", false},
 	}
 	for _, tc := range cases {

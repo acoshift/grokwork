@@ -86,7 +86,7 @@ var defaultGitRunner GitRunner = func(ctx context.Context, dir, name string, arg
 // github remote URL patterns: nina.v@example.com:o/r.git, https://github.com/o/r.git
 var (
 	githubSSHRE   = regexp.MustCompile(`(?i)^(?:ssh://)?git@github\.com[:/]([^/\s]+)/([^/\s]+)$`)
-	githubHTTPSRE = regexp.MustCompile(`(?i)^https?://(?:www\.)?github\.com/([^/\s]+)/([^/\s]+)$`)
+	githubHTTPSRE = regexp.MustCompile(`(?i)^https?://(?:[^/@\s]+@)?(?:www\.)?github\.com/([^/\s]+)/([^/\s]+)$`)
 )
 
 // ParseGitHubRemoteURL extracts owner/repo from a git remote URL.
