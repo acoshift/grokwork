@@ -285,8 +285,6 @@
 		padding: 10px 15px;
 		border-radius: 20px;
 		background: light-dark(#e6e6ec, #26262a);
-		max-height: 340px;
-		overflow-y: auto;
 	}
 	.bad {
 		display: flex;
