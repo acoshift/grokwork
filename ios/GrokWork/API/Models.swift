@@ -1288,7 +1288,33 @@ struct CommitRow: Decodable, Hashable, Identifiable {
     var files: [DiffFile]?
     var totalAdds: Int?
     var totalDels: Int?
+    var revertTargets: [RevertTarget]?
     var id: String { sha }
+}
+
+struct RevertTarget: Decodable, Hashable, Identifiable {
+    var branch: String
+    var pullRequest: Bool?
+    var id: String { branch }
+
+    var label: String {
+        let mode = pullRequest == true ? "opens a pull request" : "pushes directly"
+        return "\(branch) (\(mode))"
+    }
+}
+
+struct CommitRevertResult: Decodable {
+    var ok: Bool?
+    var project: String?
+    var status: String?
+    var target: String?
+    var sha: String?
+    var from: String?
+    var to: String?
+    var branch: String?
+    var number: Int?
+    var url: String?
+    var pullRequest: String?
 }
 
 struct CodeList: Decodable {
@@ -2663,6 +2689,79 @@ enum DeployRunGate {
 
     static func showRedeploy(canDeploy: Bool, status: String?) -> Bool {
         canDeploy && terminal(status)
+    }
+}
+
+enum CommitRevertGate {
+    /// Web commit rail shows Revert only when revertTargets is non-empty.
+    /// The GET already omits targets unless the caller is a member with CanShip.
+    static func show(canRevert: Bool, targets: [RevertTarget]?) -> Bool {
+        canRevert && !(targets ?? []).isEmpty
+    }
+
+    static func selected(_ current: String, targets: [RevertTarget]) -> String {
+        if targets.contains(where: { $0.branch == current }) { return current }
+        return targets.first?.branch ?? ""
+    }
+}
+
+enum CommitRevertPost {
+    static func body(target: String, owner: String, repo: String) -> [String: Any] {
+        var body: [String: Any] = [:]
+        let trimmed = target.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty { body["target"] = trimmed }
+        RepoQuery.put(&body, owner: owner, repo: repo)
+        return body
+    }
+}
+
+struct CommitRevertPR: Hashable {
+    var owner: String
+    var repo: String
+    var number: Int
+}
+
+enum CommitRevertCopy {
+    static func shortSHA(_ sha: String?) -> String {
+        let value = (sha ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if value.count <= 8 { return value }
+        return String(value.prefix(8))
+    }
+
+    /// User API `url` is `/prs/{owner}/{repo}/{n}`, the same page the web revert opens.
+    static func pullRequest(_ result: CommitRevertResult, owner: String, repo: String) -> CommitRevertPR? {
+        if let raw = result.url {
+            switch DeepLink.parse(raw) {
+            case .pr(let parsedOwner, let parsedRepo, let number) where number > 0:
+                return CommitRevertPR(owner: parsedOwner, repo: parsedRepo, number: number)
+            default:
+                break
+            }
+        }
+        guard let number = result.number, number > 0 else { return nil }
+        let o = owner.trimmingCharacters(in: .whitespacesAndNewlines)
+        let r = repo.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !o.isEmpty, !r.isEmpty else { return nil }
+        return CommitRevertPR(owner: o, repo: r, number: number)
+    }
+
+    /// Same sentences the web revert redirect flashes.
+    static func message(_ result: CommitRevertResult) -> String {
+        let sha = shortSHA(result.sha)
+        let target = (result.target ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        switch result.status {
+        case "pr_opened":
+            return "Opened a pull request that reverts \(sha) on \(target)."
+        case "pr_exists":
+            return "This pull request already reverts \(sha) on \(target)."
+        case "noop":
+            return "\(target) no longer has this commit's changes. Nothing pushed."
+        case "pushed":
+            return "Reverted on \(target) (\(shortSHA(result.from)) → \(shortSHA(result.to)))."
+        default:
+            if let status = result.status, !status.isEmpty { return status }
+            return "Revert finished"
+        }
     }
 }
 

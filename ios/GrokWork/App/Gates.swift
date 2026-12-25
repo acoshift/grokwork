@@ -96,6 +96,12 @@ struct Gates: Equatable, Sendable {
         isMember && canShip(project)
     }
 
+    /// Web revert: member role and CanShip. The commit GET still lists
+    /// revertTargets, and the rail hides Revert when that list is empty.
+    func canRevert(_ project: String) -> Bool {
+        isMember && canShip(project)
+    }
+
     func canCaseWrite(_ project: String) -> Bool {
         isMember && features.startSessions
     }
