@@ -5,7 +5,7 @@
 	import { device } from '#lib/device.svelte.ts';
 	import { connect } from '#lib/live.ts';
 	import { me } from '#lib/me.svelte.ts';
-	import { BASE, open } from '#lib/nav.ts';
+	import { open } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
 	import type { InboxList, ProjectList } from '#lib/types.ts';
 	import { Btn, Spinner } from '#lib/ui/index.ts';
@@ -40,7 +40,7 @@
 	});
 	afterNavigate((nav) => {
 		shell.sidebar = false;
-		if (nav.from && nav.from.url.pathname !== nav.to?.url.pathname) shell.previous = nav.from.url.pathname.slice(BASE.length) || '/';
+		if (nav.from && nav.from.url.pathname !== nav.to?.url.pathname) shell.previous = nav.from.url.pathname;
 	});
 
 	function key(ev: KeyboardEvent) {

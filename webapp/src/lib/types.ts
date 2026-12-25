@@ -1082,6 +1082,17 @@ export interface AccountPage {
 	githubLogin?: string;
 	aliases?: string[];
 	logins?: AccountLogin[];
+	linkingAvailable?: boolean;
+	/** Login providers this account has no login from yet. */
+	linkOptions?: { key: string; label: string }[];
+}
+
+export interface LoginToken {
+	id: string;
+	created?: string;
+	expiry?: string;
+	status?: string;
+	canRevoke?: boolean;
 }
 
 export interface AccountSettings {

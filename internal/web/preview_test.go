@@ -23,6 +23,7 @@ import (
 	"github.com/acoshift/grokwork/internal/deploy"
 	"github.com/acoshift/grokwork/internal/filestore"
 	"github.com/acoshift/grokwork/internal/history"
+	"github.com/acoshift/grokwork/internal/identity"
 	"github.com/acoshift/grokwork/internal/reviewstore"
 	"github.com/acoshift/grokwork/internal/sessionstore"
 )
@@ -38,6 +39,9 @@ func TestPreviewServer(t *testing.T) {
 	if os.Getenv("GROKWORK_WEB_PREVIEW") != "1" {
 		t.Skip("set GROKWORK_WEB_PREVIEW=1 to boot the preview server")
 	}
+
+	// What a real server serves: the app, without the old pages.
+	testRoutes = nil
 
 	dir := t.TempDir()
 	mkProj := func(name string) string {
@@ -126,6 +130,7 @@ func TestPreviewServer(t *testing.T) {
 		cfg.WebAuth = &config.WebAuthConfig{
 			Enabled:         true,
 			SessionSecret:   "preview-secret",
+			Providers:       &config.WebAuthProviders{GitHub: &config.OAuthProviderConfig{ClientID: "preview", ClientSecret: "preview-secret"}},
 			AdminDiscordIDs: []string{"111111111111111111"},
 			Features: config.WebAuthFeatures{
 				GitHubWrites:  true,
@@ -420,6 +425,14 @@ func TestPreviewServer(t *testing.T) {
 	}
 
 	b := bot.New(cfg, store, hist)
+	links, err := identity.New(cfg.DataDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := links.Link("google:preview", "111111111111111111", ""); err != nil {
+		t.Fatal(err)
+	}
+	b.SetIdentity(links)
 	stopBotOnCleanup(t, b)
 	srv := New(cfg, store, hist, b)
 	// A live case run so the board shows the running chip on the investigate lane.

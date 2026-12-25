@@ -2,15 +2,12 @@ import { goto } from '$app/navigation';
 import { page } from '$app/state';
 import { withQuery, type Query } from './api';
 
-export const BASE = '/app';
-
 /** An address inside the app. */
-export const to = (p: string, query?: Query) => BASE + withQuery(p, query);
+export const to = (p: string, query?: Query) => withQuery(p, query);
 
 export const open = (p: string, query?: Query) => goto(to(p, query));
 
-/** The current path without the /app prefix. */
-export const here = () => page.url.pathname.slice(BASE.length) || '/';
+export const here = () => page.url.pathname;
 
 /** Changes one query value in place. Filters and the selected row live in the
  * address, so a reload or a shared link shows the same thing. */
@@ -23,14 +20,9 @@ export function setParam(key: string, value: string | undefined) {
 
 export const param = (key: string) => page.url.searchParams.get(key) ?? '';
 
-const MIRRORED = [
-	/^\/sessions\/[^/]+$/,
-	/^\/prs\/[^/]+\/[^/]+\/\d+$/,
-	/^\/projects\/[^/]+(\/(issues|linear|clickup|commits|deploys)\/[^/]+|\/errors\/[^/]+\/[^/]+|\/(agent|ship|deploys|cases|issues|linear|clickup|errors|commits|files|spend|worktrees|sessions))?$/
-];
-
-/** Server records link to the pages of the first web UI. Most have a twin here at
- * the same path; the rest still open there. */
+/** Links in server records, which may be written by an agent or copied from
+ * anywhere. Only web addresses pass. One that points here opens in the app, and the
+ * server redirects an address the app does not have (webAppMoved in web_app.go). */
 export function fromServer(href: string | undefined): string {
 	if (!href) return '';
 	let url: URL;
@@ -40,14 +32,12 @@ export function fromServer(href: string | undefined): string {
 		return '';
 	}
 	if (url.protocol !== 'https:' && url.protocol !== 'http:') return '';
-	if (!href.startsWith('/') && url.host !== location.host) return url.href;
-	const p = url.pathname.replace(/^\/c\/([^/]+)$/, '/cases/$1').replace(/^\/projects\/[^/]+\/cases\/([^/]+)$/, '/cases/$1');
-	if (!MIRRORED.some((re) => re.test(p)) && !/^\/cases\/[^/]+$/.test(p)) return url.pathname + url.search;
+	if (url.origin !== location.origin) return url.href;
 	url.searchParams.delete('back');
-	return BASE + p + url.search;
+	return url.pathname + url.search + url.hash;
 }
 
-export const isExternal = (href: string) => !href.startsWith(BASE + '/');
+export const isExternal = (href: string) => !href.startsWith('/') || /^\/(\/|api\/)/.test(href);
 
 export const sessionPath = (id: string) => `/sessions/${encodeURIComponent(id)}`;
 export const prPath = (o?: string, r?: string, n?: number) => `/prs/${o}/${r}/${n}`;

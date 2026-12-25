@@ -147,7 +147,7 @@
 					/>
 				{/snippet}
 				{#if secret}
-					<Row title={secret} mono sub="Copy it now. It is not shown again.">{#snippet end()}<Btn icon="copy" done="Token copied." onclick={() => navigator.clipboard.writeText(secret)}>Copy</Btn>{/snippet}</Row>
+					<Row title={secret} mono sub="Copy it now. It is not shown again.">{#snippet end()}{#if navigator.clipboard}<Btn icon="copy" done="Token copied." onclick={() => navigator.clipboard.writeText(secret)}>Copy</Btn>{/if}{/snippet}</Row>
 				{/if}
 				{#each tokens.data?.tokens ?? [] as t (t.id)}
 					<Row title={t.label || t.id} sub={[t.prefix, t.createdAt && `made ${ago(t.createdAt)}`, t.lastUsedAt ? `used ${ago(t.lastUsedAt)}` : ''].filter(Boolean).join(', ')}>

@@ -10,7 +10,7 @@ Enable with `"userMCP": { "enabled": true }` in `config.json`. Default off. Also
 Authorization: Bearer gl_<publicId>_<secret>
 ```
 
-Mint the secret at `/account/tokens` (same login token used for browser `POST /login`). Cookies are ignored. CSRF does not apply. Success does not set a cookie.
+Mint the secret on the Account page, `/account` (same login token used for browser `POST /login`). Cookies are ignored. CSRF does not apply. Success does not set a cookie.
 
 `gw_` API tokens are rejected here. `gl_` login tokens are still rejected on `/api/v1`.
 
@@ -49,7 +49,7 @@ Turn it on in `config.json` and restart grokwork:
 "grokBuildHook": { "enabled": true, "userIds": ["<your actor id, from whoami>"] }
 ```
 
-Then each person saves their own Cursor API key at `/account/settings` (**Settings**, next to your name). Use a key of the Cursor account that owns the agent. grokwork sends with the key of whoever called `session_wake`. The page says only whether a key is set. Keys are stored in `data/cursor-keys.json`, in plain text, readable by the host user only. Coding agents run as that user, so an agent with a shell can read the file, as it can `config.json`.
+Then each person saves their own Cursor API key at `/account`. Use a key of the Cursor account that owns the agent. grokwork sends with the key of whoever called `session_wake`. The page says only whether a key is set. Keys are stored in `data/cursor-keys.json`, in plain text, readable by the host user only. Coding agents run as that user, so an agent with a shell can read the file, as it can `config.json`.
 
 A host key is optional, in the `GROK_WORK_CURSOR_API_KEY` environment variable or `grokBuildHook.apiKey`. It is used for listed people who saved no key of their own. If their own key is refused, the host key is not tried. Set `webPublicBaseURL` too, or the message carries only the path of the session page.
 
@@ -75,7 +75,7 @@ The URL uses `webPublicBaseURL`, or the host the client called when that is unse
 
 ## Revoke
 
-Revoking a login token at `/account/tokens/revoke`:
+Revoking a login token at `/account`:
 
 - stops MCP Bearer immediately
 - stops new `POST /login` with that secret

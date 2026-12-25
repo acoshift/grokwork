@@ -19,12 +19,18 @@ const (
 	webAPIOpenCSRF = "open"
 )
 
-// registerWebAPI mounts the signed-in JSON API for the browser app at /app. The
+// registerWebAPI mounts the signed-in JSON API for the browser app. The
 // handlers are the native mount's; only the way a caller is identified differs.
 func (s *Server) registerWebAPI(mux *http.ServeMux) {
 	h := userAPIMount(mux, webAPIPrefix, s.requireWebAPISession)
 	h("GET /whoami", s.webAPIWhoami)
 	s.registerUserAPIRoutes(h)
+
+	// Only a browser session manages login tokens. On the native mount a leaked
+	// token could make more of itself.
+	h("GET /account/tokens", s.webAPILoginTokens)
+	h("POST /account/tokens", s.webAPILoginTokenCreate)
+	h("POST /account/tokens/revoke", s.webAPILoginTokenRevoke)
 }
 
 // requireWebAPISession identifies the caller by the browser session cookie, and

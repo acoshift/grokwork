@@ -245,7 +245,8 @@ func New(cfg *config.Config, sessions *sessionstore.Store, hist *history.Store, 
 	mux.Handle("GET /auth/{provider}", hime.Handler(s.oauthStart))
 	mux.Handle("GET /auth/{provider}/callback", hime.Handler(s.oauthCallback))
 	mux.Handle("POST /logout", hime.Handler(s.logout))
-	// Self-service account: your logins, whatever your role.
+	// Linking a login is a browser round trip through the provider, so it stays a
+	// form post here and not a call on the JSON API.
 	//
 	// Starting a link is a POST under requireAccount (session + CSRF), because it
 	// ends in an irreversible merge of two identities: as a GET, one cross-site
@@ -253,9 +254,31 @@ func New(cfg *config.Config, sessions *sessionstore.Store, hist *history.Store, 
 	// provider re-authorization. The callback stays public — the provider
 	// redirects to it — and re-checks the session against the one baked into the
 	// state cookie.
-	mux.Handle("GET /account", s.requireAuth(hime.Handler(s.accountPage)))
 	mux.Handle("POST /account/link", s.requireAccount(hime.Handler(s.postAccountLink)))
 	mux.Handle("POST /account/unlink", s.requireAccount(hime.Handler(s.postAccountUnlink)))
+	mux.Handle("GET /events", s.requireAuth(http.HandlerFunc(s.sse)))
+
+	// The old web UI. The app at / has replaced it. Its code and templates stay
+	// for now: uncomment to serve its pages in place of the app's.
+	// s.registerOldUI(mux)
+	if testRoutes != nil {
+		testRoutes(s, mux)
+	}
+
+	app.Handler(mux)
+	s.app = app
+	return s
+}
+
+// testRoutes is nil outside tests. The package's tests set it to registerOldUI:
+// the handlers they exercise share their rules with the JSON API.
+var testRoutes func(*Server, *http.ServeMux)
+
+// registerOldUI adds the server-rendered pages, their live regions, and the form
+// posts behind them. New does not call it.
+func (s *Server) registerOldUI(mux *http.ServeMux) {
+	// Self-service account: your logins, whatever your role.
+	mux.Handle("GET /account", s.requireAuth(hime.Handler(s.accountPage)))
 	mux.Handle("GET /account/settings", s.requireAuth(hime.Handler(s.accountSettingsPage)))
 	mux.Handle("POST /account/settings/cursor-key", s.requireAccount(hime.Handler(s.postCursorKey)))
 	mux.Handle("POST /account/settings/cursor-key/clear", s.requireAccount(hime.Handler(s.postCursorKeyClear)))
@@ -511,7 +534,6 @@ func New(cfg *config.Config, sessions *sessionstore.Store, hist *history.Store, 
 	// Commit review → new Discord/web session; Grok opens issues agentically
 	mux.Handle("POST /projects/{project}/commits/{sha}/review",
 		s.requireFeature("startSessions", s.requireMember(hime.Handler(s.postCommitReview))))
-	mux.Handle("GET /events", s.requireAuth(http.HandlerFunc(s.sse)))
 	mux.Handle("GET /partials/home/projects", s.requireAuth(hime.Handler(s.partialHomeProjects)))
 	mux.Handle("GET /partials/home/counts", s.requireAuth(hime.Handler(s.partialHomeCounts)))
 	mux.Handle("GET /partials/home/runs", s.requireAuth(hime.Handler(s.partialHomeRuns)))
@@ -616,10 +638,6 @@ func New(cfg *config.Config, sessions *sessionstore.Store, hist *history.Store, 
 	mux.Handle("POST /config/pr-links", s.requireAdmin(hime.Handler(s.updateDiscordPRLinkSettings)))
 	mux.Handle("POST /config/risky", s.requireAdmin(hime.Handler(s.updateRiskyPathSettings)))
 	mux.Handle("POST /config/resume", s.requireAdmin(hime.Handler(s.updateResumeSettings)))
-
-	app.Handler(mux)
-	s.app = app
-	return s
 }
 
 // App returns the underlying hime app (for ListenAndServe / ServeHTTP).

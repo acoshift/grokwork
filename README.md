@@ -98,7 +98,7 @@ cp config.example.json config.json
 
 ### Web UI (private network / Tailscale)
 
-While the process runs it also serves a small server-rendered admin UI (hime + `html/template` + stdlib SSE). The shell is project-first and its mode is derived from the URL alone. Global nav: **Projects · Ship · Cases · Reviews · Deploys · Sessions · Worktrees · Spend · Inbox · Config**; inside `/projects/{name}` it becomes that project's workspace (**Overview · Start task · Ship · Cases · Reviews · Issues · Linear · Commits · Deploys · Sessions · Worktrees · Spend · Settings**). A search box sits above both.
+While the process runs it also serves an admin UI, a single-page app over the JSON API. The shell is project-first and its mode is derived from the URL alone. Global nav: **Projects · Ship · Cases · Reviews · Deploys · Sessions · Worktrees · Spend · Inbox · Config**; inside `/projects/{name}` it becomes that project's workspace (**Overview · Start task · Ship · Cases · Reviews · Issues · Linear · Commits · Deploys · Sessions · Worktrees · Spend · Settings**). A search box sits above both.
 
 | Path | View |
 |------|------|
@@ -107,14 +107,12 @@ While the process runs it also serves a small server-rendered admin UI (hime + `
 | `/sessions` | Work units (history + session store); open a thread for status, PR links, continue/cancel when gated |
 | `/sessions/{id}` · `/sessions/{id}/diff` | Session detail and worktree unified diff |
 | `/search?q=` | One box over cases, sessions, tracked PRs/issues and recent commits; an exact case key (`WEBAPP-14`) jumps straight to the case |
-| `/history` · `/history/{id}` | Turn-by-turn conversation log (also linked from Discord action bar **History**) |
 | `/worktrees` | List per-thread git worktrees; prune one or all past idle TTL |
 | `/deploys` | Cross-project deploy board — one row per project × service × environment: what is live, how old, and what has happened since. A pure read of the run store (no manifest is opened), bounded to the most recently touched runs and it says so when the scan clipped |
 | `/spend` · `/projects/{project}/spend` | What the agent runs cost, by project, actor and session. Tokens always; dollars only for models `modelRates` fully covers, otherwise `≥ $X` plus the unpriced models named |
 | `/config` | Add/remove projects, channel→project map, allowed users and teams, Linear/GitHub project fields, worktree idle TTL, concurrency caps, team board digest, CI auto-fix, completion risk globs |
-| `/config/model-rates` | Per-model token prices behind `/spend` (admin) |
+| `/config?pane=prices` | Per-model token prices behind `/spend` (admin) |
 | `/login` | OAuth login — one button per **configured** provider (only when `webAuth.enabled`) |
-| `/issues` | Project picker for GitHub issues |
 | `/projects/{project}/agent` | Your private chat with the project's agent, and the sessions it started (when `webAuth.features.projectAgent` is on) |
 | `/projects/{project}/issues` | Issue list with multi-repo picker |
 | `/projects/{project}/linear` | Linear issues (when Linear enabled on the project) |
@@ -132,16 +130,18 @@ While the process runs it also serves a small server-rendered admin UI (hime + `
 
 Bind for Tailscale or LAN with `"httpListen": "0.0.0.0:8787"` (or a Tailscale IP).
 
-#### New web app (`/app`, in progress)
+#### Building the web app
 
-A SvelteKit single-page app in `webapp/` that will replace the pages above. Both run side by side for now, and the current UI is unchanged. It looks like a Mac app on a desktop, an iPad app on a tablet, and an iOS app on a phone.
+The web UI at `/` is a SvelteKit single-page app in `webapp/`. It looks like a Mac app on a desktop, an iPad app on a tablet, and an iOS app on a phone. Build it before the binary, which embeds it:
 
 ```bash
-cd webapp && npm ci && npm run build   # writes internal/web/app/dist, which go build embeds
+cd webapp && npm ci && npm run build   # writes internal/web/app/dist
 cd .. && go build -o grokwork .
 ```
 
-Without that step `go build` still works, and `/app` says the app was not built. To work on it, run the server on `:8787` and `npm run dev` in `webapp/`. Linking logins and login tokens still open the current UI.
+**Without that step `go build` still works, but there is no web UI:** every page says the app was not built. Discord, the APIs, and MCP are not affected. To work on it, run the server on `:8787` and `npm run dev` in `webapp/`.
+
+The server-rendered UI that was here before is switched off, with its code still in place. To get it back, uncomment `s.registerOldUI(mux)` in `internal/web/web.go`. Its addresses redirect to the matching page in the app (`webAppMoved` in `internal/web/web_app.go`).
 
 #### Web auth (optional OAuth: Discord / Google / GitHub)
 
@@ -363,6 +363,7 @@ User agent that starts on login, restarts on crash, and keeps the process in the
 
 ```bash
 cd /path/to/grokwork
+(cd webapp && npm ci && npm run build)
 go build -o grokwork .
 mkdir -p data
 ```
@@ -425,6 +426,7 @@ launchctl bootout gui/$(id -u)/com.acoshift.grokwork
 # launchd SIGKILLs the new image (exit 78, Launch Constraint Violation),
 # and the repair stays stuck on the old registration. bootout + bootstrap
 # pins the constraint to this build.
+(cd webapp && npm ci && npm run build)
 go build -o grokwork .
 launchctl bootout gui/$(id -u)/com.acoshift.grokwork
 launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.acoshift.grokwork.plist

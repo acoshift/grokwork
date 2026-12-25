@@ -10,7 +10,7 @@ Enable with `"userAPI": { "enabled": true }` in `config.json`. Default off. Also
 Authorization: Bearer gl_<publicId>_<secret>
 ```
 
-Mint the secret at `/account/tokens`. Cookies are ignored. CSRF does not apply. Success does not set a cookie.
+Mint the secret on the Account page (`/account`). Cookies are ignored. CSRF does not apply. Success does not set a cookie.
 
 `gw_` API tokens are rejected here. `gl_` login tokens are still rejected on `/api/v1`. Failed Bearer attempts are rate-limited per client IP. The limiter key is the request `RemoteAddr` host, the same address the rest of this web process sees. Forwarded headers are ignored, matching web auth. Role, project visibility, feature flags, and capability templates are re-checked on every request.
 
@@ -18,13 +18,14 @@ When `webAuth` is off the API refuses (404), even if `userAPI.enabled` is true.
 
 ## The browser mount (`/api/web/v1`)
 
-The web app at `/app` uses the same routes under `/api/web/v1`. Only the way a caller is identified differs:
+The web app at `/` uses the same routes under `/api/web/v1`. Only the way a caller is identified differs:
 
 - The browser session cookie, not a Bearer token. `Authorization` is ignored. It does not need `userAPI.enabled`.
 - Every write must send the session's CSRF token in `X-CSRF-Token`. `GET /whoami` returns it as `csrf`, with `authEnabled` and `avatarUrl`. A missing or wrong token is 403 `bad_csrf`.
 - With `webAuth` off the caller is an unnamed admin, as on the HTML pages, and the CSRF token is the fixed word `open`.
 - Every response is an attachment with a sandbox CSP, so a session file opened directly cannot run as a page with the viewer's cookie.
 - Device and APNs routes do not exist here.
+- `GET /account/tokens`, `POST /account/tokens` (`expires`, optional), and `POST /account/tokens/revoke` (`id`) manage login tokens. They exist only here, and a session that signed in with a login token gets 403. The secret is in the create response only.
 
 ## Push
 

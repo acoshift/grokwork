@@ -197,6 +197,12 @@ func (s *Server) userAPIAccount(w http.ResponseWriter, r *http.Request, p userMC
 		}
 	}
 	out["logins"] = s.userAPIAccountLogins(p)
+	links := []map[string]any{}
+	for _, o := range s.accountLinkOptions(s.accountIdentities(p.ActorID, p.DisplayName)) {
+		links = append(links, map[string]any{"key": o.Key, "label": o.Label})
+	}
+	out["linkOptions"] = links
+	out["linkingAvailable"] = s.linkingAvailable()
 	writeUserAPIJSON(w, http.StatusOK, out)
 }
 

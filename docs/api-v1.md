@@ -16,7 +16,7 @@ Cookies are ignored. CSRF does not apply. `GET /api/v1/health` is unauthenticate
 
 1. Create a project capability template `automation-runner` with **only** `startSessions`.
 2. Create a team that names that template; add the token actor `token:<id>`.
-3. Mint at `/config/api-tokens` (web auth + admin). Copy the secret once.
+3. Mint at `/config?pane=access` (web auth + admin). Copy the secret once.
 4. Set `api.enabled` true. The VM must already reach `httpListen` (Tailscale / private bind).
 
 Open-LAN mint is refused. First token without web auth: set `GROK_WORK_API_BOOTSTRAP_TOKEN` (full wire token) and `GROK_WORK_API_BOOTSTRAP_PROJECTS` (comma list). Bootstrap inserts only if that public id is **absent** (a revoked row blocks re-insert). Caps default to startSessions-only.

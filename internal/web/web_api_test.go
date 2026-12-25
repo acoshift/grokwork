@@ -168,7 +168,7 @@ func TestWebAPIHasNoDeviceRoutes(t *testing.T) {
 
 func webAppGet(dist fs.FS, path string) *httptest.ResponseRecorder {
 	w := httptest.NewRecorder()
-	http.StripPrefix("/app/", webAppHandler(dist)).ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+	webAppHandler(dist).ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
 	return w
 }
 
@@ -183,14 +183,18 @@ func TestWebAppHandler(t *testing.T) {
 		path, body, cache string
 		code              int
 	}{
-		{"/app/", "shell", "no-cache", 200},
-		{"/app/index.html", "shell", "no-cache", 200},
-		{"/app/sessions/139", "shell", "no-cache", 200},
-		{"/app/projects/a.b/code", "shell", "no-cache", 200},
-		{"/app/.gitignore", "shell", "no-cache", 200},
-		{"/app/_app/immutable/a.abc.js", "js", "public, max-age=31536000, immutable", 200},
-		{"/app/_app/version.json", "{}", "no-cache", 200},
-		{"/app/_app/immutable/gone.js", "", "", 404},
+		{"/", "shell", "no-cache", 200},
+		{"/index.html", "shell", "no-cache", 200},
+		{"/sessions/139", "shell", "no-cache", 200},
+		{"/projects/a.b/code", "shell", "no-cache", 200},
+		{"/.gitignore", "shell", "no-cache", 200},
+		{"/_app/immutable/a.abc.js", "js", "public, max-age=31536000, immutable", 200},
+		{"/_app/version.json", "{}", "no-cache", 200},
+		{"/_app/immutable/gone.js", "", "", 404},
+		{"/api/web/v1/nope", "", "", 404},
+		{"/.well-known/oauth-authorization-server", "", "", 404},
+		{"/mcp", "", "", 404},
+		{"/apiary", "shell", "no-cache", 200},
 	} {
 		w := webAppGet(dist, tc.path)
 		if w.Code != tc.code || !strings.Contains(w.Body.String(), tc.body) {
@@ -200,14 +204,14 @@ func TestWebAppHandler(t *testing.T) {
 			t.Errorf("%s: cache=%q", tc.path, w.Header().Get("Cache-Control"))
 		}
 	}
-	if w := webAppGet(fstest.MapFS{}, "/app/"); w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), "npm run build") {
+	if w := webAppGet(fstest.MapFS{}, "/"); w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), "npm run build") {
 		t.Errorf("no build: status=%d body=%q", w.Code, w.Body)
 	}
 }
 
 func TestWebAppRouteIsPublic(t *testing.T) {
 	f := newAuthFixture(t, nil)
-	r := httptest.NewRequest(http.MethodGet, "/app/today", nil)
+	r := httptest.NewRequest(http.MethodGet, "/no-old-page-here", nil)
 	w := httptest.NewRecorder()
 	f.srv.Handler().ServeHTTP(w, r)
 	if w.Code == http.StatusFound || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/html") {
@@ -227,5 +231,87 @@ func TestWebAPIRunTimeoutAsNumber(t *testing.T) {
 		if got := f.srv.cfg.TimeoutMsValue(); got != want {
 			t.Fatalf("%s: timeout=%d, want %d", body, got, want)
 		}
+	}
+}
+
+// The server a person runs has the app at every page address, and none of the
+// old pages or form posts.
+func TestOldUIIsOff(t *testing.T) {
+	prev := testRoutes
+	testRoutes = nil
+	t.Cleanup(func() { testRoutes = prev })
+	f := newAuthFixture(t, nil)
+	do := func(method, path string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		f.srv.Handler().ServeHTTP(w, httptest.NewRequest(method, path, nil))
+		return w
+	}
+	// Without a build the app answers 503, and with one 200.
+	want := do(http.MethodGet, "/")
+	for _, path := range []string{"/sessions", "/account", "/config", "/projects/webapp/ship", "/projects/webapp/cases/new"} {
+		if w := do(http.MethodGet, path); w.Code != want.Code || w.Body.String() != want.Body.String() {
+			t.Errorf("GET %s: status=%d, want the app", path, w.Code)
+		}
+	}
+	for _, path := range []string{"/config/run", "/worktrees/prune", "/projects/webapp/start"} {
+		if w := do(http.MethodPost, path); w.Code != http.StatusMethodNotAllowed {
+			t.Errorf("POST %s: status=%d", path, w.Code)
+		}
+	}
+	if w := do(http.MethodGet, "/login"); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "page-login") {
+		t.Errorf("login: status=%d", w.Code)
+	}
+	if w := do(http.MethodGet, "/partials/ship/table"); w.Code != http.StatusNotFound {
+		t.Errorf("partial: status=%d", w.Code)
+	}
+	for from, to := range map[string]string{"/app/sessions/1?back=x": "/sessions/1?back=x", "/app/": "/",
+		"/c/WEBAPP-1":                         "/cases/WEBAPP-1",
+		"/projects/webapp/cases/WEBAPP-1?a=b": "/cases/WEBAPP-1?a=b",
+		"/config/projects/a%2Fb/workflow":     "/projects/a%2Fb/settings",
+		"/config/projects/new":                "/config?pane=projects",
+		"/config/run":                         "/config",
+		"/account/tokens":                     "/account",
+		"/history/1":                          "/sessions/1",
+		"/projects/webapp/actions/runs/9":     "/projects/webapp/actions/9",
+		"/sessions/1/turns/2/files/a.png":     "/api/web/v1/sessions/1/turns/2/files/a.png",
+		"/commits":                            "/",
+		"/app/%5Cevil.example":                "/evil.example"} {
+		if got := do(http.MethodGet, from).Header().Get("Location"); got != to {
+			t.Errorf("%s -> %q, want %q", from, got, to)
+		}
+	}
+}
+
+func TestWebAPILoginTokens(t *testing.T) {
+	f := newAuthFixture(t, nil)
+	sid, csrf := webAPISession(t, f.srv, "member-1", config.WebRoleMember)
+	if w := webAPIReq(t, f.srv, http.MethodPost, "/account/tokens", sid, csrf, `{"expires":"2001-01-01"}`); w.Code != http.StatusBadRequest {
+		t.Fatalf("past expiry: status=%d", w.Code)
+	}
+	w := webAPIReq(t, f.srv, http.MethodPost, "/account/tokens", sid, csrf, `{}`)
+	var made struct{ ID, Secret string }
+	if err := json.Unmarshal(w.Body.Bytes(), &made); err != nil || w.Code != http.StatusOK || !strings.HasPrefix(made.Secret, "gl_") {
+		t.Fatalf("create: status=%d body=%s", w.Code, w.Body)
+	}
+	if w := webAPIReq(t, f.srv, http.MethodGet, "/account/tokens", sid, "", ""); !strings.Contains(w.Body.String(), made.ID) || strings.Contains(w.Body.String(), made.Secret) {
+		t.Fatalf("list: %s", w.Body)
+	}
+	revoke := `{"id":"` + made.ID + `"}`
+	other, otherCSRF := webAPISession(t, f.srv, "admin-1", config.WebRoleAdmin)
+	if w := webAPIReq(t, f.srv, http.MethodPost, "/account/tokens/revoke", other, otherCSRF, revoke); w.Code != http.StatusNotFound {
+		t.Fatalf("someone else's token: status=%d", w.Code)
+	}
+	sess, err := f.srv.webSessions.CreateTokenLogin("member-1", "m", "", config.WebRoleMember)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w := webAPIReq(t, f.srv, http.MethodPost, "/account/tokens", sess.ID, sess.CSRF, `{}`); w.Code != http.StatusForbidden {
+		t.Fatalf("token session: status=%d", w.Code)
+	}
+	if w := webAPIReq(t, f.srv, http.MethodPost, "/account/tokens/revoke", sid, csrf, revoke); w.Code != http.StatusOK {
+		t.Fatalf("revoke: status=%d body=%s", w.Code, w.Body)
+	}
+	if _, err := f.srv.loginTokens.Authenticate(made.Secret); err == nil {
+		t.Fatal("revoked token still works")
 	}
 }
