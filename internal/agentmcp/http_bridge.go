@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"github.com/acoshift/grokwork/internal/agentapi"
@@ -35,7 +36,9 @@ type Bridge struct {
 	Service *agentapi.Service
 	// ProjectAgent is set by the web server. Nil refuses project-agent chats.
 	ProjectAgent ProjectAgentHost
-	srv          *http.Server
+
+	mu  sync.Mutex // guards srv
+	srv *http.Server
 }
 
 // projectAgentCred verifies token and reports whether it is a project-agent
@@ -72,34 +75,41 @@ func (b *Bridge) tools(token string) ([]ToolDef, error) {
 
 // ListenAndServeUnix serves POST /v1/tool on a Unix socket path.
 func (b *Bridge) ListenAndServeUnix(socketPath string) error {
-	ln, err := b.listenUnix(socketPath)
+	srv, ln, err := b.listenUnix(socketPath)
 	if err != nil {
 		return err
 	}
-	return b.srv.Serve(ln)
+	return srv.Serve(ln)
 }
 
 // ListenUnix binds the socket and serves in the background. Returns after bind.
 func (b *Bridge) ListenUnix(socketPath string) error {
-	ln, err := b.listenUnix(socketPath)
+	srv, ln, err := b.listenUnix(socketPath)
 	if err != nil {
 		return err
 	}
-	go func() { _ = b.srv.Serve(ln) }()
+	go func() { _ = srv.Serve(ln) }()
 	return nil
 }
 
-func (b *Bridge) listenUnix(socketPath string) (net.Listener, error) {
+func (b *Bridge) listenUnix(socketPath string) (*http.Server, net.Listener, error) {
 	if b == nil || b.Service == nil {
-		return nil, fmt.Errorf("bridge not configured")
+		return nil, nil, fmt.Errorf("bridge not configured")
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/tool", b.handleTool)
 	mux.HandleFunc("POST /v1/tools", b.handleTools)
-	b.srv = &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
+	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
 	socketPath = ShortUnixPath(socketPath)
 	_ = removeSocket(socketPath)
-	return net.Listen("unix", socketPath)
+	ln, err := net.Listen("unix", socketPath)
+	if err != nil {
+		return nil, nil, err
+	}
+	b.mu.Lock()
+	b.srv = srv
+	b.mu.Unlock()
+	return srv, ln, nil
 }
 
 // ShortUnixPath returns path, or a hashed socket under TempDir when path is
@@ -115,10 +125,16 @@ func ShortUnixPath(path string) string {
 
 // Shutdown stops the bridge.
 func (b *Bridge) Shutdown(ctx context.Context) error {
-	if b == nil || b.srv == nil {
+	if b == nil {
 		return nil
 	}
-	return b.srv.Shutdown(ctx)
+	b.mu.Lock()
+	srv := b.srv
+	b.mu.Unlock()
+	if srv == nil {
+		return nil
+	}
+	return srv.Shutdown(ctx)
 }
 
 type toolReq struct {

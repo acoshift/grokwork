@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/acoshift/grokwork/internal/agentapi"
@@ -35,6 +36,8 @@ type agentPlane struct {
 	Storage *projstore.Store
 	Bridge  *agentmcp.Bridge
 	Sock    string
+
+	startMu sync.Mutex // held while the socket is bound, so other runs wait for it
 	started bool
 }
 
@@ -187,14 +190,19 @@ func (b *Bot) initAgentPlane() {
 }
 
 func (b *Bot) startAgentBridge() {
-	if b == nil || b.agent == nil || b.agent.Bridge == nil || b.agent.started {
+	if b == nil || b.agent == nil || b.agent.Bridge == nil {
+		return
+	}
+	b.agent.startMu.Lock()
+	defer b.agent.startMu.Unlock()
+	if b.agent.started {
+		return
+	}
+	if err := b.agent.Bridge.ListenUnix(b.agent.Sock); err != nil {
+		log.Printf("warn: agent mcp bridge: %v", err)
 		return
 	}
 	b.agent.started = true
-	if err := b.agent.Bridge.ListenUnix(b.agent.Sock); err != nil {
-		b.agent.started = false
-		log.Printf("warn: agent mcp bridge: %v", err)
-	}
 }
 
 // eligibleTeamReviewer mirrors web eligibleReviewer: on project (member or web
