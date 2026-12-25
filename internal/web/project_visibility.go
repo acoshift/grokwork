@@ -3,17 +3,9 @@ package web
 import (
 	"net/http"
 
-	"github.com/moonrhythm/hime"
-
 	"github.com/acoshift/grokwork/internal/bot"
 	"github.com/acoshift/grokwork/internal/config"
 )
-
-// visibleProjectSet is the session's allowed project names (nil = unrestricted admin).
-func (s *Server) visibleProjectSet(ctx *hime.Context) map[string]struct{} {
-	userID, role := s.sessionIdentity(ctx)
-	return s.visibleProjectSetFor(userID, role)
-}
 
 func (s *Server) visibleProjectSetFor(userID string, role config.WebRole) map[string]struct{} {
 	if config.RoleAtLeast(role, config.WebRoleAdmin) {
@@ -28,13 +20,6 @@ func (s *Server) visibleProjectSetFor(userID string, role config.WebRole) map[st
 		set[n] = struct{}{}
 	}
 	return set
-}
-
-// statusVisible returns StatusSnapshot limited to projects the session may see.
-// Admins (and auth-off) get the full snapshot.
-func (s *Server) statusVisible(ctx *hime.Context) bot.StatusSnapshot {
-	userID, role := s.sessionIdentity(ctx)
-	return s.filterStatusVisible(s.bot.StatusSnapshot(), userID, role)
 }
 
 // statusVisibleHTTP is statusVisible for handlers with *http.Request (SSE).
@@ -100,11 +85,28 @@ func (s *Server) dropPrivateRuns(snap bot.StatusSnapshot, userID string) bot.Sta
 	return snap
 }
 
-// listShipBoardVisible is ListShipBoard scoped to projects the session may see.
-func (s *Server) listShipBoardVisible(ctx *hime.Context, projectFilter, stateFilter string) bot.ShipBoard {
-	_, role := s.sessionIdentity(ctx)
-	if config.RoleAtLeast(role, config.WebRoleAdmin) {
-		return s.bot.ListShipBoard(projectFilter, stateFilter)
+// statusForProject narrows a status snapshot to one project's runs.
+func statusForProject(snap bot.StatusSnapshot, project string) bot.StatusSnapshot {
+	runs := make([]bot.ActiveRun, 0, len(snap.ActiveRuns))
+	queued := 0
+	for _, r := range snap.ActiveRuns {
+		if r.Project == project {
+			runs = append(runs, r)
+			queued += r.QueueLen
+		}
 	}
-	return s.bot.ListShipBoardAmong(projectFilter, stateFilter, s.filterProjectNames(ctx))
+	snap.ActiveRuns = runs
+	snap.ActiveCount = len(runs)
+	snap.QueuedTotal = queued
+	return snap
+}
+
+func filterWorktreesProject(list []bot.WorktreeInfo, project string) []bot.WorktreeInfo {
+	out := make([]bot.WorktreeInfo, 0, len(list))
+	for _, w := range list {
+		if w.Project == project {
+			out = append(out, w)
+		}
+	}
+	return out
 }

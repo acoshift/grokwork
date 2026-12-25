@@ -10,7 +10,7 @@ import (
 // cacheStatic adds Cache-Control for embedded /static assets.
 // Fonts are immutable (names change only when the binary ships a new face), so
 // they get a year-long cache — that is what stops a refresh from re-fetching
-// Inter and flashing the system font. Other static files (JS, icons) version
+// Inter and flashing the system font. Other static files (icons) version
 // with the binary but have no content hash in the URL, so a short cache only.
 func cacheStatic(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

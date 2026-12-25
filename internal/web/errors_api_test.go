@@ -83,8 +83,8 @@ func TestErrorsAPIListAndDetail(t *testing.T) {
 	c.get(errorIss1+"?location=loc&name=api").want(http.StatusOK, errorStack)
 
 	c.get("/projects/proj/errors/deploys/no-such?location=loc&name=api").want(http.StatusNotFound)
-	c.get("/projects/proj/errors/sentry/x").want(http.StatusBadRequest, errorSourceDisabled)
-	c.get("/projects/proj/errors/nonsense/x").want(http.StatusBadRequest, errorSourceDisabled)
+	c.get("/projects/proj/errors/sentry/x").want(http.StatusBadRequest, errUserMCPErrorsDisabled.Error())
+	c.get("/projects/proj/errors/nonsense/x").want(http.StatusBadRequest, errUserMCPErrorsDisabled.Error())
 
 	// The project's own deployment is never filled in for a missing locator.
 	p.hits = 0
@@ -145,7 +145,7 @@ func TestErrorsAPIInvestigatorMayOnlyInvestigate(t *testing.T) {
 	c.post(errorIss1+"/investigate", errorLocator).want(http.StatusOK, "sessionId")
 	bot.WaitIdleForTest(srv.bot, 5*time.Second)
 
-	c.post("/projects/proj/errors/sentry/x/investigate", nil).want(http.StatusBadRequest, errorSourceDisabled)
+	c.post("/projects/proj/errors/sentry/x/investigate", nil).want(http.StatusBadRequest, errUserMCPErrorsDisabled.Error())
 	c.post(errorIss1+"/investigate", nil).want(http.StatusBadRequest, "location")
 }
 
@@ -158,7 +158,7 @@ func TestErrorsAPIResolve(t *testing.T) {
 	cfg.WebAuth.Features.StartSessions = true
 
 	c.post(errorIss1+"/resolve", map[string]any{"status": "resolved"}).want(http.StatusBadRequest, "location")
-	c.post("/projects/proj/errors/sentry/x/resolve", nil).want(http.StatusBadRequest, errorSourceDisabled)
+	c.post("/projects/proj/errors/sentry/x/resolve", nil).want(http.StatusBadRequest, errUserMCPErrorsDisabled.Error())
 	if ev := lastAuditRow(t, srv, audit.ActionErrorResolve, false); ev.Detail["provider"] != "sentry" || ev.Detail["errorId"] != "x" {
 		t.Fatalf("disabled source audit = %+v", ev)
 	}

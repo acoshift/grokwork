@@ -190,8 +190,7 @@ func sessionCookie(w *httptest.ResponseRecorder) string {
 // --- login page ------------------------------------------------------------
 
 // A button renders for exactly the providers that are fully configured, and
-// each one carries ?next= and hx-boost="false" (boosting AJAXes /auth/<p> and
-// then follows the provider redirect with HX-Request, which their CORS rejects).
+// each one carries ?next=.
 func TestLoginPageRendersOnlyConfiguredProviders(t *testing.T) {
 	f := newAuthFixture(t, withProviders(true, false))
 	w := httptest.NewRecorder()
@@ -212,16 +211,6 @@ func TestLoginPageRendersOnlyConfiguredProviders(t *testing.T) {
 	for _, unwanted := range []string{`id="login-github"`, `Log in with GitHub`, `/auth/github`} {
 		if strings.Contains(body, unwanted) {
 			t.Errorf("login page must not offer the unconfigured GitHub provider (%q)", unwanted)
-		}
-	}
-	// Every provider anchor opts out of boosting.
-	for _, key := range []string{"discord", "google"} {
-		marker := `id="login-` + key + `"`
-		i := strings.Index(body, marker)
-		anchorStart := strings.LastIndex(body[:i], "<a ")
-		anchor := body[anchorStart : i+len(marker)]
-		if !strings.Contains(anchor, `hx-boost="false"`) {
-			t.Errorf("%s anchor must set hx-boost=false: %s", key, anchor)
 		}
 	}
 	if strings.Contains(body, "No login providers are configured") {
@@ -264,7 +253,7 @@ func TestLoginPageWithNoProvidersConfigured(t *testing.T) {
 	if strings.Contains(body, `class="btn login-cta"`) {
 		t.Error("no provider is usable; no provider login button may render")
 	}
-	if !strings.Contains(body, `id="login-with-token"`) || !strings.Contains(body, `href="/login/token" hx-boost="false"`) {
+	if !strings.Contains(body, `id="login-with-token"`) || !strings.Contains(body, `href="/login/token"`) {
 		t.Error("token login stays available when no provider is configured")
 	}
 	if strings.Contains(body, `name="token"`) || strings.Contains(body, `type="password"`) {
@@ -643,16 +632,7 @@ func TestAuthRoutesMatchProviderTable(t *testing.T) {
 	if len(keys) != 3 {
 		t.Fatalf("provider order=%v", keys)
 	}
-	if got := f.srv.app.Route("account.link"); got != "/account/link" {
-		t.Errorf("route account.link=%q want /account/link", got)
-	}
 	for _, key := range keys {
-		if got := f.srv.app.Route("auth." + key); got != authStartPath(key) {
-			t.Errorf("route auth.%s=%q want %q", key, got, authStartPath(key))
-		}
-		if got := f.srv.app.Route("auth." + key + ".callback"); got != authCallbackPath(key) {
-			t.Errorf("route auth.%s.callback=%q want %q", key, got, authCallbackPath(key))
-		}
 		// Linking deliberately has NO per-provider start route: it would be a
 		// state-changing GET, and one cross-site click completed a whole account
 		// merge through it. The provider travels in the body of POST /account/link
@@ -665,10 +645,12 @@ func TestAuthRoutesMatchProviderTable(t *testing.T) {
 		if _, ok := f.srv.provider(key); !ok {
 			t.Errorf("no provider adapter for %q", key)
 		}
-		w = httptest.NewRecorder()
-		h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, authStartPath(key), nil))
-		if w.Code == http.StatusNotFound {
-			t.Errorf("%s start route is not wired", authStartPath(key))
+		for _, path := range []string{authStartPath(key), authCallbackPath(key)} {
+			w = httptest.NewRecorder()
+			h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+			if w.Code == http.StatusNotFound {
+				t.Errorf("%s is not wired", path)
+			}
 		}
 	}
 }
@@ -691,7 +673,7 @@ func TestNoSecretsLeakFromLoginFlow(t *testing.T) {
 
 	var seen []string
 	record := func(w *httptest.ResponseRecorder) {
-		seen = append(seen, w.Header().Get("Location"), w.Header().Get("HX-Redirect"), w.Body.String())
+		seen = append(seen, w.Header().Get("Location"), w.Body.String())
 	}
 
 	// A failed login (unknown code → exchange error) and a successful one.

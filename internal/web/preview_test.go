@@ -28,10 +28,10 @@ import (
 	"github.com/acoshift/grokwork/internal/sessionstore"
 )
 
-// TestPreviewServer boots the admin UI with seeded demo data for visual review
-// of template/CSS changes. It never runs in CI: skipped unless
+// TestPreviewServer boots the web app with seeded demo data for visual review
+// of UI changes. It never runs in CI: skipped unless
 // GROKWORK_WEB_PREVIEW=1, then serves on 127.0.0.1:18787 until killed.
-// GROKWORK_WEB_PREVIEW_DELAY_MS adds artificial latency to page/partial
+// GROKWORK_WEB_PREVIEW_DELAY_MS adds artificial latency to
 // requests (not /static, not /events) so loading states are observable.
 //
 //	GROKWORK_WEB_PREVIEW=1 GROKWORK_WEB_PREVIEW_DELAY_MS=800 go test ./internal/web -run TestPreviewServer -timeout 0
@@ -39,9 +39,6 @@ func TestPreviewServer(t *testing.T) {
 	if os.Getenv("GROKWORK_WEB_PREVIEW") != "1" {
 		t.Skip("set GROKWORK_WEB_PREVIEW=1 to boot the preview server")
 	}
-
-	// What a real server serves: the app, without the old pages.
-	testRoutes = nil
 
 	dir := t.TempDir()
 	mkProj := func(name string) string {

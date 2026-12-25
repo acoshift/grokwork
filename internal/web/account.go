@@ -120,36 +120,6 @@ func (s *Server) auditIdentity(ctx *hime.Context, action string, err error, deta
 	s.auditAction(ctx, action, err, detail)
 }
 
-func (s *Server) accountPage(ctx *hime.Context) error {
-	d := s.basePage(ctx)
-	d.Title = "Account"
-	d.IsAccount = true
-	d.Flash = strings.TrimSpace(ctx.FormValue("ok"))
-	d.Error = strings.TrimSpace(ctx.FormValue("err"))
-	d.AccountLinkingOn = s.linkingAvailable()
-
-	sess := sessionFromContext(ctx.Context())
-	if sess == nil {
-		sess = s.sessionFromRequest(ctx.Request)
-	}
-	if sess == nil {
-		// Auth off (requireAuth waves the request through) — there is no session
-		// and therefore no account. The page explains that instead of 403ing a
-		// read-only view.
-		return s.viewPage(ctx, "account", d)
-	}
-	canonical := sess.DiscordUserID
-	d.AccountIdentities = s.accountIdentities(canonical, sess.DisplayName)
-	d.AccountLinkOptions = s.accountLinkOptions(d.AccountIdentities)
-	for _, row := range d.AccountIdentities {
-		if row.HandleStale {
-			d.AccountHandleStale = true
-			break
-		}
-	}
-	return s.viewPage(ctx, "account", d)
-}
-
 // accountIdentities lists the canonical login first, then each alias.
 func (s *Server) accountIdentities(canonical, displayName string) []accountIdentityRow {
 	// The canonical row shows the account profile name — except when the account

@@ -735,99 +735,30 @@ func TestUnlinkRequiresCSRF(t *testing.T) {
 
 // --- the page ----------------------------------------------------------------
 
-// A viewer's logins are as much theirs as an admin's, so the page and its
-// mutations are gated on being signed in and nothing else.
-func TestAccountPageRendersIdentitiesAndLinkOptions(t *testing.T) {
+// A viewer may start a link flow for their own logins. A capability gate would
+// leave the least-privileged person split across two identities for good.
+func TestLinkStartNeedsOnlyASession(t *testing.T) {
 	f := newAuthFixture(t, withProviders(true, true))
-	linkFixture(t, f, map[string]string{"github:999": "viewer-1"})
+	linkFixture(t, f, nil)
+	h := f.srv.Handler()
 	sid, _, err := f.srv.LoginAs("viewer-1", "Vic", config.WebRoleViewer)
 	if err != nil {
 		t.Fatal(err)
 	}
-	req := httptest.NewRequest(http.MethodGet, "/account", nil)
-	req.AddCookie(sessCookie(sid))
-	w := httptest.NewRecorder()
-	f.srv.Handler().ServeHTTP(w, req)
-	if w.Code != http.StatusOK {
-		t.Fatalf("status=%d", w.Code)
-	}
-	body := w.Body.String()
-	for _, want := range []string{
-		`id="page-account"`,
-		`id="account-identities"`,
-		`id="account-link"`,
-		"viewer-1",
-		"github:999",
-		"canonical",
-		`action="/account/unlink"`,
-		`name="csrf"`,
-		`action="/account/link"`,
-		// Only Google is configured-and-unlinked: Discord is the canonical's own
-		// provider and GitHub is already an alias.
-		`value="google"`,
-		`id="account-link-google"`,
-	} {
-		if !strings.Contains(body, want) {
-			t.Fatalf("account page missing %q", want)
-		}
-	}
-	for _, unwanted := range []string{`id="account-link-github"`, `id="account-link-discord"`} {
-		if strings.Contains(body, unwanted) {
-			t.Fatalf("account page offers %q for a provider already on the account", unwanted)
-		}
-	}
-	// No capability gate: a viewer may start a link flow for their own logins.
-	// (Gating it would leave the least-privileged person permanently split
-	// across two identities with no way to ask for it to be fixed.)
-	w = postLinkStart(t, f.srv.Handler(), sid, csrfFor(t, f.srv.Handler(), sid), config.ActorKindGoogle)
+	w := postLinkStart(t, h, sid, csrfFor(t, h, sid), config.ActorKindGoogle)
 	if w.Code != http.StatusSeeOther || !strings.Contains(w.Header().Get("Location"), "accounts.google.com") {
 		t.Fatalf("viewer could not start a link: status=%d loc=%q", w.Code, w.Header().Get("Location"))
 	}
-
-	// Signed out, the same route is closed.
-	w = postLinkStart(t, f.srv.Handler(), "", "", config.ActorKindGoogle)
+	w = postLinkStart(t, h, "", "", config.ActorKindGoogle)
 	if loc := w.Header().Get("Location"); !strings.HasPrefix(loc, "/login") {
 		t.Fatalf("anonymous link start: status=%d loc=%q", w.Code, loc)
 	}
 }
 
-// The account menu is the way in; without a link there the page is unreachable
-// except by typing the URL.
-func TestAccountMenuLinksToAccountPage(t *testing.T) {
-	srv, _, _ := authOnServer(t)
-	sid, _, err := srv.LoginAs("admin-1", "Admin", config.WebRoleAdmin)
-	if err != nil {
-		t.Fatal(err)
-	}
-	req := httptest.NewRequest(http.MethodGet, "/", nil)
-	req.AddCookie(sessCookie(sid))
-	w := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(w, req)
-	body := w.Body.String()
-	start := strings.Index(body, `<div class="side-user-pop" id="user-menu">`)
-	if start < 0 {
-		t.Fatal("account pop missing")
-	}
-	end := strings.Index(body[start:], "</div>")
-	if !strings.Contains(body[start:start+end], `href="/account"`) {
-		t.Fatal("the account menu must link to /account")
-	}
-}
-
-// With web auth off there is no account at all. The page says so rather than
-// rendering buttons that would refuse, and the mutations are closed.
-func TestAccountPageWithAuthOff(t *testing.T) {
+// With web auth off there is no account at all, so the mutations are closed.
+func TestUnlinkWithAuthOff(t *testing.T) {
 	srv, _, _ := testServer(t)
 	w := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/account", nil))
-	if w.Code != http.StatusOK {
-		t.Fatalf("status=%d", w.Code)
-	}
-	body := w.Body.String()
-	if !strings.Contains(body, `id="page-account"`) || !strings.Contains(body, `id="account-anonymous"`) {
-		t.Fatalf("auth-off account page: %s", body)
-	}
-	w = httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/account/unlink", strings.NewReader("alias=github:1"))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	srv.Handler().ServeHTTP(w, req)

@@ -2,6 +2,7 @@ package web
 
 import (
 	"maps"
+	"net/http"
 	"os"
 	"slices"
 	"strings"
@@ -71,8 +72,8 @@ func TestUserMCPProjectAgentSend(t *testing.T) {
 	}
 	// It is the chat on the person's Agent page, not a second one.
 	sid, _ := f.login(t, "member-1", config.WebRoleMember)
-	if body := getPageBody(t, f.srv, sid, "/projects/proj/agent"); !strings.Contains(body, "secret-step") {
-		t.Error("the page does not show the message")
+	if w := webAPIReq(t, f.srv, http.MethodGet, "/projects/proj/agent", sid, "", ""); !strings.Contains(w.Body.String(), "secret-step") {
+		t.Error("the chat does not show the message")
 	}
 	if ev := lastAudit(t, f, audit.ActionProjectAgentMessage); !ev.OK || ev.Actor != "member-1" || ev.Detail["source"] != "user-mcp" || ev.Detail["threadId"] != id {
 		t.Errorf("audit=%+v", ev)

@@ -1,7 +1,6 @@
 package web
 
 import (
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -21,51 +20,18 @@ func authOnServer(t *testing.T) (*Server, *config.Config, *FakeDiscordOAuth) {
 	return f.srv, f.cfg, f.discord
 }
 
-func TestAuthOffPagesAndMutate(t *testing.T) {
-	srv, cfg, _ := testServer(t)
-	if cfg.WebAuthEnabled() {
-		t.Fatal("default test server must have auth off")
-	}
-	h := srv.Handler()
-
-	req := httptest.NewRequest(http.MethodGet, "/", nil)
-	w := httptest.NewRecorder()
-	h.ServeHTTP(w, req)
-	if w.Code != http.StatusOK {
-		t.Fatalf("GET / status=%d", w.Code)
-	}
-
-	form := url.Values{"worktreeIdleTTLDays": {"7"}, "terminalSessionTTLDays": {"0"}}
-	req = httptest.NewRequest(http.MethodPost, "/config/worktrees", strings.NewReader(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	w = httptest.NewRecorder()
-	h.ServeHTTP(w, req)
-	if w.Code != http.StatusOK && w.Code != http.StatusFound && w.Code != http.StatusSeeOther {
-		t.Fatalf("POST settings status=%d body=%s", w.Code, w.Body.String())
-	}
-	if cfg.WorktreeIdleTTLDaysValue() != 7 {
-		t.Fatalf("TTL=%d want 7", cfg.WorktreeIdleTTLDaysValue())
-	}
-}
-
 func TestAuthOnUnauthenticatedRedirect(t *testing.T) {
 	srv, _, _ := authOnServer(t)
 	h := srv.Handler()
-	for _, path := range []string{"/", "/config", "/history", "/sessions", "/ship", "/worktrees", "/events"} {
-		req := httptest.NewRequest(http.MethodGet, path, nil)
-		w := httptest.NewRecorder()
-		h.ServeHTTP(w, req)
-		if w.Code != http.StatusFound {
-			t.Fatalf("%s status=%d want 302", path, w.Code)
-		}
-		loc := w.Header().Get("Location")
-		if !strings.HasPrefix(loc, "/login") {
-			t.Fatalf("%s Location=%q", path, loc)
-		}
+	req := httptest.NewRequest(http.MethodGet, "/events", nil)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	if loc := w.Header().Get("Location"); w.Code != http.StatusFound || !strings.HasPrefix(loc, "/login") {
+		t.Fatalf("/events status=%d Location=%q", w.Code, loc)
 	}
 	// Login page is public.
-	req := httptest.NewRequest(http.MethodGet, "/login", nil)
-	w := httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodGet, "/login", nil)
+	w = httptest.NewRecorder()
 	h.ServeHTTP(w, req)
 	if w.Code != http.StatusOK {
 		t.Fatalf("login status=%d body=%s", w.Code, w.Body.String())
@@ -74,10 +40,6 @@ func TestAuthOnUnauthenticatedRedirect(t *testing.T) {
 	if !strings.Contains(body, "Log in with Discord") {
 		t.Fatal("missing login button")
 	}
-	// Must not hx-boost OAuth: Discord CORS rejects HX-Request on authorize.
-	if !strings.Contains(body, `id="login-discord"`) || !strings.Contains(body, `hx-boost="false"`) {
-		t.Fatalf("login Discord link must set hx-boost=false, body snippet missing markers")
-	}
 	// This fixture configures Discord only, so no other provider may be offered.
 	for _, unwanted := range []string{`id="login-google"`, `id="login-github"`} {
 		if strings.Contains(body, unwanted) {
@@ -85,7 +47,7 @@ func TestAuthOnUnauthenticatedRedirect(t *testing.T) {
 		}
 	}
 	// Static still public.
-	req = httptest.NewRequest(http.MethodGet, "/static/htmx.min.js", nil)
+	req = httptest.NewRequest(http.MethodGet, "/static/favicon.svg", nil)
 	w = httptest.NewRecorder()
 	h.ServeHTTP(w, req)
 	if w.Code != http.StatusOK {
@@ -93,133 +55,24 @@ func TestAuthOnUnauthenticatedRedirect(t *testing.T) {
 	}
 }
 
-// Session expiry (or missing cookie) on htmx partial/boosted requests must full-page
-// redirect via HX-Redirect — not 302, which htmx follows and swaps into each live-region.
-func TestAuthOnHTMXUnauthenticatedRedirectsFullPage(t *testing.T) {
-	srv, _, _ := authOnServer(t)
-	h := srv.Handler()
-
-	cases := []struct {
-		name       string
-		path       string
-		currentURL string // HX-Current-URL
-		wantNext   string
-		boosted    bool
-	}{
-		{
-			name:       "partial uses current page as next",
-			path:       "/partials/home/projects",
-			currentURL: "http://127.0.0.1:8787/",
-			wantNext:   "/",
-		},
-		{
-			name:       "partial ship table keeps ship page next",
-			path:       "/partials/ship/table",
-			currentURL: "http://127.0.0.1:8787/ship?project=proj",
-			wantNext:   "/ship?project=proj",
-		},
-		{
-			name:     "partial without current URL falls back to home",
-			path:     "/partials/history/table",
-			wantNext: "/",
-		},
-		{
-			name:       "boosted navigation to protected page",
-			path:       "/config",
-			currentURL: "http://127.0.0.1:8787/",
-			wantNext:   "/config",
-			boosted:    true,
-		},
-		{
-			name:       "boosted history detail",
-			path:       "/history/thread-1",
-			currentURL: "http://127.0.0.1:8787/history",
-			wantNext:   "/history/thread-1",
-			boosted:    true,
-		},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			req := httptest.NewRequest(http.MethodGet, tc.path, nil)
-			req.Header.Set("HX-Request", "true")
-			if tc.boosted {
-				req.Header.Set("HX-Boosted", "true")
-			}
-			if tc.currentURL != "" {
-				req.Header.Set("HX-Current-URL", tc.currentURL)
-			}
-			// Stale cookie as after session TTL expiry server-side.
-			req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "expired-or-unknown"})
-			w := httptest.NewRecorder()
-			h.ServeHTTP(w, req)
-			if w.Code != http.StatusNoContent {
-				t.Fatalf("status=%d want 204; body=%s", w.Code, w.Body.String())
-			}
-			if loc := w.Header().Get("Location"); loc != "" {
-				t.Fatalf("unexpected Location=%q (would swap login into fragment)", loc)
-			}
-			hx := w.Header().Get("HX-Redirect")
-			if !strings.HasPrefix(hx, "/login?") {
-				t.Fatalf("HX-Redirect=%q", hx)
-			}
-			u, err := url.Parse(hx)
-			if err != nil {
-				t.Fatal(err)
-			}
-			gotNext := u.Query().Get("next")
-			if gotNext != tc.wantNext {
-				t.Fatalf("next=%q want %q (full HX-Redirect=%q)", gotNext, tc.wantNext, hx)
-			}
-			// Must not return login HTML body for fragment swap.
-			if strings.Contains(w.Body.String(), "Log in with Discord") || strings.Contains(w.Body.String(), "page-login") {
-				t.Fatal("response body must not contain login page HTML")
-			}
-		})
-	}
-}
-
 func TestLoginNextFromRequest(t *testing.T) {
 	t.Parallel()
-	mk := func(path string, hx bool, current string) *http.Request {
-		req := httptest.NewRequest(http.MethodGet, path, nil)
-		if hx {
-			req.Header.Set("HX-Request", "true")
-		}
-		if current != "" {
-			req.Header.Set("HX-Current-URL", current)
-		}
-		return req
-	}
-	cases := []struct {
-		req  *http.Request
-		want string
-	}{
-		{mk("/config", false, ""), "/config"},
-		{mk("/partials/home/projects", false, ""), "/"},
-		{mk("/events", false, ""), "/"},
-		// Partial: recover browser page from HX-Current-URL.
-		{mk("/partials/ship/table", true, "http://host/ship"), "/ship"},
-		{mk("/partials/ship/table", true, "http://host/ship?p=1"), "/ship?p=1"},
-		{mk("/partials/ship/table", true, ""), "/"},
-		// Boosted page nav: request path is the destination (ignore current URL).
-		{mk("/config", true, "http://host/"), "/config"},
-		{mk("/history/thread-1", true, "http://host/history"), "/history/thread-1"},
-		// Unsafe current URL must not leak into next when used.
-		{mk("/partials/ship/table", true, "http://evil.example//phish"), "/"},
-		{mk("/auth/discord", false, ""), "/"},
+	cases := []struct{ path, want string }{
+		{"/config", "/config"},
+		{"/ship?p=1", "/ship?p=1"},
+		{"/history/thread-1", "/history/thread-1"},
+		{"/events", "/"},
+		{"/auth/discord", "/"},
 	}
 	for i, tc := range cases {
-		if got := loginNextFromRequest(tc.req); got != tc.want {
-			t.Errorf("case %d: got %q want %q path=%s hx=%v cur=%q",
-				i, got, tc.want, tc.req.URL.RequestURI(),
-				tc.req.Header.Get("HX-Request") == "true",
-				tc.req.Header.Get("HX-Current-URL"))
+		if got := loginNextFromRequest(httptest.NewRequest(http.MethodGet, tc.path, nil)); got != tc.want {
+			t.Errorf("case %d: got %q want %q path=%s", i, got, tc.want, tc.path)
 		}
 	}
 }
 
-func TestAuthOnOAuthCallbackAndAdminMutate(t *testing.T) {
-	srv, cfg, _ := authOnServer(t)
+func TestAuthOnOAuthCallback(t *testing.T) {
+	srv, _, _ := authOnServer(t)
 	h := srv.Handler()
 
 	// Start OAuth to get state cookie.
@@ -232,19 +85,6 @@ func TestAuthOnOAuthCallbackAndAdminMutate(t *testing.T) {
 	loc := w.Header().Get("Location")
 	if !strings.Contains(loc, "discord.com/api/oauth2/authorize") || !strings.Contains(loc, "identify") {
 		t.Fatalf("authorize URL=%q", loc)
-	}
-	// Boosted htmx path: full client navigation via HX-Redirect (no CORS to Discord).
-	reqHX := httptest.NewRequest(http.MethodGet, "/auth/discord?next=/config", nil)
-	reqHX.Header.Set("HX-Request", "true")
-	reqHX.Header.Set("HX-Boosted", "true")
-	wHX := httptest.NewRecorder()
-	h.ServeHTTP(wHX, reqHX)
-	if wHX.Code != http.StatusNoContent {
-		t.Fatalf("oauth start HX status=%d want 204", wHX.Code)
-	}
-	hxLoc := wHX.Header().Get("HX-Redirect")
-	if !strings.Contains(hxLoc, "discord.com/api/oauth2/authorize") {
-		t.Fatalf("HX-Redirect=%q", hxLoc)
 	}
 	u, err := url.Parse(loc)
 	if err != nil {
@@ -298,62 +138,9 @@ func TestAuthOnOAuthCallbackAndAdminMutate(t *testing.T) {
 		t.Fatalf("webUsers profile=%+v ok=%v", prof, ok)
 	}
 
-	// Unauthenticated POST rejected.
-	form := url.Values{"worktreeIdleTTLDays": {"3"}, "terminalSessionTTLDays": {"0"}}
-	req = httptest.NewRequest(http.MethodPost, "/config/worktrees", strings.NewReader(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	w = httptest.NewRecorder()
-	h.ServeHTTP(w, req)
-	if w.Code != http.StatusFound { // requireAuth redirects
-		// requireAdmin wraps requireAuth — unauthenticated → 302 to login
-		if w.Code != http.StatusFound && w.Code != http.StatusForbidden {
-			t.Fatalf("unauth POST status=%d", w.Code)
-		}
-	}
-
-	// Admin without CSRF → 403
-	req = httptest.NewRequest(http.MethodPost, "/config/worktrees", strings.NewReader(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: sid})
-	w = httptest.NewRecorder()
-	h.ServeHTTP(w, req)
-	if w.Code != http.StatusForbidden {
-		t.Fatalf("admin no CSRF status=%d body=%s", w.Code, w.Body.String())
-	}
-
-	// Admin with CSRF succeeds.
-	form.Set("csrf", sess.CSRF)
-	form.Set("worktreeIdleTTLDays", "11")
-	form.Set("terminalSessionTTLDays", "0")
-	req = httptest.NewRequest(http.MethodPost, "/config/worktrees", strings.NewReader(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: sid})
-	w = httptest.NewRecorder()
-	h.ServeHTTP(w, req)
-	if w.Code != http.StatusOK && w.Code != http.StatusFound && w.Code != http.StatusSeeOther {
-		t.Fatalf("admin CSRF POST status=%d body=%s", w.Code, w.Body.String())
-	}
-	if cfg.WorktreeIdleTTLDaysValue() != 11 {
-		t.Fatalf("TTL=%d want 11", cfg.WorktreeIdleTTLDaysValue())
-	}
-
-	// Authenticated GET dashboard works.
-	req = httptest.NewRequest(http.MethodGet, "/", nil)
-	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: sid})
-	w = httptest.NewRecorder()
-	h.ServeHTTP(w, req)
-	if w.Code != http.StatusOK {
-		t.Fatalf("GET / status=%d", w.Code)
-	}
-	body := w.Body.String()
-	if !strings.Contains(body, "Admin User") {
-		t.Fatal("expected display name in chrome")
-	}
-	if !strings.Contains(body, wantAvatar) {
-		t.Fatal("expected Discord avatar URL in chrome")
-	}
-	if !strings.Contains(body, `class="avatar"`) || !strings.Contains(body, `<img`) {
-		t.Fatal("expected avatar <img> in chrome")
+	who := webAPIReq(t, srv, http.MethodGet, "/whoami", sid, "", "")
+	if who.Code != http.StatusOK || !strings.Contains(who.Body.String(), "Admin User") || !strings.Contains(who.Body.String(), sess.CSRF) {
+		t.Fatalf("whoami status=%d body=%s", who.Code, who.Body)
 	}
 }
 
@@ -378,91 +165,6 @@ func TestDiscordAvatarURL(t *testing.T) {
 	u := DiscordUser{ID: "99", Avatar: "x"}
 	if u.AvatarURL() != "https://cdn.discordapp.com/avatars/99/x.png?size=64" {
 		t.Fatalf("AvatarURL=%q", u.AvatarURL())
-	}
-}
-
-func TestAuthOnMemberCannotMutate(t *testing.T) {
-	srv, _, _ := authOnServer(t)
-	sid, csrf, err := srv.LoginAs("member-1", "Member", config.WebRoleMember)
-	if err != nil {
-		t.Fatal(err)
-	}
-	form := url.Values{
-		"worktreeIdleTTLDays": {"9"}, "terminalSessionTTLDays": {"0"},
-		"csrf": {csrf},
-	}
-	req := httptest.NewRequest(http.MethodPost, "/config/worktrees", strings.NewReader(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: sid})
-	w := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(w, req)
-	if w.Code != http.StatusForbidden {
-		t.Fatalf("member mutate status=%d body=%s", w.Code, w.Body.String())
-	}
-}
-
-func TestAuthOnMemberCannotViewConfig(t *testing.T) {
-	srv, _, _ := authOnServer(t)
-	h := srv.Handler()
-	for _, role := range []struct {
-		id   string
-		name string
-		role config.WebRole
-	}{
-		{"member-1", "Member", config.WebRoleMember},
-		{"viewer-1", "Viewer", config.WebRoleViewer},
-	} {
-		sid, _, err := srv.LoginAs(role.id, role.name, role.role)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, path := range []string{
-			"/config", "/config/projects/proj", "/config/projects/proj/workflow",
-			"/config/projects/proj/integrations", "/config/projects/proj/danger",
-			"/config/models", "/partials/config/lists",
-			"/partials/config/projects/proj/grok-origin",
-		} {
-			req := httptest.NewRequest(http.MethodGet, path, nil)
-			req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: sid})
-			w := httptest.NewRecorder()
-			h.ServeHTTP(w, req)
-			if w.Code != http.StatusForbidden {
-				t.Fatalf("%s GET %s status=%d body=%s", role.role, path, w.Code, w.Body.String())
-			}
-		}
-		// Config nav link must not appear on other pages (CSS selectors may mention /config).
-		req := httptest.NewRequest(http.MethodGet, "/", nil)
-		req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: sid})
-		w := httptest.NewRecorder()
-		h.ServeHTTP(w, req)
-		if w.Code != http.StatusOK {
-			t.Fatalf("%s GET / status=%d", role.role, w.Code)
-		}
-		if strings.Contains(w.Body.String(), `>Config</a>`) {
-			t.Fatalf("%s dashboard must not show Config nav link", role.role)
-		}
-	}
-	// Admin can view config and sees the nav link.
-	sid, _, err := srv.LoginAs("admin-1", "Admin", config.WebRoleAdmin)
-	if err != nil {
-		t.Fatal(err)
-	}
-	req := httptest.NewRequest(http.MethodGet, "/config", nil)
-	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: sid})
-	w := httptest.NewRecorder()
-	h.ServeHTTP(w, req)
-	if w.Code != http.StatusOK {
-		t.Fatalf("admin GET /config status=%d", w.Code)
-	}
-	if !strings.Contains(w.Body.String(), `id="page-config"`) {
-		t.Fatal("admin config page marker missing")
-	}
-	req = httptest.NewRequest(http.MethodGet, "/", nil)
-	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: sid})
-	w = httptest.NewRecorder()
-	h.ServeHTTP(w, req)
-	if !strings.Contains(w.Body.String(), `>Config</a>`) {
-		t.Fatal("admin dashboard should show Config nav link")
 	}
 }
 
@@ -539,42 +241,6 @@ func TestAuthOnLogout(t *testing.T) {
 	}
 }
 
-// The phone top bar has no room for a Log out button, so the avatar is its
-// trigger and identity + Log out live in one pop (CSS shows the pop inline on
-// desktop, anchored on phones). Both halves of that contract are pinned here:
-// the id the layout script toggles, and the form living *inside* the pop —
-// hoist the form back out and the phone menu ships with no way to log out.
-func TestAccountMenuMarkup(t *testing.T) {
-	srv, _, _ := authOnServer(t)
-	sid, _, err := srv.LoginAs("admin-1", "Admin", config.WebRoleAdmin)
-	if err != nil {
-		t.Fatal(err)
-	}
-	req := httptest.NewRequest(http.MethodGet, "/", nil)
-	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: sid})
-	w := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(w, req)
-	body := w.Body.String()
-	if !strings.Contains(body, `id="user-menu-btn"`) {
-		t.Fatal("avatar trigger missing (layout script toggles #user-menu-btn)")
-	}
-	start := strings.Index(body, `<div class="side-user-pop" id="user-menu">`)
-	if start < 0 {
-		t.Fatal("account pop missing")
-	}
-	end := strings.Index(body[start:], "</div>") // no nested div inside the pop
-	if end < 0 {
-		t.Fatal("account pop not closed")
-	}
-	pop := body[start : start+end]
-	if !strings.Contains(pop, `class="side-user-meta"`) {
-		t.Error("identity should live inside the account pop (hidden in the phone bar otherwise)")
-	}
-	if !strings.Contains(pop, `action="/logout"`) {
-		t.Error("logout form should live inside the account pop")
-	}
-}
-
 func TestUserStoreUpsertAndPersist(t *testing.T) {
 	dir := t.TempDir()
 	st, err := newUserStore(dir)
@@ -613,16 +279,9 @@ func TestLoginAsHelper(t *testing.T) {
 	if err != nil || sid == "" || csrf == "" {
 		t.Fatalf("LoginAs: sid=%q csrf=%q err=%v", sid, csrf, err)
 	}
-	req := httptest.NewRequest(http.MethodGet, "/config", nil)
-	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: sid})
-	w := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(w, req)
-	if w.Code != http.StatusOK {
+	w := webAPIReq(t, srv, http.MethodGet, "/whoami", sid, "", "")
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), csrf) {
 		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
-	}
-	body, _ := io.ReadAll(w.Body)
-	if !strings.Contains(string(body), `name="csrf"`) {
-		t.Fatal("config form should include csrf when authed")
 	}
 }
 
@@ -693,57 +352,6 @@ func TestSessionTTLAndSlidingRenew(t *testing.T) {
 	st.mu.Unlock()
 	if _, _, ok = st.Get(sess.ID); ok {
 		t.Fatal("expired session should be gone")
-	}
-}
-
-func TestSessionSlidingRenewRefreshesCookie(t *testing.T) {
-	srv, _, _ := authOnServer(t)
-	sid, _, err := srv.LoginAs("admin-1", "Admin", config.WebRoleAdmin)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Force server session into the renew window.
-	srv.webSessions.mu.Lock()
-	s := srv.webSessions.sessions[sid]
-	s.ExpiresAt = time.Now().Add(12 * time.Hour)
-	srv.webSessions.sessions[sid] = s
-	srv.webSessions.mu.Unlock()
-
-	req := httptest.NewRequest(http.MethodGet, "/", nil)
-	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: sid})
-	w := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(w, req)
-	if w.Code != http.StatusOK {
-		t.Fatalf("status=%d", w.Code)
-	}
-	var refreshed *http.Cookie
-	for _, c := range w.Result().Cookies() {
-		if c.Name == sessionCookieName {
-			refreshed = c
-		}
-	}
-	if refreshed == nil || refreshed.Value != sid {
-		t.Fatal("expected Set-Cookie for sliding renew")
-	}
-	if refreshed.MaxAge != int(sessionTTL.Seconds()) {
-		t.Fatalf("cookie MaxAge=%d want %d", refreshed.MaxAge, int(sessionTTL.Seconds()))
-	}
-	// Fresh session (plenty of life) should not re-set the cookie.
-	sid2, _, err := srv.LoginAs("member-1", "Member", config.WebRoleMember)
-	if err != nil {
-		t.Fatal(err)
-	}
-	req = httptest.NewRequest(http.MethodGet, "/", nil)
-	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: sid2})
-	w = httptest.NewRecorder()
-	srv.Handler().ServeHTTP(w, req)
-	if w.Code != http.StatusOK {
-		t.Fatalf("status=%d", w.Code)
-	}
-	for _, c := range w.Result().Cookies() {
-		if c.Name == sessionCookieName {
-			t.Fatalf("unexpected session cookie re-set when not renewing: MaxAge=%d", c.MaxAge)
-		}
 	}
 }
 

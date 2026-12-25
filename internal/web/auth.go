@@ -119,25 +119,15 @@ func (s *Server) checkCSRF(r *http.Request, sess *Session) bool {
 	return subtle.ConstantTimeCompare([]byte(token), []byte(sess.CSRF)) == 1
 }
 
-// isNonNavigableWebPath is true for endpoints that are not full pages after login
-// (SSE stream, live-region partials, OAuth).
+// isNonNavigableWebPath is true for endpoints that are not pages to open after
+// login (the event stream, OAuth).
 func isNonNavigableWebPath(p string) bool {
-	return strings.HasPrefix(p, "/partials/") || p == "/events" || strings.HasPrefix(p, "/auth/")
+	return p == "/events" || strings.HasPrefix(p, "/auth/")
 }
 
-// loginNextFromRequest picks a post-login path. Boosted navigations use the
-// request path (the page the user tried to open). Live-region partials use the
-// fragment URL as the request path, so recover the browser page via HX-Current-URL.
+// loginNextFromRequest picks a post-login path: the one the request was for.
 func loginNextFromRequest(r *http.Request) string {
-	next := r.URL.RequestURI()
-	if isNonNavigableWebPath(next) && r.Header.Get("HX-Request") == "true" {
-		if cur := strings.TrimSpace(r.Header.Get("HX-Current-URL")); cur != "" {
-			if u, err := url.Parse(cur); err == nil {
-				next = u.RequestURI()
-			}
-		}
-	}
-	next = safeLocalNext(next)
+	next := safeLocalNext(r.URL.RequestURI())
 	if isNonNavigableWebPath(next) {
 		return "/"
 	}
@@ -154,14 +144,6 @@ func (s *Server) requireAuth(next http.Handler) http.Handler {
 		sess, renewed := s.sessionFromRequestRenew(r)
 		if sess == nil {
 			loginURL := "/login?next=" + url.QueryEscape(loginNextFromRequest(r))
-			// htmx follows HTTP 302 and swaps the final body into the request
-			// target (each live-region / #live-root), so every component shows
-			// the login page. Force a full document navigation instead.
-			if r.Header.Get("HX-Request") == "true" {
-				w.Header().Set("HX-Redirect", loginURL)
-				w.WriteHeader(http.StatusNoContent)
-				return
-			}
 			http.Redirect(w, r, loginURL, http.StatusFound)
 			return
 		}
@@ -172,31 +154,6 @@ func (s *Server) requireAuth(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r.WithContext(withSession(r.Context(), sess)))
 	})
-}
-
-// requireAdmin enforces admin role + CSRF for mutating POSTs when auth is enabled.
-func (s *Server) requireAdmin(next http.Handler) http.Handler {
-	return s.requireAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !s.cfg.WebAuthEnabled() {
-			next.ServeHTTP(w, r)
-			return
-		}
-		sess := sessionFromContext(r.Context())
-		if sess == nil {
-			sess = s.sessionFromRequest(r)
-		}
-		if sess == nil || !config.RoleAtLeast(sess.Role, config.WebRoleAdmin) {
-			http.Error(w, "forbidden: admin required", http.StatusForbidden)
-			return
-		}
-		if r.Method == http.MethodPost || r.Method == http.MethodPut || r.Method == http.MethodPatch || r.Method == http.MethodDelete {
-			if !s.checkCSRF(r, sess) {
-				http.Error(w, "forbidden: invalid csrf token", http.StatusForbidden)
-				return
-			}
-		}
-		next.ServeHTTP(w, r.WithContext(withSession(r.Context(), sess)))
-	}))
 }
 
 // safeLocalNext returns a same-origin relative path for post-login redirects.
@@ -227,31 +184,41 @@ func (s *Server) loginTokenPage(ctx *hime.Context) error {
 	return s.renderLogin(ctx, true)
 }
 
+// loginPageData is what the login page shows.
+type loginPageData struct {
+	Error string
+	// LoginNext is the page to open after login. Empty means the home page.
+	LoginNext string
+	// LoginProviders are the login buttons to render — exactly the providers
+	// that are fully configured. Empty renders the misconfiguration notice
+	// instead of a gate with no way through it.
+	LoginProviders []loginProviderView
+	// LoginTokenStep is the second screen of token login: the field, not the
+	// button. The first screen stays a column of actions.
+	LoginTokenStep bool
+}
+
 func (s *Server) renderLogin(ctx *hime.Context, tokenStep bool) error {
-	d := s.basePage(ctx)
-	d.Title = "Log in"
-	d.IsLogin = true
-	d.SSEPath = "" // login is public; do not open authenticated SSE
-	rawNext := strings.TrimSpace(ctx.FormValue("next"))
-	d.LoginNext = safeLocalNext(rawNext)
-	if d.LoginNext == "/" {
-		// Home is already where a missing next lands. The template treats any
-		// non-empty LoginNext as "put it on the link", and ?next=%2F is noise.
-		// Unsafe values also collapse to "/" here, so they stay off the link.
-		d.LoginNext = ""
-	}
-	d.Error = strings.TrimSpace(ctx.FormValue("err"))
-	d.LoginProviders = s.loginProviders()
-	d.LoginTokenStep = tokenStep
-	if s.cfg.WebAuthEnabled() {
-		if sess := s.sessionFromRequest(ctx.Request); sess != nil {
-			return ctx.Redirect(safeLocalNext(rawNext))
-		}
-	} else {
+	next := safeLocalNext(ctx.FormValue("next"))
+	if !s.cfg.WebAuthEnabled() {
 		// Auth off — no login needed.
 		return ctx.Redirect("/")
 	}
-	return s.viewPage(ctx, "login", d)
+	if s.sessionFromRequest(ctx.Request) != nil {
+		return ctx.Redirect(next)
+	}
+	if next == "/" {
+		// Home is already where a missing next lands. The template treats any
+		// non-empty LoginNext as "put it on the link", and ?next=%2F is noise.
+		// Unsafe values also collapse to "/" here, so they stay off the link.
+		next = ""
+	}
+	return ctx.NoCache().View("login", loginPageData{
+		Error:          strings.TrimSpace(ctx.FormValue("err")),
+		LoginNext:      next,
+		LoginProviders: s.loginProviders(),
+		LoginTokenStep: tokenStep,
+	})
 }
 
 // oauthStart begins a login for the provider named in the path. One handler
@@ -293,15 +260,6 @@ func (s *Server) oauthStart(ctx *hime.Context) error {
 		MaxAge:   int(oauthStateTTL.Seconds()),
 	})
 	authURL := p.AuthorizeURL(clientID, redirectURI, state)
-	// Boosted htmx would follow a 302 to the provider with HX-Request, which
-	// their CORS rejects ("HX-Request is not allowed by
-	// Access-Control-Allow-Headers"). Force a client-side full navigation
-	// instead. Login links also use hx-boost=false.
-	if ctx.Request.Header.Get("HX-Request") == "true" {
-		ctx.ResponseWriter().Header().Set("HX-Redirect", authURL)
-		ctx.ResponseWriter().WriteHeader(http.StatusNoContent)
-		return nil
-	}
 	return ctx.Redirect(authURL)
 }
 
@@ -379,13 +337,6 @@ func (s *Server) postAccountLink(ctx *hime.Context) error {
 	})
 	clientID, _ := s.cfg.OAuthProviderCreds(key)
 	authURL := p.AuthorizeURL(clientID, s.oauthRedirectURIFor(key), state)
-	// Same reason as oauthStart: boosted htmx would call the provider with an
-	// HX-Request header their CORS rejects.
-	if ctx.Request.Header.Get("HX-Request") == "true" {
-		ctx.ResponseWriter().Header().Set("HX-Redirect", authURL)
-		ctx.ResponseWriter().WriteHeader(http.StatusNoContent)
-		return nil
-	}
 	// 303 (hime picks it for a non-GET) so the browser follows with a GET.
 	return ctx.Redirect(authURL)
 }

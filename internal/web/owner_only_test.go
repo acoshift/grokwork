@@ -2,13 +2,10 @@ package web
 
 import (
 	"net/http"
-	"net/http/httptest"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
-	"github.com/acoshift/grokwork/internal/config"
 	"github.com/acoshift/grokwork/internal/history"
 	"github.com/acoshift/grokwork/internal/sessionstore"
 )
@@ -30,76 +27,6 @@ func seedPrivateUnit(t *testing.T, srv *Server, id string) {
 		Usage: &history.Usage{InputTokens: 10, OutputTokens: 5},
 	}); err != nil {
 		t.Fatal(err)
-	}
-}
-
-// ACL on the project is not enough for a private unit: a teammate on the same
-// project and a web admin are both refused, on the browser routes and on the
-// signed-in-user tools alike.
-func TestPrivateUnitOpensOnlyForItsOwner(t *testing.T) {
-	f := newAuthFixture(t, nil)
-	enableUserMCP(t, f.cfg)
-	seedPrivateUnit(t, f.srv, "w_private")
-	if err := f.srv.sessions.Set("w_shared", sessionstore.Entry{Project: "proj", OwnerID: "member-1"}); err != nil {
-		t.Fatal(err)
-	}
-
-	for _, tt := range []struct {
-		actor string
-		role  config.WebRole
-		open  bool
-	}{
-		{"member-1", config.WebRoleMember, true},
-		{"allow-user", config.WebRoleMember, false},
-		{"admin-1", config.WebRoleAdmin, false},
-	} {
-		t.Run(tt.actor, func(t *testing.T) {
-			sid, _, err := f.srv.LoginAs(tt.actor, tt.actor, tt.role)
-			if err != nil {
-				t.Fatal(err)
-			}
-			for _, path := range []string{"/history/w_private", "/partials/history/turns/w_private", "/sessions/w_private/diff?project=proj", "/partials/sessions/w_private?project=proj"} {
-				req := httptest.NewRequest(http.MethodGet, path, nil)
-				req.AddCookie(sessCookie(sid))
-				w := httptest.NewRecorder()
-				f.srv.Handler().ServeHTTP(w, req)
-				if refused := w.Code == http.StatusForbidden; refused == tt.open {
-					t.Errorf("GET %s status=%d, want open=%v", path, w.Code, tt.open)
-				}
-				if !tt.open && strings.Contains(w.Body.String(), privateText) {
-					t.Errorf("GET %s leaked the conversation", path)
-				}
-			}
-			p := userMCPPrincipal{ActorID: tt.actor, Role: tt.role}
-			if _, _, err := f.srv.userMCPLoadVisibleSession(p, "w_private"); (err == nil) != tt.open {
-				t.Errorf("session_get err=%v, want open=%v", err, tt.open)
-			}
-			if _, _, err := f.srv.userMCPLoadVisibleSession(p, "w_shared"); err != nil {
-				t.Errorf("shared session refused: %v", err)
-			}
-
-			spend := getPageBody(t, f.srv, sid, "/projects/proj/spend")
-			if strings.Contains(spend, privateText) != tt.open {
-				t.Errorf("spend row shows the prompt=%v, want %v", !tt.open, tt.open)
-			}
-			if !strings.Contains(spend, "w_private") {
-				t.Error("the project's bill must still include the private unit")
-			}
-		})
-	}
-}
-
-// With web auth off everyone is the same anonymous viewer, so an ask filed with
-// no owner id has to stay readable.
-func TestPrivateUnitAuthOffStaysReadable(t *testing.T) {
-	srv, _, _ := testServer(t)
-	if err := srv.sessions.Set("w_anon", sessionstore.Entry{
-		Project: "proj", SessionKind: sessionstore.SessionKindPRAsk, AskPRKey: "acme/app#9",
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if !srv.threadReadableBy("w_anon", "") {
-		t.Fatal("auth-off viewer lost their own ask")
 	}
 }
 

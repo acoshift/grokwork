@@ -183,7 +183,7 @@ func TestWebAPIModelsAreForBuildersAndEnabledOnly(t *testing.T) {
 	if names, _ := offered("member-2"); len(names) != 0 {
 		t.Fatalf("an investigator is offered %v", names)
 	}
-	if err := cfg.SetModelDisabled(off, true); err != nil {
+	if err := cfg.SetDisabledModels([]string{off}); err != nil {
 		t.Fatal(err)
 	}
 	if names, _ := offered("member-1"); slices.Contains(names, off) || !slices.Contains(names, on) {

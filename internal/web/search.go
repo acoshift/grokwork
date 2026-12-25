@@ -1,7 +1,6 @@
 package web
 
 import (
-	"context"
 	"net/url"
 	"slices"
 	"strconv"
@@ -9,11 +8,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/moonrhythm/hime"
-
-	"github.com/acoshift/grokwork/internal/config"
 	"github.com/acoshift/grokwork/internal/ghpr"
-	"github.com/acoshift/grokwork/internal/gitworktree"
 	"github.com/acoshift/grokwork/internal/sessionstore"
 )
 
@@ -134,38 +129,6 @@ type searchResults struct {
 	CommitNote      string
 }
 
-// searchPage answers GET /search.
-//
-// The shell stays global and ?project= is a data filter, the same contract
-// /ship and /sessions use for a cross-project lead view: navScopeFromURL has no
-// rule for /search, so nothing here can put the sidebar into workspace mode.
-func (s *Server) searchPage(ctx *hime.Context) error {
-	q := normalizeSearchQuery(ctx.FormValue("q"))
-	project := strings.TrimSpace(ctx.FormValue("project"))
-	allowed := s.visibleProjectSet(ctx)
-
-	// An exact case key is a *reference*, not a query — the same reference
-	// /c/{key} resolves — so it goes straight to the case instead of rendering
-	// one row that has to be clicked. Resolution reuses FindCaseByKey, so the
-	// canonical-spelling rules ("webapp-14", " WEBAPP-14 ") cannot drift from
-	// the ones the rest of the app applies.
-	if key := sessionstore.NormalizeCaseKey(q); key != "" {
-		if threadID, ent, ok := s.bot.FindCaseByKey(key); ok && searchVisible(allowed, ent.Project) {
-			return ctx.Redirect(sessionSearchHref(threadID, ent.Project, searchBackHref(q, project)))
-		}
-		// A case that does not exist and a case this viewer may not open fall
-		// through identically, to ordinary (empty) results. Answering the second
-		// with a redirect — or with anything else the first does not do — would
-		// turn the key space into a probe for which projects and cases exist,
-		// which is precisely what caseByKey refuses to be.
-	}
-
-	d := s.basePage(ctx)
-	d.Title = "Search"
-	d.Search = s.runSearch(ctx, q, project, allowed)
-	return s.viewPage(ctx, "search", d)
-}
-
 // normalizeSearchQuery trims and clamps the needle.
 func normalizeSearchQuery(raw string) string {
 	q := strings.TrimSpace(raw)
@@ -191,75 +154,6 @@ func searchVisible(allowed map[string]struct{}, project string) bool {
 	}
 	_, ok := allowed[project]
 	return ok
-}
-
-// runSearch scans the in-memory session store once and, when the search is
-// scoped to a project, one bounded window of that project's git log.
-func (s *Server) runSearch(ctx *hime.Context, q, project string, allowed map[string]struct{}) searchResults {
-	res := searchResults{
-		Query:      q,
-		Project:    project,
-		Projects:   s.filterProjectNames(ctx),
-		KindCap:    searchKindCap,
-		CommitScan: searchCommitScan,
-	}
-	if q == "" {
-		return res
-	}
-	needle := strings.ToLower(q)
-	back := searchBackHref(q, project)
-
-	var cases, sessions, prs, issues []searchHit
-	for _, listed := range s.sessions.List() {
-		e := listed.Entry
-		// ACL before anything else: a hidden record is never scored, so it can
-		// neither be counted nor push a visible row out of a capped group.
-		if !searchVisible(allowed, e.Project) {
-			continue
-		}
-		if project != "" && !strings.EqualFold(e.Project, project) {
-			continue
-		}
-		// Legacy single-PR entries carry their PR only in the mirrored fields.
-		e.NormalizePRs()
-
-		if e.OwnerOnly() {
-			continue
-		}
-		if e.IsCase() {
-			if h, ok := caseSearchHit(listed.ThreadID, e, needle, back); ok {
-				cases = append(cases, h)
-			}
-		} else if h, ok := sessionSearchHit(listed.ThreadID, e, needle, back); ok {
-			sessions = append(sessions, h)
-		}
-		prs = append(prs, prSearchHits(e, needle)...)
-		issues = append(issues, issueSearchHits(e, needle)...)
-	}
-
-	commits := s.searchCommits(ctx, project, needle, allowed, &res)
-
-	for _, g := range []searchGroup{
-		newSearchGroup(searchKindCase, "Cases", cases),
-		newSearchGroup(searchKindSession, "Sessions", sessions),
-		// One PR or issue is legitimately tracked by several units — Address
-		// reuses a work session bound to the PR; agent reviews also bind (for
-		// the detail Sessions list) but stay out of Address reuse — every copy
-		// points at the same page, so the rows are folded.
-		// Folding also keeps the cap honest: twenty rows naming ten PRs is not
-		// twenty answers.
-		newSearchGroup(searchKindPR, "Pull requests", dedupeSearchHits(prs)),
-		newSearchGroup(searchKindIssue, "Issues", dedupeSearchHits(issues)),
-		newSearchGroup(searchKindCommit, "Commits", commits),
-	} {
-		if g.Total == 0 {
-			continue
-		}
-		res.Groups = append(res.Groups, g)
-		res.Total += g.Total
-		res.Shown += len(g.Hits)
-	}
-	return res
 }
 
 // newSearchGroup ranks one kind and applies the cap, remembering the pre-cap
@@ -605,119 +499,6 @@ func issueSearchHits(e sessionstore.Entry, needle string) []searchHit {
 
 // ── Commits ──────────────────────────────────────────────────────────────
 
-// searchCommits reads a bounded window of one project's log and matches in Go.
-//
-// It runs only for a project-scoped search, and that is a design choice rather
-// than an omission: every project is a separate checkout, so a global commit
-// search costs one git invocation per project and grows with the deployment.
-// The page says so instead of quietly returning nothing.
-//
-// `git log --grep` is deliberately not used. Its -n limit counts *matches*, so
-// git keeps walking until it has found that many — a term that appears nowhere
-// walks the entire history, which is the one shape of query a search box gets
-// asked constantly. A fixed window costs the same every time.
-func (s *Server) searchCommits(ctx *hime.Context, project, needle string, allowed map[string]struct{}, res *searchResults) []searchHit {
-	// Both arms answer identically on purpose: a project the viewer cannot open
-	// must be indistinguishable from no project at all, or the filter reports
-	// which project names exist.
-	if project == "" || !searchVisible(allowed, project) {
-		res.CommitNote = searchNoProjectNote
-		return nil
-	}
-	root, err := s.projectPath(project)
-	if err != nil {
-		res.CommitNote = err.Error()
-		return nil
-	}
-	// The deadline covers *every* git call, not only the log: repo discovery and
-	// ResolveLocalRepo also shell out (a remote read per child directory on a
-	// multi-repo layout), and a bound that skips them is not a bound.
-	cctx, cancel := context.WithTimeout(ctx.Context(), searchCommitTimeout)
-	defer cancel()
-	// The catalog is the authorization boundary for ?owner=/?repo= (see
-	// resolveCatalogRepo): a repo the viewer may read is one this project
-	// declares or discovers. So a discovery *failure* is reported rather than
-	// swallowed — dropping the error would read as a project with no
-	// repositories.
-	catalog, catErr := s.cfg.ProjectRepoCatalogWith(cctx, project, nil)
-	if catErr != nil {
-		res.CommitNote = catErr.Error()
-		return nil
-	}
-	// With no catalog there is nothing to authorize a submitted repo name
-	// against, so the scan is the project root or nothing. ResolveLocalRepo
-	// refuses a traversal outright, but "inside some project" is not the rule
-	// here — the rule is "inside the project this viewer named".
-	var active config.GitHubRepoRef
-	if len(catalog) > 0 {
-		picked, pickErr := config.ResolveRepoPicker(catalog,
-			strings.TrimSpace(ctx.FormValue("owner")), strings.TrimSpace(ctx.FormValue("repo")))
-		if pickErr != nil {
-			res.CommitNote = pickErr.Error()
-			return nil
-		}
-		active = picked
-	}
-	repoPath, pathErr := gitworktree.ResolveLocalRepo(cctx, root, active.Owner, active.Repo)
-	if pathErr != nil {
-		res.CommitNote = pathErr.Error()
-		return nil
-	}
-	// Primary tip, not local HEAD — the same base the commits browser lists and
-	// a worktree is cut from, so a stale checkout does not silently narrow the
-	// window to someone else's branch.
-	pref := ""
-	if s.cfg != nil {
-		pref = s.cfg.ProjectPrimaryBranch(project)
-	}
-	ref := gitworktree.PrimaryStartRef(cctx, repoPath, pref)
-	list, logErr := ghpr.ListCommitsWith(cctx, s.ghRun(), repoPath, ghpr.CommitListOpts{
-		Ref:   ref,
-		Limit: searchCommitScan,
-	})
-	if logErr != nil {
-		res.CommitNote = logErr.Error()
-		return nil
-	}
-	res.CommitsSearched = true
-	res.CommitRef = ref
-	if active.Owner != "" && active.Repo != "" {
-		res.CommitRepo = active.Owner + "/" + active.Repo
-	}
-
-	out := make([]searchHit, 0, len(list))
-	for _, c := range list {
-		score := commitScore(c, needle)
-		if score == 0 {
-			continue
-		}
-		when := ""
-		if !c.AuthorDate.IsZero() {
-			when = c.AuthorDate.UTC().Format(time.RFC3339)
-		}
-		detail := []string{}
-		if a := strings.TrimSpace(c.AuthorName); a != "" {
-			detail = append(detail, a)
-		}
-		if when != "" {
-			detail = append(detail, c.AuthorDate.UTC().Format("2006-01-02"))
-		}
-		out = append(out, searchHit{
-			Kind:    searchKindCommit,
-			Title:   c.Subject,
-			Detail:  strings.Join(detail, " · "),
-			Mono:    c.ShortSHA,
-			Project: project,
-			Badge:   "commit",
-			Href:    commitSearchHref(project, c.SHA, active.Owner, active.Repo),
-			score:   score,
-			when:    when,
-			id:      c.SHA,
-		})
-	}
-	return out
-}
-
 // commitScore matches a sha (full or a prefix long enough to mean it), the
 // subject, or the author.
 func commitScore(c ghpr.CommitSummary, needle string) int {
@@ -737,8 +518,7 @@ func commitScore(c ghpr.CommitSummary, needle string) int {
 // ── Hrefs ────────────────────────────────────────────────────────────────
 
 // searchBackHref is the provenance this page stamps on the session links it
-// renders, so a case opened from a search returns to the search — see
-// backlink.go, whose allowlist has to carry "search" for the crumb to resolve.
+// renders, so a client can send the reader back to the search.
 func searchBackHref(q, project string) string {
 	v := url.Values{}
 	if q != "" {
@@ -792,7 +572,7 @@ func issueSearchHref(project string, number int, owner, repo string) string {
 }
 
 // trackedIssueHref is the in-app detail URL for a bound issue. Empty when
-// there is no local page to open (template then falls back to the provider URL).
+// there is no local page to open (callers then fall back to the provider URL).
 func trackedIssueHref(project string, iss sessionstore.TrackedIssue) string {
 	project = strings.TrimSpace(project)
 	if project == "" {

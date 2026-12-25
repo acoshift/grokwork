@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/acoshift/grokwork/internal/audit"
 	"github.com/acoshift/grokwork/internal/bot"
@@ -950,3 +951,27 @@ func userMCPPRBool(args map[string]any, key string) bool {
 		return formBool(fmt.Sprint(t))
 	}
 }
+
+func truncateRunes(s string, n int) string {
+	if n <= 0 || utf8.RuneCountInString(s) <= n {
+		return s
+	}
+	var b strings.Builder
+	b.Grow(n)
+	i := 0
+	for _, r := range s {
+		if i >= n {
+			break
+		}
+		b.WriteRune(r)
+		i++
+	}
+	return b.String() + "\n…(truncated)"
+}
+
+func formBool(v string) bool {
+	v = strings.ToLower(strings.TrimSpace(v))
+	return v == "1" || v == "true" || v == "on" || v == "yes"
+}
+
+const prAskPatchCap = 80_000

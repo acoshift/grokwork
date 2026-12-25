@@ -234,12 +234,10 @@ func TestWebAPIRunTimeoutAsNumber(t *testing.T) {
 	}
 }
 
-// The server a person runs has the app at every page address, and none of the
-// old pages or form posts.
-func TestOldUIIsOff(t *testing.T) {
-	prev := testRoutes
-	testRoutes = nil
-	t.Cleanup(func() { testRoutes = prev })
+// The earlier server-rendered UI is gone. Its pages are the app now, its form
+// posts and partials are not served, and its addresses that people still hold
+// lead to the new ones.
+func TestOldUIAddresses(t *testing.T) {
 	f := newAuthFixture(t, nil)
 	do := func(method, path string) *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()
@@ -253,7 +251,42 @@ func TestOldUIIsOff(t *testing.T) {
 			t.Errorf("GET %s: status=%d, want the app", path, w.Code)
 		}
 	}
-	for _, path := range []string{"/config/run", "/worktrees/prune", "/projects/webapp/start"} {
+	for path := range strings.FieldsSeq(`
+		/account/settings/cursor-key /account/settings/cursor-key/clear /account/tokens /account/tokens/revoke /config/agent
+		/config/api-tokens /config/api-tokens/revoke /config/board /config/channels /config/channels/remove /config/ci
+		/config/guild /config/model-rates /config/model-rates/official /config/models /config/notify /config/pr-links
+		/config/projects /config/projects/actions-rule /config/projects/actions-rule/remove /config/projects/agent-mcp
+		/config/projects/capabilities/users /config/projects/capabilities/users/remove /config/projects/case-key
+		/config/projects/channel /config/projects/cherry-pick-targets /config/projects/clickup /config/projects/deploy/enabled
+		/config/projects/deploy/environment /config/projects/deploy/environment/remove /config/projects/deploy/var
+		/config/projects/deploy/var/remove /config/projects/disabled /config/projects/errors-deploys
+		/config/projects/errors-deploys/generate-token /config/projects/errors-gcp /config/projects/errors-sentry
+		/config/projects/fetch /config/projects/figma /config/projects/github /config/projects/linear /config/projects/members
+		/config/projects/mode /config/projects/primary-branch /config/projects/remove /config/projects/safe-team
+		/config/projects/ship /config/projects/sla /config/projects/storage /config/projects/teams
+		/config/projects/teams/members /config/projects/teams/members/remove /config/projects/teams/remove
+		/config/projects/users /config/projects/users/remove /config/projects/verify /config/projects/verify/generate
+		/config/resume /config/risky /config/run /config/storage /config/worktrees /inbox/read
+		/projects/webapp/actions/dispatch /projects/webapp/agent /projects/webapp/agent/cancel /projects/webapp/agent/new
+		/projects/webapp/agent/queue/remove /projects/webapp/cases/new /projects/webapp/cherrypick/1/abort
+		/projects/webapp/cherrypick/1/continue /projects/webapp/cherrypick/1/file /projects/webapp/cherrypick/1/ours
+		/projects/webapp/cherrypick/1/suggest /projects/webapp/cherrypick/1/theirs /projects/webapp/clickup/1/fix
+		/projects/webapp/code/fetch /projects/webapp/commits/abc/revert /projects/webapp/commits/abc/review
+		/projects/webapp/commits/cherrypick /projects/webapp/commits/fetch /projects/webapp/commits/force-push
+		/projects/webapp/deploys /projects/webapp/deploys/1/cancel /projects/webapp/deploys/1/redeploy
+		/projects/webapp/deploys/generate /projects/webapp/errors/sentry/1/fix /projects/webapp/errors/sentry/1/investigate
+		/projects/webapp/errors/sentry/1/resolve /projects/webapp/files/delete /projects/webapp/files/upload
+		/projects/webapp/issues/1/close /projects/webapp/issues/1/comments /projects/webapp/issues/1/fix
+		/projects/webapp/issues/1/implement /projects/webapp/issues/1/items/start /projects/webapp/issues/1/plan
+		/projects/webapp/issues/fix /projects/webapp/issues/new /projects/webapp/linear/1/fix /projects/webapp/start
+		/prs/a/b/1/address-ci /prs/a/b/1/address-review /prs/a/b/1/agent-review /prs/a/b/1/ask /prs/a/b/1/close
+		/prs/a/b/1/comments /prs/a/b/1/github-reviews /prs/a/b/1/merge /prs/a/b/1/resolve-conflicts /prs/a/b/1/review-requests
+		/prs/a/b/1/review-requests/cancel /prs/a/b/1/reviews /prs/a/b/1/update-branch /sessions/1/cancel
+		/sessions/1/case/answer /sessions/1/case/close /sessions/1/case/customer-update /sessions/1/case/escalate
+		/sessions/1/case/link /sessions/1/case/reopen /sessions/1/case/unlink /sessions/1/claim /sessions/1/continue
+		/sessions/1/goal /sessions/1/label /sessions/1/queue/remove /sessions/1/reset /sessions/1/unwatch /sessions/1/watch
+		/worktrees/prune /worktrees/prune-idle
+	`) {
 		if w := do(http.MethodPost, path); w.Code != http.StatusMethodNotAllowed {
 			t.Errorf("POST %s: status=%d", path, w.Code)
 		}
@@ -261,8 +294,21 @@ func TestOldUIIsOff(t *testing.T) {
 	if w := do(http.MethodGet, "/login"); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "page-login") {
 		t.Errorf("login: status=%d", w.Code)
 	}
-	if w := do(http.MethodGet, "/partials/ship/table"); w.Code != http.StatusNotFound {
-		t.Errorf("partial: status=%d", w.Code)
+	for path := range strings.FieldsSeq(`
+		/partials/ /partials/cases/counts /partials/cases/list /partials/cases/pipeline /partials/config/channels
+		/partials/config/lists /partials/config/projects/webapp/grok-origin /partials/deploys/board /partials/history/table
+		/partials/history/turns/1 /partials/home/counts /partials/home/projects /partials/home/runs /partials/inbox/list
+		/partials/issues/table /partials/nav/counts /partials/projects/pulse /partials/projects/pulse/counts
+		/partials/projects/pulse/runs /partials/projects/webapp/actions/runs /partials/projects/webapp/actions/workflows
+		/partials/projects/webapp/agent /partials/projects/webapp/agent/run /partials/projects/webapp/agent/tasks
+		/partials/prs/a/b/1/ask /partials/prs/a/b/1/ask/run /partials/prs/a/b/1/branch /partials/prs/a/b/1/flash
+		/partials/prs/a/b/1/gates /partials/prs/a/b/1/merge /partials/prs/a/b/1/state /partials/sessions/1
+		/partials/sessions/1/rail /partials/sessions/1/run /partials/ship/stats /partials/ship/table /partials/today/list
+		/partials/worktrees/table /static/htmx.min.js /static/sse.js /static/live-morph.js
+	`) {
+		if w := do(http.MethodGet, path); w.Code != http.StatusNotFound {
+			t.Errorf("GET %s: status=%d", path, w.Code)
+		}
 	}
 	for from, to := range map[string]string{"/app/sessions/1?back=x": "/sessions/1?back=x", "/app/": "/",
 		"/c/WEBAPP-1":                         "/cases/WEBAPP-1",

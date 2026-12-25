@@ -76,21 +76,6 @@ func apiJSON(t *testing.T, srv *Server, method, path, bearer string, body any, c
 	return w
 }
 
-func TestAPIOnDoesNotOpenBrowserWritesWhenAuthOff(t *testing.T) {
-	srv, cfg, _ := testServer(t)
-	enableAPI(cfg)
-	if cfg.FeatureStartSessions() {
-		t.Fatal("enabling API must not flip FeatureStartSessions on open LAN")
-	}
-	req := httptest.NewRequest(http.MethodPost, "/projects/proj/start", strings.NewReader("prompt=x"))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	w := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(w, req)
-	if w.Code != http.StatusNotFound {
-		t.Fatalf("browser start with API on + auth off: status=%d want 404", w.Code)
-	}
-}
-
 func TestAPIStartIdempotencyKey(t *testing.T) {
 	srv, cfg, b := fixEnabledServer(t)
 	t.Cleanup(func() { bot.WaitIdleForTest(b, 5*time.Second) })

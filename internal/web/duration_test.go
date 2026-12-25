@@ -2,30 +2,6 @@ package web
 
 import "testing"
 
-func TestFormatMsDur(t *testing.T) {
-	cases := []struct {
-		ms   int
-		want string
-	}{
-		{0, "0s"},
-		{-1, "0s"},
-		{1000, "1s"},
-		{45_000, "45s"},
-		{900_000, "15m"},
-		{1_800_000, "30m"},
-		{3_600_000, "1h"},
-		{7_200_000, "2h"},
-		{5_400_000, "90m"}, // 1.5h → compact minutes (exact minute)
-		{1500, "1500ms"},
-		{500, "500ms"},
-	}
-	for _, tc := range cases {
-		if got := formatMsDur(tc.ms); got != tc.want {
-			t.Errorf("formatMsDur(%d)=%q want %q", tc.ms, got, tc.want)
-		}
-	}
-}
-
 func TestParseTimeoutMs(t *testing.T) {
 	ok := []struct {
 		in   string
@@ -57,19 +33,6 @@ func TestParseTimeoutMs(t *testing.T) {
 	for _, in := range bad {
 		if _, err := parseTimeoutMs(in); err == nil {
 			t.Errorf("parseTimeoutMs(%q): want error", in)
-		}
-	}
-}
-
-func TestParseTimeoutMsRoundTrip(t *testing.T) {
-	for _, ms := range []int{1000, 45_000, 900_000, 1_800_000, 3_600_000, 5_400_000, 1500} {
-		s := formatMsDur(ms)
-		got, err := parseTimeoutMs(s)
-		if err != nil {
-			t.Fatalf("round-trip %d → %q: %v", ms, s, err)
-		}
-		if got != ms {
-			t.Fatalf("round-trip %d → %q → %d", ms, s, got)
 		}
 	}
 }

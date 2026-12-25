@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -197,11 +196,8 @@ func TestUserMCPRevokeStopsBearerCookieSurvives(t *testing.T) {
 		t.Fatalf("pre-revoke MCP status=%d", ok.Code)
 	}
 
-	rev := postAuthedForm(t, h, http.MethodPost, "/account/tokens/revoke", owner, url.Values{
-		"csrf": {csrfFor(t, h, owner)},
-		"id":   {tokenID},
-	})
-	if rev.Code < 300 || rev.Code >= 400 {
+	rev := webAPIReq(t, f.srv, http.MethodPost, "/account/tokens/revoke", owner, csrfFor(t, h, owner), `{"id":"`+tokenID+`"}`)
+	if rev.Code != http.StatusOK {
 		t.Fatalf("revoke status=%d body=%s", rev.Code, rev.Body.String())
 	}
 
@@ -210,7 +206,7 @@ func TestUserMCPRevokeStopsBearerCookieSurvives(t *testing.T) {
 		t.Fatalf("revoked MCP status=%d body=%s", denied.Code, denied.Body.String())
 	}
 
-	page := authedGet(t, h, "/", cookieSID)
+	page := authedGet(t, h, webAPIPrefix+"/whoami", cookieSID)
 	if page.Code != http.StatusOK {
 		t.Fatalf("cookie session after revoke status=%d", page.Code)
 	}

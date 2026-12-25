@@ -738,7 +738,7 @@ func (s *Server) userMCPCommitsList(p userMCPPrincipal, args map[string]any) (ma
 	return out, nil
 }
 
-// userMCPOpenCherryPickJob is the commits-page conflict flash. Paths stay off
+// userMCPOpenCherryPickJob is the commits-page conflict notice. Paths stay off
 // the payload; the phone only needs the job id and target to open Resolve.
 func (s *Server) userMCPOpenCherryPickJob(project string) (gitworktree.Job, bool) {
 	if s.cfg == nil {

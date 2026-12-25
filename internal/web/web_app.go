@@ -24,7 +24,7 @@ var webAppFS embed.FS
 // tell an API or MCP client that probes for an endpoint that it exists.
 var webAppReserved = []string{".well-known", "api", "auth", "events", "mcp", "partials", "static"}
 
-// webAppMoved sends an address of the old UI to its page in the app, for the ones
+// webAppMoved sends an address of the earlier server-rendered UI to its page in the app, for the ones
 // that differ. Chat messages, commit messages, and bookmarks still hold them.
 // The patterns match the escaped path and the first match wins.
 var webAppMoved = []struct {

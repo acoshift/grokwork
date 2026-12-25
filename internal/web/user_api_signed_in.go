@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -276,4 +277,26 @@ func userMCPCatalogReposJSON(catalog []config.GitHubRepoRef) []map[string]any {
 		out = append(out, map[string]any{"owner": ref.Owner, "repo": ref.Repo})
 	}
 	return out
+}
+
+// parseIssueNumbers dedupes positive ints from form multi-values (order preserved).
+func parseIssueNumbers(raw []string) ([]int, error) {
+	seen := make(map[int]struct{}, len(raw))
+	out := make([]int, 0, len(raw))
+	for _, s := range raw {
+		s = strings.TrimSpace(s)
+		if s == "" {
+			continue
+		}
+		n, err := strconv.Atoi(s)
+		if err != nil || n <= 0 {
+			return nil, fmt.Errorf("invalid issue number %q", s)
+		}
+		if _, ok := seen[n]; ok {
+			continue
+		}
+		seen[n] = struct{}{}
+		out = append(out, n)
+	}
+	return out, nil
 }

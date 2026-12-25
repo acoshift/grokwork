@@ -11,7 +11,13 @@ import (
 	"github.com/acoshift/grokwork/internal/sessionstore"
 )
 
-// Project-agent chat on the user API. Same gates as the web page: feature
+const (
+	// agentTurnsShown bounds the transcript, because a chat has no end.
+	agentTurnsShown = 30
+	agentTasksShown = 8
+)
+
+// Project-agent chat on the user API. Gates: feature
 // projectAgent, member role, and project access. The chat is looked up by
 // the signed-in actor; the request never names a session id.
 

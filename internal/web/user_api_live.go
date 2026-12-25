@@ -76,13 +76,12 @@ func (s *Server) userAPIModels(w http.ResponseWriter, r *http.Request, p userMCP
 		s.writeUserAPIResult(w, err, nil)
 		return
 	}
-	d := pageData{
-		UserID:          p.ActorID,
-		CanStartSession: config.RoleAtLeast(p.Role, config.WebRoleMember) && s.cfg.FeatureStartSessions(),
+	var m modelPicker
+	if config.RoleAtLeast(p.Role, config.WebRoleMember) && s.cfg.FeatureStartSessions() {
+		m = s.modelPickerFor(project, p.ActorID)
 	}
-	s.attachModelPicker(&d, project, s.cfg.TaskModel())
-	groups := make([]map[string]any, 0, len(d.ModelGroups))
-	for _, g := range d.ModelGroups {
+	groups := make([]map[string]any, 0, len(m.Groups))
+	for _, g := range m.Groups {
 		models := make([]map[string]any, 0, len(g.Choices))
 		for _, c := range g.Choices {
 			models = append(models, map[string]any{"value": c.Value, "label": c.Label, "limits": c.Limits})
@@ -93,9 +92,9 @@ func (s *Server) userAPIModels(w http.ResponseWriter, r *http.Request, p userMCP
 		"project": project,
 		"groups":  groups,
 		"defaults": map[string]any{
-			"task":   map[string]any{"label": d.ModelDefaultLabel, "limits": d.ModelDefaultLimits},
-			"review": map[string]any{"label": d.ReviewModelDefaultLabel, "limits": d.ReviewModelDefaultLimits},
-			"ask":    map[string]any{"label": d.AskModelDefaultLabel, "limits": d.AskModelDefaultLimits},
+			"task":   map[string]any{"label": m.Task.Label, "limits": m.Task.Limits},
+			"review": map[string]any{"label": m.Review.Label, "limits": m.Review.Limits},
+			"ask":    map[string]any{"label": m.Ask.Label, "limits": m.Ask.Limits},
 		},
 	})
 }

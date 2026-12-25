@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,34 +12,10 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/moonrhythm/hime"
-
-	"github.com/acoshift/grokwork/internal/audit"
 	"github.com/acoshift/grokwork/internal/gitworktree"
 )
 
 const cloneTimeout = 10 * time.Minute
-
-func (s *Server) addProjectFromPath(ctx *hime.Context) error {
-	name := ctx.PostFormValue("name")
-	path := ctx.PostFormValue("path")
-	err := s.cfg.AddProject(name, path)
-	s.auditAction(ctx, audit.ActionConfigAddProject, err, map[string]any{"name": name, "via": "path"})
-	if err != nil {
-		return s.projectNewRedirect(ctx, err)
-	}
-	return s.projectConfigRedirect(ctx, name, fmt.Sprintf("Added project %q", name), nil)
-}
-
-func (s *Server) addProjectFromClone(ctx *hime.Context) error {
-	name := strings.TrimSpace(ctx.PostFormValue("name"))
-	detail, err := s.cloneProject(ctx.Context(), name, ctx.PostFormValue("remote"), ctx.PostFormValue("branch"))
-	s.auditAction(ctx, audit.ActionConfigAddProject, err, detail)
-	if err != nil {
-		return s.projectNewRedirect(ctx, err)
-	}
-	return s.projectConfigRedirect(ctx, name, fmt.Sprintf("Added project %q", name), nil)
-}
 
 // cloneProject clones a repository into the repos root and adds it as a project.
 // It returns the detail for the caller's audit row, on failure too. The error is
@@ -110,19 +85,6 @@ func (s *Server) cloneProject(ctx context.Context, name, remote, branch string) 
 		return fail(err)
 	}
 	return detail, nil
-}
-
-func (s *Server) projectNewRedirect(ctx *hime.Context, err error) error {
-	msg := "could not add project"
-	if err != nil {
-		msg = gitworktree.ScrubCloneText(err.Error())
-		if msg == "" {
-			msg = "could not add project"
-		}
-	}
-	q := url.Values{}
-	q.Set("err", msg)
-	return ctx.Redirect(ctx.Route("config.projectNew") + "?" + q.Encode())
 }
 
 func validCloneProjectName(name string) error {

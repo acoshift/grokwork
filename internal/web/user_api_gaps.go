@@ -24,11 +24,11 @@ import (
 	"github.com/acoshift/grokwork/internal/history"
 	"github.com/acoshift/grokwork/internal/iosdevice"
 	"github.com/acoshift/grokwork/internal/sessionstore"
+	"github.com/acoshift/grokwork/internal/skills"
 	"github.com/acoshift/grokwork/internal/spend"
 )
 
-// userAPIGrokOriginStatus is the Bearer equivalent of
-// GET /partials/config/projects/{name}/grok-origin. Admin only. The repo
+// userAPIGrokOriginStatus is GET /config/projects/{project}/grok-origin. Admin only. The repo
 // comes from saved config, never the query string, so the probe cannot be
 // pointed at an arbitrary URL. JSON carries state, the web badge label, and
 // a sanitized failure detail — never a checkout path or credentials.
@@ -700,7 +700,6 @@ func (s *Server) userAPIDeploysBoard(w http.ResponseWriter, r *http.Request, p u
 			continue
 		}
 		boardRow := deployBoardRow{
-			Project:        st.Project,
 			HasCurrent:     st.HasCurrent,
 			CurrentUnknown: truncated && !st.HasCurrent,
 			LatestStatus:   string(st.Latest.Status),
@@ -1476,4 +1475,27 @@ func (s *Server) userAPIGenerateDeploysErrorsToken(p userMCPPrincipal, project s
 		out["expiresAt"] = tok.ExpiresAt.UTC().Format(time.RFC3339)
 	}
 	return out, nil
+}
+
+// listInstalledSkills inventories user/bundled/project skill packages the
+// coding CLIs typically load. Pure filesystem read — no agent exec.
+func (s *Server) listInstalledSkills() []skills.Info {
+	projects := map[string]string{}
+	if s.cfg != nil {
+		for _, p := range s.cfg.Snapshot().Projects {
+			if p.Name == "" || p.Path == "" {
+				continue
+			}
+			projects[p.Name] = p.Path
+		}
+	}
+	return skills.List(skills.ListOpts{Projects: projects})
+}
+
+func mediaTypeOnly(ctype string) string {
+	ct := strings.ToLower(strings.TrimSpace(ctype))
+	if i := strings.IndexByte(ct, ';'); i >= 0 {
+		ct = strings.TrimSpace(ct[:i])
+	}
+	return ct
 }

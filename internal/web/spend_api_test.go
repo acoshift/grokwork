@@ -183,7 +183,7 @@ func TestConfigAPIModelRates(t *testing.T) {
 		t.Fatalf("zero rate=%+v %v", r, ok)
 	}
 	save("grok-4.6", map[string]any{}).want(200)
-	if n := cfg.Snapshot().ModelRatesSet; n != 0 {
+	if n := len(cfg.ModelRatesCopy()); n != 0 {
 		t.Fatalf("%d rates left after a clear", n)
 	}
 }

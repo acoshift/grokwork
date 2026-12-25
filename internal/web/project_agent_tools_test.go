@@ -274,3 +274,12 @@ func TestProjectAgentReportTurnOnlyReads(t *testing.T) {
 		}
 	}
 }
+
+// A tool that starts sessions for a chat has to be one the chat is offered.
+func TestProjectAgentStartsAreOffered(t *testing.T) {
+	for name := range projectAgentStarts {
+		if _, ok := projectAgentTools[name]; !ok {
+			t.Errorf("%s starts tasks but is not offered", name)
+		}
+	}
+}

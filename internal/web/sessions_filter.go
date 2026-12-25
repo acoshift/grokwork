@@ -4,8 +4,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/moonrhythm/hime"
-
 	"github.com/acoshift/grokwork/internal/history"
 	"github.com/acoshift/grokwork/internal/sessionstore"
 )
@@ -23,11 +21,9 @@ const activeRecency = 24 * time.Hour
 
 // sessionFilters is the sessions list filter state, parsed from query params.
 type sessionFilters struct {
-	State    string   // "active" (default), "all", "closed", "running" (live agent job), or a canonical label
-	Query    string   // free-text over thread id / goal / last prompt / user / project
-	Project  string   // global hub only ("" = all projects; workspace fixes it via path)
-	Projects []string // dropdown options on the global hub
-	Total    int      // row count before filtering (for "x of y" chrome)
+	State   string // "active" (default), "all", "closed", "running" (live agent job), or a canonical label
+	Query   string // free-text over thread id / goal / last prompt / user / project
+	Project string // global hub only ("" = all projects; workspace fixes it via path)
 	// Owner is "" (anyone) or sessionOwnerMine. A missing owner query defaults
 	// to mine when a viewer is signed in. The Anyone option posts an empty
 	// value, which stays anyone. With no viewer, mine would match nothing, so
@@ -41,45 +37,6 @@ type sessionFilters struct {
 // Filtered reports whether f narrows the list at all.
 func (f sessionFilters) Filtered() bool {
 	return f.State != "all" || f.Query != "" || f.Project != "" || f.Owner != ""
-}
-
-// parseSessionFilters reads the sessions list query params. withProject is
-// true on the global hub, where ?project= is a data filter like /ship (the
-// shell stays global — see navScopeFromURL). No state (and unknown state
-// values, e.g. stale URLs) means the default Active view. viewerID is the
-// signed-in actor; it is who the default owner filter means.
-func parseSessionFilters(ctx *hime.Context, withProject bool, viewerID string) sessionFilters {
-	f := sessionFilters{
-		Query:    strings.TrimSpace(ctx.FormValue("q")),
-		ViewerID: strings.TrimSpace(viewerID),
-	}
-	if withProject {
-		f.Project = strings.TrimSpace(ctx.FormValue("project"))
-	}
-	state := strings.TrimSpace(ctx.FormValue("state"))
-	switch state {
-	case "all", "active", "closed", "running":
-		// Meta states; "closed" must not reach ParseLabel (alias of abandoned).
-		// "running" is the live agent job overlay, not a lifecycle label.
-	default:
-		if lab, ok := sessionstore.ParseLabel(state); ok {
-			state = lab
-		} else {
-			state = "active"
-		}
-	}
-	f.State = state
-	// FormValue cannot tell a missing owner key from the empty value the
-	// Anyone option posts, so the raw query decides. Unknown values stay
-	// anyone, same as an explicit empty.
-	if _, set := ctx.URL.Query()["owner"]; set {
-		if strings.EqualFold(strings.TrimSpace(ctx.FormValue("owner")), sessionOwnerMine) {
-			f.Owner = sessionOwnerMine
-		}
-	} else if f.ViewerID != "" {
-		f.Owner = sessionOwnerMine
-	}
-	return f
 }
 
 // dropOwnerOnlyRows removes private units (in-page PR asks) from session/history

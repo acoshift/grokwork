@@ -14,7 +14,7 @@ import (
 	"github.com/acoshift/grokwork/internal/sessionstore"
 )
 
-// live domain event names (htmx hx-trigger="sse:<name>").
+// live domain event names. webapp/src/lib/live.ts listens for them.
 const (
 	sseEventDashboard = "dashboard"
 	sseEventShip      = "ship"
@@ -201,7 +201,7 @@ func (s *Server) fpDashboard() string {
 
 func (s *Server) fpShip() string {
 	// Unfiltered board fingerprint: any PR/session/run state change notifies ship listeners.
-	// Partials re-apply the client's project/state filters on fetch.
+	// Clients apply their own project/state filters when they fetch.
 	board := s.bot.ListShipBoard("", "all")
 	var b strings.Builder
 	mergeRev := uint64(0)
@@ -227,7 +227,7 @@ func (s *Server) fpShip() string {
 
 func (s *Server) fpCases() (string, time.Time) {
 	// Unfiltered board fingerprint: any case change notifies cases listeners.
-	// Partials re-apply the client's project/phase/severity filters on fetch.
+	// Clients apply their own project/phase/severity filters when they fetch.
 	board := s.bot.ListCaseBoard("", "", "", "all")
 	var b strings.Builder
 	fmt.Fprintf(&b, "total=%d open=%d closed=%d\n", board.Total, board.OpenTotal, board.Closed)
@@ -292,7 +292,7 @@ func (s *Server) fpHistory() string {
 	var b strings.Builder
 	for _, t := range threads {
 		// Goal is patched without stamping UpdatedAt (title summarize, /goal).
-		// The session live region listens on history, so omitting it would leave
+		// The session page listens on history, so omitting it would leave
 		// the generated title invisible until the next navigation.
 		fmt.Fprintf(&b, "%s|%s|%d|%s|%s|%s|%s|%v\n",
 			t.ThreadID, t.Project, t.TurnCount, t.UpdatedAt, t.LastUser, t.LastStatus, t.Goal, t.Running)
@@ -382,7 +382,7 @@ func (s *Server) fpConfig() string {
 	return hashFingerprint(b.String())
 }
 
-// sseEvent is a domain change notification for htmx.
+// sseEvent is a domain change notification for the web app.
 type sseEvent struct {
 	Domain string `json:"domain"`
 	Rev    string `json:"rev,omitempty"`
@@ -394,12 +394,12 @@ type sseEvent struct {
 	Tick int64 `json:"tick,omitempty"`
 }
 
-// sse streams domain change events. Clients subscribe with hx-trigger="sse:<domain>"
-// and only fetch the partials that match.
+// sse streams domain change events. Clients listen by domain name and only
+// fetch the data that depends on it.
 //
 // First event is unnamed ("message") hello: StatusSnapshot + full liveRevs.
 // The browser keeps last-seen revs; on reconnect it compares and re-fetches
-// only changed domains (see layout.tmpl). Later ticks emit only domains whose
+// only changed domains (webapp/src/lib/live.ts). Later ticks emit only domains whose
 // fingerprint changed since this connection's baseline.
 func (s *Server) sse(w http.ResponseWriter, r *http.Request) {
 	flusher, ok := w.(http.Flusher)

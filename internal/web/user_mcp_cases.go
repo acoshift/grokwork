@@ -1295,7 +1295,7 @@ func (s *Server) userMCPErrorSrc(p userMCPPrincipal, project, src string) (strin
 	}
 	src = strings.ToLower(strings.TrimSpace(src))
 	if src == "" {
-		tabs := s.errorTabs(project, "")
+		tabs := s.errorTabs(project)
 		if len(tabs) == 0 {
 			return "", errUserMCPErrorsDisabled
 		}
@@ -1381,7 +1381,7 @@ func (s *Server) userMCPErrorsList(p userMCPPrincipal, args map[string]any) (map
 }
 
 func (s *Server) userMCPErrorSourcesJSON(project string) []map[string]any {
-	tabs := s.errorTabs(project, "")
+	tabs := s.errorTabs(project)
 	out := make([]map[string]any, 0, len(tabs))
 	for _, tab := range tabs {
 		out = append(out, map[string]any{"src": tab.Src, "label": tab.Label})
@@ -1738,4 +1738,21 @@ func userMCPCasesArgBool(args map[string]any, key string) bool {
 	default:
 		return false
 	}
+}
+
+// userFacingErr strips the "gh <args>: " prefix execRunner wraps around
+// stderr so the modal shows GitHub's reason (required reviews, etc.).
+func userFacingErr(err error) string {
+	if err == nil {
+		return ""
+	}
+	s := err.Error()
+	if strings.HasPrefix(s, "gh ") {
+		if i := strings.Index(s, ": "); i >= 0 {
+			if rest := strings.TrimSpace(s[i+2:]); rest != "" {
+				return rest
+			}
+		}
+	}
+	return s
 }

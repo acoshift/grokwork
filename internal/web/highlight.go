@@ -7,7 +7,7 @@ import (
 	"unicode/utf8"
 )
 
-// Token classes are a closed set. The template copies Class into a CSS
+// Token classes are a closed set. The web app copies Class into a CSS
 // class, so a value never comes from the file.
 const (
 	tokKW  = "kw"
@@ -18,7 +18,7 @@ const (
 )
 
 // codeToken is one run of source text. An empty Class is plain text.
-// Text is raw source. The template escapes it; nothing here is HTML.
+// Text is raw source. The web app escapes it; nothing here is HTML.
 type codeToken struct {
 	Class string
 	Text  string
@@ -62,14 +62,6 @@ func highlightParts(filename string, parts []string) []codeLine {
 	var st lexState
 	for i, t := range parts {
 		lines[i] = codeLine{N: i + 1, Tokens: lexLine(lg, t, &st)}
-	}
-	return lines
-}
-
-func plainCodeLines(parts []string) []codeLine {
-	lines := make([]codeLine, len(parts))
-	for i, t := range parts {
-		lines[i] = codeLine{N: i + 1, Tokens: plainToken(t)}
 	}
 	return lines
 }

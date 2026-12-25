@@ -22,7 +22,6 @@ func TestMain(m *testing.M) {
 	// runtime and push `go test ./internal/web` past a 300s timeout.
 	log.SetOutput(io.Discard)
 	disableGitCommitSigning()
-	testRoutes = (*Server).registerOldUI
 	dir, err := os.MkdirTemp("", "gw-poison-bin-")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "poison bin:", err)
