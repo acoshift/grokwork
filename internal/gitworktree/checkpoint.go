@@ -136,7 +136,7 @@ func MergeOriginBase(ctx context.Context, cwd, base string) error {
 
 // ConflictedFiles lists paths with unmerged index entries.
 func ConflictedFiles(ctx context.Context, cwd string) ([]string, error) {
-	out, err := gitOutput(ctx, cwd, "diff", "--name-only", "--diff-filter=U")
+	out, err := gitOutput(ctx, cwd, "-c", "core.quotePath=false", "diff", "--name-only", "--diff-filter=U")
 	if err != nil {
 		// empty when no conflicts / clean
 		if strings.TrimSpace(out) == "" {

@@ -877,6 +877,16 @@ func (s *Server) userMCPPRMerge(p userMCPPrincipal, args map[string]any) (map[st
 	return out, nil
 }
 
+// errPRPickerRequired is bot.ErrPickerRequired worded for a pull request.
+var errPRPickerRequired error = prPickerError{}
+
+type prPickerError struct{}
+
+func (prPickerError) Error() string {
+	return "multiple sessions bind this PR — pick one or force a new thread"
+}
+func (prPickerError) Unwrap() error { return bot.ErrPickerRequired }
+
 func (s *Server) userMCPAddressResult(p userMCPPrincipal, startErr error, res bot.FixStartResult, kind string, ref userMCPPRRef, model string) (map[string]any, error) {
 	detail := map[string]any{
 		"kind": kind, "project": ref.Project,
@@ -886,7 +896,7 @@ func (s *Server) userMCPAddressResult(p userMCPPrincipal, startErr error, res bo
 	}
 	if errors.Is(startErr, bot.ErrPickerRequired) {
 		s.userMCPAuditPR(p, audit.ActionSessionStart, startErr, detail)
-		return nil, errors.New("multiple sessions bind this PR — pick one or force a new thread")
+		return nil, userMCPPickerError(p, errPRPickerRequired, res.Hits)
 	}
 	s.userMCPAuditPR(p, audit.ActionSessionStart, startErr, detail)
 	if startErr != nil {

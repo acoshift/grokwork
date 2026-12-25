@@ -612,3 +612,109 @@ func assertMainCleanOnMain(t *testing.T, main string) {
 		t.Fatal("main checkout is dirty")
 	}
 }
+
+// A commit can put a symlink where a conflicted file was. Following it would read
+// or write any file on the host.
+func TestWorkingFileRefusesSymlinks(t *testing.T) {
+	dir, outside := t.TempDir(), t.TempDir()
+	secret := filepath.Join(outside, "secret")
+	if err := os.WriteFile(secret, []byte("keep"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for link, to := range map[string]string{"file": secret, "sub": outside, "new": filepath.Join(outside, "new")} {
+		if err := os.Symlink(to, filepath.Join(dir, link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, rel := range []string{"file", "sub/secret", "new", "../secret", secret} {
+		if raw, err := ReadWorkingFile(dir, rel, 100); err == nil {
+			t.Errorf("read %s: %q", rel, raw)
+		}
+		if err := WriteWorkingFile(dir, rel, []byte("x")); err == nil {
+			t.Errorf("wrote %s", rel)
+		}
+	}
+	if raw, err := os.ReadFile(secret); err != nil || string(raw) != "keep" {
+		t.Fatalf("secret=%q %v", raw, err)
+	}
+	if _, err := os.Stat(filepath.Join(outside, "new")); err == nil {
+		t.Fatal("wrote through a dangling link")
+	}
+}
+
+// A continue that a hook refused has staged the files already. What is written
+// after that must be what is pushed, and checked for markers again.
+func TestCherryPickContinueAfterHookFailure(t *testing.T) {
+	_, main, checkout, from, _ := parkConflict(t)
+	hook := filepath.Join(main, ".git", "hooks", "pre-commit")
+	if err := os.WriteFile(hook, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	opts := ContinueOpts{Repo: main, Checkout: checkout, Target: "staging", FromSHA: from, Files: []string{"README"}}
+	write := func(body string) {
+		t.Helper()
+		if err := WriteWorkingFile(checkout, "README", []byte(body)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("first\n")
+	if _, err := ContinueCherryPick(t.Context(), opts); err == nil {
+		t.Fatal("the hook must stop it")
+	}
+	if err := os.Remove(hook); err != nil {
+		t.Fatal(err)
+	}
+	write("<<<<<<< x\n")
+	if _, err := ContinueCherryPick(t.Context(), opts); !errors.Is(err, ErrUnresolvedConflicts) {
+		t.Fatalf("markers: %v", err)
+	}
+	write("second\n")
+	if _, err := ContinueCherryPick(t.Context(), opts); err != nil {
+		t.Fatal(err)
+	}
+	originSHA(t, main, "staging")
+	if blob, err := gitOutput(t.Context(), main, "show", "origin/staging:README"); err != nil || blob != "second" {
+		t.Fatalf("README=%q err=%v", blob, err)
+	}
+}
+
+// Git quotes names outside ASCII by default, and a quoted name opens no file.
+func TestCherryPickConflictInNonASCIIName(t *testing.T) {
+	ctx := t.Context()
+	const name = "เอกสาร.md"
+	remote, main := setupCherryPickFixture(t)
+	side := filepath.Join(t.TempDir(), "side")
+	runGitTest(t, t.TempDir(), "clone", remote, side)
+	runGitTest(t, side, "config", "user.name", "test")
+	runGitTest(t, side, "config", "user.email", "test@example.com")
+	runGitTest(t, side, "checkout", "staging")
+	if err := os.WriteFile(filepath.Join(side, name), []byte("staging\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGitTest(t, side, "add", name)
+	runGitTest(t, side, "commit", "-m", "staging")
+	runGitTest(t, side, "push", "origin", "staging")
+	runGitTest(t, main, "fetch", "origin")
+	from := originSHA(t, main, "staging")
+	sha := commitOnMain(t, main, name, "mainline\n", "main")
+	checkout := CherryPickCheckoutPath(t.TempDir(), "proj", "conflict")
+	_, err := CherryPick(ctx, CherryPickOpts{Repo: main, Checkout: checkout, Target: "staging", SHAs: []string{sha}})
+	cerr, ok := errors.AsType[*ConflictError](err)
+	if !ok || len(cerr.Files) != 1 || cerr.Files[0] != name {
+		t.Fatalf("conflict = %v", err)
+	}
+	if files, err := ConflictedFiles(ctx, checkout); err != nil || len(files) != 1 || files[0] != name {
+		t.Fatalf("files = %q, %v", files, err)
+	}
+	if err := WriteWorkingFile(checkout, name, []byte("both\n")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ContinueCherryPick(ctx, ContinueOpts{
+		Repo: main, Checkout: checkout, Target: "staging", FromSHA: from, Files: cerr.Files,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if originSHA(t, main, "staging") == from {
+		t.Fatal("nothing was pushed")
+	}
+}

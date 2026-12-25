@@ -33,6 +33,13 @@ func (s *Server) registerWebAPI(mux *http.ServeMux) {
 	h("POST /account/tokens/revoke", s.webAPILoginTokenRevoke)
 }
 
+// setDownloadOnlyHeaders keeps a response from rendering as a page.
+func setDownloadOnlyHeaders(h http.Header) {
+	h.Set("Content-Disposition", "attachment")
+	h.Set("Content-Security-Policy", "default-src 'none'; sandbox")
+	h.Set("X-Content-Type-Options", "nosniff")
+}
+
 // requireWebAPISession identifies the caller by the browser session cookie, and
 // requires that session's CSRF token in X-CSRF-Token on every write. It ignores
 // Authorization, so a gl_ or gwk_ token gets nothing here.
@@ -44,9 +51,7 @@ func (s *Server) requireWebAPISession(next http.Handler) http.Handler {
 		// a browser that opens one here has the viewer's cookie. So nothing on
 		// this mount may render as a page: it downloads, and runs no script if
 		// it is shown anyway. fetch and <img> ignore both headers.
-		w.Header().Set("Content-Disposition", "attachment")
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
-		w.Header().Set("X-Content-Type-Options", "nosniff")
+		setDownloadOnlyHeaders(w.Header())
 
 		p := userMCPPrincipal{Role: config.WebRoleAdmin, Source: webAPISource}
 		csrf := webAPIOpenCSRF

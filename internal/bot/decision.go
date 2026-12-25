@@ -1,6 +1,7 @@
 package bot
 
 import (
+	"errors"
 	"fmt"
 	"log"
 	"regexp"
@@ -220,6 +221,48 @@ func parseDecisionCustomID(id string) (threadID, qid string, optIdx int, ok bool
 	return threadID, qid, n, true
 }
 
+// AnswerQuestion records the answer to an open question. The caller then starts
+// the run that acts on it, and calls reopen if that start is refused: an answered
+// question cannot be answered again, so the answer would be lost.
+func (b *Bot) AnswerQuestion(threadID, qid, answer string) (reopen func(), err error) {
+	var prev sessionstore.OpenQuestion
+	found := false
+	_, _, err = b.sessions.Patch(threadID, func(e *sessionstore.Entry) {
+		for i := range e.OpenQuestions {
+			q := &e.OpenQuestions[i]
+			if q.ID != qid {
+				continue
+			}
+			found, prev = true, *q
+			if q.Status != "answered" {
+				q.Status, q.Answer = "answered", answer
+			}
+			return
+		}
+	})
+	switch {
+	case err != nil:
+		return nil, err
+	case !found:
+		return nil, errors.New("question not found")
+	case prev.Status == "answered":
+		return nil, errors.New("already answered")
+	}
+	return func() {
+		if _, _, err := b.sessions.Patch(threadID, func(e *sessionstore.Entry) {
+			for i := range e.OpenQuestions {
+				q := &e.OpenQuestions[i]
+				// A run may have asked again under the same id meanwhile.
+				if q.ID == qid && q.AskedAt == prev.AskedAt && q.Status == "answered" && q.Answer == answer {
+					q.Status, q.Answer = prev.Status, prev.Answer
+				}
+			}
+		}); err != nil {
+			log.Printf("warn: reopen question thread=%s: %v", threadID, err)
+		}
+	}, nil
+}
+
 func (b *Bot) handleDecisionClick(s *discordgo.Session, i *discordgo.InteractionCreate, threadID, qid string, optIdx int, user *discordgo.User) {
 	e, ok := b.sessions.Get(threadID)
 	if !ok {
@@ -250,15 +293,7 @@ func (b *Bot) handleDecisionClick(s *discordgo.Session, i *discordgo.Interaction
 		respondEphemeral(s, i, "Decision not found (may have expired).")
 		return
 	}
-	_, _, err := b.sessions.Patch(threadID, func(ent *sessionstore.Entry) {
-		for i := range ent.OpenQuestions {
-			if ent.OpenQuestions[i].ID == qid {
-				ent.OpenQuestions[i].Status = "answered"
-				ent.OpenQuestions[i].Answer = answer
-				break
-			}
-		}
-	})
+	reopen, err := b.AnswerQuestion(threadID, qid, answer)
 	if err != nil {
 		respondEphemeral(s, i, "Could not save answer: "+err.Error())
 		return
@@ -284,6 +319,7 @@ func (b *Bot) handleDecisionClick(s *discordgo.Session, i *discordgo.Interaction
 	}
 	if err != nil {
 		log.Printf("decision: project: %v", err)
+		reopen()
 		return
 	}
 	_, startErr := b.StartContinue(ContinueOpts{
@@ -292,6 +328,10 @@ func (b *Bot) handleDecisionClick(s *discordgo.Session, i *discordgo.Interaction
 		Prompt:   follow,
 		Actor:    actor,
 	})
+	if startErr != nil {
+		reopen()
+		sendChunks(s, threadID, fmt.Sprintf("Could not continue with the answer to `%s`: %s. The question is open again.", qid, audit.ScrubPaths(startErr.Error())))
+	}
 	// A decision click queues a model run like any other dispatch, so it is a
 	// session.start. The question id is recorded, never the option label — the model
 	// wrote those and they can quote a customer.

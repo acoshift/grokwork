@@ -1011,7 +1011,7 @@ func (s *Server) userMCPFixResult(p userMCPPrincipal, startErr error, res bot.Fi
 	}
 	s.auditUserP(p, audit.ActionSessionStart, startErr, detail)
 	if startErr != nil {
-		return nil, startErr
+		return nil, userMCPPickerError(p, startErr, res.Hits)
 	}
 	if owner != "" {
 		s.invalidateIssueListCache(project, owner, repo)
@@ -1547,7 +1547,7 @@ func (s *Server) userMCPErrorStart(p userMCPPrincipal, args map[string]any, inte
 	}
 	s.auditUserP(p, audit.ActionSessionStart, startErr, detail)
 	if startErr != nil {
-		return nil, startErr
+		return nil, userMCPPickerError(p, startErr, res.Hits)
 	}
 	return map[string]any{
 		"sessionId": res.ThreadID, "status": string(res.Status), "queuePos": res.QueuePos,

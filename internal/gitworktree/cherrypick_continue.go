@@ -27,6 +27,9 @@ type ContinueOpts struct {
 	FromSHA      string
 	Current      string   // SHA in the sequencer (for Picked/Skipped bookkeeping)
 	AfterCurrent []string // remaining SHAs after the one in the sequencer
+	// Files are the conflicted files the job recorded. One that was edited after
+	// an earlier continue staged it is checked and staged again.
+	Files []string
 }
 
 // ContinueCherryPick stages the working tree, --continues the sequencer, applies
@@ -65,6 +68,11 @@ func ContinueCherryPick(ctx context.Context, opts ContinueOpts) (CherryPickResul
 
 	if SequencerLive(ctx, checkout) {
 		files := conflictFiles(ctx, checkout)
+		for _, f := range opts.Files {
+			if !slices.Contains(files, f) && runGit(ctx, checkout, "diff", "--quiet", "--", f) != nil {
+				files = append(files, f)
+			}
+		}
 		if leftover := leftoverMarkers(ctx, checkout, files); leftover != "" {
 			return out, fmt.Errorf("%w in %s", ErrUnresolvedConflicts, leftover)
 		}
@@ -161,15 +169,22 @@ func AbortCherryPick(ctx context.Context, repo, checkout string) error {
 
 func leftoverMarkers(ctx context.Context, checkout string, files []string) string {
 	for _, f := range files {
-		raw, err := ReadWorkingFile(checkout, f, maxConflictFileBytes+1)
-		if bytesContainConflictMarker(raw) {
-			return f
-		}
-		if err != nil {
+		if unresolvedFile(checkout, f) {
 			return f
 		}
 	}
 	return ""
+}
+
+func unresolvedFile(checkout, f string) bool {
+	raw, err := ReadWorkingFile(checkout, f, maxConflictFileBytes+1)
+	return err != nil || bytesContainConflictMarker(raw)
+}
+
+// UnresolvedFiles lists the conflicted files a continue would refuse now: they
+// hold conflict markers, or cannot be read.
+func UnresolvedFiles(ctx context.Context, checkout string) []string {
+	return slices.DeleteFunc(conflictFiles(ctx, checkout), func(f string) bool { return !unresolvedFile(checkout, f) })
 }
 
 func bytesContainConflictMarker(raw []byte) bool {
@@ -194,13 +209,33 @@ func ContainedRelPath(checkout, rel string) (string, error) {
 	return full, nil
 }
 
+// openWorkingFile opens checkout for access to rel. The file comes from a commit,
+// so a symlink in its place could lead anywhere on the host: it is refused, and
+// os.Root keeps the directories above it inside the checkout.
+func openWorkingFile(checkout, rel string) (*os.Root, string, error) {
+	if _, err := ContainedRelPath(checkout, rel); err != nil {
+		return nil, "", err
+	}
+	name := filepath.FromSlash(strings.TrimSpace(rel))
+	root, err := os.OpenRoot(strings.TrimSpace(checkout))
+	if err != nil {
+		return nil, "", fmt.Errorf("cherry-pick checkout is gone")
+	}
+	if fi, err := root.Lstat(name); err == nil && !fi.Mode().IsRegular() {
+		root.Close()
+		return nil, "", fmt.Errorf("%s is not a regular file", rel)
+	}
+	return root, name, nil
+}
+
 // ReadWorkingFile reads a file under checkout. n-byte cap; larger files return tooBig.
 func ReadWorkingFile(checkout, rel string, capBytes int) ([]byte, error) {
-	full, err := ContainedRelPath(checkout, rel)
+	root, name, err := openWorkingFile(checkout, rel)
 	if err != nil {
 		return nil, err
 	}
-	raw, err := os.ReadFile(full)
+	defer root.Close()
+	raw, err := root.ReadFile(name)
 	if err != nil {
 		return nil, err
 	}
@@ -212,23 +247,25 @@ func ReadWorkingFile(checkout, rel string, capBytes int) ([]byte, error) {
 
 // WriteWorkingFile writes rel under checkout without git add.
 func WriteWorkingFile(checkout, rel string, content []byte) error {
-	full, err := ContainedRelPath(checkout, rel)
+	root, name, err := openWorkingFile(checkout, rel)
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+	defer root.Close()
+	if err := root.MkdirAll(filepath.Dir(name), 0o755); err != nil {
 		return err
 	}
-	return os.WriteFile(full, content, 0o644)
+	return root.WriteFile(name, content, 0o644)
 }
 
 // CheckoutConflictSide writes ours (:2) or theirs (:3) into the working tree
 // without staging (so Apply is still required).
 func CheckoutConflictSide(ctx context.Context, checkout, rel, side string) error {
-	full, err := ContainedRelPath(checkout, rel)
+	root, name, err := openWorkingFile(checkout, rel)
 	if err != nil {
 		return err
 	}
+	defer root.Close()
 	stage := "2"
 	switch strings.ToLower(strings.TrimSpace(side)) {
 	case "ours", "2":
@@ -242,5 +279,5 @@ func CheckoutConflictSide(ctx context.Context, checkout, rel, side string) error
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(full, raw, 0o644)
+	return root.WriteFile(name, raw, 0o644)
 }

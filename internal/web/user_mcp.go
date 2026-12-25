@@ -3,10 +3,14 @@ package web
 import (
 	"context"
 	"errors"
+	"fmt"
+	"log"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/acoshift/grokwork/internal/audit"
+	"github.com/acoshift/grokwork/internal/bot"
 	"github.com/acoshift/grokwork/internal/config"
 	"github.com/acoshift/grokwork/internal/logintoken"
 	"github.com/acoshift/grokwork/internal/usermcp"
@@ -36,6 +40,10 @@ func (p userMCPPrincipal) auditSource() string {
 	return "user-mcp"
 }
 
+// isUserMCP reports a call from the user MCP itself. The JSON API and the project
+// agent share its handlers but do not have all of its tools.
+func (p userMCPPrincipal) isUserMCP() bool { return p.auditSource() == "user-mcp" }
+
 func (s *Server) userMCPEnabled() bool {
 	return s != nil && s.cfg != nil && s.cfg.UserMCPEnabled() && s.cfg.WebAuthEnabled()
 }
@@ -59,11 +67,15 @@ func (s *Server) registerUserMCP(mux *http.ServeMux) {
 	mux.Handle("POST /mcp/user", h)
 	mux.Handle("GET /mcp/user", h)
 	// No Bearer: the MCP client keeps its token away from the agent, so the
-	// one-time id in the path is the credential. See user_mcp_uploads.go.
+	// one-time id in the path is the credential. See user_mcp_uploads.go and
+	// user_mcp_downloads.go.
 	mux.HandleFunc("PUT /mcp/user/uploads/{id}", s.putUserMCPUpload)
+	mux.HandleFunc("GET /mcp/user/downloads/{id}", s.getUserMCPDownload)
 }
 
 func (s *Server) serveUserMCP(w http.ResponseWriter, r *http.Request) {
+	// Origin is not checked, though MCP asks for it against DNS rebinding: a page
+	// in a browser has no login token to send, and cookies are ignored here.
 	p := userMCPPrincipalFrom(r.Context())
 	h := &usermcp.Handler{
 		List: func(ctx context.Context) []usermcp.ToolDef {
@@ -72,8 +84,54 @@ func (s *Server) serveUserMCP(w http.ResponseWriter, r *http.Request) {
 		Call: func(ctx context.Context, name string, args map[string]any) (any, error) {
 			return s.callUserMCPTool(context.WithValue(ctx, userMCPOriginKey, requestOrigin(r)), p, name, args)
 		},
+		Done: func(c usermcp.CallStats) { logUserMCPCall(p.ActorID, c) },
 	}
 	h.ServeHTTP(w, r)
+}
+
+// logUserMCPCall writes one line per tool call, to see which tools are used, how
+// slow they are, and how much they return. Arguments, results, and error text can
+// carry customer data, so only the kind of error is written.
+func logUserMCPCall(actor string, c usermcp.CallStats) {
+	log.Printf("user-mcp call: tool=%s actor=%q duration=%s bytes=%d result=%s",
+		c.Tool, actor, c.Duration.Round(time.Millisecond), c.Bytes, userMCPErrorClass(c))
+}
+
+func userMCPErrorClass(c usermcp.CallStats) string {
+	switch err := c.Err; {
+	case err == nil:
+		return "ok"
+	case c.Tool == "unknown":
+		return "unknown_tool"
+	case errors.Is(err, errUserMCPNotFound):
+		return "not_found"
+	case errors.Is(err, errUserMCPForbidden), errors.Is(err, errControlForbidden):
+		return "forbidden"
+	case errors.Is(err, errRateLimited):
+		return "rate_limited"
+	case errors.Is(err, bot.ErrPickerRequired):
+		return "needs_choice"
+	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+		return "canceled"
+	default:
+		return "error"
+	}
+}
+
+// userMCPPickerError tells an agent how to answer "several sessions work on
+// this". People see the same refusal in the apps, which offer the choice.
+func userMCPPickerError(p userMCPPrincipal, err error, hits []bot.IssueSessionHit) error {
+	if !errors.Is(err, bot.ErrPickerRequired) || len(hits) == 0 {
+		return err
+	}
+	if src := p.auditSource(); src != "user-mcp" && src != projectAgentSource {
+		return err
+	}
+	ids := make([]string, len(hits))
+	for i, h := range hits {
+		ids[i] = h.ThreadID
+	}
+	return fmt.Errorf("%w. Pass threadId (one of %s) to continue one, or forceNew true to start another", err, strings.Join(ids, ", "))
 }
 
 // requireLoginTokenBearer admits a gl_ login token as Authorization Bearer

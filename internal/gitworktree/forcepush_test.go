@@ -313,3 +313,23 @@ func TestForcePushFastForwardOnly(t *testing.T) {
 	}
 	assertMainCleanOnMain(t, main)
 }
+
+// A branch that moves between the fetch and the push is refused, and the error
+// says where it is now.
+func TestForcePushExpectationRace(t *testing.T) {
+	remote, main := setupCherryPickFixture(t)
+	old := originSHA(t, main, "staging")
+	b := commitOnMain(t, main, "b.txt", "b\n", "add b")
+	other := commitOnMain(t, main, "c.txt", "c\n", "add c")
+	hook := "#!/bin/sh\nenv -u GIT_DIR git --git-dir='" + remote + "' update-ref refs/heads/staging " + other + "\n"
+	if err := os.WriteFile(filepath.Join(main, ".git", "hooks", "pre-push"), []byte(hook), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_, err := ForcePush(t.Context(), ForcePushOpts{Repo: main, Target: "staging", SHA: b, PreferredPrimary: "main", ExpectFrom: old})
+	if err == nil || !strings.Contains(err.Error(), "moved: it is at "+other) {
+		t.Fatalf("err=%v", err)
+	}
+	if got := originSHA(t, main, "staging"); got != other {
+		t.Fatalf("staging=%s want %s", got, other)
+	}
+}

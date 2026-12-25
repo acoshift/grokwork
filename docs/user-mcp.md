@@ -34,14 +34,30 @@ JSON-RPC MCP (`initialize`, `tools/list`, `tools/call`, `ping`). GET is 405.
 
 - The agent sees that chat and your `message`, not the conversation you are sending from, and it cannot open files. Put the whole plan in the message and say what to do with it.
 - There is no confirm step. If the message asks for a merge or a deploy, the agent does it with your permissions.
-- The call returns at once with the chat's `sessionId`. Poll `session_status` until it is idle, then read the reply with `session_get`. A turn whose `kind` is `notice` is a status line from grokwork, not a reply. One whose `kind` is `report` is the agent reporting on sessions that ended, which nobody sent a message for. `project_get` also returns the id, as `agentSessionId`.
-- The agent does not wait for the sessions it starts. Its reply names them, and it writes a report in the chat when they finish or fail. To follow one yourself, use `session_status` and `session_get`.
+- The call returns at once with the chat's `sessionId`. Call `session_wait` until its `reason` is `idle`, then read the reply with `session_get`. A turn whose `kind` is `notice` is a status line from grokwork, not a reply. One whose `kind` is `report` is the agent reporting on sessions that ended, which nobody sent a message for. `project_get` also returns the id, as `agentSessionId`.
+- The agent does not wait for the sessions it starts. Its reply names them, and it writes a report in the chat when they finish or fail. To follow one yourself, see [Follow a session](#follow-a-session).
 - `session_cancel` stops the agent and `session_dequeue` drops a waiting message. The other session and case tools refuse a chat.
 - A message sent while the agent works is queued. While it works **on Grok** the message is refused instead: a Grok chat can reach the MCP servers in the host's Grok login, and if this server is one of them, the agent could keep messaging itself.
 
+## Follow a session
+
+1. Start or continue a session. It counts as busy from the moment the call returns.
+2. Call `session_wait` with its `sessionId`. It returns what `session_status` returns, plus `reason`:
+   - `idle`: the run ended and nothing is queued. An idle session returns at once, also when it has unanswered questions (`openQuestionCount`).
+   - `question`: the session asked something new. A question that was already open when the wait began does not end it.
+   - `timeout`: call it again.
+3. Check `lastRun`, then read the reply with `session_get`.
+4. Answer a question with `session_answer`: the `questionId` from `openQuestions` in `session_get`, and `answer` or `optionIndex` (from 0). That continues the session. If the run is refused, for example because the queue is full, the question stays open and you can answer again.
+
+**Waiting.** `timeoutSeconds` is 45 by default and 300 at most. Keep it below the tool timeout of your client and any proxy in front of grokwork. Each account can have 20 waits open. A wait ends with an error when you lose access to the session, or when grokwork restarts.
+
+**`lastRun`** is the newest finished run, in `session_wait`, `session_status`, and `session_get`: `status` (`done`, `error`, or `cancelled`), `error`, `kind`, `at`, `elapsed`, and `turn`. It is absent before the first run ends. While `running` is true it is usually the run before the current one. A run that could not start at all (no worktree, for example) leaves no turn, so `turn` does not go up: compare it with the value from before you sent the work.
+
+**Turns.** `session_get` returns the latest 20 turns, oldest first. `turns` sets how many (0 to 100). `turnCount` is the number of all turns. When `hasMore` is true, pass the `n` of the first turn as `beforeTurn` to get older ones. `compact: true` cuts each prompt and response to about 500 characters, sets `truncated` on every turn, and leaves out the transcript and the verify log.
+
 ## Wake a Grok Build agent when a session goes idle
 
-A Grok Build agent does not have to poll `session_status`. It calls `session_wake` with the `sessionId` and its own `agentId` (`bc-…`), and grokwork messages that agent through the Cursor Cloud Agents API each time the session goes idle. The agent then reads the session with `session_get` and goes on with `session_continue`.
+A Grok Build agent does not have to stay in its turn and wait. It calls `session_wake` with the `sessionId` and its own `agentId` (`bc-…`), and grokwork messages that agent through the Cursor Cloud Agents API each time the session goes idle. The agent then reads the session with `session_get` and goes on with `session_continue`.
 
 Turn it on in `config.json` and restart grokwork:
 
@@ -73,11 +89,67 @@ Each file may be up to 500 MiB. An unused upload expires after an hour (counted 
 
 The URL uses `webPublicBaseURL`, or the host the client called when that is unset. A reverse proxy in front of grokwork must allow request bodies this large.
 
+## Protocol, tool hints, and the call log
+
+- **Versions.** `initialize` answers with the version the client asks for when it is `2024-11-05`, `2025-03-26`, or `2025-06-18`, and with `2025-06-18` otherwise. Later requests with an `MCP-Protocol-Version` header that names another version get 400. JSON-RPC batches (up to 50 messages, run in order) work except with `2025-06-18`, which has none.
+- **Instructions.** The `initialize` result has a short guide to the workflow for the agent. The text is in `internal/usermcp/instructions.go`.
+- **Tool hints.** Each tool in `tools/list` has MCP annotations. `readOnlyHint` marks reads. `destructiveHint` is true for tools that push, merge, deploy, delete, revoke, close, abandon, or replace a setting, and for `project_agent_send`, which can do several of these. Clients can use the hints to ask a person first; grokwork itself has no confirm step. A new tool needs a row in `internal/usermcp/annotations.go`.
+- **Arguments.** Every argument a handler reads is in the tool's schema, apart from aliases and the phone app's `attachments`. `TestUserMCPSchemasListEveryArgument` reads the source and fails when the two differ.
+- **Several sessions on one issue, pull request, or error.** The start tool refuses and names the session ids. Pass `threadId` to continue one, or `forceNew: true` to start another.
+- **Call log.** Each `tools/call` writes one line to the process log: tool, actor id, duration, bytes returned, and `ok` or a kind of error. Arguments, results, and error text are never logged, and a tool name that is not in the catalog is logged as `unknown`.
+
+## Lookups and small writes
+
+- `models_list` gives the `value`s that `model` accepts. With `canChoose: false`, leave `model` out; `reason` says why.
+- `inbox_read` marks your own inbox: `seq` for one item, or `all`. Give exactly one.
+- `issues_bulk_fix` starts one new session for each of up to 10 issues, and each counts against the start rate limit. Some can fail while others start: read both `started` and `failed`. If none starts, the call fails and names each reason.
+- `spend_get` returns the 20 costliest sessions; `sessionCount` is how many there are. On each row, `cost` is `exact`, `at_least` (some turns ran on a model with no rate), or `unknown` (no turn had a rate, so there is no `dollars`). Unknown is not free.
+- `deploys_board` covers the projects you can see. With `truncated: true` only the newest `scanLimit` runs were read, so lanes can be missing, and `currentUnknown` marks one whose live commit was not found.
+- `project_agent_new` makes your chat with a project's agent start over, and is refused while the agent works. With `started: false` you had no chat, and nothing was changed.
+
+## Cherry-pick conflicts and force-push
+
+These tools need the member role and the project's ship capability. Every change and refusal is in the audit log. The agent of a project does not have them.
+
+When `commits_cherrypick` meets a conflict it pushes nothing and returns `conflict: true` with a `jobId`:
+
+1. `cherrypick_get` with that `id` returns the conflicted files with their conflict markers.
+2. `cherrypick_resolve` settles one file. Give `side` (`ours` is the target branch, `theirs` is the picked commit) or `content`, the whole resolved file. `unresolved` in the reply lists the files that still have markers.
+3. `cherrypick_continue` answers with a `status`: `pushed`, `nothing_to_push` (the resolution left the branch as it was), or `conflict` when the next commit stopped too. In that case start again at step 1 with the same id.
+
+`cherrypick_abort` stops it, and nothing is pushed. An unfinished cherry-pick expires after 24 hours.
+
+- **Markers.** A continue is refused while a file has conflict markers. A binary file has none, and goes in as the target branch's version unless you choose a side.
+- **Files it cannot settle.** Taking the side that deleted the file, a symlink, and a file over 512 KiB. Abort, and make the pick in a session.
+- **The target moved.** The continue is refused. Abort and pick again.
+
+`commit_force_push` is for projects set to force-push their target branches (`forcePushTargets` in `project_get`). It moves the branch to one commit and drops the commits that are only on the branch. `expectedTargetSha` is required: the full commit the branch points at now. Call `commits_fetch`, then read `targetBranches` in `commits_list`. If the branch is somewhere else by the time of the push, the push is refused and the error names the current commit. It does not create a branch. `POST /projects/{project}/commits/force-push` in the JSON API takes the same field, but does not require it.
+
+## Download files
+
+`session_file_get` gives you a file that `session_get` lists. The content does not come back in the reply. You get a one-time `url` and a ready `curl` command.
+
+| `source` | List in `session_get` | What it holds |
+|----------|-----------------------|---------------|
+| `artifact` (default) | `artifacts` | files the session produced |
+| `turn` | `files` of one turn; pass its `n` as `turn` | files sent to that turn |
+| `run` | `runFiles` | files sent to the run in progress |
+
+A turn's own `artifacts` are the session's, so get them with `artifact`. `session_get` returns only the latest turns, but `turn` accepts older numbers too.
+
+- No `Authorization` header: the id in the URL is the credential, for that one file. Anyone who has the URL can use it, so do not post it.
+- The URL works until one download has completed, and for 10 minutes at most. A download that was cut off can be run again from the start; there is no resume. A restart of grokwork drops all links.
+- Your role and access are checked again when the URL is used, and so is the login token that asked for it. If you lost access, or the file is gone, the answer is the same 404 as for an unknown URL.
+- The local name in the command is a cleaned form of the file's name, because an agent chose that name. curl overwrites a file with the same name, so change `-o` to keep both.
+- Each account may hold 50 unused links.
+
+The audit log records each link (session, source, size), never the file name or the URL. The URL's host is chosen as for uploads.
+
 ## Revoke
 
 Revoking a login token at `/account`:
 
-- stops MCP Bearer immediately
+- stops MCP Bearer immediately, and the download links it asked for
 - stops new `POST /login` with that secret
 - does **not** delete an already-minted browser cookie (sessions are not keyed by token id)
 

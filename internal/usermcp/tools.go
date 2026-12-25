@@ -7,9 +7,6 @@ import "github.com/acoshift/grokwork/internal/config"
 // ServerName is the MCP serverInfo.name advertised on initialize.
 const ServerName = "grokwork-user"
 
-// ProtocolVersion is the MCP protocol this server speaks.
-const ProtocolVersion = "2024-11-05"
-
 // Tool names for the first-cut grokwork-user catalog.
 const (
 	ToolWhoami          = "whoami"
@@ -130,6 +127,21 @@ const (
 	ToolAPITokensList                 = "api_tokens_list"
 	ToolAPITokensMint                 = "api_tokens_mint"
 	ToolAPITokensRevoke               = "api_tokens_revoke"
+
+	ToolSessionWait        = "session_wait"
+	ToolSessionAnswer      = "session_answer"
+	ToolSessionFileGet     = "session_file_get"
+	ToolModelsList         = "models_list"
+	ToolInboxRead          = "inbox_read"
+	ToolIssuesBulkFix      = "issues_bulk_fix"
+	ToolSpendGet           = "spend_get"
+	ToolDeploysBoard       = "deploys_board"
+	ToolProjectAgentNew    = "project_agent_new"
+	ToolCherryPickGet      = "cherrypick_get"
+	ToolCherryPickResolve  = "cherrypick_resolve"
+	ToolCherryPickContinue = "cherrypick_continue"
+	ToolCherryPickAbort    = "cherrypick_abort"
+	ToolCommitForcePush    = "commit_force_push"
 )
 
 // ToolDef is an MCP tools/list entry. Shape matches agentmcp.ToolDef.
@@ -137,6 +149,7 @@ type ToolDef struct {
 	Name        string         `json:"name"`
 	Description string         `json:"description"`
 	InputSchema map[string]any `json:"inputSchema"`
+	Annotations *Annotations   `json:"annotations,omitzero"`
 }
 
 // Gates is the caller's web role plus host feature flags used to filter tools/list.
@@ -165,128 +178,139 @@ func ToolDefs() []ToolDef {
 	str := map[string]any{"type": "string"}
 	num := map[string]any{"type": "integer"}
 	boolean := map[string]any{"type": "boolean"}
+	oneOf := func(vals ...string) map[string]any { return map[string]any{"type": "string", "enum": vals} }
+	text := func(desc string) map[string]any { return map[string]any{"type": "string", "description": desc} }
+	severity := oneOf(config.SLASeverities...)
+	threadID := text("Session to continue, when more than one works on this.")
+	forceNew := map[string]any{"type": "boolean", "description": "Start a new session even when one works on this."}
+	errorSrc := oneOf("deploys", "sentry", "gcp")
+	period := map[string]any{"type": "string", "enum": []string{"PERIOD_1_HOUR", "PERIOD_6_HOURS", "PERIOD_1_DAY", "PERIOD_1_WEEK", "PERIOD_30_DAYS"}, "description": "gcp only. Default PERIOD_1_DAY."}
+	oldPath := text("With path, the file's oldPath when it was renamed.")
+	commit := text("Commit to read instead of the tip of ref.")
+	template := text("Capability template: investigator, operator, builder, approver, admin, or one the host defines.")
+	headSHA := text("Head commit this is about: headSha from pr_get.")
 	uploads := map[string]any{"type": "array", "items": str, "description": "Upload ids from upload_create, to attach files. Up to 10."}
-	return []ToolDef{
+	return annotated([]ToolDef{
 		{Name: ToolWhoami, Description: "Signed-in identity: actor id, display name, web role, visible projects, feature flags, and per-project capabilities. No secrets.", InputSchema: obj(nil)},
 		{Name: ToolProjectsList, Description: "List projects the caller may see.", InputSchema: obj(nil)},
 		{Name: ToolProjectGet, Description: "Project overview counts for one visible project. agentSessionId is the caller's chat with the project's agent, once there is one.", InputSchema: obj(map[string]any{"project": str}, "project")},
 		{Name: ToolSessionsList, Description: "List visible sessions. Optional filters: project, mine (sessions the caller owns or co-owns), state (all, active, running, closed, or a board label), q (text in the goal, last prompt, user, or id). limit returns the newest N; total is the count before limit. Hidden projects are omitted.", InputSchema: obj(map[string]any{
 			"project": str, "mine": boolean, "state": str, "q": str, "limit": num,
 		})},
-		{Name: ToolSessionGet, Description: "Open one session: metadata, live run state, and capped recent turns. Hidden or missing ids look the same.", InputSchema: obj(map[string]any{"sessionId": str}, "sessionId")},
-		{Name: ToolSessionDiff, Description: "Session worktree diff file index, or one file's hunks when path is set.", InputSchema: obj(map[string]any{"sessionId": str, "path": str}, "sessionId")},
+		{Name: ToolSessionGet, Description: "Open one session: metadata, live run state, and its latest turns, oldest first. turns is how many (default 20, at most 100, 0 for none). turnCount counts them all; when hasMore is true, pass the first returned turn's n as beforeTurn to get older ones. compact cuts each prompt and response to about 500 characters, marks cut turns truncated, and leaves out transcripts and verify logs. lastRun is as in session_status. Hidden or missing ids look the same.", InputSchema: obj(map[string]any{"sessionId": str, "turns": num, "beforeTurn": num, "compact": boolean}, "sessionId")},
+		{Name: ToolSessionDiff, Description: "Session worktree diff file index, or one file's hunks when path is set.", InputSchema: obj(map[string]any{"sessionId": str, "path": str, "base": text("Branch to compare with. Default is the pull request base."), "old": oldPath}, "sessionId")},
 		{Name: ToolSearch, Description: "Search visible cases, sessions, PRs, issues, and optionally commits. Visibility is applied before ranking.", InputSchema: obj(map[string]any{"q": str, "project": str}, "q")},
 		{Name: ToolUploadCreate, Description: "Get a one-time URL for attaching a file of up to 500 MiB to session_start, session_continue, or case_create. Run the returned curl command (HTTP PUT of the raw bytes, no Authorization header), then pass uploadId in that tool's uploads argument. Call once per file. Do not paste file content into a prompt.", InputSchema: obj(map[string]any{"name": str}, "name")},
 		{Name: ToolSessionStart, Description: "Start a freeform session from a project. Discord thread when the gateway is up and a channel is mapped; otherwise a web-native unit. mode is fix, investigate, explain, plan, or operate; empty uses the project default.", InputSchema: obj(map[string]any{
-			"project": str, "prompt": str, "title": str, "mode": str, "model": str, "uploads": uploads,
+			"project": str, "prompt": str, "title": str, "mode": oneOf("fix", "investigate", "explain", "plan", "operate"), "model": str, "uploads": uploads,
 		}, "project", "prompt")},
 		{Name: ToolSessionContinue, Description: "Queue a follow-up prompt on a visible session. Any project member may continue; ownership is not required.", InputSchema: obj(map[string]any{
-			"sessionId": str, "prompt": str, "uploads": uploads,
+			"sessionId": str, "prompt": str, "uploads": uploads, "intent": map[string]any{"type": "string", "enum": []string{"fix"}, "description": "fix turns an investigate session into one that changes code and ships. Without it the session keeps its mode."},
 		}, "sessionId", "prompt")},
 		{Name: ToolSessionCancel, Description: "Cancel the active run on a session the caller may control (owner, co-owner, or web admin).", InputSchema: obj(map[string]any{"sessionId": str}, "sessionId")},
-		{Name: ToolSessionStatus, Description: "Live run state for one session: running, queueLen, activity. Idle means running is false and queueLen is 0.", InputSchema: obj(map[string]any{"sessionId": str}, "sessionId")},
+		{Name: ToolSessionStatus, Description: "Live run state for one session: running, queueLen, activity. Idle means running is false and queueLen is 0. lastRun is the newest finished run: status (done, error, or cancelled), error, kind, at, elapsed, and turn, its number in session_get. While running is true, lastRun is usually the run before the current one. A run that could not start leaves no turn, so if turn did not go up, the work did not run. To wait for a session, use session_wait.", InputSchema: obj(map[string]any{"sessionId": str}, "sessionId")},
 		{Name: ToolSessionClaim, Description: "Claim ownership of a visible session.", InputSchema: obj(map[string]any{"sessionId": str}, "sessionId")},
-		{Name: ToolSessionLabel, Description: "Set a session board label.", InputSchema: obj(map[string]any{"sessionId": str, "label": str}, "sessionId", "label")},
+		{Name: ToolSessionLabel, Description: "Set a session board label.", InputSchema: obj(map[string]any{"sessionId": str, "label": oneOf("open", "in_progress", "blocked", "needs_review", "done", "abandoned")}, "sessionId", "label")},
 		{Name: ToolSessionGoal, Description: "Set a session goal.", InputSchema: obj(map[string]any{"sessionId": str, "goal": str}, "sessionId", "goal")},
 		{Name: ToolSessionReset, Description: "Abandon a session the caller may control.", InputSchema: obj(map[string]any{"sessionId": str}, "sessionId")},
-		{Name: ToolSessionDequeue, Description: "Remove a queued follow-up. index is the queue position.", InputSchema: obj(map[string]any{"sessionId": str, "index": num}, "sessionId")},
+		{Name: ToolSessionDequeue, Description: "Remove a queued follow-up. Give taskId from session_get queue, or index, the position counted from 1.", InputSchema: obj(map[string]any{"sessionId": str, "index": num, "taskId": str}, "sessionId")},
 		{Name: ToolSessionWatch, Description: "Watch a session for run-finished pings.", InputSchema: obj(map[string]any{"sessionId": str}, "sessionId")},
 		{Name: ToolSessionUnwatch, Description: "Stop watching a session.", InputSchema: obj(map[string]any{"sessionId": str}, "sessionId")},
 
 		{Name: ToolSessionWake, Description: "For Grok Build agents: get a message in your own chat each time this session goes idle (its run ended and nothing is queued), instead of polling session_status. Call it once per session, right after the tool that started or continued it. agentId is your own agent id (bc-...); leave it empty to stop. One agent per session: a new id replaces the last. If the reply says idle is true, the session is already idle and no message is coming for that run, so read it now with session_get.", InputSchema: obj(map[string]any{"sessionId": str, "agentId": str}, "sessionId")},
 
-		{Name: ToolProjectAgentSend, Description: "Send a message to the caller's own chat with a project's agent, for example to hand over a plan. The agent starts and follows sessions on that project as the caller. It merges, closes, and deploys with no confirm step when the message asks for it. It sees its own chat and this message, not your conversation, and it cannot open files: put the whole plan in message and say what to do with it. Returns at once with the chat's sessionId; a message sent while the agent works is queued. When session_status shows idle, read the reply with session_get, where a turn of kind notice is a status line and not a reply. The agent does not wait for the sessions it starts, so do not ask it to report back: its reply names them, and session_status and session_get follow them.", InputSchema: obj(map[string]any{
+		{Name: ToolProjectAgentSend, Description: "Send a message to the caller's own chat with a project's agent, for example to hand over a plan. The agent starts and follows sessions on that project as the caller. It merges, closes, and deploys with no confirm step when the message asks for it. It sees its own chat and this message, not your conversation, and it cannot open files: put the whole plan in message and say what to do with it. Returns at once with the chat's sessionId; a message sent while the agent works is queued. Wait with session_wait, then read the reply with session_get, where a turn of kind notice is a status line and not a reply. The agent does not wait for the sessions it starts, so do not ask it to report back: its reply names them, and session_wait and session_get follow them.", InputSchema: obj(map[string]any{
 			"project": str, "message": str,
 		}, "project", "message")},
 
-		{Name: ToolCasesList, Description: "List visible cases. Optional project, phase, owner, and severity filters.", InputSchema: obj(map[string]any{"project": str, "phase": str, "owner": str, "severity": str})},
+		{Name: ToolCasesList, Description: "List visible cases. All filters are optional.", InputSchema: obj(map[string]any{"project": str, "phase": oneOf("intake", "investigate", "answered", "fixing", "shipping", "closed"), "owner": oneOf("mine", "unassigned"), "severity": severity, "scope": map[string]any{"type": "string", "enum": []string{"open", "all"}, "description": "Default open, which leaves out closed cases."}, "sla": oneOf("breached")})},
 		{Name: ToolCaseGet, Description: "Open one case by session id or case key. Forbidden and missing look the same.", InputSchema: obj(map[string]any{"sessionId": str, "key": str})},
-		{Name: ToolCaseCreate, Description: "File a new case on a project.", InputSchema: obj(map[string]any{"project": str, "title": str, "notes": str, "severity": str, "customerRef": str, "uploads": uploads}, "project", "title")},
+		{Name: ToolCaseCreate, Description: "File a new case on a project. Notes or uploads also start an investigation.", InputSchema: obj(map[string]any{"project": str, "title": str, "notes": str, "severity": severity, "customerRef": text("The customer's own ticket id."), "uploads": uploads}, "project", "title")},
 		{Name: ToolCaseEscalate, Description: "Escalate a case to engineering.", InputSchema: obj(map[string]any{"sessionId": str, "note": str}, "sessionId")},
 		{Name: ToolCaseAnswer, Description: "Mark a case answered.", InputSchema: obj(map[string]any{"sessionId": str, "note": str}, "sessionId")},
-		{Name: ToolCaseClose, Description: "Close a case the caller may control.", InputSchema: obj(map[string]any{"sessionId": str, "note": str}, "sessionId")},
-		{Name: ToolCaseReopen, Description: "Reopen a closed case.", InputSchema: obj(map[string]any{"sessionId": str, "note": str}, "sessionId")},
+		{Name: ToolCaseClose, Description: "Close a case the caller may control.", InputSchema: obj(map[string]any{"sessionId": str, "note": str, "resolution": map[string]any{"type": "string", "enum": []string{"answered", "fixed", "duplicate", "wontfix", "escalated_external"}, "description": "Default answered."}}, "sessionId")},
+		{Name: ToolCaseReopen, Description: "Reopen a closed case.", InputSchema: obj(map[string]any{"sessionId": str, "phase": map[string]any{"type": "string", "enum": []string{"investigate", "fixing"}, "description": "Default investigate."}}, "sessionId")},
 		{Name: ToolCaseCustomerUpdate, Description: "Record a customer-facing update on a case.", InputSchema: obj(map[string]any{"sessionId": str, "body": str}, "sessionId", "body")},
 		{Name: ToolCaseLink, Description: "Link a related case in the same project.", InputSchema: obj(map[string]any{"sessionId": str, "key": str}, "sessionId", "key")},
 		{Name: ToolCaseUnlink, Description: "Remove an outbound related-case link.", InputSchema: obj(map[string]any{"sessionId": str, "key": str}, "sessionId", "key")},
 
-		{Name: ToolIssuesList, Description: "List GitHub issues for a project repo.", InputSchema: obj(map[string]any{"project": str, "owner": str, "repo": str, "state": str}, "project")},
+		{Name: ToolIssuesList, Description: "List GitHub issues for a project repo.", InputSchema: obj(map[string]any{"project": str, "owner": str, "repo": str, "state": map[string]any{"type": "string", "enum": []string{"active", "open", "fixing", "closed", "all"}, "description": "Default active: every open issue. open leaves out the ones a session is fixing; fixing is only those."}}, "project")},
 		{Name: ToolIssueGet, Description: "Open one GitHub issue.", InputSchema: obj(map[string]any{"project": str, "number": num, "owner": str, "repo": str}, "project", "number")},
-		{Name: ToolIssueCreate, Description: "Create a GitHub issue. kind is required: feature or bug.", InputSchema: obj(map[string]any{"project": str, "title": str, "body": str, "kind": str, "owner": str, "repo": str}, "project", "title", "kind")},
+		{Name: ToolIssueCreate, Description: "Create a GitHub issue.", InputSchema: obj(map[string]any{"project": str, "title": str, "body": str, "kind": oneOf("feature", "bug"), "owner": str, "repo": str}, "project", "title", "kind")},
 		{Name: ToolIssueComment, Description: "Comment on a GitHub issue.", InputSchema: obj(map[string]any{"project": str, "number": num, "body": str, "owner": str, "repo": str}, "project", "number", "body")},
 		{Name: ToolIssueClose, Description: "Close a GitHub issue with a comment.", InputSchema: obj(map[string]any{"project": str, "number": num, "body": str, "owner": str, "repo": str}, "project", "number", "body")},
-		{Name: ToolIssueFix, Description: "Start Fix with Grok for a GitHub issue.", InputSchema: obj(map[string]any{"project": str, "number": num, "owner": str, "repo": str, "model": str, "extra": str}, "project", "number")},
-		{Name: ToolIssueImplement, Description: "Start an implement session for a GitHub issue.", InputSchema: obj(map[string]any{"project": str, "number": num, "owner": str, "repo": str, "model": str}, "project", "number")},
-		{Name: ToolIssuePlan, Description: "Start a plan session for a GitHub issue.", InputSchema: obj(map[string]any{"project": str, "number": num, "owner": str, "repo": str}, "project", "number")},
-		{Name: ToolIssueItemStart, Description: "Start a session for one planned issue item.", InputSchema: obj(map[string]any{"project": str, "number": num, "item": str, "owner": str, "repo": str}, "project", "number", "item")},
+		{Name: ToolIssueFix, Description: "Start Fix with Grok for a GitHub issue.", InputSchema: obj(map[string]any{"project": str, "number": num, "owner": str, "repo": str, "model": str, "extra": str, "threadId": threadID, "forceNew": forceNew}, "project", "number")},
+		{Name: ToolIssueImplement, Description: "Start an implement session for a GitHub issue labelled plan.", InputSchema: obj(map[string]any{"project": str, "number": num, "owner": str, "repo": str, "model": str, "threadId": threadID, "forceNew": forceNew}, "project", "number")},
+		{Name: ToolIssuePlan, Description: "Start a plan session for a GitHub issue.", InputSchema: obj(map[string]any{"project": str, "number": num, "owner": str, "repo": str, "model": str}, "project", "number")},
+		{Name: ToolIssueItemStart, Description: "Start a session for one planned issue item.", InputSchema: obj(map[string]any{"project": str, "number": num, "item": text("The checklist line in the issue body."), "owner": str, "repo": str, "model": str}, "project", "number", "item")},
 		{Name: ToolLinearList, Description: "List Linear issues for a project.", InputSchema: obj(map[string]any{"project": str}, "project")},
 		{Name: ToolLinearGet, Description: "Open one Linear issue.", InputSchema: obj(map[string]any{"project": str, "identifier": str}, "project", "identifier")},
-		{Name: ToolLinearFix, Description: "Start Fix with Grok for a Linear issue.", InputSchema: obj(map[string]any{"project": str, "identifier": str, "model": str, "extra": str}, "project", "identifier")},
+		{Name: ToolLinearFix, Description: "Start Fix with Grok for a Linear issue.", InputSchema: obj(map[string]any{"project": str, "identifier": str, "model": str, "extra": str, "threadId": threadID, "forceNew": forceNew}, "project", "identifier")},
 		{Name: ToolClickUpList, Description: "List ClickUp tasks for a project.", InputSchema: obj(map[string]any{"project": str}, "project")},
 		{Name: ToolClickUpGet, Description: "Open one ClickUp task.", InputSchema: obj(map[string]any{"project": str, "id": str}, "project", "id")},
-		{Name: ToolClickUpFix, Description: "Start Fix with Grok for a ClickUp task.", InputSchema: obj(map[string]any{"project": str, "id": str, "model": str, "extra": str}, "project", "id")},
-		{Name: ToolErrorsList, Description: "List production error groups for a project.", InputSchema: obj(map[string]any{"project": str, "src": str}, "project")},
-		{Name: ToolErrorGet, Description: "Open one production error group. src deploys also needs location and name from errors_list.", InputSchema: obj(map[string]any{"project": str, "src": str, "id": str, "location": str, "name": str}, "project", "src", "id")},
-		{Name: ToolErrorInvestigate, Description: "Start an investigate session for a production error.", InputSchema: obj(map[string]any{"project": str, "src": str, "id": str, "location": str, "name": str, "extra": str}, "project", "src", "id")},
-		{Name: ToolErrorFix, Description: "Start a fix session for a production error.", InputSchema: obj(map[string]any{"project": str, "src": str, "id": str, "model": str, "location": str, "name": str, "extra": str}, "project", "src", "id")},
-		{Name: ToolErrorResolve, Description: "Mark a production error resolved.", InputSchema: obj(map[string]any{"project": str, "src": str, "id": str}, "project", "src", "id")},
+		{Name: ToolClickUpFix, Description: "Start Fix with Grok for a ClickUp task.", InputSchema: obj(map[string]any{"project": str, "id": str, "model": str, "extra": str, "threadId": threadID, "forceNew": forceNew}, "project", "id")},
+		{Name: ToolErrorsList, Description: "List production error groups for a project. Without src, the first source the project has.", InputSchema: obj(map[string]any{"project": str, "src": errorSrc, "status": text("deploys: open or resolved. sentry: a search such as is:unresolved (its default), is:resolved, is:ignored."), "sort": text("deploys: last_seen or count. sentry: date, new, freq, or user. gcp: COUNT_DESC or LAST_SEEN_DESC."), "cursor": text("nextCursor from the last call."), "location": text("deploys only."), "name": text("deploys only: the resource."), "service": text("gcp only."), "period": period}, "project")},
+		{Name: ToolErrorGet, Description: "Open one production error group. src deploys also needs location and name from errors_list.", InputSchema: obj(map[string]any{"project": str, "src": errorSrc, "id": str, "location": str, "name": str, "period": period}, "project", "src", "id")},
+		{Name: ToolErrorInvestigate, Description: "Start an investigate session for a production error.", InputSchema: obj(map[string]any{"project": str, "src": errorSrc, "id": str, "location": str, "name": str, "threadId": threadID, "forceNew": forceNew, "model": str, "period": period}, "project", "src", "id")},
+		{Name: ToolErrorFix, Description: "Start a fix session for a production error.", InputSchema: obj(map[string]any{"project": str, "src": errorSrc, "id": str, "model": str, "location": str, "name": str, "extra": str, "threadId": threadID, "forceNew": forceNew, "period": period}, "project", "src", "id")},
+		{Name: ToolErrorResolve, Description: "Mark a production error resolved. src deploys also needs location and name.", InputSchema: obj(map[string]any{"project": str, "src": errorSrc, "id": str, "status": map[string]any{"type": "string", "enum": []string{"resolved", "open"}, "description": "Default resolved; open reopens it."}, "location": str, "name": str}, "project", "src", "id")},
 
 		{Name: ToolPRGet, Description: "Open one pull request.", InputSchema: obj(map[string]any{"owner": str, "repo": str, "number": num, "project": str}, "owner", "repo", "number")},
 		{Name: ToolPRDiff, Description: "PR diff file index, or one file's hunks when path is set.", InputSchema: obj(map[string]any{"owner": str, "repo": str, "number": num, "path": str, "project": str}, "owner", "repo", "number")},
 		{Name: ToolPRComment, Description: "Comment on a pull request.", InputSchema: obj(map[string]any{"owner": str, "repo": str, "number": num, "body": str, "project": str}, "owner", "repo", "number", "body")},
 		{Name: ToolPRClose, Description: "Close a pull request.", InputSchema: obj(map[string]any{"owner": str, "repo": str, "number": num, "project": str}, "owner", "repo", "number")},
-		{Name: ToolPRTeamReview, Description: "Record a grokwork-local team review verdict. This is not a GitHub approval.", InputSchema: obj(map[string]any{"owner": str, "repo": str, "number": num, "verdict": str, "body": str, "project": str}, "owner", "repo", "number", "verdict")},
-		{Name: ToolPRGitHubReview, Description: "Submit a real GitHub review as the host gh user. verdict is approve, request-changes, or comment.", InputSchema: obj(map[string]any{"owner": str, "repo": str, "number": num, "verdict": str, "body": str, "project": str}, "owner", "repo", "number", "verdict")},
-		{Name: ToolPRReviewRequest, Description: "Request a team review.", InputSchema: obj(map[string]any{"owner": str, "repo": str, "number": num, "reviewerId": str, "note": str, "project": str}, "owner", "repo", "number", "reviewerId")},
-		{Name: ToolPRReviewRequestCancel, Description: "Cancel a team review request.", InputSchema: obj(map[string]any{"owner": str, "repo": str, "number": num, "project": str}, "owner", "repo", "number")},
-		{Name: ToolPRAddressCI, Description: "Start Address CI for a pull request.", InputSchema: obj(map[string]any{"owner": str, "repo": str, "number": num, "project": str, "threadId": str, "forceNew": boolean, "model": str, "extra": str}, "owner", "repo", "number")},
-		{Name: ToolPRAddressReview, Description: "Start Address review for a pull request.", InputSchema: obj(map[string]any{"owner": str, "repo": str, "number": num, "project": str, "threadId": str, "forceNew": boolean, "model": str, "extra": str}, "owner", "repo", "number")},
+		{Name: ToolPRTeamReview, Description: "Record a grokwork-local team review verdict. This is not a GitHub approval.", InputSchema: obj(map[string]any{"owner": str, "repo": str, "number": num, "verdict": oneOf("approved", "changes_requested", "commented"), "body": str, "project": str, "headSha": headSHA, "mirror": map[string]any{"type": "boolean", "description": "Also post it as a pull request comment."}}, "owner", "repo", "number", "verdict")},
+		{Name: ToolPRGitHubReview, Description: "Submit a real GitHub review as the host gh user. request-changes and comment need a body.", InputSchema: obj(map[string]any{"owner": str, "repo": str, "number": num, "verdict": oneOf("approve", "request-changes", "comment"), "body": str, "project": str}, "owner", "repo", "number", "verdict")},
+		{Name: ToolPRReviewRequest, Description: "Request a team review. reviewerId is an id from pr_get reviewers.", InputSchema: obj(map[string]any{"owner": str, "repo": str, "number": num, "reviewerId": str, "note": str, "project": str, "headSha": headSHA}, "owner", "repo", "number", "reviewerId")},
+		{Name: ToolPRReviewRequestCancel, Description: "Cancel a team review request.", InputSchema: obj(map[string]any{"owner": str, "repo": str, "number": num, "requestId": text("id from pr_get pendingReviewRequests."), "project": str}, "owner", "repo", "number", "requestId")},
+		{Name: ToolPRAddressCI, Description: "Start Address CI for a pull request.", InputSchema: obj(map[string]any{"owner": str, "repo": str, "number": num, "project": str, "threadId": threadID, "forceNew": forceNew, "model": str, "extra": str}, "owner", "repo", "number")},
+		{Name: ToolPRAddressReview, Description: "Start Address review for a pull request.", InputSchema: obj(map[string]any{"owner": str, "repo": str, "number": num, "project": str, "threadId": threadID, "forceNew": forceNew, "model": str, "extra": str}, "owner", "repo", "number")},
 		{Name: ToolPRAgentReview, Description: "Start an agent PR review in a new session. Posts one PR comment; files no issues.", InputSchema: obj(map[string]any{"owner": str, "repo": str, "number": num, "project": str, "model": str, "extra": str}, "owner", "repo", "number")},
-		{Name: ToolPRAsk, Description: "Ask a question about a pull request.", InputSchema: obj(map[string]any{"owner": str, "repo": str, "number": num, "prompt": str, "project": str}, "owner", "repo", "number", "prompt")},
-		{Name: ToolPRResolveConflicts, Description: "Start a session to resolve PR conflicts.", InputSchema: obj(map[string]any{"owner": str, "repo": str, "number": num, "project": str, "extra": str}, "owner", "repo", "number")},
-		{Name: ToolPRUpdateBranch, Description: "Update the PR branch from its base via GitHub.", InputSchema: obj(map[string]any{"owner": str, "repo": str, "number": num, "project": str}, "owner", "repo", "number")},
-		{Name: ToolPRMerge, Description: "Merge a pull request. Runs in the background: waits for checks and may start a fix session before it merges. Requires features.merge.", InputSchema: obj(map[string]any{"owner": str, "repo": str, "number": num, "method": str, "project": str}, "owner", "repo", "number")},
+		{Name: ToolPRAsk, Description: "Ask a question about a pull request.", InputSchema: obj(map[string]any{"owner": str, "repo": str, "number": num, "prompt": str, "project": str, "model": str}, "owner", "repo", "number", "prompt")},
+		{Name: ToolPRResolveConflicts, Description: "Start a session to resolve PR conflicts.", InputSchema: obj(map[string]any{"owner": str, "repo": str, "number": num, "project": str, "extra": str, "model": str}, "owner", "repo", "number")},
+		{Name: ToolPRUpdateBranch, Description: "Update the PR branch from its base via GitHub.", InputSchema: obj(map[string]any{"owner": str, "repo": str, "number": num, "project": str, "method": map[string]any{"type": "string", "enum": []string{"merge", "rebase"}, "description": "Default merge."}, "expectedHead": text("Full commit the head must be at, or the update is refused.")}, "owner", "repo", "number")},
+		{Name: ToolPRMerge, Description: "Merge a pull request. Runs in the background: waits for checks and may start a fix session before it merges. Follow mergeJob in pr_get. Requires features.merge.", InputSchema: obj(map[string]any{"owner": str, "repo": str, "number": num, "method": map[string]any{"type": "string", "enum": []string{"merge", "squash", "rebase"}, "description": "Default is mergeMethod in pr_get."}, "project": str}, "owner", "repo", "number")},
 
-		{Name: ToolCommitsList, Description: "List recent commits for a project repo.", InputSchema: obj(map[string]any{"project": str, "repo": str, "ref": str}, "project")},
-		{Name: ToolCommitGet, Description: "Open one commit.", InputSchema: obj(map[string]any{"project": str, "sha": str, "repo": str}, "project", "sha")},
-		{Name: ToolCommitDiff, Description: "Commit diff file index, or one file's hunks when path is set.", InputSchema: obj(map[string]any{"project": str, "sha": str, "path": str, "repo": str}, "project", "sha")},
-		{Name: ToolCommitReview, Description: "Start a commit review session.", InputSchema: obj(map[string]any{"project": str, "sha": str, "repo": str, "model": str, "extra": str}, "project", "sha")},
-		{Name: ToolCodeList, Description: "List files in a project checkout.", InputSchema: obj(map[string]any{"project": str, "path": str, "repo": str, "ref": str}, "project")},
-		{Name: ToolCodeRead, Description: "Read one file from a project checkout.", InputSchema: obj(map[string]any{"project": str, "path": str, "repo": str, "ref": str}, "project", "path")},
+		{Name: ToolCommitsList, Description: "List recent commits for a project repo. page counts from 1; hasNext says whether there is another. targetBranches has the full sha of each cherry-pick or force-push target you may move, as of the last fetch: call commits_fetch first when it must be current.", InputSchema: obj(map[string]any{"project": str, "repo": str, "ref": str, "owner": str, "page": num}, "project")},
+		{Name: ToolCommitGet, Description: "Open one commit.", InputSchema: obj(map[string]any{"project": str, "sha": str, "repo": str, "owner": str}, "project", "sha")},
+		{Name: ToolCommitDiff, Description: "Commit diff file index, or one file's hunks when path is set.", InputSchema: obj(map[string]any{"project": str, "sha": str, "path": str, "repo": str, "owner": str, "old": oldPath}, "project", "sha")},
+		{Name: ToolCommitReview, Description: "Start a commit review session.", InputSchema: obj(map[string]any{"project": str, "sha": str, "repo": str, "model": str, "extra": str, "owner": str}, "project", "sha")},
+		{Name: ToolCodeList, Description: "List files in a project checkout.", InputSchema: obj(map[string]any{"project": str, "path": str, "repo": str, "ref": str, "owner": str, "commit": commit, "q": text("Also search the whole tree for file paths that contain this.")}, "project")},
+		{Name: ToolCodeRead, Description: "Read one file from a project checkout.", InputSchema: obj(map[string]any{"project": str, "path": str, "repo": str, "ref": str, "owner": str, "commit": commit}, "project", "path")},
 		{Name: ToolInboxList, Description: "List the caller's inbox.", InputSchema: obj(nil)},
 		{Name: ToolTodayList, Description: "List today / waiting-on-you items. Optional project filter.", InputSchema: obj(map[string]any{"project": str})},
-		{Name: ToolShipList, Description: "List the ship board. Optional project filter.", InputSchema: obj(map[string]any{"project": str, "state": str})},
-		{Name: ToolReviewsList, Description: "List team reviews assigned to the caller. Optional project filter.", InputSchema: obj(map[string]any{"project": str})},
+		{Name: ToolShipList, Description: "List the ship board. Optional project filter.", InputSchema: obj(map[string]any{"project": str, "state": map[string]any{"type": "string", "enum": []string{"open", "draft", "merged", "closed", "failing", "needs_team_review", "team_approved", "team_changes", "all"}, "description": "Default open."}})},
+		{Name: ToolReviewsList, Description: "List team reviews assigned to the caller. Optional project filter.", InputSchema: obj(map[string]any{"project": str, "status": map[string]any{"type": "string", "enum": []string{"pending", "completed", "cancelled", "obsolete"}, "description": "Default pending."}})},
 
-		{Name: ToolDeployList, Description: "List deploy runs for a project.", InputSchema: obj(map[string]any{"project": str}, "project")},
+		{Name: ToolDeployList, Description: "List deploy runs for a project, with its services and environments, and the commit (sha) the primary branch is at.", InputSchema: obj(map[string]any{"project": str, "owner": str, "repo": str}, "project")},
 		{Name: ToolDeployGet, Description: "Open one deploy run.", InputSchema: obj(map[string]any{"project": str, "runId": str}, "project", "runId")},
-		{Name: ToolDeployLog, Description: "Read the tail of one step of a deploy run log. step is the step index; omitted reads the current step.", InputSchema: obj(map[string]any{"project": str, "runId": str, "step": num}, "project", "runId")},
-		{Name: ToolDeployTrigger, Description: "Trigger a deploy. Gated environments require expectSha.", InputSchema: obj(map[string]any{"project": str, "env": str, "ref": str, "expectSha": str, "service": str, "owner": str, "repo": str}, "project", "env")},
+		{Name: ToolDeployLog, Description: "Read the tail of one step of a deploy run log. step is the step index; omitted reads the current step.", InputSchema: obj(map[string]any{"project": str, "runId": str, "step": num, "full": map[string]any{"type": "boolean", "description": "From the start of the log instead of its tail."}}, "project", "runId")},
+		{Name: ToolDeployTrigger, Description: "Trigger a deploy. Gated environments require expectSha.", InputSchema: obj(map[string]any{"project": str, "env": str, "ref": str, "expectSha": text("For a gated environment: the full commit ref must be at, or the deploy is refused."), "service": str, "owner": str, "repo": str}, "project", "env")},
 		{Name: ToolDeployCancel, Description: "Cancel a running deploy.", InputSchema: obj(map[string]any{"project": str, "runId": str}, "project", "runId")},
 		{Name: ToolDeployRedeploy, Description: "Redeploy a previous run's pinned SHA.", InputSchema: obj(map[string]any{"project": str, "runId": str}, "project", "runId")},
-		{Name: ToolDeployGenerate, Description: "Start a session that writes the deploy pipeline.", InputSchema: obj(map[string]any{"project": str}, "project")},
-		{Name: ToolActionsList, Description: "List GitHub Actions runs and dispatchable workflows.", InputSchema: obj(map[string]any{"project": str, "owner": str, "repo": str}, "project")},
-		{Name: ToolActionsRun, Description: "Open one Actions run.", InputSchema: obj(map[string]any{"project": str, "runId": str, "owner": str, "repo": str}, "project", "runId")},
-		{Name: ToolActionsDispatch, Description: "Dispatch a GitHub Actions workflow.", InputSchema: obj(map[string]any{"project": str, "workflow": str, "ref": str, "owner": str, "repo": str}, "project", "workflow", "ref")},
+		{Name: ToolDeployGenerate, Description: "Start a session that writes the deploy pipeline.", InputSchema: obj(map[string]any{"project": str, "requirements": text("What the pipeline must do."), "model": str, "owner": str, "repo": str}, "project")},
+		{Name: ToolActionsList, Description: "List GitHub Actions runs and dispatchable workflows with their inputs.", InputSchema: obj(map[string]any{"project": str, "owner": str, "repo": str, "workflow": text("Only runs of this workflow: id, file, or name."), "branch": str}, "project")},
+		{Name: ToolActionsRun, Description: "Open one Actions run: its jobs and steps.", InputSchema: obj(map[string]any{"project": str, "runId": str, "owner": str, "repo": str, "jobId": map[string]any{"type": "integer", "description": "A job id from this run, to also get that job's log."}}, "project", "runId")},
+		{Name: ToolActionsDispatch, Description: "Dispatch a GitHub Actions workflow.", InputSchema: obj(map[string]any{"project": str, "workflow": text("Workflow file or id."), "ref": str, "owner": str, "repo": str, "inputs": map[string]any{"type": "object", "description": "Input name to value, as in actions_list inputs."}}, "project", "workflow", "ref")},
 		{Name: ToolFilesList, Description: "List project storage files.", InputSchema: obj(map[string]any{"project": str, "prefix": str}, "project")},
 		{Name: ToolFilesDownload, Description: "Download one project storage object as base64.", InputSchema: obj(map[string]any{"project": str, "key": str}, "project", "key")},
-		{Name: ToolFilesUpload, Description: "Upload a project storage object. encoding is text or base64.", InputSchema: obj(map[string]any{"project": str, "key": str, "content": str, "encoding": str, "contentType": str}, "project", "key", "content")},
+		{Name: ToolFilesUpload, Description: "Upload a project storage object.", InputSchema: obj(map[string]any{"project": str, "key": str, "content": str, "encoding": map[string]any{"type": "string", "enum": []string{"text", "base64"}, "description": "Default text."}, "overwrite": map[string]any{"type": "boolean", "description": "Replace the file at key. Without it, an existing file is an error."}}, "project", "key", "content")},
 		{Name: ToolFilesDelete, Description: "Delete a project storage object.", InputSchema: obj(map[string]any{"project": str, "key": str}, "project", "key")},
-		{Name: ToolCommitsFetch, Description: "Fetch origin for a project repo.", InputSchema: obj(map[string]any{"project": str, "repo": str}, "project")},
-		{Name: ToolCodeFetch, Description: "Fetch origin for the code browser.", InputSchema: obj(map[string]any{"project": str, "repo": str}, "project")},
-		{Name: ToolCommitRevert, Description: "Revert one commit on a branch that has it. Empty target is the project primary. commit_get revertTargets lists the branches and whether each opens a pull request or is pushed directly. Never force-pushes and never merges: status pr_opened means a person still has to merge the pull request. A conflict is an error and pushes nothing.", InputSchema: obj(map[string]any{"project": str, "sha": str, "target": str, "repo": str}, "project", "sha")},
-		{Name: ToolCommitsCherryPick, Description: "Cherry-pick commits onto an allowlisted branch.", InputSchema: obj(map[string]any{"project": str, "target": str, "shas": map[string]any{"type": "array", "items": str}, "repo": str}, "project", "target", "shas")},
+		{Name: ToolCommitsFetch, Description: "Fetch origin for a project repo.", InputSchema: obj(map[string]any{"project": str, "repo": str, "owner": str}, "project")},
+		{Name: ToolCodeFetch, Description: "Fetch origin for the code browser.", InputSchema: obj(map[string]any{"project": str, "repo": str, "owner": str}, "project")},
+		{Name: ToolCommitRevert, Description: "Revert one commit on a branch that has it. Empty target is the project primary. commit_get revertTargets lists the branches and whether each opens a pull request or is pushed directly. Never force-pushes and never merges: status pr_opened means a person still has to merge the pull request. A conflict is an error and pushes nothing.", InputSchema: obj(map[string]any{"project": str, "sha": str, "target": str, "repo": str, "owner": str}, "project", "sha")},
+		{Name: ToolCommitsCherryPick, Description: "Cherry-pick commits onto an allowlisted branch and push it. When a commit conflicts, nothing is pushed and the reply has conflict true and a jobId: open it with cherrypick_get, resolve with cherrypick_resolve, then cherrypick_continue, or cherrypick_abort. A target with an open conflict answers with that jobId and picks nothing. A project whose project_get has forcePushTargets uses commit_force_push instead.", InputSchema: obj(map[string]any{"project": str, "target": str, "shas": map[string]any{"type": "array", "items": str}, "repo": str, "owner": str}, "project", "target", "shas")},
 		{Name: ToolConfigGet, Description: "Read non-secret host and project config. Web admin only.", InputSchema: obj(map[string]any{"project": str})},
 		{Name: ToolConfigProjectDisabled, Description: "Turn a project's background jobs on or off. Web admin only.", InputSchema: obj(map[string]any{"project": str, "disabled": boolean}, "project", "disabled")},
-		{Name: ToolConfigProjectMembersAdd, Description: "Add a direct project member (allowedUserIds). Optional template sets an explicit role. Web admin only.", InputSchema: obj(map[string]any{"project": str, "id": str, "template": str}, "project", "id")},
+		{Name: ToolConfigProjectMembersAdd, Description: "Add a direct project member (allowedUserIds). Optional template sets an explicit role. Web admin only.", InputSchema: obj(map[string]any{"project": str, "id": str, "template": template}, "project", "id")},
 		{Name: ToolConfigProjectMembersRemove, Description: "Remove a direct project member from allowedUserIds. Web admin only.", InputSchema: obj(map[string]any{"project": str, "id": str}, "project", "id")},
-		{Name: ToolConfigProjectTeamSet, Description: "Create or update a project team label and capability template. Web admin only.", InputSchema: obj(map[string]any{"project": str, "key": str, "label": str, "capabilities": str}, "project", "key")},
+		{Name: ToolConfigProjectTeamSet, Description: "Create or update a project team label and capability template. Web admin only.", InputSchema: obj(map[string]any{"project": str, "key": str, "label": str, "capabilities": template}, "project", "key")},
 		{Name: ToolConfigProjectTeamRemove, Description: "Remove a project team and every grant it carried. Web admin only.", InputSchema: obj(map[string]any{"project": str, "key": str}, "project", "key")},
 		{Name: ToolConfigProjectTeamMemberAdd, Description: "Add a member to a project team. Web admin only.", InputSchema: obj(map[string]any{"project": str, "key": str, "id": str}, "project", "key", "id")},
 		{Name: ToolConfigProjectTeamMemberRemove, Description: "Remove a member from a project team. Web admin only.", InputSchema: obj(map[string]any{"project": str, "key": str, "id": str}, "project", "key", "id")},
-		{Name: ToolConfigProjectMode, Description: "Set a project's default session mode. Web admin only.", InputSchema: obj(map[string]any{"project": str, "defaultMode": str}, "project")},
+		{Name: ToolConfigProjectMode, Description: "Set a project's default session mode. Web admin only.", InputSchema: obj(map[string]any{"project": str, "defaultMode": map[string]any{"type": "string", "enum": []string{"", "investigate", "fix", "explain", "case"}, "description": "Empty clears it."}}, "project")},
 		{Name: ToolConfigProjectShip, Description: "Set a project's ship workflow: directToPrimary true is No-PR mode. Web admin only.", InputSchema: obj(map[string]any{"project": str, "directToPrimary": boolean}, "project", "directToPrimary")},
-		{Name: ToolConfigProjectSafeTeam, Description: "Set a project's safe-team policy and optional default template. Web admin only.", InputSchema: obj(map[string]any{"project": str, "safeTeamMode": boolean, "safeTeamDefaultTemplate": str}, "project", "safeTeamMode")},
+		{Name: ToolConfigProjectSafeTeam, Description: "Set a project's safe-team policy and optional default template. Web admin only.", InputSchema: obj(map[string]any{"project": str, "safeTeamMode": boolean, "safeTeamDefaultTemplate": template}, "project", "safeTeamMode")},
 		{Name: ToolConfigChannelAdd, Description: "Map a Discord channel id to a project. Web admin only.", InputSchema: obj(map[string]any{"channelId": str, "project": str}, "channelId", "project")},
 		{Name: ToolConfigChannelRemove, Description: "Remove a Discord channel mapping. Web admin only.", InputSchema: obj(map[string]any{"channelId": str}, "channelId")},
 		{Name: ToolConfigRun, Description: "Set run limits: maxTurns, timeoutMs, and optional host/per-user concurrency caps. Omitted fields keep current values. Web admin only.", InputSchema: obj(map[string]any{"maxTurns": num, "timeoutMs": num, "maxConcurrentRuns": num, "maxConcurrentRunsUser": num})},
@@ -297,7 +321,22 @@ func ToolDefs() []ToolDef {
 		{Name: ToolAPITokensList, Description: "List machine API tokens (no secrets). Web admin only.", InputSchema: obj(nil)},
 		{Name: ToolAPITokensMint, Description: "Mint a machine API token. Secret is returned once. Web admin only.", InputSchema: obj(map[string]any{"label": str, "projects": map[string]any{"type": "array", "items": str}, "githubWrites": boolean})},
 		{Name: ToolAPITokensRevoke, Description: "Revoke a machine API token. Web admin only.", InputSchema: obj(map[string]any{"id": str}, "id")},
-	}
+
+		{Name: ToolSessionWait, Description: "Wait until a session is idle (its run ended and nothing is queued), has a new open question, or timeoutSeconds passes, then return what session_status returns plus reason: idle, question, or timeout. Use it instead of polling session_status. On timeout, call it again. timeoutSeconds defaults to 45 and is capped at 300; stay below your client's tool timeout.", InputSchema: obj(map[string]any{"sessionId": str, "timeoutSeconds": num}, "sessionId")},
+		{Name: ToolSessionAnswer, Description: "Answer one open question from session_get openQuestions and continue the session with it. Give answer, which must be one of the options when the question has any, or optionIndex counted from 0.", InputSchema: obj(map[string]any{"sessionId": str, "questionId": str, "answer": str, "optionIndex": num}, "sessionId", "questionId")},
+		{Name: ToolSessionFileGet, Description: "Get a one-time URL to download one file that session_get lists. source says which list the name is from: artifact (default; artifacts, the files the session produced), turn (files of one turn, the ones sent to it; needs turn, its n), or run (runFiles, the ones sent to the current run). The URL expires after 10 minutes and works until one download completes. Run the returned curl command; no Authorization header is needed. File content does not come back in this reply.", InputSchema: obj(map[string]any{"sessionId": str, "name": str, "source": str, "turn": num}, "sessionId", "name")},
+		{Name: ToolModelsList, Description: "List the values the model argument of the start tools accepts on a project, and the defaults. canChoose false means the caller must leave model out; reason says why.", InputSchema: obj(map[string]any{"project": str}, "project")},
+		{Name: ToolInboxRead, Description: "Mark the caller's inbox read. Give exactly one: seq, for that one item from inbox_list, or all.", InputSchema: obj(map[string]any{"seq": num, "all": boolean})},
+		{Name: ToolIssuesBulkFix, Description: "Start one new fix session for each of up to 10 GitHub issues, also for an issue that already has one. started lists each sessionId, failed each error.", InputSchema: obj(map[string]any{"project": str, "numbers": map[string]any{"type": "array", "items": num}, "owner": str, "repo": str, "model": str, "extra": str}, "project", "numbers")},
+		{Name: ToolSpendGet, Description: "Token and dollar spend by project, person, month, and session (the costliest 20). Optional project filter. cost says what dollars means: exact, at_least (some models have no rate), or unknown (none has; not free).", InputSchema: obj(map[string]any{"project": str})},
+		{Name: ToolDeploysBoard, Description: "Live commit and latest run of every service and environment across visible projects. Optional project filter. truncated means old runs were not read, so lanes can be missing.", InputSchema: obj(map[string]any{"project": str})},
+		{Name: ToolProjectAgentNew, Description: "Start a new conversation in the caller's chat with a project's agent, so it stops using the earlier messages. The history stays readable. Refused while the agent works.", InputSchema: obj(map[string]any{"project": str}, "project")},
+		{Name: ToolCherryPickGet, Description: "Open a cherry-pick that stopped on a conflict: status and the conflicted files with their conflict markers. id is jobId from commits_cherrypick, or openCherryPickJob in commits_list. A file marked binary or tooBig, or with no content (deleted on one side, or a symlink), has no text to edit here.", InputSchema: obj(map[string]any{"project": str, "id": str}, "project", "id")},
+		{Name: ToolCherryPickResolve, Description: "Resolve one conflicted file of a cherry-pick. Give exactly one of side (ours is the target branch, theirs is the picked commit) and content, the whole resolved file (an empty string empties it). unresolved in the reply lists the files that still have conflict markers. Nothing is committed until cherrypick_continue.", InputSchema: obj(map[string]any{"project": str, "id": str, "path": str, "side": map[string]any{"type": "string", "enum": []string{"ours", "theirs"}}, "content": str}, "project", "id", "path")},
+		{Name: ToolCherryPickContinue, Description: "Continue a cherry-pick once every conflicted file is resolved. status is pushed (the target branch has the commits), nothing_to_push (the resolution left the branch as it was), or conflict (the next commit stopped too; files lists its conflicts, and nothing is pushed yet). Refused while a file has conflict markers. A conflicted file without markers, such as a binary one, goes in as it is in the checkout, so choose a side for it first.", InputSchema: obj(map[string]any{"project": str, "id": str}, "project", "id")},
+		{Name: ToolCherryPickAbort, Description: "Abort a cherry-pick that stopped on a conflict. Nothing is pushed.", InputSchema: obj(map[string]any{"project": str, "id": str}, "project", "id")},
+		{Name: ToolCommitForcePush, Description: "Force-push an allowlisted target branch to one commit. This discards commits that are only on the target. Only for projects whose project_get has forcePushTargets. Other projects use commits_cherrypick. expectedTargetSha is the full commit the target branch points at now, from targetBranches in commits_list after commits_fetch; the push is refused when the branch has moved, and the error names where it is. It cannot create a branch.", InputSchema: obj(map[string]any{"project": str, "target": str, "sha": str, "expectedTargetSha": str, "owner": str, "repo": str}, "project", "target", "sha", "expectedTargetSha")},
+	})
 }
 
 // ToolsFor returns the catalog filtered by role and feature flags, the same
@@ -324,14 +363,17 @@ func ToolAllowed(name string, g Gates) bool {
 		ToolCasesList, ToolCaseGet, ToolIssuesList, ToolIssueGet, ToolLinearList, ToolLinearGet, ToolClickUpList, ToolClickUpGet,
 		ToolErrorsList, ToolErrorGet, ToolPRGet, ToolPRDiff, ToolCommitsList, ToolCommitGet, ToolCommitDiff, ToolCodeList, ToolCodeRead,
 		ToolInboxList, ToolTodayList, ToolShipList, ToolReviewsList, ToolDeployList, ToolDeployGet, ToolDeployLog, ToolActionsList, ToolActionsRun,
-		ToolFilesList, ToolFilesDownload, ToolWorktreesList:
+		ToolFilesList, ToolFilesDownload, ToolWorktreesList,
+		ToolSessionWait, ToolSessionFileGet, ToolModelsList, ToolInboxRead, ToolSpendGet, ToolDeploysBoard, ToolCherryPickGet:
 		return viewer(g)
 	case ToolUploadCreate, ToolSessionStart, ToolSessionContinue, ToolSessionCancel, ToolSessionClaim, ToolSessionLabel, ToolSessionGoal, ToolSessionReset, ToolSessionDequeue,
 		ToolCaseCreate, ToolCaseEscalate, ToolCaseAnswer, ToolCaseClose, ToolCaseReopen, ToolCaseCustomerUpdate, ToolCaseLink, ToolCaseUnlink,
 		ToolIssueFix, ToolIssueImplement, ToolIssuePlan, ToolIssueItemStart, ToolLinearFix, ToolClickUpFix, ToolErrorInvestigate, ToolErrorFix, ToolErrorResolve,
-		ToolPRAddressCI, ToolPRAddressReview, ToolPRAgentReview, ToolPRAsk, ToolPRResolveConflicts, ToolCommitReview, ToolDeployGenerate:
+		ToolPRAddressCI, ToolPRAddressReview, ToolPRAgentReview, ToolPRAsk, ToolPRResolveConflicts, ToolCommitReview, ToolDeployGenerate,
+		ToolSessionAnswer, ToolIssuesBulkFix:
 		return g.StartSessions && member(g)
-	case ToolSessionWatch, ToolSessionUnwatch, ToolCommitsFetch, ToolCodeFetch, ToolCommitsCherryPick, ToolCommitRevert:
+	case ToolSessionWatch, ToolSessionUnwatch, ToolCommitsFetch, ToolCodeFetch, ToolCommitsCherryPick, ToolCommitRevert,
+		ToolCherryPickResolve, ToolCherryPickContinue, ToolCherryPickAbort, ToolCommitForcePush:
 		return member(g)
 	case ToolIssueCreate, ToolIssueComment, ToolIssueClose, ToolPRComment, ToolPRClose, ToolPRGitHubReview, ToolPRUpdateBranch, ToolActionsDispatch:
 		return g.GitHubWrites && member(g)
@@ -341,7 +383,7 @@ func ToolAllowed(name string, g Gates) bool {
 		return g.Merge && member(g)
 	case ToolSessionWake:
 		return g.GrokBuildHook && member(g)
-	case ToolProjectAgentSend:
+	case ToolProjectAgentSend, ToolProjectAgentNew:
 		return g.ProjectAgent && member(g)
 	case ToolDeployTrigger, ToolDeployCancel, ToolDeployRedeploy:
 		return g.Deploy && member(g)

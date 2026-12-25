@@ -1377,14 +1377,24 @@ func (s *Server) userMCPCommitsCherryPick(p userMCPPrincipal, args map[string]an
 	}
 	if s.cfg.ProjectForcePushTargets(project) {
 		denied := errors.New("this project force-pushes onto target branches; use Force-push")
+		if p.isUserMCP() {
+			denied = errors.New("this project force-pushes onto target branches; use " + usermcp.ToolCommitForcePush)
+		}
 		s.auditUserP(p, audit.ActionGitCherryPick, denied, detail)
 		return nil, denied
 	}
+	conflictReply := func(id string, files []string) map[string]any {
+		out := map[string]any{
+			"ok": false, "conflict": true, "jobId": id, "project": project, "target": target,
+			"files": files, "url": "/projects/" + project + "/cherrypick/" + id,
+		}
+		if p.isUserMCP() {
+			out["next"] = cherryPickNextStep
+		}
+		return out
+	}
 	if open, ok := gitworktree.OpenJobForTarget(s.cfg.DataDir, project, cwd, target); ok {
-		return map[string]any{
-			"ok": false, "conflict": true, "jobId": open.ID, "project": project, "target": target,
-			"files": open.Files, "url": "/projects/" + project + "/cherrypick/" + open.ID,
-		}, nil
+		return conflictReply(open.ID, open.Files), nil
 	}
 	id := cherryPickNonce()
 	checkout := gitworktree.CherryPickCheckoutPath(s.cfg.DataDir, project, id)
@@ -1437,10 +1447,7 @@ func (s *Server) userMCPCommitsCherryPick(p userMCPPrincipal, args map[string]an
 			return nil, saveErr
 		}
 		s.auditUserP(p, audit.ActionGitCherryPick, nil, detail)
-		return map[string]any{
-			"ok": false, "conflict": true, "jobId": id, "project": project, "target": target,
-			"files": cerr.Files, "url": "/projects/" + project + "/cherrypick/" + id,
-		}, nil
+		return conflictReply(id, cerr.Files), nil
 	}
 	s.auditUserP(p, audit.ActionGitCherryPick, pickErr, detail)
 	if pickErr != nil {

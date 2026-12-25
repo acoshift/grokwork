@@ -161,6 +161,12 @@ func requestOrigin(r *http.Request) string {
 	return scheme + "://" + r.Host
 }
 
+// userMCPPublicURL is an absolute URL the caller's shell can reach path at.
+func (s *Server) userMCPPublicURL(ctx context.Context, path string) string {
+	origin, _ := ctx.Value(userMCPOriginKey).(string)
+	return cmp.Or(strings.TrimRight(s.cfg.WebPublicBaseURLValue(), "/"), origin) + path
+}
+
 func (s *Server) userMCPUploadCreate(ctx context.Context, p userMCPPrincipal, args map[string]any) (map[string]any, error) {
 	name := strings.TrimSpace(argString(args, "name"))
 	if name == "" {
@@ -170,8 +176,7 @@ func (s *Server) userMCPUploadCreate(ctx context.Context, p userMCPPrincipal, ar
 	if err != nil {
 		return nil, err
 	}
-	origin, _ := ctx.Value(userMCPOriginKey).(string)
-	url := cmp.Or(strings.TrimRight(s.cfg.WebPublicBaseURLValue(), "/"), origin) + "/mcp/user/uploads/" + id
+	url := s.userMCPPublicURL(ctx, "/mcp/user/uploads/"+id)
 	return map[string]any{
 		"uploadId":  id,
 		"url":       url,

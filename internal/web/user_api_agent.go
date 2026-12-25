@@ -197,6 +197,17 @@ func (s *Server) userAPIProjectAgentNew(w http.ResponseWriter, r *http.Request, 
 	if !s.userAPIProjectAgentGate(w, p, project) {
 		return
 	}
+	if _, err := s.userProjectAgentReset(p, project); err != nil {
+		s.writeUserAPIProjectAgentErr(w, err)
+		return
+	}
+	writeUserAPIJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// userProjectAgentReset starts a new conversation in p's own chat and returns the
+// chat's id, which is empty when p has none yet. It is refused while a turn
+// runs, so an agent cannot reset the chat it is answering in.
+func (s *Server) userProjectAgentReset(p userMCPPrincipal, project string) (string, error) {
 	chatID := ""
 	var err error
 	if s.bot == nil {
@@ -205,14 +216,10 @@ func (s *Server) userAPIProjectAgentNew(w http.ResponseWriter, r *http.Request, 
 		chatID = s.bot.FindProjectAgent(project, p.ActorID)
 		err = s.bot.ResetProjectAgent(project, p.ActorID)
 	}
-	s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionProjectAgentReset, err, map[string]any{
-		"project": project, "threadId": chatID, "source": p.auditSource(),
-	}, p.TokenID)
-	if err != nil {
-		s.writeUserAPIProjectAgentErr(w, err)
-		return
-	}
-	writeUserAPIJSON(w, http.StatusOK, map[string]any{"ok": true})
+	s.auditUserP(p, audit.ActionProjectAgentReset, err, map[string]any{
+		"project": project, "threadId": chatID,
+	})
+	return chatID, err
 }
 
 func (s *Server) userAPIProjectAgentQueueRemove(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {

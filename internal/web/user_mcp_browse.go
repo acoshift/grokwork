@@ -731,7 +731,11 @@ func (s *Server) userMCPCommitsList(p userMCPPrincipal, args map[string]any) (ma
 	if listErr != nil {
 		out["error"] = listErr.Error()
 	}
-	out["cherryPickTargets"] = s.userMCPPickableTargets(p, project, repoPath)
+	targets := s.userMCPPickableTargets(p, project, repoPath)
+	out["cherryPickTargets"] = targets
+	if p.isUserMCP() {
+		out["targetBranches"] = userMCPTargetBranches(context.Background(), repoPath, targets)
+	}
 	if job, ok := s.userMCPOpenCherryPickJob(project); ok {
 		out["openCherryPickJob"] = map[string]any{"id": job.ID, "target": job.Target}
 	}

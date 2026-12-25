@@ -310,6 +310,18 @@ func (s *Store) Authenticate(wire string) (Record, error) {
 	return rec.public(), nil
 }
 
+// Active reports whether token id is known, not revoked, and not expired. It is
+// for work a token started earlier, and proves nothing about who is asking now.
+func (s *Store) Active(id string) bool {
+	if s == nil {
+		return false
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	rec, ok := s.tokens[id]
+	return ok && rec.RevokedAt.IsZero() && (rec.ExpiresAt.IsZero() || s.now().Before(rec.ExpiresAt))
+}
+
 // ListByOwner returns the account's tokens, newest first, with no hashes.
 // Another account's tokens are not included, nor are tokens revoked at least
 // RevokedRetention ago.

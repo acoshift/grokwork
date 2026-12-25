@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -12,7 +13,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/acoshift/grokwork/internal/audit"
 	"github.com/acoshift/grokwork/internal/bot"
@@ -119,31 +119,16 @@ func (s *Server) userAPIAnswerQuestion(p userMCPPrincipal, sessionID, qid string
 	if err != nil {
 		return nil, err
 	}
+	origin := p.auditSource() + "-decision"
 	if err := s.checkStartRateActor(p.ActorID); err != nil {
 		s.auditUserP(p, audit.ActionSessionStart, err, map[string]any{
-			"kind": "task", "threadId": sessionID, "project": project, "questionId": qid, "origin": "user-api-decision",
+			"kind": "task", "threadId": sessionID, "project": project, "questionId": qid, "origin": origin,
 		})
 		return nil, err
 	}
-	already := false
-	if _, _, err := s.sessions.Patch(sessionID, func(e *sessionstore.Entry) {
-		for i := range e.OpenQuestions {
-			if e.OpenQuestions[i].ID != qid {
-				continue
-			}
-			if e.OpenQuestions[i].Status == "answered" {
-				already = true
-				return
-			}
-			e.OpenQuestions[i].Status = "answered"
-			e.OpenQuestions[i].Answer = answer
-			return
-		}
-	}); err != nil {
+	reopen, err := s.bot.AnswerQuestion(sessionID, qid, answer)
+	if err != nil {
 		return nil, err
-	}
-	if already {
-		return nil, errors.New("already answered")
 	}
 	follow := fmt.Sprintf(
 		"Human answered decision `%s`.\nQuestion: %s\nAnswer: %s\nContinue with this choice.",
@@ -154,9 +139,10 @@ func (s *Server) userAPIAnswerQuestion(p userMCPPrincipal, sessionID, qid string
 		Actor: bot.Actor{ID: p.ActorID, DisplayName: p.DisplayName},
 	})
 	s.auditUserP(p, audit.ActionSessionStart, startErr, map[string]any{
-		"kind": "task", "threadId": sessionID, "project": project, "questionId": qid, "origin": "user-api-decision",
+		"kind": "task", "threadId": sessionID, "project": project, "questionId": qid, "origin": origin,
 	})
 	if startErr != nil {
+		reopen()
 		return nil, startErr
 	}
 	return map[string]any{
@@ -174,6 +160,9 @@ func userAPIQuestionAnswer(q sessionstore.OpenQuestion, args map[string]any) (st
 	if idx, ok := opsArgInt64(args, "optionIndex"); ok {
 		if idx < 0 || int(idx) >= len(q.Options) {
 			return "", errors.New("unknown option")
+		}
+		if a := strings.TrimSpace(argString(args, "answer")); a != "" && a != q.Options[idx] {
+			return "", errors.New("answer and optionIndex name different options")
 		}
 		return q.Options[idx], nil
 	}
@@ -233,17 +222,24 @@ func (s *Server) userAPIInboxRead(w http.ResponseWriter, r *http.Request, p user
 		writeUserAPIError(w, http.StatusNotFound, "not_found", "not found")
 		return
 	}
-	store := s.bot.Inbox()
-	if all, _ := opsArgBool(args, "all"); all {
-		_ = store.MarkAllRead(p.ActorID)
-	} else if seq, ok := opsArgInt64(args, "seq"); ok && seq > 0 {
-		_ = store.MarkRead(p.ActorID, seq)
-	} else {
+	all, _ := opsArgBool(args, "all")
+	seq, hasSeq := opsArgInt64(args, "seq")
+	if !all && (!hasSeq || seq <= 0) {
 		writeUserAPIError(w, http.StatusBadRequest, "invalid_request", "seq or all required")
 		return
 	}
-	s.auditUserMCP(p.ActorID, string(p.Role), "inbox.read", nil, map[string]any{"source": p.auditSource()}, p.TokenID)
+	// A failed write leaves the items unread, which the next list shows.
+	_ = s.userInboxMarkRead(p, seq, all)
+	s.auditUserP(p, "inbox.read", nil, nil)
 	writeUserAPIJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// userInboxMarkRead marks one item of p's own inbox read, or all of them.
+func (s *Server) userInboxMarkRead(p userMCPPrincipal, seq int64, all bool) error {
+	if all {
+		return s.bot.Inbox().MarkAllRead(p.ActorID)
+	}
+	return s.bot.Inbox().MarkRead(p.ActorID, seq)
 }
 
 func (s *Server) userAPIHistoryList(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
@@ -297,13 +293,23 @@ func (s *Server) userAPISpend(w http.ResponseWriter, r *http.Request, p userMCPP
 			return
 		}
 	}
-	rep, err := s.spendReport(s.visibleProjectSetFor(p.ActorID, p.Role), project, actor)
+	rep, err := s.userSpendReport(p, project, actor)
 	if err != nil {
 		writeUserAPIError(w, http.StatusInternalServerError, "internal", "spend rollup failed")
 		return
 	}
-	s.hidePrivateSpendLabels(rep.BySession, p.ActorID)
 	writeUserAPIJSON(w, http.StatusOK, spendReportJSON(rep))
+}
+
+// userSpendReport is the rollup as p may see it: turns of visible projects only,
+// and no labels from other people's private units.
+func (s *Server) userSpendReport(p userMCPPrincipal, project, actor string) (spend.Report, error) {
+	rep, err := s.spendReport(s.visibleProjectSetFor(p.ActorID, p.Role), project, actor)
+	if err != nil {
+		return spend.Report{}, err
+	}
+	s.hidePrivateSpendLabels(rep.BySession, p.ActorID)
+	return rep, nil
 }
 
 func spendReportJSON(rep spend.Report) map[string]any {
@@ -330,78 +336,75 @@ func spendReportJSON(rep spend.Report) map[string]any {
 	}
 }
 
-func (s *Server) userAPISessionTurnFile(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
-	sessionID := r.PathValue("sessionId")
+// Where a session file is listed: on the session, on one turn, or on the run in
+// progress. These are also the values of session_file_get's source argument.
+const (
+	sessionFileArtifact = "artifact"
+	sessionFileTurn     = "turn"
+	sessionFileRun      = "run"
+)
+
+// openSessionFile opens a file of a session p may see. The stores match name
+// against the files they recorded, so it cannot name anything else on disk.
+// Every failure is errUserMCPNotFound: the real error can hold a local path.
+func (s *Server) openSessionFile(p userMCPPrincipal, sessionID, source string, turn int, name string) (*os.File, history.Attachment, error) {
+	sessionID = strings.TrimSpace(sessionID)
 	if _, _, err := s.userMCPLoadVisibleSession(p, sessionID); err != nil {
-		s.writeUserAPIResult(w, err, nil)
-		return
+		return nil, history.Attachment{}, err
 	}
-	n, err := strconv.Atoi(r.PathValue("n"))
-	if err != nil || n < 1 || s.history == nil {
-		writeUserAPIError(w, http.StatusNotFound, "not_found", "not found")
-		return
+	var f *os.File
+	var meta history.Attachment
+	err := errUserMCPNotFound
+	switch source {
+	case sessionFileArtifact:
+		f, meta, err = s.history.OpenArtifact(sessionID, name)
+	case sessionFileTurn:
+		f, meta, err = s.history.OpenFile(sessionID, turn, name)
+	case sessionFileRun:
+		f, meta, err = s.bot.OpenRunAttachment(sessionID, name)
 	}
-	f, meta, err := s.history.OpenFile(sessionID, n, r.PathValue("name"))
 	if err != nil {
-		writeUserAPIError(w, http.StatusNotFound, "not_found", "not found")
-		return
+		return nil, history.Attachment{}, errUserMCPNotFound
 	}
-	serveUserAPIFile(w, r, f, meta)
+	return f, meta, nil
+}
+
+func (s *Server) userAPISessionTurnFile(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
+	n, _ := strconv.Atoi(r.PathValue("n")) // 0 on error, which is no turn
+	s.serveUserAPISessionFile(w, r, p, sessionFileTurn, n)
 }
 
 func (s *Server) userAPISessionRunFile(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
-	sessionID := r.PathValue("sessionId")
-	if _, _, err := s.userMCPLoadVisibleSession(p, sessionID); err != nil {
-		s.writeUserAPIResult(w, err, nil)
-		return
-	}
-	if s.bot == nil {
-		writeUserAPIError(w, http.StatusNotFound, "not_found", "not found")
-		return
-	}
-	f, meta, err := s.bot.OpenRunAttachment(sessionID, r.PathValue("name"))
-	if err != nil {
-		writeUserAPIError(w, http.StatusNotFound, "not_found", "not found")
-		return
-	}
-	serveUserAPIFile(w, r, f, meta)
+	s.serveUserAPISessionFile(w, r, p, sessionFileRun, 0)
 }
 
 func (s *Server) userAPISessionArtifact(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
-	sessionID := r.PathValue("sessionId")
-	if _, _, err := s.userMCPLoadVisibleSession(p, sessionID); err != nil {
+	s.serveUserAPISessionFile(w, r, p, sessionFileArtifact, 0)
+}
+
+func (s *Server) serveUserAPISessionFile(w http.ResponseWriter, r *http.Request, p userMCPPrincipal, source string, turn int) {
+	f, meta, err := s.openSessionFile(p, r.PathValue("sessionId"), source, turn, r.PathValue("name"))
+	if err != nil {
 		s.writeUserAPIResult(w, err, nil)
 		return
 	}
-	if s.history == nil {
-		writeUserAPIError(w, http.StatusNotFound, "not_found", "not found")
-		return
-	}
-	f, meta, err := s.history.OpenArtifact(sessionID, r.PathValue("name"))
-	if err != nil {
-		writeUserAPIError(w, http.StatusNotFound, "not_found", "not found")
-		return
-	}
-	serveUserAPIFile(w, r, f, meta)
-}
-
-func serveUserAPIFile(w http.ResponseWriter, r *http.Request, f *os.File, meta history.Attachment) {
 	defer f.Close()
 	fi, err := f.Stat()
 	if err != nil {
 		writeUserAPIError(w, http.StatusInternalServerError, "internal", "read file")
 		return
 	}
-	ctype := mediaTypeOnly(meta.ContentType)
-	if ctype == "" {
-		ctype = mediaTypeOnly(mime.TypeByExtension(filepath.Ext(meta.Name)))
-	}
-	if ctype == "" {
-		ctype = "application/octet-stream"
-	}
-	w.Header().Set("Content-Type", ctype)
+	w.Header().Set("Content-Type", sessionFileType(meta))
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	http.ServeContent(w, r, meta.Name, fi.ModTime(), f)
+}
+
+func sessionFileType(meta history.Attachment) string {
+	return cmp.Or(
+		mediaTypeOnly(meta.ContentType),
+		mediaTypeOnly(mime.TypeByExtension(filepath.Ext(meta.Name))),
+		"application/octet-stream",
+	)
 }
 
 func (s *Server) userAPIForcePush(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
@@ -413,238 +416,63 @@ func (s *Server) userAPIForcePush(w http.ResponseWriter, r *http.Request, p user
 	if !ok {
 		return
 	}
-	project := r.PathValue("project")
-	if err := s.userMCPBrowseEnsureProject(p, project); err != nil {
-		s.writeUserAPIResult(w, err, nil)
-		return
-	}
-	target := strings.TrimSpace(argString(args, "target"))
-	detail := map[string]any{"project": project, "target": target}
-	auditPush := func(err error) { s.auditUserP(p, audit.ActionGitForcePush, err, detail) }
-	if !s.cfg.ResolveCapabilities(project, p.ActorID).CanShip() {
-		auditPush(errors.New("not allowed to force-push for this project"))
-		writeUserAPIError(w, http.StatusForbidden, "forbidden", "forbidden")
-		return
-	}
-	if !s.cfg.ProjectForcePushTargets(project) {
-		denied := errors.New("this project cherry-picks onto target branches; use Cherry-pick")
-		auditPush(denied)
-		writeUserAPIError(w, http.StatusBadRequest, "invalid_request", denied.Error())
-		return
-	}
-	sha := strings.TrimSpace(argString(args, "sha"))
-	if sha == "" {
-		shas := opsArgStringSlice(args, "shas")
-		if len(shas) == 1 {
-			sha = shas[0]
-		}
-	}
-	if sha == "" {
-		denied := errors.New("force-push requires exactly one commit")
-		auditPush(denied)
-		writeUserAPIError(w, http.StatusBadRequest, "invalid_request", denied.Error())
-		return
-	}
-	active, cwd, err := s.userMCPOpsRepo(p, project, argString(args, "owner"), argString(args, "repo"))
-	if err != nil {
-		auditPush(err)
-		s.writeUserAPIResult(w, err, nil)
-		return
-	}
-	detail["owner"], detail["repo"] = active.Owner, active.Repo
-	allowed := s.userMCPCherryPickTargets(project, cwd)
-	if target == "" || !containsString(allowed, target) {
-		denied := errors.New("force-push target is not allowlisted")
-		auditPush(denied)
-		writeUserAPIError(w, http.StatusBadRequest, "invalid_request", denied.Error())
-		return
-	}
-	// Moving the branch now would strand the conflict someone is resolving on it.
-	// An error, not a result with a job id: the iOS app reads any 200 as a push.
-	if open, ok := gitworktree.OpenJobForTarget(s.cfg.DataDir, project, cwd, target); ok {
-		detail["job"] = open.ID
-		denied := fmt.Errorf("%s has an unresolved cherry-pick; finish or abort it first", target)
-		auditPush(denied)
-		writeUserAPIError(w, http.StatusConflict, "conflict", denied.Error())
-		return
-	}
-	res, pushErr := gitworktree.ForcePush(r.Context(), gitworktree.ForcePushOpts{
-		Repo: cwd, Target: target, SHA: sha, PreferredPrimary: s.cfg.ProjectPrimaryBranch(project),
-	})
-	detail["from"], detail["to"] = shortSHA(res.FromSHA), shortSHA(res.ToSHA)
-	detail["noop"], detail["forced"], detail["created"] = res.Noop, res.Forced, res.Created
-	auditPush(pushErr)
-	if pushErr != nil {
-		s.writeUserAPIResult(w, pushErr, nil)
-		return
-	}
-	writeUserAPIJSON(w, http.StatusOK, map[string]any{
-		"ok": true, "project": project, "target": target, "from": res.FromSHA, "to": res.ToSHA,
-		"noop": res.Noop, "forced": res.Forced, "created": res.Created,
-	})
-}
-
-func containsString(in []string, want string) bool {
-	for _, s := range in {
-		if s == want {
-			return true
-		}
-	}
-	return false
-}
-
-func (s *Server) loadUserAPICherryPickJob(p userMCPPrincipal, project, id string) (gitworktree.Job, error) {
-	if err := s.userMCPBrowseEnsureProject(p, project); err != nil {
-		return gitworktree.Job{}, err
-	}
-	j, err := gitworktree.LoadJob(s.cfg.DataDir, id)
-	if err != nil || j.Project != project {
-		return gitworktree.Job{}, errUserMCPNotFound
-	}
-	return j, nil
+	out, err := s.forcePushTarget(r.Context(), p, r.PathValue("project"), args, false)
+	s.writeGitResult(w, err, out)
 }
 
 func (s *Server) userAPICherryPickJob(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
-	j, err := s.loadUserAPICherryPickJob(p, r.PathValue("project"), r.PathValue("id"))
+	j, err := s.loadCherryPickJob(p, r.PathValue("project"), r.PathValue("id"))
 	if err != nil {
-		s.writeUserAPIResult(w, err, nil)
+		s.writeGitResult(w, err, nil)
 		return
 	}
-	files := j.Files
-	if cur, err := gitworktree.ConflictedFiles(r.Context(), j.Checkout); err == nil && len(cur) > 0 {
-		files = cur
-	}
-	views := make([]map[string]any, 0, len(files))
-	for _, path := range files {
-		fv := map[string]any{"path": path}
-		raw, readErr := gitworktree.ReadWorkingFile(j.Checkout, path, 512<<10)
-		if readErr != nil && strings.Contains(readErr.Error(), "too large") {
-			fv["tooBig"] = true
-		} else if readErr == nil {
-			if !utf8.Valid(raw) || strings.Contains(string(raw), "\x00") {
-				fv["binary"] = true
-			} else {
-				fv["content"] = string(raw)
-			}
-		}
-		views = append(views, fv)
-	}
-	writeUserAPIJSON(w, http.StatusOK, map[string]any{
-		"id": j.ID, "project": j.Project, "target": j.Target, "status": j.Status,
-		"files": views, "current": j.Current,
-		"picked": len(j.Picked), "remaining": len(j.Remaining), "error": audit.ScrubPaths(j.Error),
-	})
+	writeUserAPIJSON(w, http.StatusOK, cherryPickJobJSON(r.Context(), j))
 }
 
-// userAPICherryPickMayEdit loads a job for someone who may change it. A refusal
-// is audited under action.
-func (s *Server) userAPICherryPickMayEdit(w http.ResponseWriter, r *http.Request, p userMCPPrincipal, action string) (gitworktree.Job, bool) {
-	project, id := r.PathValue("project"), r.PathValue("id")
-	j, err := s.loadUserAPICherryPickJob(p, project, id)
+func (s *Server) userAPICherryPickOpen(w http.ResponseWriter, r *http.Request, p userMCPPrincipal, action string) (gitworktree.Job, bool) {
+	j, err := s.openCherryPickJob(p, r.PathValue("project"), r.PathValue("id"), action)
 	if err != nil {
-		s.writeUserAPIResult(w, err, nil)
-		return gitworktree.Job{}, false
-	}
-	if !config.RoleAtLeast(p.Role, config.WebRoleMember) || !s.cfg.ResolveCapabilities(project, p.ActorID).CanShip() {
-		s.auditUserP(p, action, errors.New("not allowed to cherry-pick for this project"), map[string]any{"project": project, "job": id})
-		writeUserAPIError(w, http.StatusForbidden, "forbidden", "forbidden")
+		s.writeGitResult(w, err, nil)
 		return gitworktree.Job{}, false
 	}
 	return j, true
 }
 
-func (s *Server) userAPICherryPickOpen(w http.ResponseWriter, r *http.Request, p userMCPPrincipal, action string) (gitworktree.Job, bool) {
-	j, ok := s.userAPICherryPickMayEdit(w, r, p, action)
-	if ok && !j.Open() {
-		writeUserAPIError(w, http.StatusConflict, "conflict", "cherry-pick is no longer in conflict")
-		return gitworktree.Job{}, false
+func (s *Server) userAPICherryPickResolve(w http.ResponseWriter, r *http.Request, p userMCPPrincipal, side string) {
+	j, ok := s.userAPICherryPickOpen(w, r, p, audit.ActionGitCherryPick)
+	if !ok {
+		return
 	}
-	return j, ok
+	args, ok := s.userAPIBody(w, r)
+	if !ok {
+		return
+	}
+	err := s.resolveCherryPickFile(r.Context(), j, argString(args, "path"), side, argString(args, "content"))
+	s.writeGitResult(w, err, map[string]any{"ok": true})
 }
 
 func (s *Server) userAPICherryPickFile(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
-	j, ok := s.userAPICherryPickOpen(w, r, p, audit.ActionGitCherryPick)
-	if !ok {
-		return
-	}
-	args, ok := s.userAPIBody(w, r)
-	if !ok {
-		return
-	}
-	path := strings.TrimSpace(argString(args, "path"))
-	if !jobAllowsPath(r.Context(), j, path) {
-		writeUserAPIError(w, http.StatusBadRequest, "invalid_request", "unknown conflict path")
-		return
-	}
-	if err := gitworktree.WriteWorkingFile(j.Checkout, path, []byte(argString(args, "content"))); err != nil {
-		s.writeUserAPIResult(w, err, nil)
-		return
-	}
-	writeUserAPIJSON(w, http.StatusOK, map[string]any{"ok": true})
+	s.userAPICherryPickResolve(w, r, p, "")
 }
-
-func (s *Server) userAPICherryPickSide(w http.ResponseWriter, r *http.Request, p userMCPPrincipal, side string) {
-	j, ok := s.userAPICherryPickOpen(w, r, p, audit.ActionGitCherryPick)
-	if !ok {
-		return
-	}
-	args, ok := s.userAPIBody(w, r)
-	if !ok {
-		return
-	}
-	path := strings.TrimSpace(argString(args, "path"))
-	if !jobAllowsPath(r.Context(), j, path) {
-		writeUserAPIError(w, http.StatusBadRequest, "invalid_request", "unknown conflict path")
-		return
-	}
-	if err := gitworktree.CheckoutConflictSide(r.Context(), j.Checkout, path, side); err != nil {
-		s.writeUserAPIResult(w, err, nil)
-		return
-	}
-	writeUserAPIJSON(w, http.StatusOK, map[string]any{"ok": true})
-}
-
 func (s *Server) userAPICherryPickOurs(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
-	s.userAPICherryPickSide(w, r, p, "ours")
+	s.userAPICherryPickResolve(w, r, p, "ours")
 }
 func (s *Server) userAPICherryPickTheirs(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
-	s.userAPICherryPickSide(w, r, p, "theirs")
+	s.userAPICherryPickResolve(w, r, p, "theirs")
 }
 
 func (s *Server) userAPICherryPickContinue(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
-	j, ok := s.userAPICherryPickOpen(w, r, p, audit.ActionGitCherryPickContinue)
-	if !ok {
-		return
-	}
-	j, res, err := s.continueCherryPick(r.Context(), j)
-	detail := map[string]any{"project": j.Project, "job": j.ID, "target": j.Target}
+	j, res, err := s.continueCherryPickJob(r.Context(), p, r.PathValue("project"), r.PathValue("id"))
 	if cerr, ok := errors.AsType[*gitworktree.ConflictError](err); ok {
-		s.auditUserP(p, audit.ActionGitCherryPickContinue, nil, detail)
 		writeUserAPIJSON(w, http.StatusOK, map[string]any{"ok": false, "conflict": true, "jobId": j.ID, "files": cerr.Files})
 		return
 	}
-	s.auditUserP(p, audit.ActionGitCherryPickContinue, err, detail)
-	s.writeUserAPIResult(w, err, map[string]any{"ok": true, "to": res.ToSHA, "noop": res.Noop})
+	s.writeGitResult(w, err, map[string]any{"ok": true, "to": res.ToSHA, "noop": res.Noop})
 }
 
 func (s *Server) userAPICherryPickAbort(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
-	j, ok := s.userAPICherryPickMayEdit(w, r, p, audit.ActionGitCherryPickAbort)
-	if !ok {
-		return
-	}
-	// A failed job still has its checkout, so it can be aborted too.
-	if !j.Open() && j.Status != gitworktree.JobStatusFailed {
-		writeUserAPIError(w, http.StatusConflict, "conflict", "cherry-pick is no longer in conflict")
-		return
-	}
-	abortErr := gitworktree.AbortCherryPick(r.Context(), j.RepoPath, j.Checkout)
-	j.Status = gitworktree.JobStatusAborted
-	if abortErr != nil {
-		j.Error = abortErr.Error()
-	}
-	_ = gitworktree.SaveJob(s.cfg.DataDir, j)
-	s.auditUserP(p, audit.ActionGitCherryPickAbort, abortErr, map[string]any{"project": j.Project, "job": j.ID})
-	s.writeUserAPIResult(w, abortErr, map[string]any{"ok": true})
+	_, err := s.abortCherryPickJob(r.Context(), p, r.PathValue("project"), r.PathValue("id"))
+	s.writeGitResult(w, err, map[string]any{"ok": true})
 }
 
 func (s *Server) userAPICherryPickSuggest(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
@@ -672,22 +500,31 @@ func (s *Server) userAPICherryPickSuggest(w http.ResponseWriter, r *http.Request
 	writeUserAPIJSON(w, http.StatusOK, map[string]any{"ok": true, "text": text})
 }
 
-func (s *Server) userAPIDeploysBoard(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
+func (s *Server) userAPIDeploysBoard(w http.ResponseWriter, _ *http.Request, p userMCPPrincipal) {
+	out, err := s.userDeploysBoard(p, "")
+	if err != nil {
+		writeUserAPIError(w, http.StatusInternalServerError, "internal", "deploy board failed")
+		return
+	}
+	writeUserAPIJSON(w, http.StatusOK, out)
+}
+
+// userDeploysBoard is the board of every project p may see. project, when set,
+// narrows it and never widens it.
+func (s *Server) userDeploysBoard(p userMCPPrincipal, project string) (map[string]any, error) {
 	limit := s.deployScanLimit
 	if limit <= 0 {
 		limit = deploy.DefaultLaneScanLimit
 	}
 	if s.deploys == nil {
-		writeUserAPIJSON(w, http.StatusOK, map[string]any{
+		return map[string]any{
 			"lanes": []any{}, "truncated": false, "projects": 0, "live": 0, "attention": 0,
 			"scanLimit": limit,
-		})
-		return
+		}, nil
 	}
 	states, truncated, err := s.deploys.Store().LaneStates(limit)
 	if err != nil {
-		writeUserAPIError(w, http.StatusInternalServerError, "internal", "deploy board failed")
-		return
+		return nil, err
 	}
 	// An allowlist for admins too: runs of a project that is no longer in the
 	// config stay on disk, and the board says what is live now.
@@ -696,7 +533,7 @@ func (s *Server) userAPIDeploysBoard(w http.ResponseWriter, r *http.Request, p u
 	seen := map[string]struct{}{}
 	live, attention := 0, 0
 	for _, st := range states {
-		if !slices.Contains(visible, st.Project) {
+		if !slices.Contains(visible, st.Project) || (project != "" && st.Project != project) {
 			continue
 		}
 		boardRow := deployBoardRow{
@@ -734,11 +571,11 @@ func (s *Server) userAPIDeploysBoard(w http.ResponseWriter, r *http.Request, p u
 		seen[st.Project] = struct{}{}
 		rows = append(rows, row)
 	}
-	writeUserAPIJSON(w, http.StatusOK, map[string]any{
+	return map[string]any{
 		"lanes": rows, "truncated": truncated,
 		"projects": len(seen), "live": live, "attention": attention,
 		"scanLimit": limit,
-	})
+	}, nil
 }
 
 func (s *Server) userAPIDevicePut(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {

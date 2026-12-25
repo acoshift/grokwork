@@ -160,7 +160,9 @@ func TestUserMCPToolsLeaveChatsAlone(t *testing.T) {
 	enableUserMCP(t, f.cfg)
 	token := mintMemberLoginToken(t, f.srv)
 	before, _ := f.srv.sessions.Get("w_mine")
-	allowed := []string{usermcp.ToolSessionCancel, usermcp.ToolSessionDequeue, usermcp.ToolSessionGet, usermcp.ToolSessionStatus}
+	allowed := []string{
+		usermcp.ToolSessionCancel, usermcp.ToolSessionDequeue, usermcp.ToolSessionFileGet, usermcp.ToolSessionGet, usermcp.ToolSessionStatus, usermcp.ToolSessionWait,
+	}
 	if got := slices.Sorted(maps.Keys(userMCPChatTools)); !slices.Equal(got, allowed) {
 		t.Errorf("tools that may name a chat: %v", got)
 	}

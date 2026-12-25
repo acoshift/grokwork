@@ -58,6 +58,7 @@ const (
 	ActionPRReviewGitHub        = "pr.review.github"  // real gh pr review as the host gh user; unlike ActionPRReviewSubmit it can satisfy branch protection
 	ActionPRImport              = "pr.import"         // background importer bound a GitHub PR grokwork did not open
 	ActionAttachmentUpload      = "attachment.upload" // file sent for a later session start
+	ActionSessionFileLink       = "session.file.link" // one-time URL to download a session file over user MCP
 	ActionSessionStart          = "session.start"     // Fix with Grok / web session start
 	ActionSessionCancel         = "session.cancel"
 	ActionSessionReset          = "session.reset"

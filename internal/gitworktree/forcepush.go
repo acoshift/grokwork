@@ -16,7 +16,8 @@ type ForcePushOpts struct {
 	// not contain its current tip. A missing branch is still created.
 	FastForwardOnly bool
 	// ExpectFrom, when set, is the full SHA the target must be at after a
-	// successful fetch. A moved or missing target is refused.
+	// successful fetch. A moved or missing target is refused, and the push
+	// leases on this value even when it is a fast-forward.
 	ExpectFrom string
 }
 
@@ -141,9 +142,19 @@ func ForcePush(ctx context.Context, opts ForcePushOpts) (ForcePushResult, error)
 	if !ff && opts.FastForwardOnly {
 		return out, fmt.Errorf("refuse to move %s from %s to %s: not a fast-forward", target, shortSHA(fromSHA), shortSHA(full))
 	}
-	if err := pushTarget(ctx, repo, full, target, fromSHA, ff); err != nil {
+	lease := !ff || expectFrom != ""
+	if err := pushTarget(ctx, repo, full, target, fromSHA, !lease); err != nil {
+		if expectFrom != "" && runGit(ctx, repo, "fetch", "origin", "--prune") == nil {
+			// The branch moved between the fetch above and the push.
+			switch now, present := remoteTargetCommit(ctx, repo, target); {
+			case !present:
+				return out, fmt.Errorf("%s does not exist on origin; expected it at %s", target, shortSHA(expectFrom))
+			case now != "" && now != expectFrom:
+				return out, fmt.Errorf("%s moved: it is at %s, expected %s", target, now, expectFrom)
+			}
+		}
 		kind := "non-fast-forward or protected"
-		if !ff {
+		if lease {
 			kind = "lease failed, non-fast-forward, or protected"
 		}
 		return out, scrubCherryPickErr(fmt.Errorf("push to %s rejected (%s): %w", target, kind, err), repo)
@@ -163,6 +174,13 @@ func normalizeForcePushSHA(in string) (string, error) {
 		return "", fmt.Errorf("invalid commit sha %q", s)
 	}
 	return s, nil
+}
+
+// RemoteBranchSHA is the commit origin/<branch> pointed at when origin was last
+// fetched, or empty.
+func RemoteBranchSHA(ctx context.Context, repo, branch string) string {
+	sha, _ := remoteTargetCommit(ctx, repo, branch)
+	return sha
 }
 
 // remoteTargetCommit reports the commit refs/remotes/origin/<target> peels to.
@@ -202,7 +220,7 @@ func pushTarget(ctx context.Context, repo, sha, target, fromSHA string, ff bool)
 	return runGit(ctx, repo, args...)
 }
 
-// forcePushArgs is the git argv after -C <repo>. FF uses a regular push;
+// forcePushArgs is the git argv after -C <repo>. ff uses a regular push;
 // otherwise explicit --force-with-lease=<ref>:<expect> (never a bare force
 // flag, never a + refspec).
 func forcePushArgs(sha, target, fromSHA string, ff bool) []string {

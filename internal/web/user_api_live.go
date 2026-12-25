@@ -76,6 +76,11 @@ func (s *Server) userAPIModels(w http.ResponseWriter, r *http.Request, p userMCP
 		s.writeUserAPIResult(w, err, nil)
 		return
 	}
+	writeUserAPIJSON(w, http.StatusOK, s.userModelsJSON(p, project))
+}
+
+// userModelsJSON is the picker for a project the caller was already found to see.
+func (s *Server) userModelsJSON(p userMCPPrincipal, project string) map[string]any {
 	var m modelPicker
 	if config.RoleAtLeast(p.Role, config.WebRoleMember) && s.cfg.FeatureStartSessions() {
 		m = s.modelPickerFor(project, p.ActorID)
@@ -88,7 +93,7 @@ func (s *Server) userAPIModels(w http.ResponseWriter, r *http.Request, p userMCP
 		}
 		groups = append(groups, map[string]any{"agent": g.Agent, "label": g.Label, "models": models})
 	}
-	writeUserAPIJSON(w, http.StatusOK, map[string]any{
+	return map[string]any{
 		"project": project,
 		"groups":  groups,
 		"defaults": map[string]any{
@@ -96,7 +101,7 @@ func (s *Server) userAPIModels(w http.ResponseWriter, r *http.Request, p userMCP
 			"review": map[string]any{"label": m.Review.Label, "limits": m.Review.Limits},
 			"ask":    map[string]any{"label": m.Ask.Label, "limits": m.Ask.Limits},
 		},
-	})
+	}
 }
 
 // userAPICodeTokens adds the web code browser's coloring to a file read, one

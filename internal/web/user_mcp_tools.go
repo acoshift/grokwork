@@ -21,7 +21,11 @@ import (
 	"github.com/acoshift/grokwork/internal/usermcp"
 )
 
-const userMCPTurnCap = 20
+const (
+	userMCPTurnCap      = 20  // turns session_get returns by default
+	userMCPTurnMax      = 100 // and at most
+	userMCPCompactRunes = 500
+)
 
 var (
 	errUserMCPNotFound  = errors.New("not found")
@@ -59,7 +63,7 @@ func (s *Server) callUserMCPTool(ctx context.Context, p userMCPPrincipal, name s
 	case usermcp.ToolSessionsList:
 		return s.userMCPSessionsList(p, args)
 	case usermcp.ToolSessionGet:
-		return s.userMCPSessionGet(p, argString(args, "sessionId"))
+		return s.userMCPSessionGet(p, argString(args, "sessionId"), args)
 	case usermcp.ToolUploadCreate:
 		return s.userMCPUploadCreate(ctx, p, args)
 	case usermcp.ToolSessionStart:
@@ -72,6 +76,14 @@ func (s *Server) callUserMCPTool(ctx context.Context, p userMCPPrincipal, name s
 		return s.userMCPSessionStatus(p, argString(args, "sessionId"))
 	case usermcp.ToolProjectAgentSend:
 		return s.userMCPProjectAgentSend(p, args)
+	case usermcp.ToolSessionWait, usermcp.ToolSessionAnswer:
+		return s.callUserMCPSessionLoop(ctx, p, name, args)
+	case usermcp.ToolSessionFileGet:
+		return s.userMCPSessionFileGet(ctx, p, args)
+	case usermcp.ToolCherryPickGet, usermcp.ToolCherryPickResolve, usermcp.ToolCherryPickContinue, usermcp.ToolCherryPickAbort, usermcp.ToolCommitForcePush:
+		return s.callUserMCPGit(ctx, p, name, args)
+	case usermcp.ToolModelsList, usermcp.ToolInboxRead, usermcp.ToolIssuesBulkFix, usermcp.ToolSpendGet, usermcp.ToolDeploysBoard, usermcp.ToolProjectAgentNew:
+		return s.callUserMCPMore(ctx, p, name, args)
 	default:
 		if out, err, ok := s.callUserMCPBrowse(p, name, args); ok {
 			return out, err
@@ -97,6 +109,8 @@ var userMCPChatTools = map[string]bool{
 	usermcp.ToolSessionStatus:  true,
 	usermcp.ToolSessionCancel:  true,
 	usermcp.ToolSessionDequeue: true,
+	usermcp.ToolSessionWait:    true,
+	usermcp.ToolSessionFileGet: true,
 }
 
 func (s *Server) userMCPChatRefusal(p userMCPPrincipal, name string, args map[string]any) error {
@@ -121,7 +135,8 @@ func userMCPFeatureOff(name string, g usermcp.Gates) bool {
 	case usermcp.ToolUploadCreate, usermcp.ToolSessionStart, usermcp.ToolSessionContinue, usermcp.ToolSessionCancel, usermcp.ToolSessionClaim, usermcp.ToolSessionLabel, usermcp.ToolSessionGoal, usermcp.ToolSessionReset, usermcp.ToolSessionDequeue,
 		usermcp.ToolCaseCreate, usermcp.ToolCaseEscalate, usermcp.ToolCaseAnswer, usermcp.ToolCaseClose, usermcp.ToolCaseReopen, usermcp.ToolCaseCustomerUpdate, usermcp.ToolCaseLink, usermcp.ToolCaseUnlink,
 		usermcp.ToolIssueFix, usermcp.ToolIssueImplement, usermcp.ToolIssuePlan, usermcp.ToolIssueItemStart, usermcp.ToolLinearFix, usermcp.ToolClickUpFix, usermcp.ToolErrorInvestigate, usermcp.ToolErrorFix, usermcp.ToolErrorResolve,
-		usermcp.ToolPRAddressCI, usermcp.ToolPRAddressReview, usermcp.ToolPRAgentReview, usermcp.ToolPRAsk, usermcp.ToolPRResolveConflicts, usermcp.ToolCommitReview, usermcp.ToolDeployGenerate:
+		usermcp.ToolPRAddressCI, usermcp.ToolPRAddressReview, usermcp.ToolPRAgentReview, usermcp.ToolPRAsk, usermcp.ToolPRResolveConflicts, usermcp.ToolCommitReview, usermcp.ToolDeployGenerate,
+		usermcp.ToolSessionAnswer, usermcp.ToolIssuesBulkFix:
 		return !g.StartSessions
 	case usermcp.ToolIssueCreate, usermcp.ToolIssueComment, usermcp.ToolIssueClose, usermcp.ToolPRComment, usermcp.ToolPRClose, usermcp.ToolPRGitHubReview, usermcp.ToolPRUpdateBranch, usermcp.ToolActionsDispatch:
 		return !g.GitHubWrites
@@ -131,7 +146,7 @@ func userMCPFeatureOff(name string, g usermcp.Gates) bool {
 		return !g.Merge
 	case usermcp.ToolSessionWake:
 		return !g.GrokBuildHook
-	case usermcp.ToolProjectAgentSend:
+	case usermcp.ToolProjectAgentSend, usermcp.ToolProjectAgentNew:
 		return !g.ProjectAgent
 	case usermcp.ToolDeployTrigger, usermcp.ToolDeployCancel, usermcp.ToolDeployRedeploy:
 		return !g.Deploy
@@ -453,9 +468,15 @@ func (s *Server) filterThreadsVisibleFor(userID string, role config.WebRole, thr
 }
 
 func (s *Server) userMCPLoadVisibleSession(p userMCPPrincipal, sessionID string) (sessionstore.Entry, string, error) {
+	ent, project, _, err := s.userMCPLoadSession(p, sessionID)
+	return ent, project, err
+}
+
+// userMCPLoadSession also returns the history it read to find the session.
+func (s *Server) userMCPLoadSession(p userMCPPrincipal, sessionID string) (sessionstore.Entry, string, history.Thread, error) {
 	sessionID = strings.TrimSpace(sessionID)
 	if sessionID == "" {
-		return sessionstore.Entry{}, "", errUserMCPNotFound
+		return sessionstore.Entry{}, "", history.Thread{}, errUserMCPNotFound
 	}
 	var ent sessionstore.Entry
 	hasSession := false
@@ -467,45 +488,59 @@ func (s *Server) userMCPLoadVisibleSession(p userMCPPrincipal, sessionID string)
 		}
 	}
 	hasHistory := false
+	var hist history.Thread
 	if s.history != nil {
-		if th, err := s.history.Get(sessionID); err == nil && (len(th.Turns) > 0 || strings.TrimSpace(th.Project) != "") {
-			hasHistory = true
+		if th, err := s.history.Get(sessionID); err == nil {
+			hist = th
+			hasHistory = len(th.Turns) > 0 || strings.TrimSpace(th.Project) != ""
 		}
 	}
 	if !hasSession && !hasHistory {
-		return sessionstore.Entry{}, "", errUserMCPNotFound
-	}
-	if !ent.ReadableBy(p.ActorID) {
-		return sessionstore.Entry{}, "", errUserMCPNotFound
+		return sessionstore.Entry{}, "", history.Thread{}, errUserMCPNotFound
 	}
 	project := s.threadProject(sessionID)
-	if project == "" {
-		if !config.RoleAtLeast(p.Role, config.WebRoleAdmin) {
-			return sessionstore.Entry{}, "", errUserMCPNotFound
-		}
-		return ent, project, nil
+	if !s.userMCPCanSee(p, ent, project) {
+		return sessionstore.Entry{}, "", history.Thread{}, errUserMCPNotFound
 	}
-	if !s.cfg.CanAccessProject(project, p.ActorID, p.Role) {
-		return sessionstore.Entry{}, "", errUserMCPNotFound
-	}
-	return ent, project, nil
+	return ent, project, hist, nil
 }
 
-func (s *Server) userMCPSessionGet(p userMCPPrincipal, sessionID string) (map[string]any, error) {
+func (s *Server) userMCPCanSee(p userMCPPrincipal, ent sessionstore.Entry, project string) bool {
+	if !ent.ReadableBy(p.ActorID) {
+		return false
+	}
+	if project == "" {
+		return config.RoleAtLeast(p.Role, config.WebRoleAdmin)
+	}
+	return s.cfg.CanAccessProject(project, p.ActorID, p.Role)
+}
+
+// userMCPSessionGet serves session_get and the session pages of the web app and
+// iOS. Those send no args and get the newest userMCPTurnCap turns.
+func (s *Server) userMCPSessionGet(p userMCPPrincipal, sessionID string, args map[string]any) (map[string]any, error) {
+	limit, before, err := userMCPTurnArgs(args)
+	if err != nil {
+		return nil, err
+	}
+	compact, _ := opsArgBool(args, "compact")
 	ent, project, err := s.userMCPLoadVisibleSession(p, sessionID)
 	if err != nil {
 		return nil, err
 	}
 	out := s.userMCPSessionJSON(sessionID, project, ent)
-	turns := s.userMCPRecentTurns(sessionID)
+	turns, total, more := s.userMCPTurns(sessionID, limit, before)
 	out["turns"] = turns
-	// The newest turn's number counts the older ones that turns leaves out.
-	out["turnCount"] = 0
-	if n := len(turns); n > 0 {
-		out["turnCount"] = turns[n-1]["n"]
-		if turns[n-1]["response"] == "" {
-			out["transcript"] = s.lastRunTranscript(sessionID)
+	out["turnCount"] = total
+	out["hasMore"] = more
+	if compact {
+		for _, t := range turns {
+			compactUserMCPTurn(t)
 		}
+		if v, ok := out["lastVerify"].(map[string]any); ok {
+			delete(v, "logTail")
+		}
+	} else if n := len(turns); n > 0 && turns[n-1]["n"] == total && turns[n-1]["response"] == "" {
+		out["transcript"] = s.lastRunTranscript(sessionID)
 	}
 	// Without a stored session only the history is left, and nothing can be sent.
 	if s.sessions != nil {
@@ -544,21 +579,45 @@ func (s *Server) userMCPSessionSpendJSON(sessionID string) map[string]any {
 }
 
 func (s *Server) userMCPSessionStatus(p userMCPPrincipal, sessionID string) (map[string]any, error) {
-	ent, _, err := s.userMCPLoadVisibleSession(p, sessionID)
+	// Before the load: a run is in the history before the session goes idle, so
+	// idle: true always comes with that run as lastRun.
+	rt := bot.SessionRuntimeInfo{}
+	if s.bot != nil {
+		rt = s.bot.SessionRuntime(strings.TrimSpace(sessionID))
+	}
+	ent, _, th, err := s.userMCPLoadSession(p, sessionID)
 	if err != nil {
 		return nil, err
 	}
-	rt := bot.SessionRuntimeInfo{}
-	if s.bot != nil {
-		rt = s.bot.SessionRuntime(sessionID)
+	out := s.userMCPLiveStatusJSON(sessionID, ent, rt)
+	setUserMCPLastRun(out, th.Turns)
+	return out, nil
+}
+
+// setUserMCPLastRun adds the newest finished run. While a run is going that is
+// the run before it, and before the first one ends there is none. A run that
+// could not start leaves no turn, so its failure does not show here.
+func setUserMCPLastRun(out map[string]any, turns []history.Turn) {
+	for i, t := range slices.Backward(turns) {
+		if t.RunKind == bot.RunKindNotice {
+			continue
+		}
+		out["lastRun"] = map[string]any{
+			"turn":    i + 1,
+			"kind":    t.RunKind,
+			"at":      t.At,
+			"status":  t.Status,
+			"error":   t.Error,
+			"elapsed": t.Elapsed,
+		}
+		return
 	}
-	return s.userMCPLiveStatusJSON(sessionID, ent, rt), nil
 }
 
 func (s *Server) userMCPLiveStatusJSON(sessionID string, ent sessionstore.Entry, rt bot.SessionRuntimeInfo) map[string]any {
 	openQ := 0
 	for _, q := range ent.OpenQuestions {
-		if strings.TrimSpace(q.Status) == "" || q.Status == "open" {
+		if questionOpen(q) {
 			openQ++
 		}
 	}
@@ -610,6 +669,11 @@ func (s *Server) userMCPSessionJSON(id, project string, ent sessionstore.Entry) 
 	}
 	goal := strings.TrimSpace(ent.Goal)
 	live := s.userMCPLiveStatusJSON(id, ent, rt)
+	if s.history != nil {
+		if th, err := s.history.Get(id); err == nil {
+			setUserMCPLastRun(live, th.Turns)
+		}
+	}
 	live["sessionId"] = id
 	live["project"] = project
 	live["goal"] = goal
@@ -740,21 +804,61 @@ func (s *Server) userMCPCompletionJSON(sessionID string) map[string]any {
 }
 
 func (s *Server) userMCPRecentTurns(sessionID string) []map[string]any {
-	out := []map[string]any{}
+	turns, _, _ := s.userMCPTurns(sessionID, userMCPTurnCap, 0)
+	return turns
+}
+
+// userMCPTurnArgs reads session_get's page. before is 0 for the newest turns.
+func userMCPTurnArgs(args map[string]any) (limit, before int, err error) {
+	limit = userMCPTurnCap
+	if args["turns"] != nil {
+		n, ok := opsArgInt(args, "turns")
+		if !ok || n < 0 {
+			return 0, 0, errors.New("turns must be 0 or more")
+		}
+		limit = min(n, userMCPTurnMax)
+	}
+	if args["beforeTurn"] != nil {
+		n, ok := opsArgInt(args, "beforeTurn")
+		if !ok || n < 1 {
+			return 0, 0, errors.New("beforeTurn must be 1 or more")
+		}
+		before = n
+	}
+	return limit, before, nil
+}
+
+// compactUserMCPTurn cuts the two long texts of a turn.
+func compactUserMCPTurn(t map[string]any) {
+	cut := false
+	for _, key := range []string{"prompt", "response"} {
+		full, _ := t[key].(string)
+		short := truncateRunes(full, userMCPCompactRunes)
+		t[key] = short
+		cut = cut || short != full
+	}
+	t["truncated"] = cut
+}
+
+// userMCPTurns returns up to limit turns, oldest first, ending just before turn
+// number before (0 means at the newest). total counts every turn, and more says
+// that older ones than these exist.
+func (s *Server) userMCPTurns(sessionID string, limit, before int) (out []map[string]any, total int, more bool) {
+	out = []map[string]any{}
 	if s.history == nil {
-		return out
+		return out, 0, false
 	}
 	th, err := s.history.Get(sessionID)
 	if err != nil {
-		return out
+		return out, 0, false
 	}
-	turns := th.Turns
-	start := 0
-	if len(turns) > userMCPTurnCap {
-		start = len(turns) - userMCPTurnCap
-		turns = turns[start:]
+	total = len(th.Turns)
+	end := total
+	if before > 0 {
+		end = min(end, before-1)
 	}
-	for i, t := range turns {
+	start := max(end-limit, 0)
+	for i, t := range th.Turns[start:end] {
 		out = append(out, map[string]any{
 			"n":         start + i + 1,
 			"kind":      t.RunKind,
@@ -771,7 +875,7 @@ func (s *Server) userMCPRecentTurns(sessionID string) []map[string]any {
 			"artifacts": userMCPAttachmentJSON(t.Artifacts),
 		})
 	}
-	return out
+	return out, total, start > 0
 }
 
 func userMCPAttachmentJSON(files []history.Attachment) []map[string]any {

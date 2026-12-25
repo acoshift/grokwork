@@ -40,7 +40,8 @@ const (
 // projectAgentTools is every tool the agent may call. A tool added to the user
 // MCP is not offered here until it is listed. Left out on purpose: GitHub and
 // team review verdicts, which are a person's to give; cherry-pick, revert,
-// and workflow dispatch; abandoning or claiming a session; files; config, members, and tokens;
+// force-push, and workflow dispatch; waiting for a session, which would hold the
+// chat's turn (reports do that job); abandoning or claiming a session; files; config, members, and tokens;
 // and messaging a project agent, which would be itself.
 var projectAgentTools = map[string]projectAgentNeed{
 	usermcp.ToolProjectGet:    readsOnly,
@@ -74,11 +75,13 @@ var projectAgentTools = map[string]projectAgentNeed{
 	usermcp.ToolDeployLog:     readsOnly,
 	usermcp.ToolActionsList:   readsOnly,
 	usermcp.ToolActionsRun:    readsOnly,
+	usermcp.ToolModelsList:    readsOnly,
 
 	// These start or steer work. Their handlers check who may do so.
 	usermcp.ToolSessionStart:       needsNothingMore,
 	usermcp.ToolSessionContinue:    needsNothingMore,
 	usermcp.ToolSessionCancel:      needsNothingMore,
+	usermcp.ToolSessionAnswer:      needsNothingMore,
 	usermcp.ToolSessionLabel:       needsNothingMore,
 	usermcp.ToolSessionGoal:        needsNothingMore,
 	usermcp.ToolCaseCreate:         needsNothingMore,
@@ -120,6 +123,7 @@ var projectAgentTools = map[string]projectAgentNeed{
 var projectAgentStarts = map[string]bool{
 	usermcp.ToolSessionStart:       true,
 	usermcp.ToolSessionContinue:    true,
+	usermcp.ToolSessionAnswer:      true,
 	usermcp.ToolCaseCreate:         true,
 	usermcp.ToolIssueFix:           true,
 	usermcp.ToolIssueImplement:     true,

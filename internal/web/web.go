@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/moonrhythm/hime"
@@ -61,7 +62,13 @@ type Server struct {
 	// second one over the same file — see bot.SetIdentity.
 	identity   *identity.Store
 	mcpUploads userMCPUploads
-	apiTokens  *apitoken.Store
+	// mcpDownloads holds one-time links to session files for user MCP clients.
+	mcpDownloads userMCPDownloads
+	mcpWaits     userMCPWaits
+	// stopping ends open session_wait calls: once the bot stops too, a run that
+	// goes on after the restart looks idle.
+	stopping  atomic.Bool
+	apiTokens *apitoken.Store
 	// loginTokens are browser login credentials. They are not apiTokens.
 	// HTTP Authorization: Bearer consumers are POST /mcp/user (user MCP)
 	// and /api/user/v1 (signed-in JSON). Cookie login and /api/v1 never
@@ -246,6 +253,7 @@ func (s *Server) ListenAndServe() error {
 
 // Shutdown stops the HTTP server.
 func (s *Server) Shutdown() error {
+	s.stopping.Store(true)
 	return s.app.Shutdown()
 }
 

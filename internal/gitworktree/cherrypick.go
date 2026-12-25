@@ -377,7 +377,7 @@ func isEmptyCherryPick(err error) bool {
 }
 
 func conflictFiles(ctx context.Context, checkout string) []string {
-	out, err := gitOutput(ctx, checkout, "diff", "--name-only", "--diff-filter=U")
+	out, err := gitOutput(ctx, checkout, "-c", "core.quotePath=false", "diff", "--name-only", "--diff-filter=U")
 	if err != nil {
 		return nil
 	}
