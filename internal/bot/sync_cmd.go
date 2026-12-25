@@ -10,6 +10,7 @@ import (
 
 	"github.com/acoshift/grokwork/internal/audit"
 	"github.com/acoshift/grokwork/internal/gitworktree"
+	"github.com/acoshift/grokwork/internal/sessionstore"
 )
 
 // handleSync: @Grok /sync — fetch origin and merge origin/<primary> into the session branch.
@@ -26,6 +27,10 @@ func (b *Bot) handleSync(s *discordgo.Session, m *discordgo.MessageCreate, parse
 	if !b.actorCanShip(m, e.Project) && !b.canControlThread(m, e) {
 		b.auditCmdMsg(audit.ActionGitSync, m, e.Project, errAuditDeniedCapability, nil)
 		replyText(s, m, "You're not allowed to `/sync` (need builder caps or thread control).")
+		return
+	}
+	if len(e.Repos) > 0 {
+		b.handleSyncRepos(s, m, e)
 		return
 	}
 	cwd := strings.TrimSpace(e.Cwd)
@@ -120,4 +125,23 @@ func (b *Bot) handleSync(s *discordgo.Session, m *discordgo.MessageCreate, parse
 		"head":   shortSHA(head),
 	})
 	replyText(s, m, fmt.Sprintf("**Synced** with `origin/%s` · HEAD `%s`", base, shortSHA(head)))
+}
+
+// handleSyncRepos is /sync for a session that works in several repositories.
+// A conflict in one puts all of them back, so none is left half merged.
+func (b *Bot) handleSyncRepos(s *discordgo.Session, m *discordgo.MessageCreate, e sessionstore.Entry) {
+	res, err := b.SyncSession(b.bgContext(), m.ChannelID)
+	b.auditCmdMsg(audit.ActionGitSync, m, e.Project, err, map[string]any{
+		"base": res.Base, "head": shortSHA(res.Head), "conflicts": len(res.Conflicts),
+	})
+	switch {
+	case err != nil:
+		replyText(s, m, "Sync failed: "+audit.ScrubPaths(err.Error()))
+	case len(res.Conflicts) > 0:
+		shown := res.Conflicts[:min(len(res.Conflicts), 15)]
+		replyText(s, m, fmt.Sprintf("Merge conflict with `origin/%s` in %d file(s). Nothing was changed:\n• `%s`\n_Ask the session to merge `origin/%s` and resolve them._",
+			res.Base, len(res.Conflicts), strings.Join(shown, "`\n• `"), res.Base))
+	default:
+		replyText(s, m, fmt.Sprintf("**Synced** %d repositories with `origin/%s`", len(liveRepos(e)), res.Base))
+	}
 }

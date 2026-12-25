@@ -61,6 +61,8 @@ type Service struct {
 	RepoDir func(project string) string
 	// GH runner optional.
 	GH ghpr.Runner
+	// OpenRepo gives a session a worktree in one of its project's repositories.
+	OpenRepo func(ctx context.Context, threadID, project, name string) (OpenedRepo, error)
 	// Operate is set by the bot. Nil means operation tools are unavailable.
 	Operate OperateHost
 

@@ -1,6 +1,9 @@
 package sessionstore
 
-import "slices"
+import (
+	"maps"
+	"slices"
+)
 
 // clone returns a copy of e that shares no mutable state with the original.
 //
@@ -39,8 +42,12 @@ func (e Entry) clone() Entry {
 	out.Issues = slices.Clone(e.Issues)
 	out.Errors = slices.Clone(e.Errors)
 	out.PRs = slices.Clone(e.PRs)
+	out.Repos = slices.Clone(e.Repos)
 	out.RelatedCases = slices.Clone(e.RelatedCases)
 	out.Checkpoints = slices.Clone(e.Checkpoints)
+	for i := range out.Checkpoints {
+		out.Checkpoints[i].Repos = maps.Clone(out.Checkpoints[i].Repos)
+	}
 	out.WatcherIDs = slices.Clone(e.WatcherIDs)
 	out.AgentUnits = slices.Clone(e.AgentUnits)
 	out.AgentReportUnits = slices.Clone(e.AgentReportUnits)

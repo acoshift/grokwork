@@ -29,6 +29,7 @@ const (
 	ToolMemoryRead        = "memory_read"
 	ToolMemoryWrite       = "memory_write"
 	ToolMemoryDelete      = "memory_delete"
+	ToolRepoOpen          = "repo_open"
 	ToolClickUpGetTask    = "clickup_get_task"
 	ToolClickUpList       = "clickup_list_tasks"
 	ToolLinearGetIssue    = "linear_get_issue"
@@ -94,6 +95,7 @@ func ToolDefs() []ToolDef {
 			"name": map[string]any{"type": "string", "description": "Lowercase letters, digits, and dashes, such as test-database-setup."}, "description": str, "body": str, "revision": num,
 		}, "name", "description", "body")},
 		{Name: ToolMemoryDelete, Description: "Delete a project note that is wrong or no longer needed. Send the revision from memory_read or memory_list. A person can restore it.", InputSchema: obj(map[string]any{"name": str, "revision": num}, "name", "revision")},
+		{Name: ToolRepoOpen, Description: "Get your own worktree in one of this project's repositories, on this session's branch, started from the latest primary branch. Call it before changing a repository you do not have open, in any turn. repo is the repository's folder name in the project. Opening one again returns the same worktree. Never run git worktree add yourself.", InputSchema: obj(map[string]any{"repo": str}, "repo")},
 		{Name: ToolClickUpGetTask, Description: "Get a ClickUp task by custom id, native id, or ClickUp URL. Uses the grokwork project key; do not call ClickUp HTTP.", InputSchema: obj(map[string]any{"ref": str}, "ref")},
 		{Name: ToolClickUpList, Description: "List recent ClickUp tasks on this project's configured list.", InputSchema: obj(map[string]any{"limit": num})},
 		{Name: ToolLinearGetIssue, Description: "Get one Linear issue by TEAM-N or a Linear issue URL. Uses this project's Linear key; do not call Linear HTTP.", InputSchema: obj(map[string]any{"ref": str}, "ref")},
@@ -154,6 +156,8 @@ func toolAllowed(name string, c agentauth.Caps) bool {
 		return c.MemoryRead
 	case ToolMemoryWrite, ToolMemoryDelete:
 		return c.MemoryWrite
+	case ToolRepoOpen:
+		return c.RepoOpen
 	case ToolClickUpGetTask, ToolClickUpList:
 		return c.ClickUpRead
 	case ToolLinearGetIssue, ToolLinearList:
@@ -243,6 +247,8 @@ func Call(ctx context.Context, svc *agentapi.Service, token, name string, args m
 		return svc.MemoryWrite(token, strArg(args, "name"), strArg(args, "description"), strArg(args, "body"), int64(intArg(args, "revision")))
 	case ToolMemoryDelete:
 		return map[string]string{"status": "ok"}, svc.MemoryDelete(token, strArg(args, "name"), int64(intArg(args, "revision")))
+	case ToolRepoOpen:
+		return svc.RepoOpen(ctx, token, strArg(args, "repo"))
 	case ToolClickUpGetTask:
 		return svc.GetClickUpTask(ctx, token, strArg(args, "ref"))
 	case ToolClickUpList:

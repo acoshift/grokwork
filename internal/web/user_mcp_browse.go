@@ -222,12 +222,39 @@ func (s *Server) userMCPSessionDiff(p userMCPPrincipal, args map[string]any) (ma
 		return nil, errUserMCPNotFound
 	}
 	ctx := context.Background()
+	repos := s.sessionDiffRepos(ctx, ent)
+	path := strings.TrimSpace(argString(args, "path"))
+	if len(repos) > 0 && path == "" {
+		repo, base, index, diffErr := s.sessionRepoDiff(ctx, repos, args)
+		if repo.Name == "" {
+			return nil, diffErr
+		}
+		out := userMCPDiffIndexJSON(index)
+		out["sessionId"], out["project"], out["base"], out["repo"] = sessionID, project, base, repo.Name
+		names := []string{}
+		for _, r := range repos {
+			names = append(names, r.Name)
+		}
+		out["repos"] = names
+		if diffErr != nil {
+			out["error"] = diffErr.Error()
+		}
+		return out, nil
+	}
 	cwd, resolvedProject := s.resolveSessionDiffCwd(ctx, ent, sessionID)
+	if len(repos) > 0 {
+		// The index named the repository, and paths alone do not.
+		name := strings.TrimSpace(argString(args, "repo"))
+		i := slices.IndexFunc(repos, func(r sessionDiffRepo) bool { return strings.EqualFold(r.Name, name) })
+		if i < 0 {
+			return nil, errors.New("this session works in several repositories: pass the repo that the file list names")
+		}
+		cwd, ent = repos[i].Cwd, repos[i].Ent
+	}
 	if project == "" {
 		project = resolvedProject
 	}
 	base := s.sessionDiffBase(ctx, ent, cwd, argString(args, "base"))
-	path := strings.TrimSpace(argString(args, "path"))
 	if path == "" {
 		if cwd == "" {
 			return nil, fmt.Errorf("worktree no longer on disk for this session (project=%q)", project)

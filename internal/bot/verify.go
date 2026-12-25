@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"log"
 	"os/exec"
+	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -59,13 +61,19 @@ func (b *Bot) handleVerify(s *discordgo.Session, m *discordgo.MessageCreate, par
 		return
 	}
 	cwd := e.Cwd
-	if cwd == "" {
+	if cwd == "" && len(liveRepos(e)) == 0 {
 		if p, ok := b.cfg.ProjectPath(project); ok {
 			cwd = p
 		}
+		if cwd == "" {
+			replyText(s, m, "No cwd for verify.")
+			return
+		}
 	}
-	if cwd == "" {
-		replyText(s, m, "No cwd for verify.")
+	e.Cwd = cwd
+	toRun, dirs, err := b.verifyDirs(e, toRun, want != "" && !strings.EqualFold(want, "all"))
+	if err != nil {
+		replyText(s, m, "Cannot verify: "+err.Error())
 		return
 	}
 
@@ -74,8 +82,8 @@ func (b *Bot) handleVerify(s *discordgo.Session, m *discordgo.MessageCreate, par
 	var results []verifyResult
 	var names []string
 	allOK := true
-	for _, cmd := range toRun {
-		res := b.runOneVerify(cwd, cmd)
+	for i, cmd := range toRun {
+		res := b.runOneVerify(dirs[i], cmd)
 		results = append(results, res)
 		names = append(names, res.Name)
 		cards = append(cards, formatVerifyCard(res))
@@ -215,6 +223,42 @@ func (b *Bot) runOneVerify(cwd string, cmd config.VerifyCommand) verifyResult {
 	res.OK = true
 	res.ExitCode = 0
 	return res
+}
+
+// verifyDirs gives the folder each command runs in. A command named api/test runs
+// in the repository api. One that names none runs where the session works, which
+// must then be a single place. Commands of repositories that are not open are left
+// out, unless the person asked for them by name.
+func (b *Bot) verifyDirs(e sessionstore.Entry, cmds []config.VerifyCommand, asked bool) (run []config.VerifyCommand, dirs []string, err error) {
+	repos := liveRepos(e)
+	known := map[string]bool{}
+	for _, dir := range b.projectRepoDirs(e.Project) {
+		known[strings.ToLower(filepath.Base(dir))] = true
+	}
+	for _, c := range cmds {
+		dir := e.Cwd
+		repo, _, named := strings.Cut(c.Name, "/")
+		if i := slices.IndexFunc(repos, func(r sessionstore.SessionRepo) bool { return strings.EqualFold(r.Name, repo) }); named && i >= 0 {
+			dir = repos[i].Cwd
+		} else if named && known[strings.ToLower(repo)] {
+			if asked {
+				return nil, nil, fmt.Errorf("%s: this session has not opened %s", c.Name, repo)
+			}
+			continue
+		} else if dir == "" && len(repos) == 1 {
+			dir = repos[0].Cwd
+		} else if dir == "" && len(repos) > 1 {
+			return nil, nil, fmt.Errorf("the command %s does not say its repository: an admin can name it %s/%s", c.Name, repos[0].Name, c.Name)
+		}
+		if dir == "" {
+			return nil, nil, errNoWorktree
+		}
+		run, dirs = append(run, c), append(dirs, dir)
+	}
+	if len(run) == 0 {
+		return nil, nil, errors.New("no verify command is for a repository this session has open")
+	}
+	return run, dirs, nil
 }
 
 func filterVerifyCmds(cmds []config.VerifyCommand, want string) []config.VerifyCommand {

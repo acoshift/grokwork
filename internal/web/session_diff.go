@@ -2,6 +2,8 @@ package web
 
 import (
 	"context"
+	"errors"
+	"slices"
 	"strings"
 
 	"github.com/acoshift/grokwork/internal/ghpr"
@@ -145,4 +147,62 @@ func nestedDiffCheckout(ctx context.Context, ent sessionstore.Entry, projectPath
 		}
 	}
 	return ""
+}
+
+// sessionDiffRepo is one repository of a session that works in several.
+type sessionDiffRepo struct {
+	Name string
+	Cwd  string
+	// Ent has only this repository's pull requests, so they pick the base.
+	Ent sessionstore.Entry
+}
+
+// sessionDiffRepos lists the repositories of a session whose worktrees are on
+// disk. It is empty for a session that has only the one it started in.
+func (s *Server) sessionDiffRepos(ctx context.Context, ent sessionstore.Entry) []sessionDiffRepo {
+	if len(ent.Repos) == 0 {
+		return nil
+	}
+	ent.NormalizePRs()
+	var out []sessionDiffRepo
+	for _, r := range ent.WorkRepos() {
+		if !gitworktree.IsRepo(r.Cwd) {
+			continue
+		}
+		one := sessionstore.Entry{Project: ent.Project, MainCwd: r.MainCwd}
+		slug, _ := gitworktree.OriginSlug(ctx, r.MainCwd)
+		for _, pr := range ent.PRs {
+			pr.FillOwnerRepoFromURL()
+			if strings.EqualFold(pr.Owner+"/"+pr.Repo, slug) {
+				one.PRs = append(one.PRs, pr)
+			}
+		}
+		out = append(out, sessionDiffRepo{Name: r.Name, Cwd: r.Cwd, Ent: one})
+	}
+	return out
+}
+
+// sessionRepoDiff is the diff of a session that works in several repositories.
+// Without a name it opens the first one that has changes.
+func (s *Server) sessionRepoDiff(ctx context.Context, repos []sessionDiffRepo, args map[string]any) (repo sessionDiffRepo, base string, index ghpr.DiffIndex, err error) {
+	name := strings.TrimSpace(argString(args, "repo"))
+	want := strings.TrimSpace(argString(args, "base"))
+	if name != "" {
+		i := slices.IndexFunc(repos, func(r sessionDiffRepo) bool { return strings.EqualFold(r.Name, name) })
+		if i < 0 {
+			return repo, "", index, errors.New("this session has no such repository open")
+		}
+		repos = repos[i : i+1]
+	}
+	for i, r := range repos {
+		b := s.sessionDiffBase(ctx, r.Ent, r.Cwd, want)
+		ix, ierr := ghpr.WorktreeDiffIndexWith(ctx, s.ghRun(), r.Cwd, b)
+		if i == 0 || len(ix.Files) > 0 {
+			repo, base, index, err = r, b, ix, ierr
+		}
+		if len(ix.Files) > 0 {
+			break
+		}
+	}
+	return repo, base, index, err
 }

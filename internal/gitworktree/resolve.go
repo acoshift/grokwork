@@ -135,6 +135,9 @@ func FindRepoCheckout(ctx context.Context, roots []string, owner, repo string) s
 	return ""
 }
 
+// OriginSlug is the owner/repo of a checkout whose origin is on GitHub.
+func OriginSlug(ctx context.Context, dir string) (string, bool) { return originSlug(ctx, dir) }
+
 func originSlug(ctx context.Context, dir string) (string, bool) {
 	raw, err := gitOutput(ctx, dir, "remote", "get-url", "origin")
 	if err != nil {

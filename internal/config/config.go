@@ -288,6 +288,8 @@ type ProjectItem struct {
 	Disabled                 bool   // background fetch and PR sync are off
 	DirectToPrimary          bool   // true when project ships without PRs
 	AgentMCPAlways           bool   // true when Grok investigate/plan also attach grokwork MCP
+	RepoWorktrees            bool   // a folder made by a person gives sessions worktrees per repository
+	RepoFolder               bool   // the project is a folder of several repositories made by a person
 	MemoryEnabled            bool   // agents see and change the project's notes
 	// Safe team / capabilities (K16)
 	SafeTeamMode            bool
@@ -1516,6 +1518,8 @@ func (c *Config) Snapshot() Snapshot {
 			Disabled:                 pc.Disabled,
 			DirectToPrimary:          pc.DirectToPrimary != nil && *pc.DirectToPrimary,
 			AgentMCPAlways:           pc.AgentMCPAlways != nil && *pc.AgentMCPAlways,
+			RepoWorktrees:            pc.RepoWorktrees != nil && *pc.RepoWorktrees,
+			RepoFolder:               !c.managedPathLocked(pc.Path) && !hasGitDir(pc.Path) && len(childRepos(pc.Path)) > 0,
 			MemoryEnabled:            pc.Memory == nil || *pc.Memory,
 			SafeTeamMode:             pc.SafeTeamMode != nil && *pc.SafeTeamMode,
 			SafeTeamDefaultTemplate:  defaultTpl,
@@ -1785,7 +1789,7 @@ func (c *Config) Snapshot() Snapshot {
 func (c *Config) ProjectPath(name string) (string, bool) {
 	c.mu.RLock()
 	pc, ok := c.Projects[name]
-	managed := ok && c.managedPathLocked(pc.Path)
+	managed := ok && c.repoFolderLocked(pc)
 	c.mu.RUnlock()
 	if !ok {
 		return "", false

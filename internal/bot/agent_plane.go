@@ -60,6 +60,7 @@ func (b *Bot) initAgentPlane() {
 		Memory:        b.memory,
 		MemoryEnabled: b.cfg.ProjectMemoryEnabled,
 		Bot:           b,
+		OpenRepo:      b.openRepoForAgent,
 		Files:         b,
 		Audit:         b.audit,
 		EligibleReviewer: func(project, reviewerID string) bool {
@@ -375,6 +376,10 @@ func (b *Bot) prepareAgentMCP(threadID, project, actorID string, agent grokrun.A
 	// pull request could otherwise put a note in front of every later session.
 	if e, ok := b.sessions.Get(threadID); ok && e.SessionKind == sessionstore.SessionKindPRReview {
 		caps.MemoryWrite = false
+		caps.RepoOpen = false
+	}
+	if len(b.projectRepoDirs(project)) < 2 {
+		caps.RepoOpen = false
 	}
 	if strings.TrimSpace(threadID) == "" || strings.TrimSpace(project) == "" {
 		return "", "", false

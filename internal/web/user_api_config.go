@@ -182,6 +182,9 @@ func userAPIConfigAudit(action, project string, args map[string]any) (string, ma
 			detail["agentMCPAlways"] = on
 		}
 		return "config.set_project_agent_mcp", detail
+	case "project-repo-worktrees":
+		flag("enabled")
+		return audit.ActionConfigSetProjectRepoWorktrees, detail
 	case "project-memory":
 		flag("enabled")
 		return audit.ActionConfigSetProjectMemory, detail

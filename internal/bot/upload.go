@@ -341,6 +341,12 @@ func (b *Bot) ReceiveSessionFileFromWorktree(threadID, p string) (history.Attach
 		return history.Attachment{}, fmt.Errorf("no worktree for this session")
 	}
 	abs, err := resolveWorktreeUploadPath(root, p)
+	if err != nil && filepath.IsAbs(p) {
+		if e, ok := b.sessions.Get(threadID); ok && len(e.Repos) > 0 {
+			root = gitworktree.SessionReposPath(b.cfg.DataDir, e.Project, threadID)
+			abs, err = resolveWorktreeUploadPath(root, p)
+		}
+	}
 	if err != nil {
 		return history.Attachment{}, err
 	}

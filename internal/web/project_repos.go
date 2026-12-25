@@ -197,7 +197,7 @@ func (s *Server) projectFolder(project string) (string, error) {
 		return "", errUserMCPNotFound
 	}
 	root, ok := s.cfg.ProjectFolder(project)
-	if !ok {
+	if !ok || !s.cfg.ProjectManaged(project) {
 		return "", errors.New("repositories can only be changed in a project folder made by Grok Work: create a new project instead")
 	}
 	return root, nil
@@ -323,7 +323,7 @@ func (s *Server) cloneProjectRepo(project, root, name string, remote gitworktree
 // projectReposJSON lists a project's repositories with the ones on their way.
 func (s *Server) projectReposJSON(ctx context.Context, project string) []map[string]any {
 	root, ok := s.cfg.ProjectFolder(project)
-	if !ok {
+	if !ok || !s.cfg.ProjectManaged(project) {
 		return nil
 	}
 	out := []map[string]any{}

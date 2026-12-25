@@ -48,7 +48,7 @@ func (s *Server) callUserMCPSessionGit(ctx context.Context, p userMCPPrincipal, 
 		}
 	case usermcp.ToolSessionRestore:
 		action, ship = audit.ActionGitCheckpointRestore, true
-		run = func(id string, _ sessionstore.Entry, detail map[string]any) (map[string]any, error) {
+		run = func(id string, ent sessionstore.Entry, detail map[string]any) (map[string]any, error) {
 			force, _ := opsArgBool(args, "force")
 			detail["force"] = force
 			cp, err := s.bot.RestoreSession(id, strings.TrimSpace(argString(args, "checkpointId")), force)
@@ -58,7 +58,11 @@ func (s *Server) callUserMCPSessionGit(ctx context.Context, p userMCPPrincipal, 
 			if err != nil {
 				return nil, err
 			}
-			return map[string]any{"checkpoint": checkpointJSON(cp)}, nil
+			out := map[string]any{"checkpoint": checkpointJSON(cp)}
+			if names := bot.CheckpointUnchanged(ent, cp); len(names) > 0 {
+				out["unchangedRepos"] = names // opened after the checkpoint
+			}
+			return out, nil
 		}
 	case usermcp.ToolSessionSync:
 		action, ship = audit.ActionGitSync, true

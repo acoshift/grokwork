@@ -760,6 +760,9 @@ export interface DiffIndex {
 	totalDels?: number;
 	truncated?: boolean;
 	base?: string;
+	/** Which repository this is, and all of them, when a session works in several. */
+	repo?: string;
+	repos?: string[];
 }
 
 export interface DiffFile {

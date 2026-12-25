@@ -1692,6 +1692,8 @@ func userMCPProjectConfigJSON(item config.ProjectItem) map[string]any {
 		"cherryPickTargets":        item.CherryPickTargets,
 		"forcePushTargets":         item.ForcePushTargets,
 		"agentMCPAlways":           item.AgentMCPAlways,
+		"repoWorktrees":            item.RepoWorktrees,
+		"repoFolder":               item.RepoFolder,
 		"memoryEnabled":            item.MemoryEnabled,
 		"safeTeamDefaultTemplate":  item.SafeTeamDefaultTemplate,
 		"verifyCommands":           item.VerifyCommandsText,

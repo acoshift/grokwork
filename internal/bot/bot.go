@@ -1,6 +1,7 @@
 package bot
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -118,6 +119,7 @@ type Bot struct {
 	memory   *projmemory.Store
 	// projectFiles keeps the history of project files that are in no repository.
 	projectFiles *projfiles.Store
+	repoOpens    sync.Map // threadID → *sync.Mutex, held while a session opens a repository
 	fileRunsMu   sync.Mutex
 	fileRuns     map[string]map[string]bool // project folder → running sessions that can change its files
 	states       sync.Map                   // threadID → *threadState
@@ -1250,6 +1252,11 @@ func (b *Bot) resetThreadCore(threadID string) (msg string, err error) {
 		return "Session was abandoned.", nil
 	}
 
+	if err := b.removeSessionRepos(threadID, false); err != nil {
+		log.Printf("warn: repositories on reset thread=%s: %v", threadID, err)
+	}
+	b.removeSessionFolder(threadID, e.Project)
+
 	mainCwd := e.MainCwd
 	if mainCwd == "" {
 		mainCwd = e.Cwd
@@ -1259,7 +1266,7 @@ func (b *Bot) resetThreadCore(threadID string) (msg string, err error) {
 	if branch == "" {
 		branch = gitworktree.BranchNameForUnit(threadID)
 	}
-	if mainCwd != "" && (path != "" || branch != "") {
+	if (e.Cwd != "" || gitworktree.IsRepo(mainCwd)) && mainCwd != "" && (path != "" || branch != "") {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		if rmErr := gitworktree.Remove(ctx, mainCwd, path, branch); rmErr != nil {
 			log.Printf("warn: worktree cleanup on reset thread=%s: %v", threadID, rmErr)
@@ -1300,6 +1307,11 @@ func (b *Bot) resolveRunCwd(ctx context.Context, proj projectRef, threadID strin
 	}
 	if !b.cfg.WorktreeIsolationEnabled() {
 		return requireProjectCheckout(proj)
+	}
+
+	if b.startsInFolder(proj) {
+		cwd, err = b.sessionFolder(threadID, proj.Name)
+		return cwd, "", err
 	}
 
 	primary := ""
@@ -2364,6 +2376,15 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 	defer b.clearRunActivity(threadID)
 
 	runCwd, wtBranch, wtErr := b.resolveRunCwd(ctx, proj, threadID)
+	inFolder := !chat && b.startsInFolder(proj)
+	shipsRepos := pol.PrefixKind == "remote" && (pol.AllowPR || pol.AllowDirectShip)
+	if e, ok := b.sessions.Get(threadID); ok && e.IsPRReview() {
+		shipsRepos = false
+	}
+	canOpen := shipsRepos && b.agent != nil && b.cfg.AgentMCPEnabled() && len(b.projectRepoDirs(proj.Name)) > 1
+	if wtErr == nil && shipsRepos {
+		wtErr = b.restoreSessionRepos(ctx, threadID, proj.Name, inFolder && !canOpen)
+	}
 	if wtErr != nil {
 		streamer.Stop()
 		close(stopProgress)
@@ -2543,7 +2564,12 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 	// Ship path only when policy allows (K27 — investigate never direct-integrates).
 	direct := shipMode == sessionstore.ShipModeDirect && pol.AllowDirectIntegrate
 	// Direct without managed branch falls back to PR-mode prompt (ship skipped).
-	promptDirect := direct && wtBranch != "" && pol.AllowDirectShip
+	promptBranch := wtBranch
+	if inFolder {
+		// The branch repo_open makes in every repository of this session.
+		promptBranch = cmp.Or(b.ensureOptsForUnit(threadID).BranchPrefix, gitworktree.BranchPrefix) + threadID
+	}
+	promptDirect := direct && promptBranch != "" && pol.AllowDirectShip
 	var prefix string
 	switch pol.PrefixKind {
 	case "investigate":
@@ -2581,9 +2607,9 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 			openPRs = openPRsForPrompt(e)
 		}
 		if len(openPRs) > 0 {
-			prefix += remoteWorkPromptContinuePRs(wtBranch, primary, openPRs)
+			prefix += remoteWorkPromptContinuePRs(promptBranch, primary, openPRs)
 		} else {
-			prefix += remoteWorkPromptPrefixMode(wtBranch, promptDirect, primary)
+			prefix += remoteWorkPromptPrefixMode(promptBranch, promptDirect, primary)
 		}
 		if pol.AllowPR || pol.AllowDirectShip {
 			attr := AttributionInput{
@@ -2610,6 +2636,15 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 		prefix = b.memoryPromptBlock(proj.Name, pol) + prefix
 	}
 	files := b.projectFilesForRun(threadID, proj.Name, pol)
+	var repoDirs []string
+	if dir := b.openedReposDir(threadID, proj.Name); dir != "" && shipsRepos && !inFolder {
+		// This session runs in a repository's worktree, so the others it opens,
+		// also during this run, are outside of its folder.
+		repoDirs = []string{dir}
+	}
+	if !chat && pol.PrefixKind != "explain" {
+		prefix += b.sessionReposPrompt(threadID, proj.Name, b.cfg.ProjectPrimaryBranch(proj.Name), inFolder, shipsRepos, direct, canOpen)
+	}
 	prefix += files.prompt(runCwd)
 	if !chat && b.borrowedPRCheckout(proj, threadID, runCwd, wtBranch) {
 		prefix += borrowedCheckoutNote()
@@ -2655,7 +2690,7 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 		Bin:             agentCLI.Bin,
 		Prompt:          prompt,
 		Cwd:             runCwd,
-		AddDirs:         files.dirs(),
+		AddDirs:         append(files.dirs(), repoDirs...),
 		SessionID:       sessionID,
 		ForceNewSession: forceNew,
 		Yolo:            pol.Yolo,
@@ -2741,6 +2776,9 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 			CreatedByName:  item.createdByName,
 			DiscordURL:     item.discordURL,
 		}
+		if inFolder {
+			entry.Cwd = ""
+		}
 		if chat {
 			// The scratch directory is not a checkout; nothing may browse it as one.
 			entry.Cwd, entry.MainCwd = "", ""
@@ -2816,7 +2854,7 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 	case result.Code != 0:
 		header = fmt.Sprintf("Finished with exit **%d** · **%s** · %s", result.Code, proj.Name, formatElapsed(elapsed))
 	}
-	if wtBranch != "" {
+	if wtBranch != "" || inFolder {
 		header += " · worktree"
 	}
 	if n := b.queueLen(threadID); n > 0 {
@@ -2864,7 +2902,7 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 	}
 
 	var artifactNotes []string
-	if pol.AllowUpload && wtBranch != "" {
+	if pol.AllowUpload && (wtBranch != "" || inFolder) {
 		uploadText := result.Text
 		if uploadText == "" {
 			uploadText = streamer.Text()
@@ -2961,7 +2999,13 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 		shipped := false
 		// SESSION_ABANDON: skip direct integrate and worktree removal so soft
 		// abandon stays non-destructive (and half-finished WIP never lands).
-		if pol.AllowDirectIntegrate && direct && wtBranch != "" && markerKind != sessionMarkerAbandon {
+		manyRepos := false
+		if e, ok := b.sessions.Get(threadID); ok {
+			manyRepos = inFolder || len(e.Repos) > 0
+		}
+		if pol.AllowDirectIntegrate && direct && manyRepos && markerKind != sessionMarkerAbandon {
+			shipped = b.shipSessionRepos(s, present, threadID, proj.Name, result)
+		} else if pol.AllowDirectIntegrate && direct && wtBranch != "" && markerKind != sessionMarkerAbandon {
 			// No-PR path: bot-owned ff push to primary (uploads already ran above).
 			shipped = b.shipDirectAfterTask(s, present, threadID, proj, runCwd, wtBranch, result)
 		} else if markerKind == sessionMarkerAbandon && pol.AllowDirectIntegrate && direct {
@@ -3004,7 +3048,9 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 		// Direct ship: remove worktree only after successful ship when no follow-ups.
 		// Keep the session entry so Grok resume memory survives.
 		// Exception to PR-mode "don't cleanup while job held" — queue-empty only.
-		if shipped && b.queueLen(threadID) == 0 {
+		if shipped && manyRepos {
+			b.removeShippedRepos(threadID, proj, runCwd, wtBranch)
+		} else if shipped && b.queueLen(threadID) == 0 {
 			b.maybeRemoveDirectWorktree(threadID, proj, runCwd, wtBranch)
 		}
 	}

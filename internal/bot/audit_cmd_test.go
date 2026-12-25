@@ -313,9 +313,15 @@ func TestDiscordAuditCarriesNoPathsOrPromptText(t *testing.T) {
 	s := auditTestSession(t)
 
 	const marker = "CUSTOMER-PROSE-MARKER-9f3"
-	// A worktree cwd that does not exist, so git fails with the absolute path in
+	// A worktree whose repository is gone, so git fails with the absolute path in
 	// its stderr — the exact shape that would leak through an error string.
 	missing := filepath.Join(dir, "gone", "worktree")
+	if err := os.MkdirAll(missing, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(missing, ".git"), []byte("gitdir: "+filepath.Join(dir, "gone", "main")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	if err := b.sessions.Set("th-1", sessionstore.Entry{
 		Project: "app", OwnerID: "u1", OwnerName: "user u1",
 		Mode: ModeCase, Phase: sessionstore.PhaseInvestigate, CaseKey: "APP-1",

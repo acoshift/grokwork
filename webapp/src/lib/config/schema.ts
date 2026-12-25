@@ -37,6 +37,8 @@ export interface FormSpec {
 	title: string;
 	fields: FieldSpec[];
 	foot?: string;
+	/** Shows the form only for these stored settings. */
+	when?: (c: Conf) => boolean;
 	/** Sent along with the fields. */
 	extra?: Conf;
 	/** The last word on what is sent. Throws to refuse it. */
@@ -313,6 +315,13 @@ export const PROJECT: Pane[] = [
 					{ key: 'accountLabel', label: 'Account', from: get('figmaAccountLabel') },
 					{ key: 'apiKey', label: 'API key', type: 'secret', isSet: set('figmaAPIKeySet'), clear: 'clearApiKey', hint: env('figmaEnvHint') }
 				]
+			},
+			{
+				action: 'project-repo-worktrees',
+				title: 'Several repositories',
+				foot: 'Each session gets its own worktree in every repository it changes. Now sessions share this folder. A session that is already open starts a new conversation.',
+				when: (c) => c.repoFolder === true,
+				fields: [{ key: 'enabled', label: 'Give sessions their own worktrees', type: 'toggle', from: get('repoWorktrees') }]
 			},
 			{
 				action: 'project-agent-mcp',

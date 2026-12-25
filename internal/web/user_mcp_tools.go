@@ -774,6 +774,9 @@ func (s *Server) userMCPSessionJSON(id, project string, ent sessionstore.Entry) 
 // userMCPSessionHasWorktree reports whether the session worktree is still on
 // disk. The path stays on the server; the phone only gets the boolean.
 func (s *Server) userMCPSessionHasWorktree(ent sessionstore.Entry, sessionID string) bool {
+	if len(ent.Repos) > 0 && len(s.sessionDiffRepos(context.Background(), ent)) > 0 {
+		return true
+	}
 	cwd, _ := s.resolveSessionDiffCwd(context.Background(), ent, sessionID)
 	return cwd != ""
 }

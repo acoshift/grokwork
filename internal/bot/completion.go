@@ -16,6 +16,7 @@ import (
 	"github.com/acoshift/grokwork/internal/config"
 	"github.com/acoshift/grokwork/internal/ghpr"
 	"github.com/acoshift/grokwork/internal/gitworktree"
+	"github.com/acoshift/grokwork/internal/sessionstore"
 	"github.com/acoshift/grokwork/internal/timeline"
 )
 
@@ -719,21 +720,15 @@ func (b *Bot) postCompletionSummary(s *discordgo.Session, threadID, project, cwd
 	if threadID == "" || cancelled {
 		return
 	}
-	if cwd == "" || !gitworktree.IsRepo(cwd) {
-		return
-	}
-
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-
-	pref := ""
-	if b.cfg != nil && project != "" {
-		pref = b.cfg.ProjectPrimaryBranch(project)
-	}
-	diff, err := CollectDiffSummary(ctx, cwd, b.riskyPathGlobs(), pref)
+	diff, err := b.sessionDiffSummary(ctx, threadID, project, cwd)
 	if err != nil {
-		log.Printf("completion: diff thread=%s: %v", threadID, err)
-		return
+		if len(files.Paths) == 0 {
+			log.Printf("completion: diff thread=%s: %v", threadID, err)
+			return
+		}
+		diff = DiffSummary{} // only project files changed
 	}
 
 	status := "Done"
@@ -811,6 +806,57 @@ func (b *Bot) postCompletionSummary(s *discordgo.Session, threadID, project, cwd
 		}
 	}
 	log.Printf("completion: posted thread=%s files=%d risk=%d", threadID, diff.FileCount, len(diff.Risky))
+}
+
+// sessionDiffSummary is the diff of everything the session changed. With several
+// repositories, each file starts with the name of its own.
+func (b *Bot) sessionDiffSummary(ctx context.Context, threadID, project, cwd string) (DiffSummary, error) {
+	pref := ""
+	if b.cfg != nil && project != "" {
+		pref = b.cfg.ProjectPrimaryBranch(project)
+	}
+	var repos []sessionstore.SessionRepo
+	if b.sessions != nil {
+		if e, ok := b.sessions.Get(threadID); ok && len(e.Repos) > 0 {
+			repos = liveRepos(e)
+		}
+	}
+	if len(repos) == 0 {
+		return CollectDiffSummary(ctx, cwd, b.riskyPathGlobs(), pref)
+	}
+	var out DiffSummary
+	var stats, dirt []string
+	for i, r := range repos {
+		d, err := CollectDiffSummary(ctx, r.Cwd, b.riskyPathGlobs(), pref)
+		if err != nil {
+			return DiffSummary{}, fmt.Errorf("%s: %w", r.Name, err)
+		}
+		if i == 0 {
+			out.Branch, out.BaseRef = d.Branch, d.BaseRef
+		} else if out.BaseRef != d.BaseRef {
+			out.BaseRef = ""
+		}
+		out.Insertions += d.Insertions
+		out.Deletions += d.Deletions
+		out.FileCount += d.FileCount
+		out.Dirty = out.Dirty || d.Dirty
+		out.HasCommits = out.HasCommits || d.HasCommits
+		if d.Stat != "" {
+			stats = append(stats, r.Name+"\n"+d.Stat)
+		}
+		if d.DirtyStat != "" {
+			dirt = append(dirt, r.Name+"\n"+d.DirtyStat)
+		}
+		for _, n := range d.NameStatus {
+			status, path, _ := strings.Cut(n, "\t")
+			out.NameStatus = append(out.NameStatus, status+"\t"+r.Name+"/"+path)
+		}
+		for _, p := range d.Risky {
+			out.Risky = append(out.Risky, r.Name+"/"+p)
+		}
+	}
+	out.Stat, out.DirtyStat = strings.Join(stats, "\n"), strings.Join(dirt, "\n")
+	return out, nil
 }
 
 func (b *Bot) riskyPathGlobs() []string {

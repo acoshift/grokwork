@@ -423,13 +423,9 @@ func (b *Bot) collectBriefInput(threadID string, e sessionstore.Entry, cwd strin
 	if cwd == "" {
 		cwd = e.MainCwd
 	}
-	if cwd != "" && gitworktree.IsRepo(cwd) {
+	if gitworktree.IsRepo(cwd) || len(e.Repos) > 0 {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		pref := ""
-		if b.cfg != nil && e.Project != "" {
-			pref = b.cfg.ProjectPrimaryBranch(e.Project)
-		}
-		diff, err := CollectDiffSummary(ctx, cwd, b.riskyPathGlobs(), pref)
+		diff, err := b.sessionDiffSummary(ctx, threadID, e.Project, cwd)
 		cancel()
 		if err == nil {
 			if in.Branch == "" {

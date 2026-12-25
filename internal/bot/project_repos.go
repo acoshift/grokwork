@@ -62,20 +62,39 @@ func (b *Bot) sessionProject(threadID string, proj projectRef) projectRef {
 	}
 	main := strings.TrimSpace(e.MainCwd)
 	if main == "" {
-		if gitworktree.IsRepo(proj.Cwd) {
-			// Before the run, so a crash cannot leave the choice open.
-			_, _, _ = b.sessions.Patch(threadID, func(ent *sessionstore.Entry) {
-				if ent.MainCwd == "" {
-					ent.MainCwd = proj.Cwd
-				}
-			})
+		if !gitworktree.IsRepo(proj.Cwd) {
+			// Work on one pull request starts in its repository.
+			if dir := b.prRepoOf(e, root); dir != "" {
+				proj.Cwd = dir
+			}
 		}
+		// Before the run, so a crash cannot leave the choice open.
+		_, _, _ = b.sessions.Patch(threadID, func(ent *sessionstore.Entry) {
+			if ent.MainCwd == "" {
+				ent.MainCwd = proj.Cwd
+			}
+		})
 		return proj
 	}
-	if filepath.Dir(main) == filepath.Clean(root) && gitworktree.IsRepo(main) {
+	if main == filepath.Clean(root) || filepath.Dir(main) == filepath.Clean(root) && gitworktree.IsRepo(main) {
 		proj.Cwd = main
 	}
 	return proj
+}
+
+// prRepoOf is the main checkout of the pull request a session was started for.
+func (b *Bot) prRepoOf(e sessionstore.Entry, root string) string {
+	owner, repo, _, ok := sessionstore.ParseAskPRKey(e.AskPRKey)
+	if !ok {
+		e.NormalizePRs()
+		pr, found := e.PrimaryPR()
+		if !found {
+			return ""
+		}
+		pr.FillOwnerRepoFromURL()
+		owner, repo = pr.Owner, pr.Repo
+	}
+	return gitworktree.FindRepoCheckout(b.bgContext(), []string{root}, owner, repo)
 }
 
 // runProjectFiles is what one run may do with the project's own files.

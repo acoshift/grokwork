@@ -51,7 +51,7 @@
 						{#if conf}
 							{#key pane.id}
 								{@render lead?.(pane.id, conf)}
-								{#each pane.forms as form (form.action)}<ConfigForm {form} {conf} {project} {models} saved={() => of.reload()} />{/each}
+								{#each pane.forms.filter((f) => !f.when || f.when(conf)) as form (form.action)}<ConfigForm {form} {conf} {project} {models} saved={() => of.reload()} />{/each}
 								{@render extra(pane.id, conf)}
 							{/key}
 						{:else}<p class="sec">These settings are not available to you.</p>{/if}

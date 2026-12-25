@@ -3,6 +3,7 @@ package gitworktree
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -53,6 +54,9 @@ type EnsureOpts struct {
 	// GrokOriginRepo is "owner/repo" for that fetch. Empty leaves the fetch
 	// on GitHub.
 	GrokOriginRepo string
+	// Path puts the worktree here and not under worktreesRoot, for a session
+	// that works in several repositories.
+	Path string
 }
 
 // BranchName returns the default managed branch for a Discord unit id (thread snowflake).
@@ -170,6 +174,16 @@ func PRAskPath(dataDir, project, unitID string) string {
 	return filepath.Join(dataDir, "pr-asks", sanitizePathSegment(project), sanitizePathSegment(unitID))
 }
 
+// SessionReposPath is the folder for the repositories a session opened. It is
+// outside worktreesRoot for the same reason as PRAskPath: it is not a worktree
+// itself, and ListOnDisk must not take it for one.
+func SessionReposPath(dataDir, project, unitID string) string {
+	if strings.TrimSpace(dataDir) == "" {
+		dataDir = "data"
+	}
+	return filepath.Join(dataDir, "session-repos", sanitizePathSegment(project), sanitizePathSegment(unitID))
+}
+
 // ResolveSessionWorktreePath picks the best on-disk worktree for a unit.
 // Prefer sessionCwd when it is still a real worktree root; otherwise the
 // canonical path under worktreesRoot. This heals sessions that stored absolute
@@ -260,7 +274,7 @@ func CleanupIfPRDoneWith(ctx context.Context, repo, worktreesRoot, project, unit
 		prefix = NormalizePrefix(prefix)
 	}
 	branch := resolveExistingManagedBranch(ctx, repo, worktreesRoot, project, unitID, prefix)
-	path := WorktreePath(worktreesRoot, project, unitID)
+	path := cmp.Or(opts.Path, WorktreePath(worktreesRoot, project, unitID))
 
 	hasPath := false
 	if st, statErr := os.Stat(path); statErr == nil && st.IsDir() {
@@ -381,7 +395,7 @@ func EnsureWith(ctx context.Context, repo, worktreesRoot, project, unitID string
 	if !IsManagedBranch(branch) {
 		return Tree{}, fmt.Errorf("refuse to ensure unmanaged branch %q", branch)
 	}
-	path := WorktreePath(worktreesRoot, project, unitID)
+	path := cmp.Or(opts.Path, WorktreePath(worktreesRoot, project, unitID))
 	t := Tree{Path: path, Branch: branch, Repo: repo}
 
 	if ok, err := isUsableWorktree(ctx, repo, path); err != nil {

@@ -19,7 +19,10 @@ type Entry struct {
 	Cwd            string `json:"cwd"` // worktree path when isolated
 	MainCwd        string `json:"mainCwd,omitempty"`
 	WorktreeBranch string `json:"worktreeBranch,omitempty"`
-	LastUser       string `json:"lastUser,omitempty"`
+	// Repos are the repositories the session opened besides the one above. A
+	// session that started in the project's folder has all of its work here.
+	Repos    []SessionRepo `json:"repos,omitempty"`
+	LastUser string        `json:"lastUser,omitempty"`
 	// UpdatedAt is last real activity (RFC3339 UTC): a human/agent turn, or a
 	// terminal lifecycle event (abandon / close / done). Set/Patch never invent
 	// this — only TouchTurn / StampTurn (or an explicit value on Set) write it.
@@ -241,6 +244,9 @@ type CheckpointMeta struct {
 	Label     string `json:"label,omitempty"`
 	CreatedAt string `json:"createdAt"`
 	CreatedBy string `json:"createdBy,omitempty"`
+	// Repos has the commit of every repository, by name, for a session that
+	// works in several. SHA is the first one's.
+	Repos map[string]string `json:"repos,omitempty"`
 }
 
 // OpenQuestion is a decision card / brief open question.

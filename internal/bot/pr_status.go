@@ -947,6 +947,16 @@ func (b *Bot) discoverPRInfos(ctx context.Context, repoDir string, prev sessions
 		}
 	}
 
+	// The session's branch in each other repository it opened.
+	for _, r := range prev.Repos {
+		if r.Branch == "" || !gitworktree.IsRepo(r.Cwd) {
+			continue
+		}
+		if info, err := ghpr.ViewByHeadWith(ctx, b.ghRun(), r.Cwd, r.Branch); err == nil {
+			add(info)
+		}
+	}
+
 	// 3) Already-tracked PRs not rediscovered (refresh).
 	for _, pr := range prev.PRs {
 		sel := prViewSelector(pr)
@@ -1362,6 +1372,12 @@ func (b *Bot) upsertPRStatusMessage(s *discordgo.Session, threadID, msgID, conte
 // units stay in the store, so this is what keeps the 90s poller from
 // re-running git/gh against them forever.
 func (b *Bot) worktreeCleanupPending(threadID string, e sessionstore.Entry) bool {
+	if reposCleanupPending(e) {
+		return true
+	}
+	if keepsPrimaryWork(b.bgContext(), e) {
+		return false
+	}
 	if sessionHasWorktree(e) {
 		return true
 	}
@@ -1406,6 +1422,14 @@ func (b *Bot) cleanupWhenAllPRsDone(threadID string) error {
 	}
 
 	if e.IsCase() && !e.IsCaseClosed() {
+		return nil
+	}
+
+	if err := b.removeSessionRepos(threadID, true); err != nil {
+		log.Printf("pr-status: repositories thread=%s: %v", threadID, err)
+	}
+	if keepsPrimaryWork(b.bgContext(), e) {
+		log.Printf("pr-status: keep unsaved work thread=%s", threadID)
 		return nil
 	}
 
@@ -1465,12 +1489,20 @@ func (b *Bot) cleanupWhenAllPRsDone(threadID string) error {
 	return nil
 }
 
+// prRepoDir is any checkout gh can run in. Callers name the pull request by URL.
 func prRepoDir(e sessionstore.Entry) string {
 	if e.Cwd != "" && gitworktree.IsRepo(e.Cwd) {
 		return e.Cwd
 	}
 	if e.MainCwd != "" && gitworktree.IsRepo(e.MainCwd) {
 		return e.MainCwd
+	}
+	for _, r := range e.Repos {
+		for _, dir := range []string{r.Cwd, r.MainCwd} {
+			if gitworktree.IsRepo(dir) {
+				return dir
+			}
+		}
 	}
 	return ""
 }
@@ -1589,6 +1621,9 @@ func preservePRFields(next *sessionstore.Entry, prev sessionstore.Entry) {
 	prev.NormalizePRs()
 	if len(prev.PRs) > 0 {
 		next.PRs = append([]sessionstore.TrackedPR(nil), prev.PRs...)
+	}
+	if next.Repos == nil {
+		next.Repos = slices.Clone(prev.Repos)
 	}
 	next.PRURL = prev.PRURL
 	next.PRNumber = prev.PRNumber

@@ -24,6 +24,9 @@ type Caps struct {
 	// MemoryRead and MemoryWrite cover the project's notes for later sessions.
 	MemoryRead  bool
 	MemoryWrite bool
+	// RepoOpen is getting a worktree in another repository of the project. The
+	// bot clears it where the project has nothing to open.
+	RepoOpen bool
 	// SessionFiles is sending a file to the bound session (not project storage).
 	SessionFiles      bool
 	ClickUpRead       bool
@@ -57,6 +60,7 @@ func DefaultShipCaps() Caps {
 		StorageWrite:      true,
 		MemoryRead:        true,
 		MemoryWrite:       true,
+		RepoOpen:          true,
 		SessionFiles:      true,
 		ClickUpRead:       true,
 		LinearRead:        true,

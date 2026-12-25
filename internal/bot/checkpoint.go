@@ -28,7 +28,7 @@ func (b *Bot) handleCheckpoint(s *discordgo.Session, m *discordgo.MessageCreate,
 		replyText(s, m, "No session for this thread yet.")
 		return
 	}
-	if e.Cwd == "" || e.WorktreeBranch == "" {
+	if len(e.WorkRepos()) == 0 {
 		replyText(s, m, "No worktree yet — run a task first so a managed branch exists.")
 		return
 	}
@@ -90,7 +90,7 @@ func (b *Bot) handleUndo(s *discordgo.Session, m *discordgo.MessageCreate, parse
 		replyText(s, m, "Undo failed: "+err.Error())
 		return
 	}
-	replyText(s, m, fmt.Sprintf("**Restored** checkpoint `%s` → `%s` (local only; not force-pushed).", cp.ID, shortSHA(cp.SHA)))
+	replyText(s, m, fmt.Sprintf("**Restored** checkpoint `%s` → `%s` (local only; not force-pushed).%s", cp.ID, shortSHA(cp.SHA), checkpointUnchangedNote(e, cp)))
 }
 
 // handleRestore: @Grok /restore <id>
@@ -143,17 +143,34 @@ func (b *Bot) handleRestore(s *discordgo.Session, m *discordgo.MessageCreate, pa
 		replyText(s, m, "Restore failed: "+err.Error())
 		return
 	}
-	replyText(s, m, fmt.Sprintf("**Restored** checkpoint `%s` → `%s` (local only).", cp.ID, shortSHA(cp.SHA)))
+	replyText(s, m, fmt.Sprintf("**Restored** checkpoint `%s` → `%s` (local only).%s", cp.ID, shortSHA(cp.SHA), checkpointUnchangedNote(e, cp)))
 }
 
 func (b *Bot) createCheckpoint(threadID string, e sessionstore.Entry, actor Actor, label string) (sessionstore.CheckpointMeta, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	id := newCheckpointID()
-	sha, ref, err := gitworktree.CreateCheckpointRef(ctx, e.Cwd, threadID, id, "")
-	if err != nil {
-		log.Printf("git.checkpoint fail thread=%s actor=%s: %v", threadID, actor.ID, err)
-		return sessionstore.CheckpointMeta{}, err
+	var sha, ref string
+	var shas map[string]string
+	repos := liveRepos(e)
+	for _, r := range repos {
+		s, rf, err := gitworktree.CreateCheckpointRef(ctx, r.Cwd, threadID, id, "")
+		if err != nil {
+			log.Printf("git.checkpoint fail thread=%s actor=%s: %v", threadID, actor.ID, err)
+			return sessionstore.CheckpointMeta{}, err
+		}
+		if ref == "" {
+			sha, ref = s, rf
+		}
+		if len(e.Repos) > 0 {
+			if shas == nil {
+				shas = map[string]string{}
+			}
+			shas[r.Name] = s
+		}
+	}
+	if ref == "" {
+		return sessionstore.CheckpointMeta{}, errNoWorktree
 	}
 	meta := sessionstore.CheckpointMeta{
 		ID:        id,
@@ -162,8 +179,9 @@ func (b *Bot) createCheckpoint(threadID string, e sessionstore.Entry, actor Acto
 		Label:     strings.TrimSpace(label),
 		CreatedAt: time.Now().UTC().Format(time.RFC3339),
 		CreatedBy: actor.ID,
+		Repos:     shas,
 	}
-	_, _, err = b.sessions.Patch(threadID, func(ent *sessionstore.Entry) {
+	_, _, err := b.sessions.Patch(threadID, func(ent *sessionstore.Entry) {
 		ent.Checkpoints = append(ent.Checkpoints, meta)
 		_ = sessionstore.ClampWave2Fields(ent)
 	})
@@ -187,46 +205,94 @@ func (b *Bot) restoreCheckpoint(s *discordgo.Session, m *discordgo.MessageCreate
 
 var errDirtyWorktree = errors.New("working tree is dirty")
 
-// resetToCheckpoint hard-resets the session's worktree to cp.
+// checkpointRepos splits the session's open repositories into those cp has a
+// commit for and the names of those it does not, which stay as they are.
+func checkpointRepos(e sessionstore.Entry, cp sessionstore.CheckpointMeta) (in []sessionstore.SessionRepo, out []string) {
+	for i, r := range e.WorkRepos() {
+		_, ok := cp.Repos[r.Name]
+		if len(cp.Repos) == 0 {
+			// Taken when the session had only the repository it started in.
+			ok = i == 0 && e.WorktreeBranch != ""
+		}
+		if ok {
+			in = append(in, r)
+		} else {
+			out = append(out, r.Name)
+		}
+	}
+	return in, out
+}
+
+// CheckpointUnchanged names the repositories restoring cp leaves as they are.
+func CheckpointUnchanged(e sessionstore.Entry, cp sessionstore.CheckpointMeta) []string {
+	_, out := checkpointRepos(e, cp)
+	return out
+}
+
+func checkpointUnchangedNote(e sessionstore.Entry, cp sessionstore.CheckpointMeta) string {
+	if out := CheckpointUnchanged(e, cp); len(out) > 0 {
+		return "\nNot changed, because the checkpoint does not have them: `" + strings.Join(out, "`, `") + "`"
+	}
+	return ""
+}
+
+// resetToCheckpoint hard-resets the session's worktrees to cp. All of them are
+// checked before the first one changes.
 func (b *Bot) resetToCheckpoint(threadID string, e sessionstore.Entry, cp sessionstore.CheckpointMeta, force bool) error {
-	// K8 checklist
-	if strings.TrimSpace(e.Cwd) == "" {
+	repos, _ := checkpointRepos(e, cp)
+	if len(repos) == 0 {
 		return fmt.Errorf("session has no worktree cwd")
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-	defer cancel()
-	branch := gitworktree.HeadBranchName(ctx, e.Cwd)
-	want := strings.TrimSpace(e.WorktreeBranch)
-	if want == "" || !gitworktree.IsManagedBranch(want) {
-		return fmt.Errorf("session branch is not a managed worktree branch")
-	}
-	if branch != want {
-		return fmt.Errorf("current branch `%s` != session branch `%s`", branch, want)
 	}
 	if !gitworktree.IsCheckpointRefForThread(cp.Ref, threadID) {
 		return fmt.Errorf("checkpoint ref is not scoped to this thread (refused)")
 	}
-	// Resolve live ref SHA
-	liveSHA, err := gitworktree.ResolveRefSHA(ctx, e.Cwd, cp.Ref)
-	if err != nil {
-		return fmt.Errorf("checkpoint ref missing: %w", err)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	targets := make([]string, len(repos))
+	for i, r := range repos {
+		sha, err := b.checkpointTarget(ctx, r, cp, force)
+		if err != nil {
+			if len(repos) > 1 {
+				err = fmt.Errorf("%s: %w", r.Name, err)
+			}
+			return err
+		}
+		targets[i] = sha
 	}
-	if liveSHA != cp.SHA {
-		log.Printf("warn: checkpoint %s meta sha=%s live=%s (using live)", cp.ID, cp.SHA, liveSHA)
+	for i, r := range repos {
+		if err := gitworktree.HardResetToSHA(ctx, r.Cwd, targets[i]); err != nil {
+			log.Printf("git.checkpoint_restore fail thread=%s id=%s repo=%s: %v", threadID, cp.ID, r.Name, err)
+			return err
+		}
+		log.Printf("git.checkpoint_restore ok thread=%s id=%s repo=%s sha=%s", threadID, cp.ID, r.Name, shortSHA(targets[i]))
 	}
-	dirty, err := gitworktree.WorkingTreeDirty(ctx, e.Cwd)
+	return nil
+}
+
+// checkpointTarget is the commit to reset r to, if it may be reset.
+func (b *Bot) checkpointTarget(ctx context.Context, r sessionstore.SessionRepo, cp sessionstore.CheckpointMeta, force bool) (string, error) {
+	if strings.TrimSpace(r.Cwd) == "" {
+		return "", fmt.Errorf("session has no worktree cwd")
+	}
+	branch := gitworktree.HeadBranchName(ctx, r.Cwd)
+	if !gitworktree.IsManagedBranch(r.Branch) {
+		return "", fmt.Errorf("session branch is not a managed worktree branch")
+	}
+	if branch != r.Branch {
+		return "", fmt.Errorf("current branch `%s` != session branch `%s`", branch, r.Branch)
+	}
+	sha, err := gitworktree.ResolveRefSHA(ctx, r.Cwd, cp.Ref)
 	if err != nil {
-		return err
+		return "", fmt.Errorf("checkpoint ref missing: %w", err)
+	}
+	dirty, err := gitworktree.WorkingTreeDirty(ctx, r.Cwd)
+	if err != nil {
+		return "", err
 	}
 	if dirty && !force {
-		return errDirtyWorktree
+		return "", errDirtyWorktree
 	}
-	if err := gitworktree.HardResetToSHA(ctx, e.Cwd, liveSHA); err != nil {
-		log.Printf("git.checkpoint_restore fail thread=%s id=%s: %v", threadID, cp.ID, err)
-		return err
-	}
-	log.Printf("git.checkpoint_restore ok thread=%s id=%s sha=%s", threadID, cp.ID, shortSHA(liveSHA))
-	return nil
+	return sha, nil
 }
 
 func (b *Bot) actorCanShip(m *discordgo.MessageCreate, project string) bool {

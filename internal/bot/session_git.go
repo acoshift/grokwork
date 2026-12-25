@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -38,13 +38,16 @@ func (b *Bot) worktreeSession(threadID string) (sessionstore.Entry, error) {
 	if !ok {
 		return e, errors.New("no session")
 	}
-	if e.Cwd == "" || !gitworktree.IsManagedBranch(e.WorktreeBranch) {
-		return e, errNoWorktree
-	}
-	if _, err := os.Stat(e.Cwd); err != nil {
+	repos := liveRepos(e)
+	if len(repos) == 0 || slices.ContainsFunc(repos, func(r sessionstore.SessionRepo) bool { return !gitworktree.IsManagedBranch(r.Branch) }) {
 		return e, errNoWorktree
 	}
 	return e, nil
+}
+
+// liveRepos lists the repositories whose worktree is there now.
+func liveRepos(e sessionstore.Entry) []sessionstore.SessionRepo {
+	return slices.DeleteFunc(e.WorkRepos(), func(r sessionstore.SessionRepo) bool { return !dirExists(r.Cwd) })
 }
 
 // CheckpointSession records the worktree's current commit, to restore later.
@@ -79,13 +82,16 @@ func (b *Bot) RestoreSession(threadID, id string, force bool) (sessionstore.Chec
 
 // SyncResult is what SyncSession did. With Conflicts, it changed nothing.
 type SyncResult struct {
+	// Base is the branch merged in. With several repositories it is that of the
+	// first one, or of the one that conflicts.
 	Base      string
 	Head      string
-	Conflicts []string
+	Conflicts []string // files, each after its repository's name if there are several
 }
 
 // SyncSession fetches origin and merges the primary branch into the session's
-// branch, without pushing. A merge that conflicts is undone.
+// branch, without pushing, in every repository the session works in. If one
+// conflicts, all of them are put back.
 func (b *Bot) SyncSession(ctx context.Context, threadID string) (SyncResult, error) {
 	e, err := b.worktreeSession(threadID)
 	if err != nil {
@@ -94,46 +100,85 @@ func (b *Bot) SyncSession(ctx context.Context, threadID string) (SyncResult, err
 	if b.isThreadBusy(threadID) {
 		return SyncResult{}, errSessionBusy
 	}
+	repos := liveRepos(e)
+	named := func(r sessionstore.SessionRepo, err error) error {
+		if err != nil && len(repos) > 1 {
+			return fmt.Errorf("%s: %w", r.Name, err)
+		}
+		return err
+	}
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()
-	g := b.cfg.ProjectGrokOriginSettings(e.Project)
-	if err := gitworktree.FetchOriginOpts(ctx, e.Cwd, gitworktree.FetchOpts{PreferGrokOrigin: g.Prefer, GrokOriginRepo: g.Repo}); err != nil {
-		return SyncResult{}, fmt.Errorf("fetch: %w", err)
-	}
 	out := SyncResult{}
-	if out.Base, err = b.sessionPrimaryBranch(ctx, e); err != nil {
-		return out, err
+	bases := make([]string, len(repos))
+	for i, r := range repos {
+		g := b.cfg.ProjectGrokOriginSettings(e.Project)
+		if len(e.Repos) > 0 {
+			g = b.cfg.GrokOriginSettingsForPath(r.MainCwd)
+		}
+		if err := gitworktree.FetchOriginOpts(ctx, r.Cwd, gitworktree.FetchOpts{PreferGrokOrigin: g.Prefer, GrokOriginRepo: g.Repo}); err != nil {
+			return SyncResult{}, named(r, fmt.Errorf("fetch: %w", err))
+		}
+		if len(e.Repos) > 0 {
+			bases[i], _, err = gitworktree.ResolvePrimaryBranch(ctx, r.MainCwd, b.cfg.ProjectPrimaryBranch(e.Project))
+		} else {
+			bases[i], err = b.sessionPrimaryBranch(ctx, e)
+		}
+		if err != nil {
+			return out, named(r, err)
+		}
 	}
+	out.Base = bases[0]
 	// The merge must not be cut off halfway by a caller that hangs up.
 	mctx, mcancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
 	defer mcancel()
 	err = b.whileIdle(threadID, func() error {
-		if branch := gitworktree.HeadBranchName(mctx, e.Cwd); branch != e.WorktreeBranch {
-			return fmt.Errorf("the worktree is on branch %q, not the session's %q", branch, e.WorktreeBranch)
+		heads := make([]string, len(repos))
+		for i, r := range repos {
+			if branch := gitworktree.HeadBranchName(mctx, r.Cwd); branch != r.Branch {
+				return named(r, fmt.Errorf("the worktree is on branch %q, not the session's %q", branch, r.Branch))
+			}
+			// Undoing a merge would also undo changes made before it.
+			dirty, err := gitworktree.WorkingTreeDirty(mctx, r.Cwd)
+			if err != nil {
+				return named(r, err)
+			}
+			if dirty {
+				return named(r, errors.New("the worktree has uncommitted changes: have the session commit them first"))
+			}
+			if heads[i], err = gitworktree.HeadSHA(mctx, r.Cwd); err != nil {
+				return named(r, err)
+			}
 		}
-		// Undoing a merge would also undo changes made before it.
-		dirty, err := gitworktree.WorkingTreeDirty(mctx, e.Cwd)
-		if err != nil {
-			return err
+		for i, r := range repos {
+			mergeErr := gitworktree.MergeOriginBase(mctx, r.Cwd, bases[i])
+			if mergeErr == nil {
+				continue
+			}
+			files, _ := gitworktree.ConflictedFiles(mctx, r.Cwd)
+			abortErr := gitworktree.AbortMerge(mctx, r.Cwd)
+			for k := range i {
+				if err := gitworktree.HardResetToSHA(mctx, repos[k].Cwd, heads[k]); err != nil {
+					return named(repos[k], fmt.Errorf("could not undo its merge: %w", err))
+				}
+			}
+			if len(files) == 0 { // a hook refused it, or it never began: then there is nothing to abort
+				return named(r, mergeErr)
+			}
+			if len(repos) > 1 {
+				for k := range files {
+					files[k] = r.Name + "/" + files[k]
+				}
+			}
+			out.Base, out.Conflicts = bases[i], files
+			return named(r, abortErr)
 		}
-		if dirty {
-			return errors.New("the worktree has uncommitted changes: have the session commit them first")
-		}
-		mergeErr := gitworktree.MergeOriginBase(mctx, e.Cwd, out.Base)
-		if mergeErr == nil {
-			return nil
-		}
-		out.Conflicts, _ = gitworktree.ConflictedFiles(mctx, e.Cwd)
-		abortErr := gitworktree.AbortMerge(mctx, e.Cwd)
-		if len(out.Conflicts) == 0 { // a hook refused it, or it never began: then there is nothing to abort
-			return mergeErr
-		}
-		return abortErr
+		return nil
 	})
 	if err != nil {
 		return out, err
 	}
-	out.Head, _ = gitworktree.HeadSHA(mctx, e.Cwd)
+	out.Head, _ = gitworktree.HeadSHA(mctx, repos[0].Cwd)
 	return out, nil
 }
 
@@ -160,10 +205,7 @@ func (b *Bot) StartVerify(threadID, name string, done func(names []string, err e
 	if !ok {
 		return nil, errors.New("no session")
 	}
-	if e.Cwd == "" {
-		return nil, errNoWorktree
-	}
-	if _, err := os.Stat(e.Cwd); err != nil {
+	if !dirExists(e.Cwd) && len(liveRepos(e)) == 0 {
 		return nil, errNoWorktree
 	}
 	cmds := b.cfg.ProjectVerifyCommands(e.Project)
@@ -177,6 +219,10 @@ func (b *Bot) StartVerify(threadID, name string, done func(names []string, err e
 			known = append(known, c.Name)
 		}
 		return nil, fmt.Errorf("no such verify command: this project has %s", strings.Join(known, ", "))
+	}
+	run, dirs, err := b.verifyDirs(e, run, name != "" && !strings.EqualFold(name, "all"))
+	if err != nil {
+		return nil, err
 	}
 	if b.isThreadBusy(threadID) {
 		return nil, errSessionBusy
@@ -192,8 +238,8 @@ func (b *Bot) StartVerify(threadID, name string, done func(names []string, err e
 		defer b.verifying.Delete(threadID)
 		var results []verifyResult
 		var err error
-		for _, c := range run {
-			res := b.runOneVerify(e.Cwd, c)
+		for i, c := range run {
+			res := b.runOneVerify(dirs[i], c)
 			results = append(results, res)
 			if !res.OK {
 				err = errVerifyFailed

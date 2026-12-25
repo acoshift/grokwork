@@ -281,7 +281,7 @@
 			{#if Object.keys(sla).length}<div class="hrow end"><Btn onclick={() => (sla = {})}>Undo changes</Btn><Btn primary busy={busy === 'sla'} onclick={() => saveSla(rows)}>Save</Btn></div>{/if}
 		{:else if pane === 'verify'}
 			<Section title="Checks a session can run" padded>
-				<Field label="One per line: name | command, then | time limit in milliseconds if needed" help="Run in the session’s worktree by @Grok /verify or from the session page. A line that starts with # is a note." rows={8} mono bind:value={() => verify ?? String(c.verifyCommands ?? ''), (v) => (verify = v)} />
+				<Field label="One per line: name | command, then | time limit in milliseconds if needed" help="Name one api/test to run it in the repository api. Run in the session’s worktree by @Grok /verify or from the session page. A line that starts with # is a note." rows={8} mono bind:value={() => verify ?? String(c.verifyCommands ?? ''), (v) => (verify = v)} />
 				<div class="hrow end">
 					<Btn onclick={async () => { verify = (await post<{ text?: string }>('/config/project-verify-generate', { project })).text ?? ''; }}>Suggest from the repository</Btn>
 					{#if verify !== undefined}<Btn onclick={() => (verify = undefined)}>Undo changes</Btn><Btn primary busy={busy === 'verify'} onclick={saveVerify}>Save</Btn>{/if}

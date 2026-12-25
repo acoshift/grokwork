@@ -2,6 +2,7 @@ package config
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -82,6 +83,10 @@ type ProjectConfig struct {
 	// attaches — trusted internal projects only. nil/false keeps the default
 	// (Grok investigate stays off). Host agentMCP: false still kills every attach.
 	AgentMCPAlways *bool `json:"agentMCPAlways,omitempty"`
+	// RepoWorktrees, when true, gives sessions their own worktrees in a project
+	// folder that a person made and that holds several repositories. Folders made
+	// by grokwork always work so.
+	RepoWorktrees *bool `json:"repoWorktrees,omitempty"`
 	// Memory lets agents read and write the project's notes. nil means on.
 	Memory *bool `json:"memory,omitempty"`
 	// SafeTeamMode enables capability templates (K16). nil/false → legacy builder default.
@@ -283,6 +288,7 @@ func (m ProjectsMap) MarshalJSON() ([]byte, error) {
 		Disabled                 bool                    `json:"disabled,omitzero"`
 		DirectToPrimary          *bool                   `json:"directToPrimary,omitempty"`
 		AgentMCPAlways           *bool                   `json:"agentMCPAlways,omitempty"`
+		RepoWorktrees            *bool                   `json:"repoWorktrees,omitempty"`
 		Memory                   *bool                   `json:"memory,omitempty"`
 		SafeTeamMode             *bool                   `json:"safeTeamMode,omitempty"`
 		SafeTeamDefaultTemplate  string                  `json:"safeTeamDefaultTemplate,omitempty"`
@@ -319,6 +325,7 @@ func (m ProjectsMap) MarshalJSON() ([]byte, error) {
 			Disabled:                 pc.Disabled,
 			DirectToPrimary:          cloneBoolPtr(pc.DirectToPrimary),
 			AgentMCPAlways:           cloneBoolPtr(pc.AgentMCPAlways),
+			RepoWorktrees:            cloneBoolPtr(pc.RepoWorktrees),
 			Memory:                   cloneBoolPtr(pc.Memory),
 			SafeTeamMode:             cloneBoolPtr(pc.SafeTeamMode),
 			SafeTeamDefaultTemplate:  pc.SafeTeamDefaultTemplate,
@@ -394,6 +401,7 @@ func cloneProjectsMap(m ProjectsMap) ProjectsMap {
 			Disabled:                 v.Disabled,
 			DirectToPrimary:          cloneBoolPtr(v.DirectToPrimary),
 			AgentMCPAlways:           cloneBoolPtr(v.AgentMCPAlways),
+			RepoWorktrees:            cloneBoolPtr(v.RepoWorktrees),
 			Memory:                   cloneBoolPtr(v.Memory),
 			SafeTeamMode:             cloneBoolPtr(v.SafeTeamMode),
 			SafeTeamDefaultTemplate:  v.SafeTeamDefaultTemplate,
@@ -1119,6 +1127,29 @@ func (c *Config) SetProjectAgentMCPAlways(name string, enabled bool) error {
 		pc.AgentMCPAlways = new(true)
 	} else {
 		pc.AgentMCPAlways = nil
+	}
+	c.Projects[name] = pc
+	return c.saveLocked()
+}
+
+// SetProjectRepoWorktrees turns on worktrees per session for a folder of several
+// repositories that grokwork did not make, and persists.
+func (c *Config) SetProjectRepoWorktrees(name string, enabled bool) error {
+	name = strings.TrimSpace(name)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	pc, ok := c.Projects[name]
+	switch {
+	case !ok:
+		return fmt.Errorf("project %q not found", name)
+	case enabled && c.managedPathLocked(pc.Path):
+		return errors.New("this project already works this way")
+	case enabled && (hasGitDir(pc.Path) || len(childRepos(pc.Path)) == 0):
+		return errors.New("only for a folder that holds repositories and is not one itself")
+	}
+	pc.RepoWorktrees = nil
+	if enabled {
+		pc.RepoWorktrees = new(true)
 	}
 	c.Projects[name] = pc
 	return c.saveLocked()

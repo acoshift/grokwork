@@ -108,6 +108,9 @@ func (b *Bot) borrowedPRCheckout(proj projectRef, threadID, cwd, wtBranch string
 	if samePath(cwd, gitworktree.PRAskPath(b.cfg.DataDir, proj.Name, threadID)) {
 		return false
 	}
+	if samePath(cwd, gitworktree.SessionReposPath(b.cfg.DataDir, proj.Name, threadID)) {
+		return false
+	}
 	if samePath(cwd, gitworktree.WorktreePath(b.cfg.WorktreesRoot(), proj.Name, threadID)) {
 		return false
 	}

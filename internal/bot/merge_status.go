@@ -569,6 +569,12 @@ func (b *Bot) fetchMergeRepo(ctx context.Context, project, repoDir string) error
 // wins. An imported PR has none, so a multi-repo project resolves to the
 // catalog checkout instead of the folder that contains it.
 func (b *Bot) mergeCheckout(ctx context.Context, project, dir, owner, repo string) string {
+	if dirs := b.projectRepoDirs(project); len(dirs) > 1 {
+		// The session's own checkout can be of another repository.
+		if local := gitworktree.FindRepoCheckout(ctx, dirs, owner, repo); local != "" {
+			return local
+		}
+	}
 	if gitworktree.IsRepo(dir) {
 		return dir
 	}

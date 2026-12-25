@@ -31,7 +31,7 @@ data/repos/shop/                 project folder
   api/                           main checkouts
   ui/
 
-data/worktrees/shop/<session>/   session folder, where the agent starts
+data/session-repos/shop/<session>/   session folder, where the agent starts
   api/                           worktree, branch grokwork/<session>
   ui/
 ```
@@ -73,7 +73,7 @@ repo_open(repo: "api")  ->  path, branch, base
 - It works in any turn. A repository added to the project after the session started can be opened too.
 - After a merged pull request and cleanup, it gives a new worktree from the latest primary branch, and new changes get a new pull request.
 - There is no tool to close one. Cleanup belongs to Grok Work.
-- A session that started in a single repository opens others in a separate folder that belongs to the session. That folder must not look like another session to `ListOnDisk`.
+- Opened repositories are kept apart from `data/worktrees`, so `ListOnDisk` never takes one for another session. A session in a project with several repositories starts in that folder. One that started in a single repository stays in its own worktree.
 - Every turn's prompt lists the project's repositories and marks the open ones.
 
 Grok Work opens repositories itself in these cases:
@@ -98,7 +98,7 @@ Grok Work opens repositories itself in these cases:
 | `/verify` | A command can name its repository |
 | Cleanup, idle TTL, Worktrees page | Each worktree is removed through its own repository |
 
-**Cleanup must not lose work.** Today a worktree is removed once every known pull request is closed. If `api` merges before the `ui` pull request exists, that would delete the `ui` work. A worktree with uncommitted or unpushed changes stays. A squash merge does not count as unpushed: compare with the pull request's head commit.
+**Cleanup must not lose work.** Today a worktree is removed once every known pull request is closed. If `api` merges before the `ui` pull request exists, that would delete the `ui` work. A worktree stays while it has uncommitted changes, or commits that are in no pull request and on no other branch. A squash merge leaves such commits, so they are compared with the pull request's head commit.
 
 **Direct to primary is not atomic.** Check every repository first, then push one at a time. If one fails, say which shipped, and do not label the session done. A second try skips the ones that shipped.
 

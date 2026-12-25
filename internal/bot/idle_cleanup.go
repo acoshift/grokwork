@@ -123,6 +123,15 @@ func (b *Bot) pruneTerminalSessions(now time.Time, ttl time.Duration) (removed, 
 			log.Printf("terminal-session: skip busy thread=%s", threadID)
 			continue
 		}
+		if kept := b.sessionReposWithWork(b.bgContext(), e); len(kept) > 0 {
+			log.Printf("terminal-session: keep unsaved work thread=%s repos=%v", threadID, kept)
+			continue
+		}
+		if err := b.removeSessionRepos(threadID, true); err != nil {
+			log.Printf("warn: terminal-session repositories thread=%s: %v", threadID, err)
+			continue
+		}
+		b.removeSessionFolder(threadID, e.Project)
 		// Best-effort worktree cleanup before dropping the row.
 		mainCwd := e.MainCwd
 		if mainCwd == "" {
@@ -133,7 +142,7 @@ func (b *Bot) pruneTerminalSessions(now time.Time, ttl time.Duration) (removed, 
 			branch = gitworktree.BranchNameForUnit(threadID)
 		}
 		path, _ := gitworktree.ResolveSessionWorktreePath(b.cfg.WorktreesRoot(), e.Project, threadID, e.Cwd, mainCwd)
-		if mainCwd != "" && (path != "" || branch != "") {
+		if (e.Cwd != "" || gitworktree.IsRepo(mainCwd)) && mainCwd != "" && (path != "" || branch != "") {
 			ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 			if rmErr := gitworktree.Remove(ctx, mainCwd, path, branch); rmErr != nil {
 				log.Printf("warn: terminal-session worktree remove thread=%s: %v", threadID, rmErr)
@@ -240,6 +249,8 @@ type idleCandidate struct {
 	last       time.Time
 	onDisk     bool
 	hasSession bool
+	// inFolder: the session has no worktree of its own, only opened repositories.
+	inFolder bool
 }
 
 // ListWorktrees returns all known thread worktrees (on disk and/or session-backed).
@@ -351,6 +362,12 @@ func (b *Bot) pruneIdleWorktrees(now time.Time, ttl time.Duration) int {
 			log.Printf("idle-worktree: skip busy thread=%s", c.threadID)
 			continue
 		}
+		if e, ok := b.sessions.Get(c.threadID); ok {
+			if kept := b.sessionReposWithWork(b.bgContext(), e); len(kept) > 0 {
+				log.Printf("idle-worktree: keep unsaved work thread=%s repos=%v", c.threadID, kept)
+				continue
+			}
+		}
 		if err := b.removeWorktreeCandidate(c, "idle"); err != nil {
 			log.Printf("warn: idle-worktree remove thread=%s: %v", c.threadID, err)
 			// removeWorktreeCandidate still finalizes the session (keep or abandon)
@@ -373,6 +390,16 @@ func (b *Bot) removeWorktreeCandidate(c idleCandidate, reason string) error {
 			if e.IsCase() || e.HasAnyPR() || sessionstore.IsTerminalLabel(e.EffectiveLabel()) {
 				preserveMeta = true
 			}
+		}
+	}
+
+	if c.hasSession {
+		if err := b.removeSessionRepos(c.threadID, false); err != nil {
+			return err
+		}
+		b.removeSessionFolder(c.threadID, c.project)
+		if c.inFolder {
+			return b.finalizeSessionAfterWorktreeGone(c.threadID, c.mainCwd, preserveMeta)
 		}
 	}
 
@@ -474,6 +501,23 @@ func (b *Bot) collectAllWorktrees() []idleCandidate {
 				continue
 			}
 			if !sessionHasWorktree(e) {
+				folder := gitworktree.SessionReposPath(b.cfg.DataDir, e.Project, threadID)
+				onDisk := dirExists(folder)
+				repos := e.WorkRepos()
+				// A session that starts in a folder and never opened a repository
+				// still has the folder to remove.
+				if len(repos) == 0 && (!onDisk || gitworktree.IsRepo(e.MainCwd)) {
+					continue
+				}
+				c := idleCandidate{
+					threadID: threadID, project: e.Project, path: folder,
+					mainCwd: e.MainCwd, last: parseRFC3339(e.UpdatedAt),
+					onDisk: onDisk, hasSession: true, inFolder: true,
+				}
+				if len(repos) > 0 {
+					c.branch = repos[0].Branch
+				}
+				byThread[threadID] = c
 				continue
 			}
 
@@ -536,7 +580,7 @@ func (b *Bot) collectAllWorktrees() []idleCandidate {
 
 	out := make([]idleCandidate, 0, len(byThread))
 	for _, c := range byThread {
-		if c.path != "" {
+		if c.path != "" && !c.inFolder {
 			if st, err := os.Stat(c.path); err != nil || !st.IsDir() {
 				// Last chance: re-resolve under current worktrees root (session may have been wrong).
 				if c.project != "" && c.threadID != "" {

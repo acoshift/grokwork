@@ -75,15 +75,26 @@ func (c *Config) ProjectRoot(project string) (string, bool) {
 	return pc.Path, ok
 }
 
-// ProjectFolder is the folder grokwork made for a project to hold its
-// repositories and project files. ok is false for every other project, and for
-// one whose folder is itself a repository.
+// ProjectFolder is the folder that holds a project's repositories and project
+// files, for a project whose sessions get a worktree in each repository: one
+// grokwork made, or one an admin turned that on for. ok is false for every other
+// project, and for one whose folder is itself a repository.
 func (c *Config) ProjectFolder(project string) (root string, ok bool) {
-	root, ok = c.ProjectRoot(project)
-	if !ok || !c.ProjectManaged(project) || hasGitDir(root) {
+	if c == nil {
 		return "", false
 	}
-	return root, true
+	c.mu.RLock()
+	pc, ok := c.Projects[strings.TrimSpace(project)]
+	ok = ok && c.repoFolderLocked(pc)
+	c.mu.RUnlock()
+	if !ok || hasGitDir(pc.Path) {
+		return "", false
+	}
+	return filepath.Clean(pc.Path), true
+}
+
+func (c *Config) repoFolderLocked(pc ProjectConfig) bool {
+	return pc.RepoWorktrees != nil && *pc.RepoWorktrees || c.managedPathLocked(pc.Path)
 }
 
 func (c *Config) managedPathLocked(path string) bool {
