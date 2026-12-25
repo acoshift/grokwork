@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"github.com/acoshift/grokwork/internal/config"
 	"github.com/acoshift/grokwork/internal/filestore"
 	"github.com/acoshift/grokwork/internal/linear"
+	"github.com/acoshift/grokwork/internal/sessionstore"
 	"github.com/acoshift/grokwork/internal/usermcp"
 )
 
@@ -206,4 +208,49 @@ func TestUserMCPStorageByURL(t *testing.T) {
 	pc.AllowedUserIDs, pc.Teams = []string{"999"}, nil
 	f.cfg.Projects["proj"] = pc
 	wantDownloadGone(t, f.srv, "access lost", path)
+}
+
+func TestUserMCPToolGroups(t *testing.T) {
+	f, token := downloadFixture(t)
+	list := func(query string) (int, string) {
+		r := httptest.NewRequest(http.MethodPost, "/mcp/user"+query, strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`))
+		r.Header.Set("Authorization", "Bearer "+token)
+		w := httptest.NewRecorder()
+		f.srv.Handler().ServeHTTP(w, r)
+		return w.Code, w.Body.String()
+	}
+	if code, body := list("?tools=prs"); code != 200 || !strings.Contains(body, `"pr_get"`) || !strings.Contains(body, `"session_start"`) || strings.Contains(body, `"issue_get"`) {
+		t.Errorf("prs: %d", code)
+	}
+	if _, body := list(""); !strings.Contains(body, `"issue_get"`) {
+		t.Error("the default list is not complete")
+	}
+	if code, _ := list("?tools=nope"); code != http.StatusBadRequest {
+		t.Errorf("unknown group = %d", code)
+	}
+}
+
+func TestUserMCPSessionCommandsAccess(t *testing.T) {
+	f, _ := downloadFixture(t)
+	if _, _, err := f.srv.sessions.Patch("w_here", func(e *sessionstore.Entry) { e.SetOwner("admin-1", "Admin"); e.CoOwnerIDs = nil }); err != nil {
+		t.Fatal(err)
+	}
+	member := mcpAs("member-1", config.WebRoleMember)
+	// Someone else's session: only its owner may hand it off or change its tickets.
+	mcpRefused(t, f.srv, member, usermcp.ToolSessionHandOff, map[string]any{"sessionId": "w_here", "to": "member-1"}, "")
+	lastAuditRow(t, f.srv, audit.ActionSessionHandOff, false)
+	mcpRefused(t, f.srv, member, usermcp.ToolSessionIssueLink, map[string]any{"sessionId": "w_here", "ref": "#1"}, "")
+	for _, tool := range []string{usermcp.ToolSessionHandOff, usermcp.ToolSessionCheckpoint, usermcp.ToolSessionRestore, usermcp.ToolSessionSync, usermcp.ToolSessionVerify, usermcp.ToolSessionIssueLink, usermcp.ToolSessionIssueUnlink} {
+		mcpRefused(t, f.srv, mcpAs("viewer-1", config.WebRoleViewer), tool, map[string]any{"sessionId": "w_here", "ref": "#1"}, "")
+		mcpRefused(t, f.srv, member, tool, map[string]any{"sessionId": "w_theirs", "ref": "#1"}, "")
+	}
+	owner := mcpAs("admin-1", config.WebRoleAdmin)
+	mcpRefused(t, f.srv, owner, usermcp.ToolSessionHandOff, map[string]any{"sessionId": "w_here", "to": "stranger"}, "member-1")
+	mcpCall(t, f.srv, owner, usermcp.ToolSessionHandOff, map[string]any{"sessionId": "w_here", "to": "member-1"})
+	if e := mustSession(t, f.srv, "w_here"); e.OwnerID != "member-1" {
+		t.Fatalf("owner = %q", e.OwnerID)
+	}
+	mcpCall(t, f.srv, member, usermcp.ToolSessionIssueLink, map[string]any{"sessionId": "w_here", "ref": "acme/app#5"})
+	lastAuditRow(t, f.srv, audit.ActionSessionIssueLink, true)
+	mcpRefused(t, f.srv, member, usermcp.ToolSessionSync, map[string]any{"sessionId": "w_here"}, "no worktree")
 }

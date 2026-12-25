@@ -80,7 +80,10 @@ func (s *Server) callUserMCPTool(ctx context.Context, p userMCPPrincipal, name s
 		return s.callUserMCPSessionLoop(ctx, p, name, args)
 	case usermcp.ToolSessionFileGet:
 		return s.userMCPSessionFileGet(ctx, p, args)
-	case usermcp.ToolCherryPickGet, usermcp.ToolCherryPickResolve, usermcp.ToolCherryPickContinue, usermcp.ToolCherryPickAbort, usermcp.ToolCommitForcePush:
+	case usermcp.ToolSessionHandOff, usermcp.ToolSessionCheckpoint, usermcp.ToolSessionRestore, usermcp.ToolSessionSync,
+		usermcp.ToolSessionVerify, usermcp.ToolSessionIssueLink, usermcp.ToolSessionIssueUnlink:
+		return s.callUserMCPSessionGit(ctx, p, name, args)
+	case usermcp.ToolCherryPickGet, usermcp.ToolCherryPickResolve, usermcp.ToolCherryPickContinue, usermcp.ToolCherryPickAbort, usermcp.ToolCherryPickSuggest, usermcp.ToolCommitForcePush:
 		return s.callUserMCPGit(ctx, p, name, args)
 	case usermcp.ToolModelsList, usermcp.ToolInboxRead, usermcp.ToolIssuesBulkFix, usermcp.ToolSpendGet, usermcp.ToolDeploysBoard, usermcp.ToolProjectAgentNew:
 		return s.callUserMCPMore(ctx, p, name, args)
@@ -135,6 +138,7 @@ func userMCPFeatureOff(name string, g usermcp.Gates) bool {
 	case usermcp.ToolUploadCreate:
 		return !g.StartSessions && !g.Storage
 	case usermcp.ToolSessionStart, usermcp.ToolSessionContinue, usermcp.ToolSessionCancel, usermcp.ToolSessionClaim, usermcp.ToolSessionLabel, usermcp.ToolSessionGoal, usermcp.ToolSessionReset, usermcp.ToolSessionDequeue,
+		usermcp.ToolSessionHandOff, usermcp.ToolSessionCheckpoint, usermcp.ToolSessionRestore, usermcp.ToolSessionSync, usermcp.ToolSessionVerify, usermcp.ToolSessionIssueLink, usermcp.ToolSessionIssueUnlink,
 		usermcp.ToolCaseCreate, usermcp.ToolCaseEscalate, usermcp.ToolCaseAnswer, usermcp.ToolCaseClose, usermcp.ToolCaseReopen, usermcp.ToolCaseCustomerUpdate, usermcp.ToolCaseLink, usermcp.ToolCaseUnlink,
 		usermcp.ToolIssueFix, usermcp.ToolIssueImplement, usermcp.ToolIssuePlan, usermcp.ToolIssueItemStart, usermcp.ToolLinearFix, usermcp.ToolClickUpFix, usermcp.ToolErrorInvestigate, usermcp.ToolErrorFix, usermcp.ToolErrorResolve,
 		usermcp.ToolPRAddressCI, usermcp.ToolPRAddressReview, usermcp.ToolPRAgentReview, usermcp.ToolPRAsk, usermcp.ToolPRResolveConflicts, usermcp.ToolCommitReview, usermcp.ToolDeployGenerate,
@@ -722,6 +726,12 @@ func (s *Server) userMCPSessionJSON(id, project string, ent sessionstore.Entry) 
 	live["closed"] = ent.IsCaseClosed()
 	live["agent"] = ent.Agent
 	live["model"] = ent.Model
+	checkpoints := []map[string]any{}
+	for _, cp := range ent.Checkpoints {
+		checkpoints = append(checkpoints, checkpointJSON(cp))
+	}
+	live["checkpoints"] = checkpoints
+	live["verifying"] = s.bot != nil && s.bot.Verifying(id)
 	if ent.LastVerify != nil {
 		live["lastVerify"] = map[string]any{
 			"name":     ent.LastVerify.Name,

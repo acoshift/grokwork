@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"log"
 	"strings"
@@ -174,10 +175,20 @@ func (b *Bot) createCheckpoint(threadID string, e sessionstore.Entry, actor Acto
 }
 
 func (b *Bot) restoreCheckpoint(s *discordgo.Session, m *discordgo.MessageCreate, e sessionstore.Entry, cp sessionstore.CheckpointMeta, force bool) error {
-	threadID := m.ChannelID
 	if !b.canControlThread(m, e) && !b.actorCanApprove(m, e.Project) {
 		return fmt.Errorf("only the owner, co-owner, mod, or approver may restore")
 	}
+	err := b.resetToCheckpoint(m.ChannelID, e, cp, force)
+	if errors.Is(err, errDirtyWorktree) {
+		return fmt.Errorf("working tree is dirty — commit/stash or re-run with `@Grok /restore %s force`", cp.ID)
+	}
+	return err
+}
+
+var errDirtyWorktree = errors.New("working tree is dirty")
+
+// resetToCheckpoint hard-resets the session's worktree to cp.
+func (b *Bot) resetToCheckpoint(threadID string, e sessionstore.Entry, cp sessionstore.CheckpointMeta, force bool) error {
 	// K8 checklist
 	if strings.TrimSpace(e.Cwd) == "" {
 		return fmt.Errorf("session has no worktree cwd")
@@ -208,14 +219,13 @@ func (b *Bot) restoreCheckpoint(s *discordgo.Session, m *discordgo.MessageCreate
 		return err
 	}
 	if dirty && !force {
-		return fmt.Errorf("working tree is dirty — commit/stash or re-run with `@Grok /restore %s force`", cp.ID)
+		return errDirtyWorktree
 	}
 	if err := gitworktree.HardResetToSHA(ctx, e.Cwd, liveSHA); err != nil {
 		log.Printf("git.checkpoint_restore fail thread=%s id=%s: %v", threadID, cp.ID, err)
 		return err
 	}
-	actor := b.authorActorID(m)
-	log.Printf("git.checkpoint_restore ok thread=%s id=%s sha=%s actor=%s", threadID, cp.ID, shortSHA(liveSHA), actor)
+	log.Printf("git.checkpoint_restore ok thread=%s id=%s sha=%s", threadID, cp.ID, shortSHA(liveSHA))
 	return nil
 }
 

@@ -477,9 +477,15 @@ func (s *Server) userAPICherryPickAbort(w http.ResponseWriter, r *http.Request, 
 }
 
 func (s *Server) userAPICherryPickSuggest(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
-	j, ok := s.userAPICherryPickOpen(w, r, p, audit.ActionGitCherryPickSuggest)
-	if !ok {
-		return
+	text, err := s.suggestCherryPick(r.Context(), p, r.PathValue("project"), r.PathValue("id"))
+	s.writeGitResult(w, err, map[string]any{"ok": true, "text": text})
+}
+
+// suggestCherryPick asks the task model how to resolve the job's conflicts.
+func (s *Server) suggestCherryPick(ctx context.Context, p userMCPPrincipal, project, id string) (string, error) {
+	j, err := s.openCherryPickJob(p, project, id, audit.ActionGitCherryPickSuggest)
+	if err != nil {
+		return "", err
 	}
 	suggest := s.suggestConflict
 	if suggest == nil {
@@ -487,18 +493,13 @@ func (s *Server) userAPICherryPickSuggest(w http.ResponseWriter, r *http.Request
 	}
 	cli, err := s.cfg.TaskAgentCLI()
 	if err != nil {
-		s.writeUserAPIResult(w, err, nil)
-		return
+		return "", err
 	}
-	text, err := suggest(r.Context(), cli.CLI(), j.Checkout, 3*time.Minute, j.Files, j.Target, j.Current, nil)
+	text, err := suggest(ctx, cli.CLI(), j.Checkout, 3*time.Minute, j.Files, j.Target, j.Current, nil)
 	s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionGitCherryPickSuggest, err, map[string]any{
 		"project": j.Project, "job": j.ID, "source": p.auditSource(),
 	}, p.TokenID)
-	if err != nil {
-		s.writeUserAPIResult(w, err, nil)
-		return
-	}
-	writeUserAPIJSON(w, http.StatusOK, map[string]any{"ok": true, "text": text})
+	return text, err
 }
 
 func (s *Server) userAPIDeploysBoard(w http.ResponseWriter, _ *http.Request, p userMCPPrincipal) {

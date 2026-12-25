@@ -22,6 +22,8 @@ const (
 	maxVerifyLogBytes      = 8 * 1024
 )
 
+var errVerifyFailed = errors.New("verify failed")
+
 // handleVerify: @Grok /verify [name]
 // Runs project verifyCommands without Grok; posts pass/fail card.
 func (b *Bot) handleVerify(s *discordgo.Session, m *discordgo.MessageCreate, parsed Parsed) {
@@ -88,7 +90,7 @@ func (b *Bot) handleVerify(s *discordgo.Session, m *discordgo.MessageCreate, par
 	// place to re-derive a failure — the thread card has it.
 	var verifyErr error
 	if !allOK {
-		verifyErr = errors.New("verify failed")
+		verifyErr = errVerifyFailed
 	}
 	b.auditCmdMsg(audit.ActionVerifyRun, m, project, verifyErr, map[string]any{
 		"names": names,

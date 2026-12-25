@@ -24,6 +24,14 @@ POST /mcp/user
 
 JSON-RPC MCP (`initialize`, `tools/list`, `tools/call`, `ping`). GET is 405.
 
+## A shorter tool list
+
+Some clients put every tool description in the model's context. Add `?tools=` to the endpoint to list only some groups, for example `/mcp/user?tools=prs,issues`. `core` (projects, sessions, search, uploads, inbox) is always there; `?tools=core` is the shortest list.
+
+Groups: `core`, `cases`, `issues` (GitHub, Linear, ClickUp), `errors`, `prs`, `code` (commits, cherry-picks, files in the repository), `deploys` (and Actions), `files` (project storage), `notes`, `admin`. An unknown name is a 400. Without the parameter every tool is listed.
+
+This is not access control: it only changes what is listed.
+
 ## Start destination
 
 `session_start` prefers a Discord thread when the gateway is up and a channel is mapped, same as the web composer. Otherwise it allocates a web-native `w_*` unit.
@@ -56,6 +64,15 @@ JSON-RPC MCP (`initialize`, `tools/list`, `tools/call`, `ping`). GET is 405.
 **Retries.** Every tool that starts or continues agent work, `project_agent_send` included, and `issue_create`, `issue_comment`, and `pr_comment` take an optional `idempotencyKey`: any id you make up for that call, up to 200 characters. When a reply is lost, send the same call with the same key. If the first one went through, you get its result with `replayed: true` and nothing starts twice. A call that failed frees its key, so the retry runs. Keys belong to your account, last 24 hours, and survive a restart. Two answers are refusals: the key was used for a different call, or grokwork stopped in the middle of the first one and does not know whether it went through. Then look for the result yourself (`sessions_list`, or the issue or pull request) before you use a new key.
 
 **Turns.** `session_get` returns the latest 20 turns, oldest first. `turns` sets how many (0 to 100). `turnCount` is the number of all turns. When `hasMore` is true, pass the `n` of the first turn as `beforeTurn` to get older ones. `compact: true` cuts each prompt and response to about 500 characters, sets `truncated` on every turn, and leaves out the transcript and the verify log.
+
+## Work on a session's branch without the agent
+
+- `session_checkpoint` records the worktree's commit, and `session_restore` goes back to one (the latest by default). Uncommitted changes are not in a checkpoint. `session_get` lists `checkpoints`.
+- `session_sync` merges the project's primary branch from origin. On a conflict it changes nothing and returns `conflict: true` with the `files`.
+- `session_verify` runs the project's verify commands and returns at once. `verifying` in `session_get` is true until they end, then `lastVerify` has the result. A restart of grokwork stops them without a result.
+- `session_issue_link` and `session_issue_unlink` bind and drop tickets, as `/link` does. `session_hand_off` changes the owner.
+
+None of them pushes. Restore and sync are refused while the session runs. The owner, co-owners, and admins may use all of them; members who may ship may also use checkpoint, restore, sync, and verify on other people's sessions.
 
 ## Wake a Grok Build agent when a session goes idle
 
@@ -149,7 +166,7 @@ When `commits_cherrypick` meets a conflict it pushes nothing and returns `confli
 2. `cherrypick_resolve` settles one file. Give `side` (`ours` is the target branch, `theirs` is the picked commit) or `content`, the whole resolved file. `unresolved` in the reply lists the files that still have markers.
 3. `cherrypick_continue` answers with a `status`: `pushed`, `nothing_to_push` (the resolution left the branch as it was), or `conflict` when the next commit stopped too. In that case start again at step 1 with the same id.
 
-`cherrypick_abort` stops it, and nothing is pushed. An unfinished cherry-pick expires after 24 hours.
+`cherrypick_suggest` asks the project's model how to resolve the conflicts. It returns text and changes nothing. `cherrypick_abort` stops it, and nothing is pushed. An unfinished cherry-pick expires after 24 hours.
 
 - **Markers.** A continue is refused while a file has conflict markers. A binary file has none, and goes in as the target branch's version unless you choose a side.
 - **Files it cannot settle.** Taking the side that deleted the file, a symlink, and a file over 512 KiB. Abort, and make the pick in a session.

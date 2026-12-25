@@ -28,6 +28,11 @@ func (s *Server) callUserMCPGit(ctx context.Context, p userMCPPrincipal, name st
 		out, err = s.userMCPCherryPickContinue(ctx, p, args)
 	case usermcp.ToolCherryPickAbort:
 		out, err = s.userMCPCherryPickAbort(ctx, p, args)
+	case usermcp.ToolCherryPickSuggest:
+		var text string
+		if text, err = s.suggestCherryPick(ctx, p, strings.TrimSpace(argString(args, "project")), strings.TrimSpace(argString(args, "id"))); err == nil {
+			out = map[string]any{"ok": true, "text": text}
+		}
 	case usermcp.ToolCommitForcePush:
 		out, err = s.userMCPForcePush(ctx, p, args)
 	default:

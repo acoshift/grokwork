@@ -78,9 +78,14 @@ func (s *Server) serveUserMCP(w http.ResponseWriter, r *http.Request) {
 	// Origin is not checked, though MCP asks for it against DNS rebinding: a page
 	// in a browser has no login token to send, and cookies are ignored here.
 	p := userMCPPrincipalFrom(r.Context())
+	groups, err := usermcp.ParseGroups(r.URL.Query().Get("tools"))
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
 	h := &usermcp.Handler{
 		List: func(ctx context.Context) []usermcp.ToolDef {
-			return usermcp.ToolsFor(s.userMCPGates(p))
+			return usermcp.InGroups(usermcp.ToolsFor(s.userMCPGates(p)), groups)
 		},
 		Call: func(ctx context.Context, name string, args map[string]any) (any, error) {
 			return s.callUserMCPToolOnce(context.WithValue(ctx, userMCPOriginKey, requestOrigin(r)), p, name, args)

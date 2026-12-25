@@ -31,6 +31,14 @@ const (
 	ToolSessionWake     = "session_wake"
 	ToolSessionWebhook  = "session_webhook"
 
+	ToolSessionHandOff     = "session_hand_off"
+	ToolSessionCheckpoint  = "session_checkpoint"
+	ToolSessionRestore     = "session_restore"
+	ToolSessionSync        = "session_sync"
+	ToolSessionVerify      = "session_verify"
+	ToolSessionIssueLink   = "session_issue_link"
+	ToolSessionIssueUnlink = "session_issue_unlink"
+
 	ToolProjectAgentSend = "project_agent_send"
 
 	ToolCasesList             = "cases_list"
@@ -147,6 +155,7 @@ const (
 	ToolCherryPickResolve  = "cherrypick_resolve"
 	ToolCherryPickContinue = "cherrypick_continue"
 	ToolCherryPickAbort    = "cherrypick_abort"
+	ToolCherryPickSuggest  = "cherrypick_suggest"
 	ToolCommitForcePush    = "commit_force_push"
 )
 
@@ -227,6 +236,14 @@ func ToolDefs() []ToolDef {
 		{Name: ToolSessionWake, Description: "For Grok Build agents: get a message in your own chat each time this session goes idle (its run ended and nothing is queued), instead of polling session_status. Call it once per session, right after the tool that started or continued it. agentId is your own agent id (bc-...); leave it empty to stop. One agent per session: a new id replaces the last. If the reply says idle is true, the session is already idle and no message is coming for that run, so read it now with session_get.", InputSchema: obj(map[string]any{"sessionId": str, "agentId": str}, "sessionId")},
 
 		{Name: ToolSessionWebhook, Description: "Get a signed POST at your own https URL each time this session goes idle, instead of waiting for it. Leave url empty to stop. One URL per session: a new one replaces the last. The body has the session id, project, result (completed, failed, or stopped), and label, and no content: read that with session_get. The reply's secret is shown once and signs the requests. If idle is true, the session is already idle and no request is coming for that run.", InputSchema: obj(map[string]any{"sessionId": str, "url": str}, "sessionId")},
+
+		{Name: ToolSessionHandOff, Description: "Make another project member the owner of a session. The last owner stays co-owner. to is an account id; call without it to get the list of members. It tells nobody.", InputSchema: obj(map[string]any{"sessionId": str, "to": str}, "sessionId")},
+		{Name: ToolSessionCheckpoint, Description: "Record the commit a session's worktree is on, to go back to with session_restore. Uncommitted changes are not in it. session_get lists checkpoints.", InputSchema: obj(map[string]any{"sessionId": str, "label": str}, "sessionId")},
+		{Name: ToolSessionRestore, Description: "Reset a session's worktree to a checkpoint, dropping later commits from its branch here. Nothing is pushed. Refused while the session runs, or with uncommitted changes unless force is true, which discards them.", InputSchema: obj(map[string]any{"sessionId": str, "checkpointId": text("Default is the latest."), "force": boolean}, "sessionId")},
+		{Name: ToolSessionSync, Description: "Merge the project's primary branch from origin into a session's branch, without starting the agent. Nothing is pushed. On a conflict nothing changes, and files lists what conflicts. Refused while the session runs. For the branch of an open pull request, see also pr_update_branch.", InputSchema: obj(map[string]any{"sessionId": str}, "sessionId")},
+		{Name: ToolSessionVerify, Description: "Run the project's verify commands (tests, lint) in a session's worktree, without the agent. Returns at once: poll session_get until verifying is false, then read lastVerify. name runs one command; the default is all.", InputSchema: obj(map[string]any{"sessionId": str, "name": str}, "sessionId")},
+		{Name: ToolSessionIssueLink, Description: "Link a GitHub, Linear, or ClickUp ticket to a session, so its pull request refers to it. ref is #42, owner/repo#42, a URL, or a tracker id, and may start with a keyword: fixes closes the ticket on merge, refs only mentions it.", InputSchema: obj(map[string]any{"sessionId": str, "ref": str}, "sessionId", "ref")},
+		{Name: ToolSessionIssueUnlink, Description: "Remove a linked ticket from a session.", InputSchema: obj(map[string]any{"sessionId": str, "ref": str}, "sessionId", "ref")},
 
 		{Name: ToolProjectAgentSend, Description: "Send a message to the caller's own chat with a project's agent, for example to hand over a plan. The agent starts and follows sessions on that project as the caller. It merges, closes, and deploys with no confirm step when the message asks for it. It sees its own chat and this message, not your conversation, and it cannot open files: put the whole plan in message and say what to do with it. Returns at once with the chat's sessionId; a message sent while the agent works is queued. Wait with session_wait, then read the reply with session_get, where a turn of kind notice is a status line and not a reply. The agent does not wait for the sessions it starts, so do not ask it to report back: its reply names them, and session_wait and session_get follow them.", InputSchema: obj(map[string]any{
 			"project": str, "message": str,
@@ -349,6 +366,7 @@ func ToolDefs() []ToolDef {
 		{Name: ToolCherryPickResolve, Description: "Resolve one conflicted file of a cherry-pick. Give exactly one of side (ours is the target branch, theirs is the picked commit) and content, the whole resolved file (an empty string empties it). unresolved in the reply lists the files that still have conflict markers. Nothing is committed until cherrypick_continue.", InputSchema: obj(map[string]any{"project": str, "id": str, "path": str, "side": map[string]any{"type": "string", "enum": []string{"ours", "theirs"}}, "content": str}, "project", "id", "path")},
 		{Name: ToolCherryPickContinue, Description: "Continue a cherry-pick once every conflicted file is resolved. status is pushed (the target branch has the commits), nothing_to_push (the resolution left the branch as it was), or conflict (the next commit stopped too; files lists its conflicts, and nothing is pushed yet). Refused while a file has conflict markers. A conflicted file without markers, such as a binary one, goes in as it is in the checkout, so choose a side for it first.", InputSchema: obj(map[string]any{"project": str, "id": str}, "project", "id")},
 		{Name: ToolCherryPickAbort, Description: "Abort a cherry-pick that stopped on a conflict. Nothing is pushed.", InputSchema: obj(map[string]any{"project": str, "id": str}, "project", "id")},
+		{Name: ToolCherryPickSuggest, Description: "Ask the project's model how to resolve a cherry-pick's conflicts. It returns text and changes nothing. It can take up to 3 minutes.", InputSchema: obj(map[string]any{"project": str, "id": str}, "project", "id")},
 		{Name: ToolCommitForcePush, Description: "Force-push an allowlisted target branch to one commit. This discards commits that are only on the target. Only for projects whose project_get has forcePushTargets. Other projects use commits_cherrypick. expectedTargetSha is the full commit the target branch points at now, from targetBranches in commits_list after commits_fetch; the push is refused when the branch has moved, and the error names where it is. It cannot create a branch.", InputSchema: obj(map[string]any{"project": str, "target": str, "sha": str, "expectedTargetSha": str, "owner": str, "repo": str}, "project", "target", "sha", "expectedTargetSha")},
 	}))
 }
@@ -382,13 +400,14 @@ func ToolAllowed(name string, g Gates) bool {
 		ToolMemoryList, ToolMemoryRead:
 		return viewer(g)
 	case ToolSessionStart, ToolSessionContinue, ToolSessionCancel, ToolSessionClaim, ToolSessionLabel, ToolSessionGoal, ToolSessionReset, ToolSessionDequeue,
+		ToolSessionHandOff, ToolSessionCheckpoint, ToolSessionRestore, ToolSessionSync, ToolSessionVerify, ToolSessionIssueLink, ToolSessionIssueUnlink,
 		ToolCaseCreate, ToolCaseEscalate, ToolCaseAnswer, ToolCaseClose, ToolCaseReopen, ToolCaseCustomerUpdate, ToolCaseLink, ToolCaseUnlink,
 		ToolIssueFix, ToolIssueImplement, ToolIssuePlan, ToolIssueItemStart, ToolLinearFix, ToolClickUpFix, ToolErrorInvestigate, ToolErrorFix, ToolErrorResolve,
 		ToolPRAddressCI, ToolPRAddressReview, ToolPRAgentReview, ToolPRAsk, ToolPRResolveConflicts, ToolCommitReview, ToolDeployGenerate,
 		ToolSessionAnswer, ToolIssuesBulkFix:
 		return g.StartSessions && member(g)
 	case ToolSessionWatch, ToolSessionUnwatch, ToolCommitsFetch, ToolCodeFetch, ToolCommitsCherryPick, ToolCommitRevert,
-		ToolCherryPickResolve, ToolCherryPickContinue, ToolCherryPickAbort, ToolCommitForcePush,
+		ToolCherryPickSuggest, ToolCherryPickResolve, ToolCherryPickContinue, ToolCherryPickAbort, ToolCommitForcePush,
 		ToolMemoryWrite, ToolMemoryDelete, ToolMemoryRestore:
 		return member(g)
 	case ToolIssueCreate, ToolIssueComment, ToolIssueClose, ToolPRComment, ToolPRClose, ToolPRGitHubReview, ToolPRUpdateBranch, ToolActionsDispatch:

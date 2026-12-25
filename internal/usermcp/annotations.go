@@ -111,6 +111,9 @@ var toolAnnotations = map[string]Annotations{
 	ToolCodeFetch:          setsOutside,
 	ToolSessionWake:        setsOutside,
 	ToolSessionWebhook:     addsOutside, // a new secret each time
+	ToolSessionSync:        setsOutside,
+	ToolSessionVerify:      addsOutside,
+	ToolCherryPickSuggest:  addsOutside,
 
 	// Additions to grokwork's own records.
 	ToolUploadCreate:               addsLocal,
@@ -122,6 +125,9 @@ var toolAnnotations = map[string]Annotations{
 	ToolProjectAgentNew:            addsLocal,
 	ToolAPITokensMint:              addsLocal,
 	ToolSessionClaim:               setsLocal,
+	ToolSessionHandOff:             setsLocal,
+	ToolSessionCheckpoint:          addsLocal,
+	ToolSessionIssueLink:           setsOutside,
 	ToolSessionLabel:               setsLocal,
 	ToolSessionGoal:                setsLocal,
 	ToolSessionWatch:               setsLocal,
@@ -136,6 +142,8 @@ var toolAnnotations = map[string]Annotations{
 	// Stopping, closing, removing, or replacing something grokwork holds.
 	ToolSessionCancel:                 destroysLocal,
 	ToolSessionReset:                  destroysLocal,
+	ToolSessionRestore:                destroysLocal,
+	ToolSessionIssueUnlink:            destroysLocal,
 	ToolSessionDequeue:                destroysLocal,
 	ToolCaseClose:                     destroysLocal,
 	ToolCaseUnlink:                    destroysLocal,

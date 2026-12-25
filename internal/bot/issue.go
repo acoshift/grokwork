@@ -480,75 +480,12 @@ func (b *Bot) handleLink(s *discordgo.Session, m *discordgo.MessageCreate, parse
 
 	// Optional leading keyword: fix|fixes|closes|refs …
 	keyword, rest := splitLinkKeyword(arg)
-	var refs []sessionstore.TrackedIssue
-
-	// Prefer ClickUp when enabled (before Linear-disabled refusal).
-	if b.cfg != nil && b.cfg.ProjectClickUpEnabled(projName) {
-		prefix := ""
-		if b.cfg.ProjectClickUpPrefixParseEnabled(projName) {
-			prefix = b.cfg.ProjectClickUpCustomIdPrefix(projName)
+	refs, err := b.parseLinkRefs(projName, e, rest)
+	if err != nil {
+		if _, sendErr := discordReply(s, threadID, err.Error(), ref(m)); sendErr != nil {
+			log.Printf("error: reply link-refs: %v", sendErr)
 		}
-		if cu := sessionstore.ParseClickUpIssueRefs(rest, prefix); len(cu) > 0 {
-			refs = cu
-			b.resolveClickUpIssues(projName, refs)
-		} else if looksLikeClickUpNativeLink(rest) {
-			// Bare native id: resolve-or-refuse.
-			native := strings.TrimSpace(rest)
-			candidate := []sessionstore.TrackedIssue{{
-				Provider:  sessionstore.ProviderClickUp,
-				ClickUpID: native,
-			}}
-			if b.cfg.ProjectClickUpCanResolve(projName) {
-				b.resolveClickUpIssues(projName, candidate)
-				if candidate[0].Title != "" || candidate[0].URL != "" || candidate[0].CustomID != "" {
-					refs = candidate
-				} else {
-					if _, err := discordReply(s, threadID,
-						fmt.Sprintf("Could not resolve ClickUp task `%s`.", native), ref(m)); err != nil {
-						log.Printf("error: reply link-clickup-resolve: %v", err)
-					}
-					return
-				}
-			} else {
-				if _, err := discordReply(s, threadID,
-					fmt.Sprintf("ClickUp is enabled but has no API key for project **%s**; cannot verify bare task id `%s`. Paste a task URL or configure a key.",
-						displayProjectName(projName), native), ref(m)); err != nil {
-					log.Printf("error: reply link-clickup-nokey: %v", err)
-				}
-				return
-			}
-		}
-	}
-
-	// Linear when enabled (filter ClickUp-claimed prefixes).
-	if len(refs) == 0 && b.cfg != nil && b.cfg.ProjectLinearEnabled(projName) {
-		if lin := sessionstore.ParseLinearIssueRefs(rest); len(lin) > 0 {
-			lin = b.filterLinearClaimedByClickUp(projName, lin, rest)
-			if len(lin) > 0 {
-				refs = lin
-				b.resolveLinearIssues(projName, refs)
-			}
-		}
-	} else if len(refs) == 0 && looksLikeLinearRef(rest) {
-		// Only refuse Linear-disabled when it does not look like ClickUp either.
-		if b.cfg == nil || !b.cfg.ProjectClickUpEnabled(projName) {
-			if _, err := discordReply(s, threadID,
-				fmt.Sprintf("Linear is not enabled for project **%s**. Enable it in config (`projects.*.linear.enabled`) with a per-project API key.",
-					displayProjectName(projName)), ref(m)); err != nil {
-				log.Printf("error: reply link-linear-off: %v", err)
-			}
-			return
-		}
-	}
-
-	if len(refs) == 0 {
-		refs = sessionstore.ParseIssueRefs(rest)
-		if len(refs) == 0 {
-			// Allow bare number without #.
-			refs = sessionstore.ParseIssueRefs("#" + strings.TrimSpace(rest))
-		}
-		owner, repo := defaultIssueRepo(e)
-		sessionstore.FillIssueOwnerRepo(refs, owner, repo)
+		return
 	}
 	if len(refs) == 0 {
 		if _, err := discordReply(s, threadID,
@@ -573,7 +510,7 @@ func (b *Bot) handleLink(s *discordgo.Session, m *discordgo.MessageCreate, parse
 	if e.Project == "" {
 		e.Project = projName
 	}
-	err := b.sessions.Set(threadID, e)
+	err = b.sessions.Set(threadID, e)
 	bound := make([]string, 0, len(refs))
 	for _, iss := range refs {
 		bound = append(bound, iss.DisplayRef())
@@ -612,6 +549,70 @@ func (b *Bot) handleLink(s *discordgo.Session, m *discordgo.MessageCreate, parse
 		log.Printf("error: reply link-ok: %v", err)
 	}
 	b.maybeRefreshBriefIssues(s, threadID)
+}
+
+// parseLinkRefs reads the tickets named in rest and looks up their details. An
+// empty result without an error means rest names none.
+func (b *Bot) parseLinkRefs(projName string, e sessionstore.Entry, rest string) ([]sessionstore.TrackedIssue, error) {
+	var refs []sessionstore.TrackedIssue
+
+	// Prefer ClickUp when enabled (before Linear-disabled refusal).
+	if b.cfg != nil && b.cfg.ProjectClickUpEnabled(projName) {
+		prefix := ""
+		if b.cfg.ProjectClickUpPrefixParseEnabled(projName) {
+			prefix = b.cfg.ProjectClickUpCustomIdPrefix(projName)
+		}
+		if cu := sessionstore.ParseClickUpIssueRefs(rest, prefix); len(cu) > 0 {
+			refs = cu
+			b.resolveClickUpIssues(projName, refs)
+		} else if looksLikeClickUpNativeLink(rest) {
+			// Bare native id: resolve-or-refuse.
+			native := strings.TrimSpace(rest)
+			candidate := []sessionstore.TrackedIssue{{
+				Provider:  sessionstore.ProviderClickUp,
+				ClickUpID: native,
+			}}
+			if b.cfg.ProjectClickUpCanResolve(projName) {
+				b.resolveClickUpIssues(projName, candidate)
+				if candidate[0].Title != "" || candidate[0].URL != "" || candidate[0].CustomID != "" {
+					refs = candidate
+				} else {
+					return nil, fmt.Errorf("Could not resolve ClickUp task `%s`.", native)
+				}
+			} else {
+				return nil, fmt.Errorf("ClickUp is enabled but has no API key for project **%s**; cannot verify bare task id `%s`. Paste a task URL or configure a key.",
+					displayProjectName(projName), native)
+			}
+		}
+	}
+
+	// Linear when enabled (filter ClickUp-claimed prefixes).
+	if len(refs) == 0 && b.cfg != nil && b.cfg.ProjectLinearEnabled(projName) {
+		if lin := sessionstore.ParseLinearIssueRefs(rest); len(lin) > 0 {
+			lin = b.filterLinearClaimedByClickUp(projName, lin, rest)
+			if len(lin) > 0 {
+				refs = lin
+				b.resolveLinearIssues(projName, refs)
+			}
+		}
+	} else if len(refs) == 0 && looksLikeLinearRef(rest) {
+		// Only refuse Linear-disabled when it does not look like ClickUp either.
+		if b.cfg == nil || !b.cfg.ProjectClickUpEnabled(projName) {
+			return nil, fmt.Errorf("Linear is not enabled for project **%s**. Enable it in config (`projects.*.linear.enabled`) with a per-project API key.",
+				displayProjectName(projName))
+		}
+	}
+
+	if len(refs) == 0 {
+		refs = sessionstore.ParseIssueRefs(rest)
+		if len(refs) == 0 {
+			// Allow bare number without #.
+			refs = sessionstore.ParseIssueRefs("#" + strings.TrimSpace(rest))
+		}
+		owner, repo := defaultIssueRepo(e)
+		sessionstore.FillIssueOwnerRepo(refs, owner, repo)
+	}
+	return refs, nil
 }
 
 func looksLikeLinearRef(s string) bool {
