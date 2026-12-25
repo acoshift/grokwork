@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| **Status** | Planned |
+| **Status** | Built |
 | **Date** | 2026-12-26 |
 | **Decided** | Only web admins create projects. One session can change several repositories. Agents open the repositories they change with an MCP tool. Agents can change project files that are outside the repositories. |
 
@@ -13,7 +13,7 @@
 - One session can change several repositories, for example `api` and `ui` for one feature, with a pull request in each.
 - Agents can read everything in the project folder and change the files there that are not in a repository, such as a design spec.
 
-## Today
+## Before this
 
 - `project-clone` (`internal/web/project_clone.go`) already clones from a URL, for admins. It runs inside the HTTP request for up to 10 minutes, so a closed tab or a proxy timeout stops it. It makes the clone the project folder itself, so a second repository cannot be added.
 - `project-remove` keeps the folder, so the same name cannot be cloned again without access to the host.
@@ -36,7 +36,7 @@ data/session-repos/shop/<session>/   session folder, where the agent starts
   ui/
 ```
 
-Every project created on the web uses this layout, also with no repository or one.
+Up to 20 repositories. Every project created on the web uses this layout, also with no repository or one.
 
 | Repositories when the session starts | Where the agent starts |
 |---|---|
