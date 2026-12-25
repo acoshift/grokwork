@@ -12,7 +12,8 @@
 
 	let { project }: { project: string } = $props();
 	const base = $derived(path('projects', project, 'files'));
-	const prefix = $derived(param('prefix'));
+	// Links from before this app call it path.
+	const prefix = $derived(param('prefix') || param('path'));
 	const list = new Resource<FileList>(() => withQuery(base, { prefix }));
 	const canWrite = $derived(me.canStore(project));
 	const parent = $derived.by(() => {
@@ -77,6 +78,13 @@
 		}
 		await list.reload();
 	}
+	const source = (d: FileList) =>
+		[
+			d.storageBackend === 'gdrive' ? 'Google Drive' : d.storageBucket ? `gs://${[d.storageBucket, d.storagePrefix].filter(Boolean).join('/')}` : '',
+			d.storageInherited ? 'the global storage' : ''
+		]
+			.filter(Boolean)
+			.join(', ');
 	const off = (d: FileList) => (d.storageDisabled ? 'Files are turned off for this project.' : d.storageNotConfigured || d.configured === false ? 'No storage is connected to this project yet.' : '');
 </script>
 
@@ -92,9 +100,9 @@
 	{/snippet}
 	<State of={list}>
 		{#snippet children(data)}
-			{#if off(data)}<Empty icon="folder" title={off(data)} />
+			{#if off(data)}<Empty icon="folder" title={off(data)}>{#if me.isAdmin}<Btn href={withQuery(path('projects', project, 'settings'), { pane: 'storage' })}>Storage settings</Btn>{/if}</Empty>
 			{:else}
-				<Section title={prefix || undefined} foot={data.clipped ? `Showing ${data.files.length} of ${data.total}.` : undefined}>
+				<Section title={prefix || undefined} foot={[data.clipped ? `Showing ${data.files.length} of ${data.total}.` : '', source(data)].filter(Boolean).join(' ') || undefined}>
 					{#if prefix}
 						<button type="button" class="f row" onclick={() => open(base, { prefix: parent })}><Icon name="back" size={18} />Back</button>
 					{/if}
@@ -105,6 +113,7 @@
 								<span class="grow name">{f.name || f.key}</span>
 								<span class="sec small">{f.isDir ? '' : [f.kindLabel, f.size ? bytes(f.size) : '', ago(f.updated, true)].filter(Boolean).join(', ')}</span>
 							</button>
+							{#if f.openURL?.startsWith('https://')}<Btn plain icon="external" label="Open {f.name} in Drive" onclick={() => void window.open(f.openURL, '_blank', 'noopener')} />{/if}
 							{#if canWrite && f.key && !f.isDir}
 								<Btn
 									plain

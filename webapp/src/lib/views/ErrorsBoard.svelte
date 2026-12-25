@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { path, withQuery } from '#lib/api.ts';
 	import { ago } from '#lib/format.ts';
+	import { me } from '#lib/me.svelte.ts';
 	import { param, setParam } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
 	import type { ErrorList, ErrorRow } from '#lib/types.ts';
@@ -48,6 +49,7 @@
 </script>
 
 {#snippet controls()}
+	{#if list.error && me.isAdmin}<Btn href={withQuery(path('projects', project, 'settings'), { pane: 'errors' })}>Error source settings</Btn>{/if}
 	{#if (list.data?.sources?.length ?? 0) > 1}
 		<Pop label="Source" value={now} options={(list.data?.sources ?? []).map((s) => ({ value: s.src, label: s.label || s.src }))} onpick={(v) => change('src', v)} />
 	{/if}

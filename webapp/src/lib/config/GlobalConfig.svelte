@@ -1,11 +1,11 @@
 <script lang="ts">
 	import { post } from '#lib/api.ts';
 	import { device } from '#lib/device.svelte.ts';
-	import { ago } from '#lib/format.ts';
-	import { to } from '#lib/nav.ts';
+	import { ago, plural } from '#lib/format.ts';
+	import { open, to } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
 	import { shell } from '#lib/ui/shell.svelte.ts';
-	import { Btn, Empty, Row, Section, State, Toggle } from '#lib/ui/index.ts';
+	import { Btn, Empty, KV, Row, Section, State, Status, Toggle } from '#lib/ui/index.ts';
 	import { act } from '#lib/ui/dialogs.svelte.ts';
 	import ItemSheet from './ItemSheet.svelte';
 	import Remove from './Remove.svelte';
@@ -23,17 +23,20 @@
 	interface Token {
 		id: string;
 		label?: string;
-		prefix?: string;
+		actorId?: string;
+		projects?: string[];
+		capabilities?: { githubWrites?: boolean };
+		revokedAt?: string;
 		createdAt?: string;
 		lastUsedAt?: string;
 	}
 	const conf = new Resource<Conf>(() => '/config', { live: ['config'] });
-	const tokens = new Resource<{ apiEnabled?: boolean; tokens?: Token[] }>(() => '/config/api-tokens');
+	const tokens = new Resource<{ apiEnabled?: boolean; tokens?: Token[] }>(() => (conf.data?.webAuthEnabled ? '/config/api-tokens' : null));
 	const skills = new Resource<{ skills?: { name: string; description?: string; source?: string }[] }>(() => '/config/skills');
 	const reload = () => conf.reload();
 
 	const rates = (c: Conf) => (c.modelRateItems as Rate[] | null) ?? [];
-	const projects = (c: Conf) => (c.projects as { name: string; disabled?: boolean }[] | null) ?? [];
+	const projects = (c: Conf) => (c.projects as { name: string; path?: string; disabled?: boolean; memberIds?: string[] }[] | null) ?? [];
 	const channels = (c: Conf) => (c.channels as { channelId: string; project: string }[] | null) ?? [];
 	const off = (c: Conf) => (c.disabledModels as string[] | null) ?? [];
 	const names = $derived((conf.data?.modelOptions as { value: string; label: string; agent: string }[] | undefined) ?? []);
@@ -71,13 +74,24 @@
 		busy = false;
 	}
 	let secret = $state('');
+	// A new project has no members or channels, so the next thing is its settings.
+	async function added(r: Conf) {
+		await shell.projects?.reload();
+		await open(`/projects/${encodeURIComponent(String(r.project))}/settings`);
+	}
+	const inherits = (c: Conf) => Number(c.storageInheritCount ?? 0);
 </script>
 
 <SettingsFrame title="Config" base="/config" back="/more" panes={GLOBAL} of={conf} {models}>
 	{#snippet extra(pane, c)}
 		{#if pane === 'models'}
 			{#each agents as agent (agent)}
-			<Section title="{agent} models people can use" padded>
+			{const mine = $derived(names.filter((m) => m.agent === agent).map((m) => m.value))}
+			<Section title="{agent} models people can use" foot="A model setting above that names a model turned off here counts as not set." padded>
+				{#snippet actions()}
+					<Btn disabled={mine.every((m) => !off(c).includes(m))} onclick={async () => (await post('/config/models', { disabled: off(c).filter((x) => !mine.includes(x)) }), reload())}>Turn all on</Btn>
+					<Btn disabled={mine.every((m) => off(c).includes(m))} onclick={async () => (await post('/config/models', { disabled: [...new Set([...off(c), ...mine])] }), reload())}>Turn all off</Btn>
+				{/snippet}
 				{#each names.filter((m) => m.agent === agent) as m (m.value)}
 					<Toggle
 						label={m.label}
@@ -130,31 +144,63 @@
 					<Row title={ch.channelId} mono sub={ch.project}>{#snippet end()}<Remove what="channel {ch.channelId}" action="channel-remove" body={{ channelId: ch.channelId }} saved={reload} />{/snippet}</Row>
 				{:else}<Empty title="No channels" />{/each}
 			</Section>
-			{#if typeof c.inviteURL === 'string' && c.inviteURL.startsWith('https://discord.com/')}<Section><Row title="Add the bot to a server" href={c.inviteURL} external /></Section>{/if}
+			<Section title="Bot" foot="Opening the link again for a server the bot is already in updates its permissions. It also needs Message Content Intent, in Discord’s developer portal.">
+				{#if typeof c.inviteURL === 'string' && c.inviteURL.startsWith('https://discord.com/')}
+					{const link = $derived(c.inviteURL)}
+					<Row title="Add the bot to a server" sub="View channels, send and manage messages, pin messages, attach files, read history, create and write in threads" href={link} external>
+						{#snippet end()}{#if navigator.clipboard}<Btn plain icon="copy" label="Copy the link" done="Link copied." onclick={() => navigator.clipboard.writeText(link)} />{/if}{/snippet}
+					</Row>
+					<KV label="Client ID" value={String(c.clientId ?? '')} mono />
+					<KV label="Permissions" value={String(c.invitePermissions ?? '')} mono />
+				{:else}<Row sub="No link: {c.inviteError || 'the bot’s ID is not known'}. Set discordToken or discordClientId in config.json." />{/if}
+			</Section>
 		{:else if pane === 'access'}
-			<Section title="API tokens" foot="For scripts that use the operator API.">
+			<Section title="API tokens" foot="For scripts and remote agents. Add a token’s account ID to a team that has a role in each project it uses: a direct member gets nothing from it.">
 				{#snippet actions()}
+					{#if c.webAuthEnabled}
 					<ItemSheet
 						label="New token"
 						title="New API token"
 						ok="Create"
 						action="api-tokens"
-						asks={[{ key: 'label', label: 'What is it for?' }]}
+						asks={[{ key: 'label', label: 'What is it for?' }, { key: 'projects', label: 'Projects it can use', many: true, optional: true, options: projects(c).map((p) => ({ value: p.name, label: p.name })) }, { key: 'githubWrites', label: 'It can create issues and ship', toggle: true }]}
 						saved={async (r) => {
 							secret = String(r.secret ?? r.token ?? '');
 							await tokens.reload();
 						}}
 					/>
+					{/if}
 				{/snippet}
+				{#if !c.webAuthEnabled}<Row sub="Tokens need web sign-in, which is off on this server." />{:else if tokens.data && !tokens.data.apiEnabled}<Row sub="The API is off, so tokens don’t work yet. Set api.enabled in config.json." />{/if}
+				{#if tokens.error}<Row sub={tokens.error} />{/if}
 				{#if secret}
 					<Row title={secret} mono sub="Copy it now. It is not shown again.">{#snippet end()}{#if navigator.clipboard}<Btn icon="copy" done="Token copied." onclick={() => navigator.clipboard.writeText(secret)}>Copy</Btn>{/if}{/snippet}</Row>
 				{/if}
 				{#each tokens.data?.tokens ?? [] as t (t.id)}
-					<Row title={t.label || t.id} sub={[t.prefix, t.createdAt && `made ${ago(t.createdAt)}`, t.lastUsedAt ? `used ${ago(t.lastUsedAt)}` : ''].filter(Boolean).join(', ')}>
-						{#snippet end()}<Remove what="token {t.label || t.id}" action="api-tokens/revoke" body={{ id: t.id }} message="Scripts that use it stop working." saved={() => tokens.reload()} />{/snippet}
+					<Row title={t.label || t.id} sub={[t.actorId, t.projects?.length ? t.projects.join(', ') : 'no projects', t.capabilities?.githubWrites && 'can write to GitHub', t.createdAt && `made ${ago(t.createdAt)}`, t.lastUsedAt ? `used ${ago(t.lastUsedAt)}` : ''].filter(Boolean).join(', ')}>
+						{#snippet end()}
+							{#if t.revokedAt}<Status text="revoked" as="neutral" />
+							{:else}<Remove what="token {t.label || t.id}" action="api-tokens/revoke" body={{ id: t.id }} message="Scripts that use it stop working." saved={() => tokens.reload()} />{/if}
+						{/snippet}
 					</Row>
-				{:else}<Empty title="No tokens" />{/each}
+				{:else}{#if c.webAuthEnabled && !tokens.error}<Empty title="No tokens" />{/if}{/each}
 			</Section>
+		{:else if pane === 'storage'}
+			{#if (c.storage as { configured?: boolean } | undefined)?.configured}
+				<Section title="Now" foot="{plural(inherits(c), 'project')} {inherits(c) === 1 ? 'uses' : 'use'} it." padded>
+					<div>
+						<Btn
+							danger
+							confirm={{ title: 'Remove the global storage?', message: `${plural(inherits(c), 'project')} that ${inherits(c) === 1 ? 'uses' : 'use'} it will have no files page. The files themselves stay where they are.`, ok: 'Remove', danger: true }}
+							done="Removed."
+							onclick={async () => {
+								await post('/config/storage', { backend: '', gcsBucket: '', prefix: '', driveFolderId: '', credentialsFile: '' });
+								await reload();
+							}}>Remove the global storage…</Btn
+						>
+					</div>
+				</Section>
+			{/if}
 		{:else if pane === 'skills'}
 			<State of={skills}>
 				{#snippet children(d)}
@@ -167,24 +213,27 @@
 			<Section title="Projects">
 				{#snippet actions()}
 					<ItemSheet
-						label="Add project"
-						title="Add a project"
-						action="project-add"
-						asks={[{ key: 'name', label: 'Name' }, { key: 'path', label: 'Folder on the server', mono: true }]}
-						saved={async () => {
-							await reload();
-							await shell.projects?.reload();
-						}}
+						label="Clone…"
+						title="Clone a repository"
+						ok="Clone"
+						action="project-clone"
+						asks={[
+							{ key: 'remote', label: 'Repository', mono: true, placeholder: 'https://github.com/owner/name.git', help: 'Cloned with the server’s own Git login.' },
+							{ key: 'branch', label: 'Branch', mono: true, optional: true, help: 'Empty uses the repository’s default.' },
+							{ key: 'name', label: 'Project name', help: 'Also the name of its folder on the server.' }
+						]}
+						saved={added}
 					/>
+					<ItemSheet label="Add folder…" title="Add a folder on the server" action="project-add" asks={[{ key: 'name', label: 'Name' }, { key: 'path', label: 'Folder on the server', mono: true }]} saved={added} />
 				{/snippet}
 				{#each projects(c) as p (p.name)}
-					<Row title={p.name} sub={p.disabled ? 'Disabled' : ''} href={to(`/projects/${encodeURIComponent(p.name)}/settings`)}>
+					<Row title={p.name} sub={[p.path, p.memberIds?.length ? plural(p.memberIds.length, 'member') : 'no members', plural(channels(c).filter((x) => x.project === p.name).length, 'channel'), p.disabled ? 'background work off' : ''].filter(Boolean).join(', ')} href={to(`/projects/${encodeURIComponent(p.name)}/settings`)}>
 						{#snippet end()}
 							<Remove
 								what="project {p.name}"
 								action="project-remove"
 								body={{ name: p.name }}
-								message="Its settings, members, and stored keys are removed from Grok Work. The folder on the server stays."
+								message="Its settings, members, channels, and stored keys are removed from Grok Work. The folder on the server, sessions, and history stay."
 								saved={async () => {
 									await reload();
 									await shell.projects?.reload();

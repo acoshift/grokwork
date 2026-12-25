@@ -21,9 +21,10 @@
 				items={[
 					{
 						label: 'Remove idle worktrees…',
+						disabled: !list.data?.idleTTLDays,
 						icon: 'trash',
 						danger: true,
-						confirm: { title: 'Remove idle worktrees?', message: 'Removes every worktree that is past its idle limit. Work in them that was not pushed is lost.', ok: 'Remove', danger: true },
+						confirm: { title: 'Remove idle worktrees?', message: `Removes every worktree with no activity for ${plural(list.data?.idleTTLDays, 'day')}, and its branch. Work in them that was not pushed is lost.`, ok: 'Remove', danger: true },
 						done: 'Idle worktrees removed.',
 						onclick: async () => (await post('/worktrees/prune-idle'), list.reload())
 					}
@@ -33,6 +34,7 @@
 	{/snippet}
 	<State of={list}>
 		{#snippet children()}
+			{#if list.data?.idleTTLDays}<p class="sec small">Removed after {plural(list.data.idleTTLDays, 'day')} with no activity.</p>{:else if list.data?.idleTTLDays === 0}<p class="sec small">Idle worktrees are kept. An admin can set a limit in Config.</p>{/if}
 			{#if rows.length}
 				<Section>
 					{#each rows as w (w.project + w.threadId)}
@@ -45,12 +47,12 @@
 								{#if w.onDisk === false}<span>not on disk</span>{/if}
 							{/snippet}
 							{#snippet end()}
-								{#if me.isMember && !w.busy}
+								{#if me.isAdmin && !w.busy}
 									<Btn
 										plain
 										icon="trash"
 										label="Remove worktree {w.branch}"
-										confirm={{ title: 'Remove this worktree?', message: 'Work in it that was not pushed is lost.', ok: 'Remove', danger: true }}
+										confirm={{ title: 'Remove this worktree?', message: 'Its branch and its session are removed too. Work in it that was not pushed is lost.', ok: 'Remove', danger: true }}
 										onclick={async () => (await post('/worktrees/prune', { threadId: w.threadId, project: w.project }), list.reload())}
 									/>
 								{/if}

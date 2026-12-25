@@ -5,7 +5,7 @@
 	import { open } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
 	import type { DeployList, DeployPipelineCell, DeployRun } from '#lib/types.ts';
-	import { Act, Btn, Field, FormSheet, Row, Section, type Col } from '#lib/ui/index.ts';
+	import { Act, Btn, Field, FormSheet, KV, Row, Section, Sheet, type Col } from '#lib/ui/index.ts';
 	import DeployRunView from './DeployRunView.svelte';
 	import ModelField from './ModelField.svelte';
 	import RecordBoard from './RecordBoard.svelte';
@@ -19,6 +19,12 @@
 	const list = new Resource<DeployList>(() => withQuery(base, where), { live: ['deploy', 'config'] });
 	const d = $derived(list.data);
 	const canTrigger = $derived(me.canDeploy && !!d?.deployEnabled && !d.notConfigured);
+	const why = (x: DeployList) =>
+		x.featureOn === false
+			? 'Deploys are off on this server. An admin turns them on with webAuth.features.deploy in config.json.'
+			: x.deployEnabled
+				? undefined
+				: 'Deploys are off for this project. An admin can turn them on in Settings.';
 
 	const cols: Col<DeployRun>[] = [
 		{ label: 'Deploy', width: 32, text: (r) => r.subject || r.id },
@@ -33,6 +39,8 @@
 	let sheet = $state(false);
 	let service = $state('');
 	let env = $state('');
+	let plan = $state.raw<{ service: string; dir?: string; cells: DeployPipelineCell[] }>();
+	let planning = $state(false);
 	let ref = $state('');
 	let sha = $state('');
 	const gated = $derived(!!d?.gated?.[env]);
@@ -74,13 +82,14 @@
 			{#if x.notConfigured}
 				<Section title="No pipeline yet"><Row sub="Deploys run the steps in {x.manifestPath || '.grokwork/deploy.yaml'}, read from the commit being deployed." /></Section>
 			{:else if x.rows?.length}
-				<Section title="Pipeline" foot={!x.deployEnabled ? 'Deploys are off for this project. An admin can turn them on in Settings.' : undefined}>
+				<Section title="Pipeline" foot={why(x)}>
 					{#each x.rows as r (r.service)}
 						<Row title={r.service} sub={r.dir}>
 							{#snippet end()}
 								<div class="cells">
+									{#if r.cells?.some((c) => c.planned?.length)}<Btn onclick={() => ((plan = { service: r.service, dir: r.dir, cells: r.cells ?? [] }), (planning = true))}>Steps</Btn>{/if}
 									{#each r.cells ?? [] as c (c.env)}
-										{#if canTrigger && c.deployable}<Btn onclick={() => ask(r.service, c)}>{c.env}…</Btn>
+										{#if canTrigger && c.deployable && d?.canDeploy?.[c.env ?? '']}<Btn onclick={() => ask(r.service, c)}>{c.env}…</Btn>
 										{:else}<span class="sec small" title={c.reason}>{c.env}: {c.reason || plural(c.steps, 'step')}</span>{/if}
 									{/each}
 								</div>
@@ -97,12 +106,25 @@
 	{#if gated}<p>Deploys <span class="mono">{d?.ref}</span> at <span class="mono">{sha7(sha)}</span>. If the branch has moved since, the deploy is refused.</p>
 	{:else}<Field label="Branch, tag, or commit" mono bind:value={ref} />{/if}
 </FormSheet>
+<Sheet title="Steps for {plan?.service}" bind:open={planning}>
+	{#each plan?.cells ?? [] as c (c.env)}
+		<Section title={c.env}>
+			{#each c.planned ?? [] as s, i (i)}<KV label={s.name || `Step ${i + 1}`}><pre>{s.command}</pre>{#if s.timeoutMs}<span class="sec small">stops after {plural(Math.ceil(s.timeoutMs / 60_000), 'minute')}</span>{/if}</KV>{:else}<Row sub={c.reason || 'No steps.'} />{/each}
+		</Section>
+	{/each}
+</Sheet>
 <FormSheet title="Write the pipeline" ok="Start session" note="An agent writes {d?.manifestPath || '.grokwork/deploy.yaml'} and opens a pull request." bind:open={writing} submit={() => start(base + '/generate', { requirements: needs.trim(), owner: d?.owner, repo: d?.repo, ...(model ? { model } : {}) })}>
 	<Field label="What it should do" rows={5} placeholder="Build the image, run migrations, roll out to staging and prod" bind:value={needs} />
 	<ModelField {project} bind:value={model} />
 </FormSheet>
 
 <style>
+	pre {
+		font-family: var(--mono);
+		font-size: 12px;
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
+	}
 	.cells {
 		display: flex;
 		flex-wrap: wrap;

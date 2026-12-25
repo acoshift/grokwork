@@ -12,9 +12,15 @@ export interface FieldSpec {
 	/** Reads the stored value. Defaults to the same key. */
 	from?: (c: Conf) => unknown;
 	options?: { value: string; label: string }[];
+	/** Choices that depend on the stored settings. */
+	choices?: (c: Conf) => { value: string; label: string }[];
 	/** For a model: what the empty choice is called. */
 	unset?: string;
 	help?: string;
+	/** Shown in place of help when it says something about the stored value. */
+	hint?: (c: Conf) => string | undefined;
+	/** For a number: what an empty field means. Without it the field can't be empty. */
+	empty?: number;
 	placeholder?: string;
 	mono?: boolean;
 	/** For a secret: whether one is stored, and the key that clears it. */
@@ -33,6 +39,8 @@ export interface FormSpec {
 	foot?: string;
 	/** Sent along with the fields. */
 	extra?: Conf;
+	/** The last word on what is sent. Throws to refuse it. */
+	body?: (b: Conf) => Conf;
 }
 
 export interface Pane {
@@ -49,12 +57,19 @@ const opts = (...pairs: [string, string][]) => pairs.map(([value, label]) => ({ 
 export const TEMPLATES = opts(['investigator', 'Investigator'], ['operator', 'Operator'], ['builder', 'Builder'], ['approver', 'Approver'], ['admin', 'Project admin']);
 export const DEPLOY_CAPS = opts(['', 'Anyone who can ship'], ['approve', 'Approvers'], ['adminProject', 'Project admins'], ['merge', 'People who can merge'], ['safeOps', 'Operators']);
 
+/** The project's roles, its own ones too. */
+export const roles = (c: Conf) => {
+	const access = c.access as { templates?: { name: string }[] } | undefined;
+	return (access?.templates ?? []).map((t) => ({ value: t.name, label: TEMPLATES.find((x) => x.value === t.name)?.label ?? t.name }));
+};
+const env = (key: string) => (c: Conf) => (c[key] ? `Without a stored one, ${c[key]} on the server is used.` : undefined);
+
 const storage = (from: (k: string) => string): FieldSpec[] => [
 	{ key: 'backend', label: 'Kind', type: 'select', from: get(from('backend')), options: opts(['', 'Not set'], ['gcs', 'Google Cloud Storage'], ['gdrive', 'Google Drive']) },
 	{ key: 'gcsBucket', label: 'Bucket', from: get(from('bucket')), mono: true, when: (v) => v.backend !== 'gdrive' },
 	{ key: 'prefix', label: 'Folder in the bucket', from: get(from('prefix')), mono: true, when: (v) => v.backend !== 'gdrive' },
-	{ key: 'driveFolderId', label: 'Drive folder ID', from: get(from('folderId')), mono: true, when: (v) => v.backend === 'gdrive' },
-	{ key: 'credentialsFile', label: 'Credentials file', from: get(from('credentialsFile')), mono: true, help: 'Path on the server. Empty uses the host’s own login.' }
+	{ key: 'driveFolderId', label: 'Drive folder ID or address', from: get(from('folderId')), mono: true, when: (v) => v.backend === 'gdrive' },
+	{ key: 'credentialsFile', label: 'Credentials file', from: get(from('credentialsFile')), mono: true, help: 'Path on the server. Google Drive needs one, unless the global storage has it. Empty uses the host’s own login for a bucket.' }
 ];
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -70,8 +85,8 @@ export const GLOBAL: Pane[] = [
 				fields: [
 					{ key: 'maxTurns', label: 'Turns per run', type: 'number' },
 					{ key: 'timeoutMs', label: 'Time limit (minutes)', type: 'number', minutes: true },
-					{ key: 'maxConcurrentRuns', label: 'Runs at once', type: 'number', help: '0 is no limit.' },
-					{ key: 'maxConcurrentRunsUser', label: 'Runs at once per person', type: 'number', help: '0 is no limit.' }
+					{ key: 'maxConcurrentRuns', label: 'Runs at once', type: 'number', empty: 0, help: '0 or empty is no limit.' },
+					{ key: 'maxConcurrentRunsUser', label: 'Runs at once per person', type: 'number', empty: 0, help: '0 or empty is no limit.' }
 				]
 			},
 			{ action: 'resume', title: 'Restarts', fields: [{ key: 'enabled', label: 'Resume runs that a restart cut off', type: 'toggle', from: get('resumeActiveRuns') }] },
@@ -98,7 +113,7 @@ export const GLOBAL: Pane[] = [
 					{ key: 'model', label: 'Tasks', type: 'model', unset: 'Not set', help: 'Required. New sessions run on this model unless a person picks another, and it decides whether they use Grok or Claude.' },
 					{ key: 'reviewModel', label: 'Reviews', type: 'model' },
 					{ key: 'askModel', label: 'Questions on a pull request', type: 'model' },
-					{ key: 'projectAgentModel', label: 'Project agent', type: 'model' },
+					{ key: 'projectAgentModel', label: 'Project agent', type: 'model', hint: (c) => (String(c.projectAgentRuns ?? '').startsWith('grok') ? 'Chats run on Grok now. Grok can’t attach one tool server alone, so a chat also reaches every server in the host’s Grok login. A Claude model keeps chats to Grok Work’s own tools.' : undefined) },
 					{ key: 'summarizeModel', label: 'Session titles', type: 'model' },
 					{ key: 'grokBin', label: 'Grok program', mono: true },
 					{ key: 'claudeBin', label: 'Claude program', mono: true },
@@ -113,11 +128,12 @@ export const GLOBAL: Pane[] = [
 		title: 'Discord',
 		icon: 'sessions',
 		forms: [
-			{ action: 'guild', title: 'Server', fields: [{ key: 'discordGuildId', label: 'Discord server ID', from: get('discordGuildID'), mono: true }] },
-			{ action: 'pr-links', title: 'Pull request links', fields: [{ key: 'discordPRLink', label: 'Links in Discord open', type: 'select', options: opts(['github', 'GitHub'], ['web', 'Grok Work']) }] },
+			{ action: 'guild', title: 'Server', fields: [{ key: 'discordGuildId', label: 'Discord server ID', from: get('discordGuildID'), mono: true, help: 'Used by projects that don’t set their own.' }] },
+			{ action: 'pr-links', title: 'Pull request links', fields: [{ key: 'discordPRLink', label: 'Links in Discord open', type: 'select', options: opts(['github', 'GitHub'], ['web', 'Grok Work']), hint: (c) => (c.webPublicBaseURL ? `Links here start with ${c.webPublicBaseURL}.` : 'Links open GitHub until webPublicBaseURL is set in config.json.') }] },
 			{
 				action: 'board',
-				title: 'Ship board',
+				title: 'Activity board',
+				foot: 'What @Grok /board shows in Discord.',
 				fields: [
 					{ key: 'boardStaleDays', label: 'Stale after (days)', type: 'number' },
 					{ key: 'boardDigestChannel', label: 'Channel ID for the daily digest', mono: true, help: 'Empty sends no digest.' }
@@ -135,7 +151,7 @@ export const GLOBAL: Pane[] = [
 				title: 'Failing checks',
 				fields: [
 					{ key: 'autoFixCI', label: 'Start a fix when checks fail', type: 'toggle' },
-					{ key: 'autoFixCIMax', label: 'Tries per pull request', type: 'number', when: (v) => !!v.autoFixCI }
+					{ key: 'autoFixCIMax', label: 'Tries per session', type: 'number', when: (v) => !!v.autoFixCI }
 				]
 			},
 			{
@@ -144,7 +160,7 @@ export const GLOBAL: Pane[] = [
 				foot: 'Changes to these files are called out when a run finishes.',
 				fields: [
 					{ key: 'useDefault', label: 'Use the standard list', type: 'toggle', from: get('riskyPathUseDefault') },
-					{ key: 'globs', label: 'Paths, one per line', type: 'area', mono: true, from: get('riskyPathGlobs'), when: (v) => !v.useDefault }
+					{ key: 'globs', label: 'Paths, one per line', type: 'area', mono: true, from: get('riskyPathGlobs'), when: (v) => !v.useDefault, help: '* and ** work. A line that starts with # is a note. An empty list calls out nothing.' }
 				]
 			}
 		]
@@ -159,13 +175,15 @@ export const GLOBAL: Pane[] = [
 				title: 'Clean-up',
 				fields: [
 					{ key: 'worktreeIdleTTLDays', label: 'Remove an idle worktree after (days)', type: 'number', help: '0 keeps them.' },
-					{ key: 'terminalSessionTTLDays', label: 'Remove a finished session after (days)', type: 'number', help: '0 keeps them.' },
-					{ key: 'worktreeDir', label: 'Folder', mono: true, help: 'Path on the server. Empty uses the data folder.' }
+					{ key: 'terminalSessionTTLDays', label: 'Remove a finished session after (days)', type: 'number', help: '0 keeps them. Its uploaded files go too. The record of its turns stays.' },
+					{ key: 'worktreeDir', label: 'Folder', mono: true, hint: (c) => `Path on the server. Empty uses the data folder. New worktrees go in ${c.worktreesRoot}.` }
 				]
 			}
 		]
 	},
-	{ id: 'storage', title: 'Storage', icon: 'folder', forms: [{ action: 'storage', title: 'Files', foot: 'Projects use this unless they set their own.', fields: storage((k) => 'storage.' + k) }] },
+	{ id: 'storage', title: 'Storage', icon: 'folder', forms: [{ action: 'storage', title: 'Files', foot: 'Projects use this, each in its own folder, unless they set their own.', fields: storage((k) => 'storage.' + k),
+				// Without a kind the server guesses one from what is left in the other fields.
+				body: (b) => (b.backend ? b : { backend: '', gcsBucket: '', prefix: '', driveFolderId: '', credentialsFile: '' }) }] },
 	{
 		id: 'access',
 		title: 'API and MCP',
@@ -203,9 +221,9 @@ export const PROJECT: Pane[] = [
 				fields: [{ key: 'defaultMode', label: 'Start in', type: 'select', options: opts(['', 'Standard'], ['fix', 'Fix'], ['investigate', 'Investigate'], ['explain', 'Explain'], ['case', 'Case']) }]
 			},
 			{ action: 'project-ship', title: 'Shipping', foot: 'With this on, finished work goes straight to the main branch without a pull request.', fields: [{ key: 'directToPrimary', label: 'Ship without pull requests', type: 'toggle' }] },
-			{ action: 'project-primary-branch', title: 'Main branch', fields: [{ key: 'primaryBranch', label: 'Branch', mono: true, placeholder: 'Found from the repository' }] },
-			{ action: 'project-case-key', title: 'Case keys', foot: 'Cases already filed keep their keys.', fields: [{ key: 'caseKey', label: 'Prefix', mono: true, placeholder: 'From the project’s name' }] },
-			{ action: 'project-disabled', title: 'Pause', foot: 'A disabled project starts no new work.', fields: [{ key: 'disabled', label: 'Disable this project', type: 'toggle' }] }
+			{ action: 'project-primary-branch', title: 'Main branch', foot: 'New worktrees, commits, and deploys start from it. Every repository in the project needs a branch with this name.', fields: [{ key: 'primaryBranch', label: 'Branch', mono: true, placeholder: 'Found from the repository', hint: (c) => (c.primaryBranchInvalid ? 'The stored name is not valid, so it is ignored.' : undefined) }] },
+			{ action: 'project-case-key', title: 'Case keys', foot: 'Cases already filed keep their keys.', fields: [{ key: 'caseKey', label: 'Prefix', mono: true, placeholder: 'From the project’s name', help: 'Up to 10 letters and digits, starting with a letter.' }] },
+			{ action: 'project-disabled', title: 'Background work', foot: 'For a project that is not in use. Sessions, deploys, and fetching by hand still work.', fields: [{ key: 'disabled', label: 'Stop background fetches and pull request updates', type: 'toggle' }] }
 		]
 	},
 	{
@@ -219,7 +237,7 @@ export const PROJECT: Pane[] = [
 				foot: 'With this off, a member whose role is not set can ship.',
 				fields: [
 					{ key: 'safeTeamMode', label: 'Limit members who have no role', type: 'toggle' },
-					{ key: 'safeTeamDefaultTemplate', label: 'They act as', type: 'select', options: TEMPLATES, when: (v) => !!v.safeTeamMode }
+					{ key: 'safeTeamDefaultTemplate', label: 'They act as', type: 'select', choices: roles, when: (v) => !!v.safeTeamMode }
 				]
 			}
 		]
@@ -238,7 +256,7 @@ export const PROJECT: Pane[] = [
 				action: 'project-cherry-pick-targets',
 				title: 'Release branches',
 				fields: [
-					{ key: 'targets', label: 'Branches, one per line', type: 'lines', mono: true, from: get('cherryPickTargets') },
+					{ key: 'targets', label: 'Branches, one per line', type: 'lines', mono: true, from: get('cherryPickTargetsText'), hint: (c) => (c.cherryPickTargetsInvalid ? 'One or more of these names are not valid, so they are ignored.' : 'Up to 8. The main branch can’t be one.') },
 					{ key: 'forcePush', label: 'Move the branch to a commit instead of cherry-picking', type: 'toggle', from: get('forcePushTargets'), help: 'Force-pushes the branch.' }
 				]
 			},
@@ -247,15 +265,15 @@ export const PROJECT: Pane[] = [
 				title: 'Fetching',
 				fields: [
 					{ key: 'repoFetchIntervalMinutes', label: 'Fetch at most every (minutes)', type: 'number', help: '0 turns background fetches off.' },
-					{ key: 'preferGrokOrigin', label: 'Fetch from Grok Origin first', type: 'toggle' },
-					{ key: 'grokOriginRepo', label: 'Grok Origin repository', mono: true, when: (v) => !!v.preferGrokOrigin }
+					{ key: 'preferGrokOrigin', label: 'Fetch from Grok Origin first', type: 'toggle', help: 'Does nothing until its repository is set. Commits, new worktrees, and deploys then show what that mirror has.' },
+					{ key: 'grokOriginRepo', label: 'Grok Origin repository', mono: true, placeholder: 'owner/name', help: 'Also used when GitHub limits fetches. Empty never reads Grok Origin.' }
 				]
 			},
 			{
 				action: 'project-discord',
 				title: 'Discord',
 				fields: [
-					{ key: 'channelId', label: 'Channel ID for new threads', from: get('discordChannelID'), mono: true },
+					{ key: 'channelId', label: 'Channel for new threads', type: 'select', from: get('discordChannelID'), choices: (c) => [{ value: '', label: 'Automatic' }, ...((c.channels as { channelId: string }[] | null) ?? []).map((x) => ({ value: x.channelId, label: x.channelId }))] },
 					{ key: 'guildId', label: 'Server ID', from: get('discordGuildID'), mono: true, placeholder: 'Same as the global one' }
 				]
 			}
@@ -272,7 +290,7 @@ export const PROJECT: Pane[] = [
 				fields: [
 					{ key: 'enabled', label: 'Use Linear', type: 'toggle', from: get('linearEnabled') },
 					{ key: 'teamKey', label: 'Team key', from: get('linearTeamKey'), mono: true },
-					{ key: 'apiKey', label: 'API key', type: 'secret', isSet: set('linearAPIKeySet'), clear: 'clearApiKey' }
+					{ key: 'apiKey', label: 'API key', type: 'secret', isSet: set('linearAPIKeySet'), clear: 'clearApiKey', hint: env('linearEnvHint') }
 				]
 			},
 			{
@@ -283,7 +301,7 @@ export const PROJECT: Pane[] = [
 					{ key: 'workspaceId', label: 'Workspace ID', from: get('clickUpWorkspaceId'), mono: true },
 					{ key: 'listId', label: 'List ID', from: get('clickUpListId'), mono: true },
 					{ key: 'customIdPrefix', label: 'Custom ID prefix', from: get('clickUpCustomIdPrefix'), mono: true },
-					{ key: 'apiKey', label: 'API key', type: 'secret', isSet: set('clickUpAPIKeySet'), clear: 'clearApiKey' }
+					{ key: 'apiKey', label: 'API key', type: 'secret', isSet: set('clickUpAPIKeySet'), clear: 'clearApiKey', hint: env('clickUpEnvHint') }
 				]
 			},
 			{
@@ -292,7 +310,7 @@ export const PROJECT: Pane[] = [
 				fields: [
 					{ key: 'enabled', label: 'Use Figma', type: 'toggle', from: get('figmaEnabled') },
 					{ key: 'accountLabel', label: 'Account', from: get('figmaAccountLabel') },
-					{ key: 'apiKey', label: 'API key', type: 'secret', isSet: set('figmaAPIKeySet'), clear: 'clearApiKey' }
+					{ key: 'apiKey', label: 'API key', type: 'secret', isSet: set('figmaAPIKeySet'), clear: 'clearApiKey', hint: env('figmaEnvHint') }
 				]
 			},
 			{
@@ -327,7 +345,7 @@ export const PROJECT: Pane[] = [
 					{ key: 'org', label: 'Organization', from: get('sentryOrg'), mono: true },
 					{ key: 'sentryProject', label: 'Project', mono: true },
 					{ key: 'baseURL', label: 'Address', from: get('sentryBaseURL'), mono: true, placeholder: 'https://sentry.io' },
-					{ key: 'authToken', label: 'Auth token', type: 'secret', isSet: set('sentryAuthTokenSet'), clear: 'clearToken' }
+					{ key: 'authToken', label: 'Auth token', type: 'secret', isSet: set('sentryAuthTokenSet'), clear: 'clearToken', hint: env('sentryEnvHint') }
 				]
 			},
 			{
@@ -338,12 +356,16 @@ export const PROJECT: Pane[] = [
 					{ key: 'deploysProject', label: 'Project', from: get('deploysErrorsProject'), mono: true },
 					{ key: 'location', label: 'Location', from: get('deploysErrorsLocation'), mono: true },
 					{ key: 'deployment', label: 'Deployment', from: get('deploysErrorsDeployment'), mono: true },
-					{ key: 'apiToken', label: 'API token', type: 'secret', isSet: set('deploysAPITokenSet'), clear: 'clearToken' }
+					{ key: 'apiToken', label: 'API token', type: 'secret', isSet: set('deploysAPITokenSet'), clear: 'clearToken', hint: env('deploysEnvHint') }
 				]
 			}
 		]
 	},
-	{ id: 'storage', title: 'Storage', icon: 'folder', forms: [{ action: 'project-storage', title: 'Files', extra: { action: 'save' }, fields: storage((k) => 'storage' + cap(k === 'folderId' ? 'driveFolderId' : k)) }] },
+	{ id: 'storage', title: 'Storage', icon: 'folder', forms: [{ action: 'project-storage', title: 'Files', extra: { action: 'save' },
+				body: (b) => {
+					if (!b.backend) throw new Error('Choose a kind. To drop this project’s own storage, use the buttons below.');
+					return b;
+				}, fields: storage((k) => 'storage' + cap(k === 'folderId' ? 'driveFolderId' : k)) }] },
 	{ id: 'sla', title: 'Case deadlines', icon: 'today', forms: [] },
 	{ id: 'verify', title: 'Checks', icon: 'check', forms: [] },
 	{ id: 'deploys', title: 'Deploys', icon: 'deploys', forms: [{ action: 'project-deploy-enabled', title: 'Deploys', fields: [{ key: 'enabled', label: 'Allow deploys', type: 'toggle', from: get('deployEnabled') }] }] },

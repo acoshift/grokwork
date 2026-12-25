@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { path } from '#lib/api.ts';
 	import { Resource } from '#lib/query.svelte.ts';
+	import { me } from '#lib/me.svelte.ts';
 	import type { ClickUpTask, LinearIssue } from '#lib/types.ts';
 	import { Markdown, Section, State, Status } from '#lib/ui/index.ts';
 	import BoundSessions from './BoundSessions.svelte';
@@ -22,7 +23,7 @@
 				<div class="record-grid">
 					<div class="stack">
 						{#if t.description}<Section title="Description" padded><Markdown text={t.description} {project} /></Section>{/if}
-						<Dispatch {project} hits={t.fixHits} actions={[{ label: 'Fix', icon: 'bolt', path: at + '/fix', primary: true }]} />
+						<Dispatch {project} hits={t.fixHits} actions={me.canStartFix(project) ? [{ label: 'Fix', icon: 'bolt', path: at + '/fix', primary: true }] : []} />
 					</div>
 					<div class="stack"><BoundSessions sessions={t.sessions} /></div>
 				</div>

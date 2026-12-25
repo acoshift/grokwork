@@ -25,14 +25,14 @@
 					{#snippet facts()}<Status text={r.status} /><span>{[r.service, r.env].filter(Boolean).join(' to ')}</span><span class="mono">{r.shortSha || sha7(r.sha)}</span><span title={exact(r.queuedAt)}>{ago(r.queuedAt)}</span>{/snippet}
 					{#if me.canDeploy}
 						{#if ended(r.status)}
-							<Btn
+							{#if r.canDeploy}<Btn
 								icon="deploys"
 								confirm={{ title: `Deploy this commit to ${r.env} again?`, message: `${r.shortSha || sha7(r.sha)} runs again with the steps it ran before.`, ok: 'Redeploy' }}
 								onclick={async () => {
 									const n = await post<{ runId?: string }>(at + '/redeploy');
 									if (n.runId) await open(path('projects', project, 'deploys', n.runId));
 								}}>Redeploy…</Btn
-							>
+							>{/if}
 						{:else}
 							<Btn danger icon="stop" confirm={{ title: 'Stop this deploy?', message: 'Steps that already ran are not undone.', ok: 'Stop deploy', danger: true }} onclick={async () => (await post(at + '/cancel'), run.reload())}>Stop…</Btn>
 						{/if}
@@ -49,7 +49,11 @@
 									</button>
 								{/each}
 							</Section>
-							{#key step}<LogBlock title={r.steps[step]?.name || 'Log'} url={at + '/log'} query={{ step }} running={!ended(r.steps[step]?.status) && !ended(r.status)} />{/key}
+							{#key step}
+								{const now = $derived(r.steps[step])}
+								{#if now?.error}<p class="del">{now.error}</p>{/if}
+								{#if now?.logTrunc}<p class="sec small">This step printed more than is kept, so its log is cut short.</p>{/if}
+								<LogBlock title={r.steps[step]?.name || 'Log'} url={at + '/log'} query={{ step }} running={!ended(r.steps[step]?.status) && !ended(r.status)} />{/key}
 						{/if}
 					</div>
 					<Section title="Details">

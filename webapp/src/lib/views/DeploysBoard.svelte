@@ -26,7 +26,10 @@
 
 <Page title="Deploys" back={device.phone ? '/more' : undefined} flush sideOpen={!!picked} status={board.data ? `${plural(board.data.lanes.length, 'lane')} across ${plural(board.data.projects, 'project')}, ${board.data.attention ?? 0} need attention` : ' '}>
 	{#snippet side()}
-		{#if picked && run(picked)}{#key run(picked)}<DeployRunView project={picked.project} id={run(picked)} pane />{/key}{:else}<Empty icon="deploys" title="No deploy selected" />{/if}
+		{#if picked && run(picked)}
+			{#if picked.runId && picked.runId !== run(picked)}<p class="note small">The newest run is below. <a href={path('projects', picked.project, 'deploys', picked.runId)}>Open the run that is live</a></p>{/if}
+			{#key run(picked)}<DeployRunView project={picked.project} id={run(picked)} pane />{/key}
+		{:else}<Empty icon="deploys" title="No deploy selected" />{/if}
 	{/snippet}
 	<State of={board}>
 		{#snippet children(b)}

@@ -3,6 +3,7 @@
 	import type { BoundSession } from '#lib/types.ts';
 	import { title } from '#lib/format.ts';
 	import { Btn, Field, Section } from '#lib/ui/index.ts';
+	import type { ConfirmOptions } from '#lib/ui/dialogs.svelte.ts';
 	import type { IconName } from '#lib/ui/icons.ts';
 	import ModelField from './ModelField.svelte';
 	import { start } from './start';
@@ -15,6 +16,7 @@
 		primary?: boolean;
 		/** Always a new session, whatever is picked under Session. */
 		fresh?: boolean;
+		confirm?: ConfirmOptions;
 	}
 	interface Props {
 		project: string;
@@ -25,8 +27,9 @@
 		body?: Record<string, unknown>;
 		kind?: 'task' | 'review';
 		heading?: string;
+		note?: string;
 	}
-	let { project, actions, hits = [], body = {}, kind = 'task', heading = 'Start a session' }: Props = $props();
+	let { project, actions, hits = [], body = {}, kind = 'task', heading = 'Start a session', note }: Props = $props();
 
 	let extra = $state('');
 	let model = $state('');
@@ -44,8 +47,8 @@
 		});
 </script>
 
-{#if me.canStart(project)}
-	<Section title={heading} padded>
+{#if me.canStart(project) && actions.length}
+	<Section title={heading} foot={note} padded>
 		<Field label="Extra instructions" rows={2} placeholder="Optional" bind:value={extra} />
 		{#if hits.length}
 			<Field
@@ -56,7 +59,7 @@
 		{/if}
 		{#if takesModel}<ModelField {project} {kind} bind:value={model} />{/if}
 		<div class="hrow">
-			{#each actions as a (a.label)}<Btn icon={a.icon} primary={a.primary} onclick={() => run(a)}>{a.label}</Btn>{/each}
+			{#each actions as a (a.label)}<Btn icon={a.icon} primary={a.primary} confirm={a.confirm} onclick={() => run(a)}>{a.label}</Btn>{/each}
 		</div>
 	</Section>
 {/if}

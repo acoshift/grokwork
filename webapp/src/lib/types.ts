@@ -590,6 +590,9 @@ export interface ErrorRow {
 	sample?: string;
 	recent?: ErrorEvent[];
 	sessions?: BoundSession[];
+	fixHits?: BoundSession[];
+	/** What an investigation on Grok can't do here. */
+	investigateNote?: string;
 }
 
 export interface ShipBoard {
@@ -958,6 +961,8 @@ export interface DeployList {
 	featureOn?: boolean;
 	environments?: string[];
 	gated?: Record<string, boolean>;
+	/** By environment, for the viewer. */
+	canDeploy?: Record<string, boolean>;
 	runs: DeployRun[];
 	owner?: string;
 	repo?: string;
@@ -1010,6 +1015,7 @@ export interface DeployRun {
 	refCheck?: string;
 	queuedAt?: string;
 	supersededBy?: string;
+	canDeploy?: boolean;
 }
 
 export interface DeployStep {
@@ -1119,6 +1125,7 @@ export interface AccountSettings {
 	cursorKeySet?: boolean;
 	cursorKeySavedAt?: string;
 	wakeOn?: boolean;
+	actorId?: string;
 }
 
 export interface AccountLogin {
@@ -1184,6 +1191,7 @@ export interface StorageFile {
 export interface WorktreeList {
 	worktrees?: WorktreeRow[];
 	items?: WorktreeRow[];
+	idleTTLDays?: number;
 }
 
 export interface WorktreeRow {

@@ -10,7 +10,7 @@
 	import IssueView from './IssueView.svelte';
 	import ModelField from './ModelField.svelte';
 	import RecordBoard from './RecordBoard.svelte';
-	import { repoParam } from './repo';
+	import { repoParam, repoSlug } from './repo';
 	import RepoPick from './RepoPick.svelte';
 
 	let { project }: { project: string } = $props();
@@ -58,7 +58,7 @@
 	{/if}
 {/snippet}
 {#snippet actions()}
-	{#if me.canGitHub(project)}<Act icon="plus" label="New issue" primary quiet={device.pad} href={to(base + '/new', { repo: param('repo') })} />{/if}
+	{#if me.canGitHub(project)}<Act icon="plus" label="New issue" primary quiet={device.pad} href={to(base + '/new', { repo: repoSlug(where.owner, where.repo) })} />{/if}
 {/snippet}
 
 <RecordBoard
@@ -70,7 +70,7 @@
 	rows={(d) => d.issues}
 	{cols}
 	key={(i) => String(i.number)}
-	href={(i) => withQuery(path('projects', project, 'issues', i.number), { repo: param('repo') })}
+	href={(i) => withQuery(path('projects', project, 'issues', i.number), { repo: repoSlug(where.owner, where.repo) })}
 	{controls}
 	{actions}
 	checked={picked}

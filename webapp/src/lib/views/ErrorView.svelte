@@ -26,18 +26,23 @@
 			<div class="stack">
 				<RecordHead title={e.title || e.name || id} href={pane ? withQuery(at, where) : undefined} external={e.url} externalLabel="Console">
 					{#snippet facts()}<Status text={e.status} />{#if e.count}<span class="nums">{e.count.toLocaleString('en')} times</span>{/if}<span title={exact(e.lastSeen)}>{ago(e.lastSeen)}</span>{/snippet}
-					{#if me.canStart(project)}<Btn icon={resolved ? undefined : 'check'} onclick={() => resolve(resolved ? 'open' : 'resolved')}>{resolved ? 'Reopen' : 'Resolve'}</Btn>{/if}
+					{#if me.canStartFix(project)}<Btn
+							icon={resolved ? undefined : 'check'}
+							confirm={resolved ? { title: 'Reopen this error?', message: 'It is marked open where it was reported.', ok: 'Reopen' } : { title: 'Mark this error as resolved?', message: 'It is marked resolved where it was reported.', ok: 'Resolve' }}
+							onclick={() => resolve(resolved ? 'open' : 'resolved')}>{resolved ? 'Reopen…' : 'Resolve…'}</Btn>{/if}
 				</RecordHead>
 				<div class="record-grid">
 					<div class="stack">
 						{#if e.sample}<Section title="Sample"><pre>{e.sample}</pre></Section>{/if}
 						{#if e.recent?.length}
 							<Section title="Recent events">
-								{#each e.recent as r, i (i)}<Row title={r.message || r.culprit} sub={r.extra} mono>{#snippet meta()}<span title={exact(r.timestamp)}>{ago(r.timestamp)}</span>{/snippet}</Row>{/each}
+								{#each e.recent as r, i (i)}<Row title={r.message || r.culprit} sub={[r.message ? r.culprit : '', r.extra].filter(Boolean).join(', ')} mono>{#snippet meta()}<span title={exact(r.timestamp)}>{ago(r.timestamp)}</span>{/snippet}</Row>{/each}
 							</Section>
 						{/if}
 						<Dispatch
 							{project}
+							hits={e.fixHits}
+							note={e.investigateNote}
 							body={where}
 							actions={[
 								{ label: 'Investigate', icon: 'search', path: at + '/investigate' },

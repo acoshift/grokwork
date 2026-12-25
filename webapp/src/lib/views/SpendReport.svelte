@@ -1,8 +1,9 @@
 <script lang="ts">
 	import { path } from '#lib/api.ts';
 	import { device } from '#lib/device.svelte.ts';
-	import { ago, cost, person, title, tokens } from '#lib/format.ts';
-	import { sessionPath } from '#lib/nav.ts';
+	import { ago, cost, person, plural, title, tokens } from '#lib/format.ts';
+	import { me } from '#lib/me.svelte.ts';
+	import { sessionPath, to } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
 	import type { SpendReport, SpendReportRow } from '#lib/types.ts';
 	import { Board, Empty, Page, State, type Col } from '#lib/ui/index.ts';
@@ -27,8 +28,18 @@
 	<State of={report}>
 		{#snippet children(r)}
 			<Tiles tiles={[{ label: 'Cost', value: cost(r.total) }, { label: 'Tokens', value: tokens(r.total.tokens) }, { label: 'Turns', value: r.total.turns ?? 0 }]} />
-			{#if r.unpricedModels?.length}<p class="sec">Costs leave out turns on {r.unpricedModels.join(', ')}, which have no price set.</p>{/if}
-			{#each [['By month', r.byMonth, cols('Month', month)], ['By project', project ? [] : r.byProject, cols('Project')], ['By person', r.byActor, cols('Person')], ['By session', r.bySession, cols('Session')]] as const as [heading, rows, c] (heading)}
+			{#if r.total.turns}
+				<p class="sec">
+					{tokens(r.total.input)} in, {tokens(r.total.cacheRead)} read from cache, {tokens(r.total.cacheCreation)} written to cache, {tokens(r.total.output)} out. {plural(r.total.priced, 'turn')} priced, {r.total.unpriced ?? 0} not. Last run {ago(r.total.lastAt)}.
+				</p>
+			{/if}
+			{#if r.unpricedModels?.length}
+				<p class="sec">
+					{r.total.priced ? `Costs leave out turns on ${r.unpricedModels.map((m) => m || 'an unnamed model').join(', ')}, which have no complete price.` : 'No model has a price yet, so this shows tokens only.'}
+					{#if me.isAdmin}<a href={to('/config', { pane: 'prices' })}>Set prices</a>{/if}
+				</p>
+			{/if}
+			{#each [['By month', r.byMonth, cols('Month', month)], ['By project', project ? [] : r.byProject, cols('Project')], ['By person', r.byActor, cols('Person')], ['By session', r.bySession, project ? cols('Session') : cols('Session').toSpliced(4, 1, { label: 'Project', width: 24, text: (x) => x.project })]] as const as [heading, rows, c] (heading)}
 				{#if rows?.length}
 					<section>
 						<h2>{heading}</h2>

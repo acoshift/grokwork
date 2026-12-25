@@ -39,7 +39,11 @@
 		const v = now[f.key];
 		if (typeof v === 'boolean') return v;
 		if (f.type === 'number') {
-			if (!v.trim()) return undefined;
+			if (!v.trim()) {
+				if (f.empty !== undefined) return f.empty;
+				if (f.when && !f.when(now)) return undefined;
+				throw new Error(`${f.label} can’t be empty.`);
+			}
 			const n = Number(v);
 			if (!Number.isFinite(n) || n < 0) throw new Error(`${f.label} must be a number, 0 or more.`);
 			return Math.round(f.minutes ? n * 60_000 : n);
@@ -65,12 +69,20 @@
 				const v = read(f);
 				if (v !== undefined) body[f.key] = v;
 			}
-			await post('/config/' + form.action, { ...body, ...extra });
+			await post('/config/' + form.action, { ...(form.body?.(body) ?? body), ...extra });
 			await saved();
 		}, 'Saved.');
 		// A switch that did not go through returns to what is stored.
 		if (ok || untrack(() => single)) edits = {};
 		busy = false;
+	}
+	// A stored value that is no longer offered stays in the list. Without it the
+	// field would look empty, and the next save would change it.
+	function choices(f: FieldSpec) {
+		const list: ({ value: string; label: string } | (typeof models)[number])[] | undefined = f.type === 'model' ? [{ value: '', label: f.unset ?? 'Default' }, ...models] : (f.choices?.(conf) ?? f.options);
+		const v = stored[f.key] as string;
+		if (!list || !v || list.some((o) => ('group' in o ? o.options.some((x) => x.value === v) : o.value === v))) return list;
+		return [...list, { value: v, label: `${v} (${f.type !== 'model' ? 'unknown' : ((conf.disabledModels as string[] | null) ?? []).includes(v) ? 'turned off, so not used' : 'not in the list'})` }];
 	}
 	async function clear(f: FieldSpec) {
 		if (await dialogs.confirm({ title: `Remove the stored ${f.label.toLowerCase()}?`, ok: 'Remove', danger: true })) await save({ [f.clear!]: true });
@@ -94,9 +106,9 @@
 						bind:value={() => now[f.key] as string, (v) => (edits[f.key] = v)}
 						type={f.type === 'secret' ? 'password' : f.type === 'number' ? 'number' : 'text'}
 						rows={f.type === 'area' || f.type === 'lines' ? 5 : 0}
-						options={f.type === 'model' ? [{ value: '', label: f.unset ?? 'Default' }, ...models] : f.options}
+						options={choices(f)}
 						placeholder={f.type === 'secret' && f.isSet?.(conf) ? 'Stored. Type to replace it.' : f.placeholder}
-						help={f.help}
+						help={f.hint?.(conf) ?? f.help}
 						mono={f.mono}
 					/>
 					{#if f.clear && f.isSet?.(conf)}<div><Btn danger onclick={() => clear(f)}>Remove stored {f.label}…</Btn></div>{/if}

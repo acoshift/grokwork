@@ -53,7 +53,7 @@
 				</Section>
 				<Section title="Logins" foot="GitHub is how commits and pull requests get your name.">
 					{#each a.logins ?? [] as l (l.actorId)}
-						<Row title={l.label || l.provider} sub={[l.name, l.canonical ? 'this account' : l.linkedAt ? `linked ${l.linkedAt}` : ''].filter(Boolean).join(', ')}>
+						<Row title={l.label || l.provider} sub={[l.name, l.subject, l.canonical ? 'this account' : l.linkedAt ? `linked ${l.linkedAt}` : ''].filter(Boolean).join(', ')}>
 							{#snippet end()}
 								{#if l.handleUnverified}<Status text="sign in with GitHub again to confirm the name" as="warning" />{/if}
 								{#if !l.canonical && a.linkingAvailable}
@@ -83,16 +83,18 @@
 		</State>
 		{#if me.who?.authEnabled}<LoginTokens />{/if}
 		{#if settings.data?.available}
-			<Section title="Grok Build" foot={settings.data.wakeOn ? 'Used to tell your Grok Build agent that a session it waits for has finished.' : 'Waking Grok Build agents is off on this server.'}>
-				<Row title="Cursor API key" sub={settings.data.cursorKeySet ? `Stored ${ago(settings.data.cursorKeySavedAt)}` : 'Not set'}>
+			<Section title="Grok Build" foot={settings.data.wakeOn ? 'Used to tell your Grok Build agent that a session it waits for has finished.' : `Not used yet: messages to Grok Build agents are off for your account. An admin turns them on in grokBuildHook in config.json, with the account ID ${settings.data.actorId ?? me.id}.`}>
+				<Row title="Cursor API key" sub={settings.data.cursorKeySet ? `Stored ${ago(settings.data.cursorKeySavedAt)}` : 'Not set. The server’s own key is used, if there is one.'}>
 					{#snippet end()}
 						<Btn onclick={() => ((key = ''), (sheet = true))}>{settings.data?.cursorKeySet ? 'Replace…' : 'Add…'}</Btn>
 						{#if settings.data?.cursorKeySet}
-							<Btn plain icon="trash" label="Remove the key" confirm={{ title: 'Remove your Cursor API key?', ok: 'Remove', danger: true }} onclick={async () => { await post('/account/settings/cursor-key/clear'); await settings.reload(); }} />
+							<Btn plain icon="trash" label="Remove the key" confirm={{ title: 'Remove your Cursor API key?', message: 'The server’s own key is used instead, if there is one.', ok: 'Remove', danger: true }} onclick={async () => { await post('/account/settings/cursor-key/clear'); await settings.reload(); }} />
 						{/if}
 					{/snippet}
 				</Row>
 			</Section>
+		{:else if settings.data && me.who?.authEnabled}
+			<Section title="Grok Build"><Row sub="These settings are not available: the saved ones could not be read. The server’s log has the reason." /></Section>
 		{/if}
 		{#if me.who?.authEnabled}<form method="POST" action="/logout" data-sveltekit-reload><Btn type="submit">Sign out</Btn></form>{/if}
 	</div>

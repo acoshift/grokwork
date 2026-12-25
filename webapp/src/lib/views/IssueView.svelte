@@ -61,17 +61,18 @@
 							</Section>
 						{/if}
 						<Comments comments={i.comments} {project} />
-						{#if isOpen}
-							<Dispatch
-								{project}
-								hits={i.fixHits}
-								body={where}
-								actions={[
-									i.plan ? { label: 'Implement plan', icon: 'bolt', path: at('implement'), primary: true } : { label: 'Fix', icon: 'bolt', path: at('fix'), primary: true },
-									...(i.plan ? [] : [{ label: 'Plan', icon: 'list', path: at('plan') } as const])
-								]}
-							/>
-						{/if}
+						<Dispatch
+							{project}
+							hits={i.fixHits}
+							body={where}
+							note="Planning writes a list of steps into the issue and changes no code. With no model picked, it runs on the review model."
+							actions={[
+								...(me.canStartFix(project) ? [i.plan ? ({ label: 'Implement plan', icon: 'bolt', path: at('implement'), primary: true } as const) : ({ label: 'Fix', icon: 'bolt', path: at('fix'), primary: true } as const)] : []),
+								i.tasklist?.length
+									? { label: 'Plan again…', icon: 'list', path: at('plan'), fresh: true, confirm: { title: 'Plan this again?', message: 'The steps in the issue are rewritten.', ok: 'Plan again' } }
+									: { label: 'Plan', icon: 'list', path: at('plan'), fresh: true }
+							]}
+						/>
 					</div>
 					<div class="stack">
 						<Section title="Details">
@@ -83,7 +84,8 @@
 						{#if i.linkedPRs?.length}
 							<Section title="Pull requests">
 								{#each i.linkedPRs as pr (pr.url || pr.number)}
-									<Row href={to(prPath(pr.owner, pr.repo, pr.number))} title={pr.title || `#${pr.number}`}>
+									{const here = $derived(!!pr.owner && !!pr.repo)}
+									<Row href={here ? to(prPath(pr.owner, pr.repo, pr.number)) : fromServer(pr.url) || undefined} external={!here} title={pr.title || `#${pr.number}`}>
 										{#snippet meta()}<span class="mono">#{pr.number}</span><Status text={pr.isDraft ? 'draft' : pr.state} />{/snippet}
 									</Row>
 								{/each}
@@ -97,8 +99,8 @@
 		<FormSheet title="Comment on #{n}" ok="Comment" note="Posted on GitHub as the server’s GitHub account." disabled={!text.trim()} bind:open={() => form === 'comment', () => (form = undefined)} submit={() => send('comments')}>
 			<Field label="Comment" rows={6} bind:value={text} />
 		</FormSheet>
-		<FormSheet title="Close #{n}" ok="Close issue" note="It is closed on GitHub." bind:open={() => form === 'close', () => (form = undefined)} submit={() => send('close')}>
-			<Field label="Closing comment" rows={4} placeholder="Optional" bind:value={text} />
+		<FormSheet title="Close #{n}" ok="Close issue" note="The comment is posted, then the issue is closed on GitHub." disabled={!text.trim()} bind:open={() => form === 'close', () => (form = undefined)} submit={() => send('close')}>
+			<Field label="Why is it closed?" rows={4} bind:value={text} />
 		</FormSheet>
 	{/snippet}
 </State>
