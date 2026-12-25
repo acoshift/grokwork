@@ -5961,6 +5961,7 @@
                      inside the identity block of the phone menu — a row of its
                      own would add a full 1rem-gap row to the desktop footer. */}}
                 <a class="side-user-account" href="{{route "account"}}">Account</a>
+                <a class="side-user-account" href="{{route "account.settings"}}" id="nav-account-settings">Settings</a>
                 {{if not .TokenSession}}
                 <a class="side-user-account" href="{{route "account.tokens"}}" id="nav-login-tokens">Login tokens</a>
                 {{end}}

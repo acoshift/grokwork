@@ -49,9 +49,11 @@ Turn it on in `config.json` and restart grokwork:
 "grokBuildHook": { "enabled": true, "userIds": ["<your actor id, from whoami>"] }
 ```
 
-Put the Cursor API key in the `GROK_WORK_CURSOR_API_KEY` environment variable, or in `grokBuildHook.apiKey`. It must be able to message the agent: use a key of the account that owns the agent. Set `webPublicBaseURL` too, or the message carries only the path of the session page.
+Then each person saves their own Cursor API key at `/account/settings` (**Settings**, next to your name). Use a key of the Cursor account that owns the agent. grokwork sends with the key of whoever called `session_wake`. The page says only whether a key is set. Keys are stored in `data/cursor-keys.json`, in plain text, readable by the host user only. Coding agents run as that user, so an agent with a shell can read the file, as it can `config.json`.
 
-- **Who may use it.** The key can message every agent its owner has, so only the accounts in `userIds` can set a wake. For everyone else the tool does not exist. An empty list allows nobody.
+A host key is optional, in the `GROK_WORK_CURSOR_API_KEY` environment variable or `grokBuildHook.apiKey`. It is used for listed people who saved no key of their own. If their own key is refused, the host key is not tried. Set `webPublicBaseURL` too, or the message carries only the path of the session page.
+
+- **Who may use it.** The host key can message every agent its owner has, so only the accounts in `userIds` can set a wake, also with a key of their own. For everyone else, and for a listed account with no key to use, the tool does not exist. An empty list allows nobody.
 - **When it sends.** Once per idle: the run ended and nothing is queued. A run with a follow-up behind it sends nothing.
 - **What it sends.** Session id, project, result (`completed`, `failed`, or `stopped` when a user stopped it), label, and link. Never the goal, a prompt, or a reply.
 - **Busy agents.** The message is sent as a steer, so a working agent gets it in its current turn.

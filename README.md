@@ -81,7 +81,7 @@ cp config.example.json config.json
 | `userMCP.enabled` | External-agent MCP (`POST /mcp/user`) as a signed-in web user. Default off. Requires `webAuth`. See `docs/user-mcp.md` |
 | `userAPI.enabled` | Signed-in JSON API (`/api/user/v1`) for the iOS app. Default off. Requires `webAuth`. Independent of `userMCP`. See `docs/user-api.md` |
 | `apns` | Token-auth Apple push for inbox alerts and Live Activities. Default off. Operator holds the `.p8` at `apns.keyFile`. |
-| `grokBuildHook` | Message a Grok Build agent each time a session it follows goes idle (`enabled`, `apiKey`, `userIds`). Default off. Requires `userMCP`. See `docs/user-mcp.md` |
+| `grokBuildHook` | Message a Grok Build agent each time a session it follows goes idle (`enabled`, `userIds`, and `apiKey` as the host key). People save their own key at `/account/settings`. Default off. Requires `userMCP`. See `docs/user-mcp.md` |
 | `httpListen` | Private-network web UI bind address (default `:8787`; override with `GROK_WORK_HTTP_LISTEN`) |
 | `webPublicBaseURL` | Absolute origin for OAuth redirect URIs (e.g. `http://100.x.y.z:8787`). Required when `webAuth.enabled` |
 | `discordClientSecret` | Discord OAuth2 client secret for web login (or env `DISCORD_CLIENT_SECRET` / `GROK_WORK_DISCORD_CLIENT_SECRET`) |
@@ -461,7 +461,7 @@ rm -f ~/Library/LaunchAgents/com.acoshift.grokwork.plist
 | `GROK_WORK_GITHUB_CLIENT_SECRET` / `GITHUB_CLIENT_SECRET` | GitHub login client secret (`webAuth.providers.github.clientSecret` wins). Distinct from `GH_TOKEN`/`GITHUB_TOKEN`, which are push credentials |
 | `GROK_WORK_SESSION_SECRET` | Optional / reserved (`webAuth.sessionSecret`) |
 | `GROK_WORK_BOOTSTRAP_ADMIN_DISCORD_ID` | First admin when `adminDiscordIds` empty |
-| `GROK_WORK_CURSOR_API_KEY` | Cursor API key for `grokBuildHook` (`grokBuildHook.apiKey` wins) |
+| `GROK_WORK_CURSOR_API_KEY` | Host Cursor API key for `grokBuildHook`, for people without their own (`grokBuildHook.apiKey` wins) |
 | `LINEAR_API_KEY_<PROJECT>` | Per-project Linear API key when not set in config (`PROJECT` uppercased; non-alnum → `_`) |
 | `XAI_API_KEY` | Auth for headless grok if not logged in |
 
@@ -475,6 +475,7 @@ internal/web/          # private admin UI (hime, templates, SSE)
 internal/grokrun/      # exec grok -p
 internal/gitworktree/  # per-thread git worktree isolation
 internal/sessionstore/ # thread → session persistence
+internal/cursorkey/    # each account's own Cursor API key (data/cursor-keys.json)
 internal/identity/     # login → account links (data/identity-links.json) + GitHub attribution
 internal/atomicfile/   # crash-safe file writes (temp → fsync → rename → fsync dir)
 internal/history/      # per-turn conversation log + token usage for the web UI

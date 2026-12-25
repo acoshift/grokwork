@@ -362,6 +362,9 @@ func (s *Server) absorbActor(alias, canonical string) (grants, units, inboxItems
 			}
 		}
 	}
+	if err := s.bot.CursorKeys().RewriteActor(alias, canonical); err != nil {
+		return grants, units, inboxItems, 0, err
+	}
 	if s.webSessions != nil {
 		revoked, err = s.webSessions.RevokeActor(alias)
 		if err != nil {

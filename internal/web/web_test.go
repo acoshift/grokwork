@@ -185,6 +185,8 @@ func TestPagesRender(t *testing.T) {
 		{"/account", `id="account-anonymous"`},
 		// Login tokens are unavailable with web auth off, the same way account
 		// management is inert: the page says so and offers no create form.
+		{"/account/settings", `id="page-account-settings"`},
+		{"/account/settings", `id="account-settings-unavailable"`},
 		{"/account/tokens", `id="page-login-tokens"`},
 		{"/account/tokens", `id="login-tokens-unavailable"`},
 		// Cross-project deploy board: renders with no runs on disk at all.
