@@ -468,11 +468,17 @@ func (c *Client) createFolder(ctx context.Context, parentID, name string) (fileM
 	return out, nil
 }
 
+// deleteByID deletes the file for good, or moves it to the trash when the account
+// may not: on a shared drive only a Manager can delete, and Drive answers a
+// Content manager with 404.
 func (c *Client) deleteByID(ctx context.Context, id string) error {
 	params := url.Values{}
 	params.Set("supportsAllDrives", "true")
 	u := c.apiBase() + "/files/" + url.PathEscape(id) + "?" + params.Encode()
-	_, err := c.doJSON(ctx, http.MethodDelete, u, nil, nil)
+	status, err := c.doJSON(ctx, http.MethodDelete, u, nil, nil)
+	if status == http.StatusNotFound || status == http.StatusForbidden {
+		_, err = c.doJSON(ctx, http.MethodPatch, u, map[string]any{"trashed": true}, nil)
+	}
 	return err
 }
 

@@ -743,6 +743,39 @@ func TestDeleteFile(t *testing.T) {
 	}
 }
 
+// A Content manager of a shared drive may trash a file but not delete it, and
+// Drive answers the delete with 404.
+func TestDeleteFallsBackToTrash(t *testing.T) {
+	for _, tc := range []struct {
+		del, trash int
+		ok         bool
+	}{{404, 200, true}, {403, 200, true}, {404, 403, false}, {500, 200, false}} {
+		f := newFakeDrive()
+		f.addFile("root1", "f1", fileMeta{Name: "a.txt", MimeType: "text/plain", Size: "1"}, []byte("x"))
+		c := testClient(f)
+		next := f.transport()
+		trashed := false
+		c.HTTP = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			if r.URL.Path != "/drive/v3/files/f1" {
+				return next.RoundTrip(r)
+			}
+			if r.URL.Query().Get("supportsAllDrives") != "true" {
+				t.Error("missing supportsAllDrives")
+			}
+			if r.Method == http.MethodDelete {
+				return jsonResponse(tc.del, map[string]any{}), nil
+			}
+			raw, _ := io.ReadAll(r.Body)
+			trashed = r.Method == http.MethodPatch && string(raw) == `{"trashed":true}`
+			return jsonResponse(tc.trash, map[string]any{}), nil
+		})}
+		err := c.Delete(t.Context(), Target{FolderID: "root1"}, "a.txt")
+		if (err == nil) != tc.ok || trashed != (tc.del != 500) {
+			t.Errorf("%+v: err=%v trashed=%v", tc, err, trashed)
+		}
+	}
+}
+
 func TestUploadCreateAndOverwriteByID(t *testing.T) {
 	f := newFakeDrive()
 	c := testClient(f)

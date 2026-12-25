@@ -1120,7 +1120,7 @@ No live Drive or live GCS in CI (fake Runner / fake HTTP only).
 
 Residual items that need operator/product input only if the recommendation is rejected:
 
-1. **Permanent delete vs trash** — **Locked:** `files.delete` (permanent), matching GCS `rm` and Files confirm (“cannot be undone”).
+1. **Permanent delete vs trash** — **Locked:** `files.delete` (permanent), matching GCS `rm` and Files confirm (“cannot be undone”). When the service account may not delete (only a Manager of a shared drive can; Drive answers 404), the file is moved to the trash instead.
 2. **Drive scope breadth** — **Locked:** full `https://www.googleapis.com/auth/drive` for Shared Drive SA.
 3. **Persist explicit `"backend":"gcs"` after normalize** — **Locked:** yes when block non-nil.
 4. **Display name for Drive root on Files header** — **v1:** short folder id (+ “via global”). Defer friendly title / “Open in Drive.”
