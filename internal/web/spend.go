@@ -29,9 +29,8 @@ import (
 // works on it.
 
 // spendVisibleFunc is the per-project gate for a rollup, or nil when the viewer
-// may see everything (auth off, or an admin).
-func (s *Server) spendVisibleFunc(ctx *hime.Context) func(string) bool {
-	allowed := s.visibleProjectSet(ctx)
+// may see everything (allowed is nil: auth off, or an admin).
+func spendVisibleFunc(allowed map[string]struct{}) func(string) bool {
 	if allowed == nil {
 		return nil
 	}
@@ -53,14 +52,15 @@ type spendCacheKey struct {
 	rates   string
 }
 
-// spendReport builds the rollup for a query, applying the viewer's visibility.
-// The project filter is applied on top of the gate, never instead of it.
+// spendReport builds the rollup for a query over the projects the viewer may
+// see (nil: every project). The project filter is applied on top of the gate,
+// never instead of it.
 //
 // The finished report is cached. The history rev is captured before the walk;
 // a walk whose rev moved is returned but not stored, because caching it under
 // the new rev would hide the turn that landed during the walk. Errors and a
 // nil history are not cached.
-func (s *Server) spendReport(ctx *hime.Context, project, actorID string) (spend.Report, error) {
+func (s *Server) spendReport(allowed map[string]struct{}, project, actorID string) (spend.Report, error) {
 	if s.history == nil {
 		return spend.Report{}, nil
 	}
@@ -70,7 +70,7 @@ func (s *Server) spendReport(ctx *hime.Context, project, actorID string) (spend.
 		rev:     s.history.Rev(),
 		project: project,
 		actor:   actorID,
-		visible: spendVisibilityFingerprint(s.visibleProjectSet(ctx)),
+		visible: spendVisibilityFingerprint(allowed),
 		rates:   spendRatesFingerprint(s.cfg),
 	}
 	s.spendMu.Lock()
@@ -83,7 +83,7 @@ func (s *Server) spendReport(ctx *hime.Context, project, actorID string) (spend.
 	rep, err := spend.Build(s.history, s.cfg, spend.Query{
 		Project: project,
 		ActorID: actorID,
-		Visible: s.spendVisibleFunc(ctx),
+		Visible: spendVisibleFunc(allowed),
 	})
 	if err != nil {
 		return spend.Report{}, err
@@ -163,7 +163,7 @@ func spendRatesFingerprint(cfg *config.Config) string {
 // spendPage is the cross-project cost report.
 func (s *Server) spendPage(ctx *hime.Context) error {
 	actor := strings.TrimSpace(ctx.FormValue("actor"))
-	rep, err := s.spendReport(ctx, "", actor)
+	rep, err := s.spendReport(s.visibleProjectSet(ctx), "", actor)
 	if err != nil {
 		return ctx.Status(http.StatusInternalServerError).Error("spend rollup: " + err.Error())
 	}
@@ -185,7 +185,7 @@ func (s *Server) spendScoped(ctx *hime.Context) error {
 		return forbiddenProject(ctx, err)
 	}
 	actor := strings.TrimSpace(ctx.FormValue("actor"))
-	rep, err := s.spendReport(ctx, project, actor)
+	rep, err := s.spendReport(s.visibleProjectSet(ctx), project, actor)
 	if err != nil {
 		return ctx.Status(http.StatusInternalServerError).Error("spend rollup: " + err.Error())
 	}

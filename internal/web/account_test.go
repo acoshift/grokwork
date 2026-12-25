@@ -6,7 +6,6 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
-	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -27,18 +26,15 @@ func sessCookie(sid string) *http.Cookie {
 // does — which also keeps the page and the route from drifting apart.
 func csrfFor(t *testing.T, h http.Handler, sid string) string {
 	t.Helper()
-	req := httptest.NewRequest(http.MethodGet, "/account", nil)
-	req.AddCookie(sessCookie(sid))
-	w := httptest.NewRecorder()
-	h.ServeHTTP(w, req)
-	m := csrfInputRe.FindStringSubmatch(w.Body.String())
-	if m == nil {
-		t.Fatalf("no csrf input on /account (status=%d)", w.Code)
+	w := authedGet(t, h, webAPIPrefix+"/whoami", sid)
+	var who struct {
+		CSRF string `json:"csrf"`
 	}
-	return m[1]
+	if err := json.Unmarshal(w.Body.Bytes(), &who); err != nil || who.CSRF == "" {
+		t.Fatalf("no csrf token from whoami (status=%d)", w.Code)
+	}
+	return who.CSRF
 }
-
-var csrfInputRe = regexp.MustCompile(`name="csrf" value="([^"]+)"`)
 
 // postLinkStart drives POST /account/link with the given form values.
 func postLinkStart(t *testing.T, h http.Handler, sid, csrf, provider string) *httptest.ResponseRecorder {
@@ -66,6 +62,13 @@ func startLink(t *testing.T, h http.Handler, key, sid string) *http.Cookie {
 	if sid != "" {
 		csrf = csrfFor(t, h, sid)
 	}
+	return startLinkWith(t, h, key, sid, csrf)
+}
+
+// startLinkWith is startLink for a session the app itself refuses, whose token
+// cannot be read from whoami.
+func startLinkWith(t *testing.T, h http.Handler, key, sid, csrf string) *http.Cookie {
+	t.Helper()
 	w := postLinkStart(t, h, sid, csrf, key)
 	for _, c := range w.Result().Cookies() {
 		if c.Name == oauthLinkStateCookieFor(key) && c.Value != "" {
@@ -160,7 +163,7 @@ func TestLinkRefusedWhenCallbackSessionIsNotTheInitiator(t *testing.T) {
 	linkFixture(t, f, nil)
 	h := f.srv.Handler()
 
-	attacker, _, err := f.srv.LoginAs("attacker-1", "Attacker", config.WebRoleMember)
+	attacker, attackerCSRF, err := f.srv.LoginAs("attacker-1", "Attacker", config.WebRoleMember)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -170,7 +173,7 @@ func TestLinkRefusedWhenCallbackSessionIsNotTheInitiator(t *testing.T) {
 	}
 
 	// The attacker starts the flow; the callback lands in the victim's browser.
-	state := startLink(t, h, config.ActorKindGitHub, attacker)
+	state := startLinkWith(t, h, config.ActorKindGitHub, attacker, attackerCSRF)
 	if state == nil {
 		t.Fatal("no link state cookie")
 	}

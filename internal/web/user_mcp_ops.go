@@ -1190,6 +1190,9 @@ func (s *Server) userMCPFilesDownload(p userMCPPrincipal, args map[string]any) (
 	if meta.Name != "" {
 		name = meta.Name
 	}
+	if exportPDF {
+		name = withPDFExt(name)
+	}
 	return map[string]any{
 		"project": project, "key": object, "name": name,
 		"contentType": ctype, "encoding": "base64",

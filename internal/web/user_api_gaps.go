@@ -297,29 +297,13 @@ func (s *Server) userAPISpend(w http.ResponseWriter, r *http.Request, p userMCPP
 			return
 		}
 	}
-	rep, err := s.spendReportFor(p, project, actor)
+	rep, err := s.spendReport(s.visibleProjectSetFor(p.ActorID, p.Role), project, actor)
 	if err != nil {
 		writeUserAPIError(w, http.StatusInternalServerError, "internal", "spend rollup failed")
 		return
 	}
-	writeUserAPIJSON(w, http.StatusOK, spendReportJSON(rep))
-}
-
-func (s *Server) spendReportFor(p userMCPPrincipal, project, actorID string) (spend.Report, error) {
-	if s.history == nil {
-		return spend.Report{}, nil
-	}
-	visible := s.visibleProjectSetFor(p.ActorID, p.Role)
-	var gate func(string) bool
-	if visible != nil {
-		gate = func(name string) bool {
-			_, ok := visible[name]
-			return ok
-		}
-	}
-	rep, err := spend.Build(s.history, s.cfg, spend.Query{Project: project, ActorID: actorID, Visible: gate})
 	s.hidePrivateSpendLabels(rep.BySession, p.ActorID)
-	return rep, err
+	writeUserAPIJSON(w, http.StatusOK, spendReportJSON(rep))
 }
 
 func spendReportJSON(rep spend.Report) map[string]any {
@@ -691,15 +675,15 @@ func (s *Server) userAPIDeploysBoard(w http.ResponseWriter, r *http.Request, p u
 		writeUserAPIError(w, http.StatusInternalServerError, "internal", "deploy board failed")
 		return
 	}
-	visible := s.visibleProjectSetFor(p.ActorID, p.Role)
+	// An allowlist for admins too: runs of a project that is no longer in the
+	// config stay on disk, and the board says what is live now.
+	visible := s.cfg.ProjectsVisibleTo(p.ActorID, p.Role)
 	rows := make([]map[string]any, 0, len(states))
 	seen := map[string]struct{}{}
 	live, attention := 0, 0
 	for _, st := range states {
-		if visible != nil {
-			if _, ok := visible[st.Project]; !ok {
-				continue
-			}
+		if !slices.Contains(visible, st.Project) {
+			continue
 		}
 		boardRow := deployBoardRow{
 			Project:        st.Project,
@@ -1182,7 +1166,10 @@ func (s *Server) userAPIApplyConfig(p userMCPPrincipal, action string, args map[
 			s.auditUserP(p, audit.ActionConfigSettings, err, map[string]any{"section": "modelRates"})
 			return nil, err
 		}
-		err := s.cfg.SetModelRates(modelRatesFromArgs(args))
+		rates, err := modelRatesFromArgs(args)
+		if err == nil {
+			err = s.cfg.SetModelRates(rates)
+		}
 		s.auditUserP(p, audit.ActionConfigSettings, err, map[string]any{"section": "modelRates"})
 		if err != nil {
 			return nil, err
@@ -1265,41 +1252,46 @@ func verifyCommandsFromArgs(args map[string]any) []config.VerifyCommand {
 	return out
 }
 
-func modelRatesFromArgs(args map[string]any) map[string]config.ModelRate {
-	raw, _ := args["rates"].(map[string]any)
+// modelRatesFromArgs reads the whole rate table. A figure that is not a price is
+// an error: this replaces the table, so a dropped one would delete the stored
+// rate and turn off its dollars.
+func modelRatesFromArgs(args map[string]any) (map[string]config.ModelRate, error) {
+	raw, ok := args["rates"].(map[string]any)
+	if !ok {
+		return nil, errors.New("rates must be an object")
+	}
 	out := map[string]config.ModelRate{}
 	for name, v := range raw {
-		m, _ := v.(map[string]any)
-		if m == nil {
+		if v == nil {
 			continue
 		}
+		m, ok := v.(map[string]any)
+		if !ok {
+			return nil, fmt.Errorf("%s: rate must be an object", name)
+		}
 		var r config.ModelRate
-		r.InputPerMTok = floatPtrArg(m, "inputPerMTok")
-		r.OutputPerMTok = floatPtrArg(m, "outputPerMTok")
-		r.CacheReadPerMTok = floatPtrArg(m, "cacheReadPerMTok")
-		r.CacheWritePerMTok = floatPtrArg(m, "cacheWritePerMTok")
+		for _, f := range []struct {
+			key string
+			dst **float64
+		}{
+			{"inputPerMTok", &r.InputPerMTok},
+			{"outputPerMTok", &r.OutputPerMTok},
+			{"cacheReadPerMTok", &r.CacheReadPerMTok},
+			{"cacheWritePerMTok", &r.CacheWritePerMTok},
+		} {
+			val, ok := m[f.key]
+			if !ok || val == nil {
+				continue
+			}
+			n, ok := val.(float64)
+			if !ok || n < 0 {
+				return nil, fmt.Errorf("%s %s must be a number, zero or more", name, f.key)
+			}
+			*f.dst = new(n)
+		}
 		out[name] = r
 	}
-	return out
-}
-
-func floatPtrArg(args map[string]any, key string) *float64 {
-	if args == nil {
-		return nil
-	}
-	v, ok := args[key]
-	if !ok || v == nil {
-		return nil
-	}
-	switch t := v.(type) {
-	case float64:
-		return new(t)
-	case int:
-		f := float64(t)
-		return new(f)
-	default:
-		return nil
-	}
+	return out, nil
 }
 
 // argStringOrStored keeps the stored value when the JSON key is omitted.

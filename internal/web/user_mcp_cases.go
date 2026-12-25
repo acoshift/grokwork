@@ -1607,6 +1607,11 @@ func (s *Server) userMCPErrorResolve(p userMCPPrincipal, args map[string]any) (m
 	project := strings.TrimSpace(argString(args, "project"))
 	src, err := s.userMCPErrorSrc(p, project, argString(args, "src"))
 	if err != nil {
+		denied := map[string]any{"project": project, "errorId": strings.TrimSpace(argString(args, "id"))}
+		if raw := strings.ToLower(strings.TrimSpace(argString(args, "src"))); validErrorSrc(raw) {
+			denied["provider"] = raw
+		}
+		s.auditUserP(p, audit.ActionErrorResolve, err, denied)
 		return nil, err
 	}
 	id := strings.TrimSpace(argString(args, "id"))

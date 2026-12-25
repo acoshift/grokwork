@@ -1,12 +1,13 @@
 package web
 
 import (
+	"bytes"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -236,14 +237,13 @@ func TestLoginTokenRejectsUnknownRevokedExpiredAndRoleless(t *testing.T) {
 		t.Fatal("garbage expiry created a token")
 	}
 
-	rolelessSID, _, err := f.srv.LoginAs("stranger", "Stranger", config.WebRoleMember)
-	if err != nil {
-		t.Fatal(err)
-	}
 	if _, ok := f.cfg.ResolveWebRoleForConfig("stranger"); ok {
 		t.Fatal("fixture stranger resolved a role")
 	}
-	roleless := createLoginToken(t, h, rolelessSID, csrfFor(t, h, rolelessSID), "")
+	roleless, _, err := f.srv.loginTokens.Mint(logintoken.MintOpts{OwnerID: "stranger"})
+	if err != nil {
+		t.Fatal(err)
+	}
 	w = postLoginToken(t, h, roleless, "/config")
 	assertLoginRefused(t, h, w, roleless)
 	if path := locationPath(t, w); !strings.HasPrefix(path, "/login/token") {
@@ -565,15 +565,22 @@ func authedGet(t *testing.T, h http.Handler, path, sid string) *httptest.Respons
 
 func createLoginToken(t *testing.T, h http.Handler, sid, csrf, expires string) string {
 	t.Helper()
-	form := url.Values{"csrf": {csrf}}
-	if expires != "" {
-		form.Set("expires", expires)
+	body, err := json.Marshal(map[string]string{"expires": expires})
+	if err != nil {
+		t.Fatal(err)
 	}
-	w := postAuthedForm(t, h, http.MethodPost, "/account/tokens", sid, form)
-	if w.Code != http.StatusOK {
-		t.Fatalf("create status=%d body=%s", w.Code, w.Body.String())
+	r := httptest.NewRequest(http.MethodPost, webAPIPrefix+"/account/tokens", bytes.NewReader(body))
+	r.Header.Set("X-CSRF-Token", csrf)
+	r.AddCookie(sessCookie(sid))
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	var out struct {
+		Secret string `json:"secret"`
 	}
-	return loginTokenSecret(t, w.Body.String())
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || w.Code != http.StatusOK || out.Secret == "" {
+		t.Fatalf("create token: status=%d", w.Code)
+	}
+	return out.Secret
 }
 
 func loginTokenSecret(t *testing.T, body string) string {
@@ -591,16 +598,18 @@ func loginTokenSecret(t *testing.T, body string) string {
 	return rest[:j]
 }
 
-var loginTokenRowRe = regexp.MustCompile(`id="login-token-([0-9a-f]{16})"`)
-
 func loginTokenID(t *testing.T, h http.Handler, sid string) string {
 	t.Helper()
-	body := authedGet(t, h, "/account/tokens", sid).Body.String()
-	m := loginTokenRowRe.FindStringSubmatch(body)
-	if m == nil {
-		t.Fatal("token page has no token id")
+	var out struct {
+		Tokens []struct {
+			ID string `json:"id"`
+		} `json:"tokens"`
 	}
-	return m[1]
+	w := authedGet(t, h, webAPIPrefix+"/account/tokens", sid)
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || len(out.Tokens) == 0 {
+		t.Fatalf("no login token listed (status=%d)", w.Code)
+	}
+	return out.Tokens[0].ID
 }
 
 func datedID(t *testing.T, srv *Server, owner, secret string) string {
