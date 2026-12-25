@@ -427,7 +427,9 @@ func (s *Server) userAPIForcePush(w http.ResponseWriter, r *http.Request, p user
 		return
 	}
 	if !s.cfg.ProjectForcePushTargets(project) {
-		writeUserAPIError(w, http.StatusBadRequest, "invalid_request", "this project cherry-picks onto target branches; use Cherry-pick")
+		denied := errors.New("this project cherry-picks onto target branches; use Cherry-pick")
+		auditPush(denied)
+		writeUserAPIError(w, http.StatusBadRequest, "invalid_request", denied.Error())
 		return
 	}
 	sha := strings.TrimSpace(argString(args, "sha"))
@@ -438,7 +440,9 @@ func (s *Server) userAPIForcePush(w http.ResponseWriter, r *http.Request, p user
 		}
 	}
 	if sha == "" {
-		writeUserAPIError(w, http.StatusBadRequest, "invalid_request", "force-push requires exactly one commit")
+		denied := errors.New("force-push requires exactly one commit")
+		auditPush(denied)
+		writeUserAPIError(w, http.StatusBadRequest, "invalid_request", denied.Error())
 		return
 	}
 	active, cwd, err := s.userMCPOpsRepo(p, project, argString(args, "owner"), argString(args, "repo"))
@@ -455,10 +459,20 @@ func (s *Server) userAPIForcePush(w http.ResponseWriter, r *http.Request, p user
 		writeUserAPIError(w, http.StatusBadRequest, "invalid_request", denied.Error())
 		return
 	}
+	// Moving the branch now would strand the conflict someone is resolving on it.
+	// An error, not a result with a job id: the iOS app reads any 200 as a push.
+	if open, ok := gitworktree.OpenJobForTarget(s.cfg.DataDir, project, cwd, target); ok {
+		detail["job"] = open.ID
+		denied := fmt.Errorf("%s has an unresolved cherry-pick; finish or abort it first", target)
+		auditPush(denied)
+		writeUserAPIError(w, http.StatusConflict, "conflict", denied.Error())
+		return
+	}
 	res, pushErr := gitworktree.ForcePush(r.Context(), gitworktree.ForcePushOpts{
 		Repo: cwd, Target: target, SHA: sha, PreferredPrimary: s.cfg.ProjectPrimaryBranch(project),
 	})
-	detail["from"], detail["to"], detail["forced"] = shortSHA(res.FromSHA), shortSHA(res.ToSHA), res.Forced
+	detail["from"], detail["to"] = shortSHA(res.FromSHA), shortSHA(res.ToSHA)
+	detail["noop"], detail["forced"], detail["created"] = res.Noop, res.Forced, res.Created
 	auditPush(pushErr)
 	if pushErr != nil {
 		s.writeUserAPIResult(w, pushErr, nil)
@@ -992,7 +1006,10 @@ func (s *Server) userAPIApplyConfig(p userMCPPrincipal, action string, args map[
 		err := s.cfg.SetBoardSettings(days, argStringOrStored(args, "boardDigestChannel", s.cfg.BoardDigestChannelValue()))
 		return map[string]any{"ok": err == nil}, err
 	case "project-sla":
-		err := s.cfg.SetProjectSLA(project, slaTargetsFromArgs(args))
+		targets, err := slaTargetsFromArgs(args)
+		if err == nil {
+			err = s.cfg.SetProjectSLA(project, targets)
+		}
 		return map[string]any{"ok": err == nil}, err
 	case "project-verify":
 		err := s.cfg.SetProjectVerifyCommands(project, verifyCommandsFromArgs(args))
@@ -1218,7 +1235,9 @@ func (s *Server) userAPIConfigSkills(w http.ResponseWriter, r *http.Request, p u
 	writeUserAPIJSON(w, http.StatusOK, map[string]any{"skills": rows})
 }
 
-func slaTargetsFromArgs(args map[string]any) map[string]config.SLATarget {
+// slaTargetsFromArgs refuses a deadline that is not a number: left out, it
+// would clear the target that is there.
+func slaTargetsFromArgs(args map[string]any) (map[string]config.SLATarget, error) {
 	raw, _ := args["sla"].(map[string]any)
 	out := map[string]config.SLATarget{}
 	for sev, v := range raw {
@@ -1226,16 +1245,27 @@ func slaTargetsFromArgs(args map[string]any) map[string]config.SLATarget {
 		if m == nil {
 			continue
 		}
-		var t config.SLATarget
-		if n, ok := opsArgInt(m, "firstResponseMinutes"); ok {
-			t.FirstResponseMinutes = new(n)
+		minutes := func(key string) (*int, error) {
+			if v := m[key]; v == nil || v == "" {
+				return nil, nil
+			}
+			n, ok := opsArgInt(m, key)
+			if !ok {
+				return nil, fmt.Errorf("%s: %s is not a number of minutes", sev, key)
+			}
+			return new(n), nil
 		}
-		if n, ok := opsArgInt(m, "resolutionMinutes"); ok {
-			t.ResolutionMinutes = new(n)
+		first, err := minutes("firstResponseMinutes")
+		if err != nil {
+			return nil, err
 		}
-		out[sev] = t
+		resolution, err := minutes("resolutionMinutes")
+		if err != nil {
+			return nil, err
+		}
+		out[sev] = config.SLATarget{FirstResponseMinutes: first, ResolutionMinutes: resolution}
 	}
-	return out
+	return out, nil
 }
 
 func verifyCommandsFromArgs(args map[string]any) []config.VerifyCommand {

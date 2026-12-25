@@ -891,7 +891,15 @@ func (s *Server) userMCPSessionContinue(p userMCPPrincipal, args map[string]any)
 	if ent.IsCaseClosed() {
 		return nil, errors.New("case is closed — reopen first")
 	}
+	kind := userMCPContinueKind(args)
+	auditKind := "continue"
+	if kind == bot.KindStartFix {
+		auditKind = "start_fix"
+	}
 	if err := s.checkStartRateActor(p.ActorID); err != nil {
+		s.auditUserP(p, audit.ActionSessionStart, err, map[string]any{
+			"kind": auditKind, "threadId": sessionID, "project": project, "origin": "user-mcp",
+		})
 		return nil, err
 	}
 	files, err := s.claimUserMCPUploads(p, args)
@@ -904,11 +912,6 @@ func (s *Server) userMCPSessionContinue(p userMCPPrincipal, args map[string]any)
 		return nil, stageErr
 	}
 	attach := append(append([]string{}, files.paths...), paths...)
-	kind := userMCPContinueKind(args)
-	auditKind := "continue"
-	if kind == bot.KindStartFix {
-		auditKind = "start_fix"
-	}
 	res, startErr := s.bot.StartContinue(bot.ContinueOpts{
 		ThreadID: sessionID, Project: project, Prompt: prompt,
 		Actor: bot.Actor{ID: p.ActorID, DisplayName: p.DisplayName},
