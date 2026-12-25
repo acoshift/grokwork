@@ -642,12 +642,19 @@ func TestMergeRecalculatesSiblingPRs(t *testing.T) {
 	}, sibHead, mergeBase) {
 		t.Fatal("pre-merge base overwrote the recalculated status")
 	}
+	// The status is published before the sessions that track the PR are written.
+	deadline := time.Now().Add(10 * time.Second)
 	for _, id := range []string{"sib-a", "sib-b"} {
 		e, ok := store.Get(id)
 		if !ok {
 			t.Fatalf("%s missing", id)
 		}
 		e.NormalizePRs()
+		for e.PRs[0].BaseSHA != mergeBaseMoved && time.Now().Before(deadline) {
+			time.Sleep(5 * time.Millisecond)
+			e, _ = store.Get(id)
+			e.NormalizePRs()
+		}
 		if e.PRs[0].BaseSHA != mergeBaseMoved || e.UpdatedAt != updated {
 			t.Fatalf("%s base=%s updated=%s", id, e.PRs[0].BaseSHA, e.UpdatedAt)
 		}

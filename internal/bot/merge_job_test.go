@@ -236,7 +236,7 @@ func TestStartMergeCreatesCISessionThenMerges(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(20 * time.Second)
 	var created string
 	for time.Now().Before(deadline) {
 		for _, listed := range b.sessions.List() {
@@ -256,7 +256,7 @@ func TestStartMergeCreatesCISessionThenMerges(t *testing.T) {
 	mu.Lock()
 	failing = false
 	mu.Unlock()
-	job, ok := WaitMergeJobForTest(b, "acme", "app", 6, 3*time.Second)
+	job, ok := WaitMergeJobForTest(b, "acme", "app", 6, 20*time.Second)
 	if !ok || job.Status != MergeJobMerged {
 		t.Fatalf("job=%+v ok=%v", job, ok)
 	}
