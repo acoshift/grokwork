@@ -6,6 +6,7 @@
 	import { Resource } from '#lib/query.svelte.ts';
 	import type { CaseDetail, TrackedPR } from '#lib/types.ts';
 	import { Btn, Field, FormSheet, KV, Markdown, Row, Section, State, Status } from '#lib/ui/index.ts';
+	import { dialogs } from '#lib/ui/dialogs.svelte.ts';
 	import Bullets from './Bullets.svelte';
 	import RecordHead from './RecordHead.svelte';
 
@@ -34,7 +35,9 @@
 		}
 	});
 	async function send(action: string, body: Record<string, unknown>) {
-		await post(path('sessions', one.data!.sessionId, 'case', action), body);
+		const r = await post<{ assigned?: boolean; engineerId?: string; redacted?: string[] | null }>(path('sessions', one.data!.sessionId, 'case', action), body);
+		if (action === 'escalate') dialogs.say(r.assigned ? 'Escalated. You are the engineer on this case.' : r.engineerId ? 'Escalated. It stays with its engineer.' : 'Escalated. It waits for an engineer to pick it up.');
+		if (r.redacted?.length) dialogs.say(`Saved. Removed from the text: ${r.redacted.join(', ')}.`);
 		await one.reload();
 	}
 </script>
@@ -43,7 +46,8 @@
 	{#snippet children(c)}
 		{const closed = $derived(!!c.closed || c.phase === 'closed')}
 		{const engineering = $derived(c.phase === 'fixing' || c.phase === 'shipping')}
-		{const owns = $derived(me.controls(c.project, c.ownerId, c.coOwnerIds))}
+		{const owns = $derived(me.controls(c.ownerId, c.coOwnerIds))}
+		{const mayLink = $derived(owns || me.canCase(c.project))}
 		<div class="record">
 			<div class="stack">
 				<RecordHead title={c.customerTitle || c.goal || c.caseKey || c.sessionId} href={pane ? path('cases', c.caseKey || c.sessionId) : undefined}>
@@ -55,7 +59,7 @@
 					{/snippet}
 					<Btn icon="sessions" primary href={to(sessionPath(c.sessionId))}>Open session</Btn>
 					{#if closed}
-						{#if owns}<Btn onclick={() => show('reopen', '', 'investigate')}>Reopen…</Btn>{/if}
+						{#if mayLink}<Btn onclick={() => show('reopen', '', 'investigate')}>Reopen…</Btn>{/if}
 					{:else}
 						{#if me.canEscalate(c.project) && !engineering}<Btn onclick={() => show('escalate')}>Escalate…</Btn>{/if}
 						{#if me.canDraft(c.project) && !engineering}<Btn onclick={() => show('answer')}>Mark answered…</Btn>{/if}
@@ -98,17 +102,17 @@
 								{/each}
 							</Section>
 						{/if}
-						{#if c.related?.length || owns}
+						{#if c.related?.length || mayLink}
 							<Section title="Related cases">
 								{#each c.related ?? [] as r (`${r.caseKey}${r.inbound}`)}
-									<Row href={to(path('cases', r.caseKey ?? ''))} title={r.title || r.caseKey}>
+									<Row href={r.caseKey ? to(path('cases', r.caseKey)) : r.sessionId ? to(sessionPath(r.sessionId)) : undefined} title={r.title || r.caseKey || r.sessionId}>
 										{#snippet meta()}<span class="mono">{r.caseKey}</span><Status text={r.phase} />{#if r.inbound}<span>links here</span>{/if}{/snippet}
 										{#snippet end()}
-											{#if owns && !r.inbound}<Btn icon="close" plain label="Remove link to {r.caseKey}" onclick={() => send('unlink', { key: r.caseKey })} />{/if}
+											{#if mayLink && !r.inbound}<Btn icon="close" plain label="Remove link to {r.caseKey}" onclick={() => send('unlink', { key: r.caseKey })} />{/if}
 										{/snippet}
 									</Row>
 								{/each}
-								{#if owns}<Row onclick={() => show('link')} title="Link a case…" />{/if}
+								{#if mayLink}<Row onclick={() => show('link')} title="Link a case…" />{/if}
 							</Section>
 						{/if}
 					</div>
@@ -141,9 +145,8 @@
 	/>
 	<Field label="Note" rows={4} placeholder="Optional" bind:value={text} />
 </FormSheet>
-<FormSheet title="Reopen case" ok="Reopen" bind:open={shown('reopen').get, shown('reopen').set} submit={() => send('reopen', { note: text.trim(), phase: choice })}>
+<FormSheet title="Reopen case" ok="Reopen" bind:open={shown('reopen').get, shown('reopen').set} submit={() => send('reopen', { phase: choice })}>
 	<Field label="Go to" bind:value={choice} options={[{ value: 'investigate', label: 'Investigate' }, { value: 'fixing', label: 'Fixing' }]} />
-	<Field label="Note" rows={4} placeholder="Optional" bind:value={text} />
 </FormSheet>
 <FormSheet title="Link a case" ok="Link" disabled={!text.trim()} bind:open={shown('link').get, shown('link').set} submit={() => send('link', { key: text.trim() })}>
 	<Field label="Case key" placeholder="WEBAPP-14" help="Only cases in the same project can be linked." mono bind:value={text} />

@@ -8,12 +8,13 @@
 	import type { CodeEntry, CodeList, CodeRead, ProjectOverview } from '#lib/types.ts';
 	import { Btn, Empty, Icon, Menu, Page, Pop, Search, State } from '#lib/ui/index.ts';
 	import { act } from '#lib/ui/dialogs.svelte.ts';
-	import { repoParam } from './repo';
+	import { repoParam, repoSlug } from './repo';
 	import RepoPick from './RepoPick.svelte';
 
 	let { project }: { project: string } = $props();
 	const base = $derived(path('projects', project, 'code'));
 	const where = $derived(repoParam());
+	const slug = $derived(repoSlug(where.owner, where.repo));
 	const at = $derived({ ref: param('ref'), commit: param('commit'), ...where });
 	const dir = $derived(param('path'));
 	const q = $derived(param('q'));
@@ -22,7 +23,7 @@
 	const read = new Resource<CodeRead>(() => (file ? withQuery(base + '/file', { ...at, path: file }) : null));
 	const overview = new Resource<ProjectOverview>(() => path('projects', project));
 
-	const link = (over: Record<string, string>) => to(base, { ref: param('ref'), commit: param('commit'), repo: param('repo'), path: dir, q, file, ...over });
+	const link = (over: Record<string, string>) => to(base, { ref: param('ref'), commit: param('commit'), repo: slug, path: dir, q, file, ...over });
 	const entries = $derived((q ? list.data?.matches?.map((m): CodeEntry => ({ name: m.path || m.name, path: m.path || m.name })) : (list.data?.entries ?? list.data?.files)) ?? []);
 	const refs = $derived([...(list.data?.branches ?? []), ...(list.data?.tags ?? []).map((t) => ({ value: t.ref, label: t.label || t.ref }))]);
 	const lines = $derived(read.data?.tokens ?? read.data?.content?.replace(/\n$/, '').split('\n').map((t) => [['', t]]) ?? []);
@@ -105,7 +106,7 @@
 <Page
 	title={device.phone && file ? (file.split('/').pop() ?? '') : 'Code'}
 	subtitle={param('commit') ? `${project} at ${sha7(param('commit'))}` : project}
-	back={device.phone ? (file ? withQuery(base, { ref: param('ref'), commit: param('commit'), repo: param('repo'), path: dir, q }) : path('projects', project)) : undefined}
+	back={device.phone ? (file ? withQuery(base, { ref: param('ref'), commit: param('commit'), repo: slug, path: dir, q }) : path('projects', project)) : undefined}
 	inline={device.phone && !!file}
 	controls={device.phone && file ? undefined : controls}
 	flush

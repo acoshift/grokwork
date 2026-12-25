@@ -77,11 +77,11 @@ class Me {
 		const c = this.#caps(p);
 		return this.canControl && !!(c.draftCustomerReply || c.fileEscalation || c.githubWrites || c.startSessions);
 	};
-	/** The server lets an owner, a co-owner, a project admin, or a web admin stop
-	 * and abandon a session. */
-	controls = (p: string | undefined, ownerId?: string, coOwnerIds?: string[]) =>
+	/** The server lets an owner, a co-owner, or a web admin stop and abandon a
+	 * session. */
+	controls = (ownerId?: string, coOwnerIds?: string[]) =>
 		this.canControl &&
-		(this.isAdmin || !!this.#caps(p).adminProject || !ownerId || ownerId === this.id || !!coOwnerIds?.includes(this.id));
+		(this.isAdmin || !ownerId || ownerId === this.id || !!coOwnerIds?.includes(this.id));
 }
 
 export const me = new Me();

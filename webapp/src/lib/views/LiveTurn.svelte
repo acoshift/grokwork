@@ -19,6 +19,7 @@
 	{#if run.prompt}<div class="ask"><Markdown text={run.prompt} {project} {repos} /></div>{/if}
 	{#if run.liveText}<Markdown text={run.liveText} {project} {repos} />{/if}
 	{#if id}<SessionFiles {id} {files} from="run" />{/if}
+	{#if run.phases}<p class="small sec">{run.phases}</p>{/if}
 	<div class="now">
 		<Spinner size={15} label="Running" />
 		<span class="grow">{run.activity || 'Working'}</span>

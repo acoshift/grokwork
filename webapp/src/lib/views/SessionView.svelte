@@ -5,8 +5,8 @@
 	import { me } from '#lib/me.svelte.ts';
 	import { sessionPath, to } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
-	import type { LiveRun, OpenQuestion, SessionDetail } from '#lib/types.ts';
-	import { Act, Btn, Composer, Empty, Field, Icon, Markdown, Menu, Page, Sheet, State, Status, type MenuItem } from '#lib/ui/index.ts';
+	import type { LiveRun, OpenQuestion, SessionDetail, Turn } from '#lib/types.ts';
+	import { Act, Btn, Composer, Empty, Field, FormSheet, Icon, Markdown, Menu, Page, Sheet, State, Status, type MenuItem } from '#lib/ui/index.ts';
 	import { act } from '#lib/ui/dialogs.svelte.ts';
 	import type { Attachment } from '#lib/ui/files.ts';
 	import LiveTurn from './LiveTurn.svelte';
@@ -32,10 +32,16 @@
 	});
 
 	const s = $derived(session.data);
-	const controls = $derived(!!s && me.controls(s.project, s.ownerId, s.coOwnerIds));
+	// The record holds the newest turns. The rest are read when asked for.
+	let earlier = $state(false);
+	const history = new Resource<{ turns?: Turn[] }>(() => (earlier ? path('history', id) : null), { live: ['history'] });
+	const first = $derived(s?.turns?.[0]?.n ?? 1);
+	const turns = $derived([...(history.data?.turns ?? []).filter((t) => (t.n ?? 0) < first), ...(s?.turns ?? [])]);
+	const canWrite = $derived(me.canControl && s?.stored !== false);
+	const controls = $derived(!!s && s.stored !== false && me.controls(s.ownerId, s.coOwnerIds));
 	const closedCase = $derived(!!s && (s.closed || (s.phase || s.casePhase) === 'closed'));
 	const ended = $derived(s?.label === 'done' || s?.label === 'abandoned');
-	const canFix = $derived(!!s && me.canStartFix(s.project) && !closedCase && (s.mode === 'investigate' || s.phase === 'investigate'));
+	const canFix = $derived(!!s && canWrite && me.canStartFix(s.project) && !closedCase && (s.mode === 'investigate' || s.phase === 'investigate'));
 	const questions = $derived((s?.openQuestions ?? []).filter((q) => (q.status || 'open') === 'open'));
 	const heading = $derived(s ? title(s.goal, title(s.turns?.[0]?.prompt, id)) : 'Session');
 
@@ -57,6 +63,8 @@
 	};
 	let replies = $state<Record<string, string>>({});
 
+	let fixing = $state(false);
+	let fix = $state('');
 	let editing = $state(false);
 	let goal = $state('');
 
@@ -69,10 +77,10 @@
 	const menu = $derived.by((): MenuItem[] => {
 		if (!s) return [];
 		const items: MenuItem[] = [];
-		if (canFix) items.push({ label: 'Fix & ship', icon: 'ship', confirm: { title: 'Let this session fix and ship?', message: 'It has only investigated so far. It will now change code and open a pull request.', ok: 'Fix & ship' }, onclick: () => send('', [], 'fix') });
-		if (me.isMember) items.push(s.watching ? { label: 'Stop watching', icon: 'bell', onclick: run('unwatch'), done: 'You won’t be told when runs finish.' } : { label: 'Watch', icon: 'bell', onclick: run('watch'), done: 'You’ll be told when a run finishes.' });
+		if (canFix) items.push({ label: 'Fix & ship…', icon: 'ship', onclick: () => ((fix = ''), (fixing = true)) });
+		if (me.isMember && me.id && s.stored !== false) items.push(s.watching ? { label: 'Stop watching', icon: 'bell', onclick: run('unwatch'), done: 'You won’t be told when runs finish.' } : { label: 'Watch', icon: 'bell', onclick: run('watch'), done: 'You’ll be told when a run finishes.' });
 		if (s.discordUrl) items.push({ label: 'Open in Discord', icon: 'external', href: s.discordUrl });
-		if (me.canControl)
+		if (canWrite)
 			items.push({
 				label: 'Edit goal…',
 				icon: 'pencil',
@@ -82,7 +90,14 @@
 					editing = true;
 				}
 			});
-		if (me.canControl && !ended && s.ownerId !== me.id) items.push({ label: 'Claim', icon: 'account', onclick: run('claim'), done: 'You own this session now.' });
+		if (canWrite && me.id && !ended && s.ownerId !== me.id)
+			items.push({
+				label: s.ownerId ? 'Claim…' : 'Claim',
+				icon: 'account',
+				confirm: s.ownerId ? { title: 'Take over this session?', message: `${person(s.ownerName, s.ownerId)} becomes a co-owner.`, ok: 'Take over' } : undefined,
+				onclick: run('claim'),
+				done: 'You own this session now.'
+			});
 		if (controls && running) items.push({ label: 'Cancel run…', icon: 'stop', danger: true, gap: true, confirm: cancelRun, onclick: run('cancel') });
 		if (controls && !ended)
 			items.push({
@@ -134,7 +149,7 @@
 		{/if}
 	{/snippet}
 	{#snippet bottom()}
-		{#if s && me.canControl && !closedCase}
+		{#if s && canWrite && !closedCase}
 			{#key id}<Composer label={running ? 'Queue a follow-up…' : 'Follow up…'} draft={id} attach send={(text, files) => send(text, files)} />{/key}
 		{/if}
 	{/snippet}
@@ -148,16 +163,23 @@
 						<Status text={running ? 'running' : s.label} />
 						{#if s.caseKey}<a class="mono" href={to(path('cases', s.caseKey))}>{s.caseKey}</a>{/if}
 						{#if live.data?.queueLen}<span>{live.data.queueLen} queued</span>{/if}
-						<span>{plural(s.turns?.length, 'turn')}</span>
+						<span>{plural(s.turnCount || s.turns?.length, 'turn')}</span>
 						{#if s.worktreeCleaned}<span>Worktree removed</span>{/if}
 					</div>
 				</header>
-				{#each s.turns ?? [] as t, i (t.n ?? i)}
+				{#if s.notice}<p class="note">{s.notice}</p>{/if}
+				{#if first > 1 && !earlier}<div class="hrow center"><Btn onclick={() => (earlier = true)}>Show {first - 1} earlier turns</Btn></div>{/if}
+				{#if history.error}<p class="bad">{history.error}</p>{/if}
+				{#each turns as t, i (t.n ?? i)}
 					<article>
 						<div class="who"><strong>{person(t.user)}</strong><span class="small sec" title={exact(t.at)}>{ago(t.at)}</span></div>
 						{#if t.prompt}<div class="ask"><Markdown text={t.prompt} project={s.project} /></div>{/if}
 						<SessionFiles {id} files={t.files} from={t.n ?? i + 1} />
-						{#if t.response}<Markdown text={t.response} project={s.project} />{/if}
+						{#if t.response}<Markdown text={t.response} project={s.project} />
+						{:else if s.transcript && t.n === s.turnCount}
+							<Markdown text={s.transcript} project={s.project} />
+							<p class="small sec">From the run’s record. It ended without a final reply.</p>
+						{:else if !t.error}<p class="sec">No reply.</p>{/if}
 						{#if t.error}<p class="bad"><Icon name="warn" size={16} />{t.error}</p>{/if}
 						<SessionFiles {id} files={t.artifacts} from="artifact" />
 						{#if t.elapsed}<p class="small sec">{t.status && t.status !== 'done' ? `${t.status}, ` : ''}{t.elapsed}{t.exitCode ? `, exit ${t.exitCode}` : ''}</p>{/if}
@@ -172,12 +194,13 @@
 					<section class="question">
 						<div class="who"><Icon name="ask" size={17} /><strong>The agent needs a decision</strong></div>
 						<Markdown text={q.text} project={s.project} />
-						{#if me.canControl && !closedCase}
+						{#if canWrite && !closedCase}
 							{#if q.options?.length}
 								<div class="hrow">{#each q.options as o, i (i)}<Btn onclick={answer(q, { optionIndex: i })}>{o}</Btn>{/each}</div>
+							{:else}
+								<Field label="Your answer" bind:value={() => replies[q.id] ?? '', (v) => (replies[q.id] = v)} />
+								<div><Btn primary disabled={!replies[q.id]?.trim()} onclick={answer(q, { answer: replies[q.id]?.trim() })}>Answer</Btn></div>
 							{/if}
-							<Field label={q.options?.length ? 'Or answer in your own words' : 'Your answer'} bind:value={() => replies[q.id] ?? '', (v) => (replies[q.id] = v)} />
-							<div><Btn primary disabled={!replies[q.id]?.trim()} onclick={answer(q, { answer: replies[q.id]?.trim() })}>Answer</Btn></div>
 						{/if}
 					</section>
 				{/each}
@@ -188,6 +211,17 @@
 </Page>
 
 <Sheet title="Details" bind:open={sheet}>{@render info()}</Sheet>
+
+<FormSheet
+	title="Fix & ship"
+	ok="Fix & ship"
+	note="This session has only investigated so far. It will now change code and open a pull request."
+	disabled={!fix.trim()}
+	bind:open={fixing}
+	submit={() => send(fix.trim(), [], 'fix')}
+>
+	<Field label="What to fix" rows={5} bind:value={fix} autofocus />
+</FormSheet>
 
 <Sheet title="Edit goal" bind:open={editing}>
 	<Field label="Goal" rows={3} bind:value={goal} autofocus />
@@ -202,6 +236,14 @@
 </Sheet>
 
 <style>
+	.note {
+		padding: 10px 14px;
+		border-radius: 10px;
+		background: var(--fill);
+	}
+	.center {
+		justify-content: center;
+	}
 	.talk {
 		display: flex;
 		flex-direction: column;

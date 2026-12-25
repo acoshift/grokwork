@@ -9,7 +9,7 @@
 	import { dialogs } from '#lib/ui/dialogs.svelte.ts';
 	import CommitView from './CommitView.svelte';
 	import RecordBoard from './RecordBoard.svelte';
-	import { repoParam } from './repo';
+	import { repoParam, repoSlug } from './repo';
 	import RepoPick from './RepoPick.svelte';
 
 	let { project }: { project: string } = $props();
@@ -88,7 +88,7 @@
 	{/if}
 {/snippet}
 
-<RecordBoard title="Commits" one="commit" icon="history" {project} of={list} rows={(d) => d.commits} {cols} key={(c) => c.sha} href={(c) => withQuery(path('projects', project, 'commits', c.sha), { repo: param('repo') })} {controls} {actions} checked={picked} oncheck={(k) => (picked = force ? k.slice(-1) : k)}>
+<RecordBoard title="Commits" one="commit" icon="history" {project} of={list} rows={(d) => d.commits} {cols} key={(c) => c.sha} href={(c) => withQuery(path('projects', project, 'commits', c.sha), { repo: repoSlug(where.owner, where.repo) })} {controls} {actions} checked={picked} oncheck={(k) => (picked = force ? k.slice(-1) : k)}>
 	{#snippet detail(sha)}<CommitView {project} {sha} {...where} pane />{/snippet}
 	{#snippet above(d)}
 		{#if d.openCherryPickJob}

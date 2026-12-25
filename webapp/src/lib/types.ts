@@ -202,6 +202,11 @@ export interface SessionDetail {
 	lastVerify?: LastVerify;
 	completion?: SessionCompletion;
 	turnCount?: number;
+	/** What the newest run wrote when it ended without a reply. */
+	transcript?: string;
+	/** False when only the history of the session is left. */
+	stored?: boolean;
+	notice?: string;
 	origin?: string;
 	hasWorktree?: boolean;
 	worktreeCleaned?: boolean;
@@ -658,6 +663,9 @@ export interface PRDetail {
 	teamReviews?: TeamReview[];
 	pendingReviewRequests?: ReviewRequest[];
 	mergeJob?: MergeJob;
+	mergeMethod?: string;
+	/** Who may be asked for a team review. */
+	reviewers?: { id: string; name?: string }[];
 	sessions?: BoundSession[];
 	fixHits?: BoundSession[];
 }
@@ -671,6 +679,7 @@ export interface TeamReview {
 	at?: string;
 	headSha?: string;
 	ghCommentUrl?: string;
+	ghMirrorErr?: string;
 }
 
 export interface ReviewRequest {
@@ -930,6 +939,9 @@ export interface CherryPickJob {
 	target?: string;
 	status?: string;
 	current?: string;
+	picked?: number;
+	remaining?: number;
+	error?: string;
 	files?: CherryPickFile[];
 }
 
@@ -1214,6 +1226,7 @@ export interface APITokenMint {
 }
 
 export interface CherryPickResult {
+	noop?: boolean;
 	ok?: boolean;
 	conflict?: boolean;
 	jobId?: string;
@@ -1266,6 +1279,7 @@ export interface LiveRun {
 	queueLen?: number;
 	elapsed?: string;
 	activity?: string;
+	phases?: string;
 	prompt?: string;
 	liveText?: string;
 	turns?: Turn[];

@@ -9,7 +9,7 @@
 	import { Act, Field, FormSheet, Pop, Toggle, type Col } from '#lib/ui/index.ts';
 	import ActionRunView from './ActionRunView.svelte';
 	import RecordBoard from './RecordBoard.svelte';
-	import { repoParam } from './repo';
+	import { repoParam, repoSlug } from './repo';
 	import RepoPick from './RepoPick.svelte';
 
 	let { project }: { project: string } = $props();
@@ -71,7 +71,7 @@
 	{/if}
 {/snippet}
 
-<RecordBoard title="Actions" one="run" icon="play" {project} of={list} rows={(d) => d.runs ?? []} {cols} key={(r) => String(r.id)} href={(r) => withQuery(path('projects', project, 'actions', r.id), { repo: param('repo') })} {controls} {actions} empty="No workflow runs." min={760}>
+<RecordBoard title="Actions" one="run" icon="play" {project} of={list} rows={(d) => d.runs ?? []} {cols} key={(r) => String(r.id)} href={(r) => withQuery(path('projects', project, 'actions', r.id), { repo: repoSlug(where.owner, where.repo) })} {controls} {actions} empty="No workflow runs." min={760}>
 	{#snippet detail(id)}<ActionRunView {project} {id} {...where} pane />{/snippet}
 </RecordBoard>
 

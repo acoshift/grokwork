@@ -2,7 +2,7 @@
 	import { path, post } from '#lib/api.ts';
 	import { cost, exact, ago, label, person, plural, tokens } from '#lib/format.ts';
 	import { me } from '#lib/me.svelte.ts';
-	import { prPath, to } from '#lib/nav.ts';
+	import { fromServer, prPath, to } from '#lib/nav.ts';
 	import type { BoundIssue, SessionDetail } from '#lib/types.ts';
 	import { Btn, KV, Row, Section, Status } from '#lib/ui/index.ts';
 	import { act } from '#lib/ui/dialogs.svelte.ts';
@@ -29,11 +29,11 @@
 	{#if s.prs?.length}
 		<Section title="Pull requests">
 			{#each s.prs as pr (pr.url || pr.number)}
-				<Row href={to(prPath(pr.owner, pr.repo, pr.number))} title={pr.title || `#${pr.number}`}>
+				<Row href={pr.owner && pr.repo ? to(prPath(pr.owner, pr.repo, pr.number)) : fromServer(pr.url) || undefined} external={!(pr.owner && pr.repo)} title={pr.title || `#${pr.number}`}>
 					{#snippet meta()}<span class="mono">#{pr.number}</span><Status text={pr.isDraft ? 'draft' : pr.state} />{#if pr.failing}<Status text="CI failing" />{/if}{/snippet}
 				</Row>
 			{/each}
-			{#if me.canStart(s.project) && s.prs.length === 1 && s.prs[0].failing}
+			{#if me.canStart(s.project) && s.prs.length === 1 && s.prs[0].failing && s.prs[0].owner}
 				<div class="pad">
 					<Btn icon="bolt" onclick={async () => (await post(path('prs', s.prs![0].owner!, s.prs![0].repo!, s.prs![0].number!, 'address-ci'), { threadId: s.sessionId }), changed())}>Fix CI</Btn>
 				</div>
@@ -60,16 +60,17 @@
 	{/if}
 	<Section title="Session">
 		<KV label="Owner" value={person(s.ownerName, s.ownerId)} />
-		{#if me.canControl}
+		{#if me.canControl && s.stored !== false}
 			<KV label="Label">
 				<select
 					aria-label="Label"
-					value={s.label}
+					value={s.labelManual ? s.label : 'auto'}
 					onchange={(ev) => {
 						const v = ev.currentTarget.value;
 						void act(async () => (await post(at('label'), { label: v }), changed()));
 					}}
 				>
+					<option value="auto">{s.labelManual ? 'Automatic' : `Automatic (${label(s.label).toLowerCase()})`}</option>
 					{#each LABELS as l (l)}<option value={l}>{label(l)}</option>{/each}
 				</select>
 			</KV>
@@ -78,6 +79,7 @@
 		<KV label="Model" value={s.model || s.agent} />
 		{#if s.startedAt}<KV label="Started"><span title={exact(s.startedAt)}>{ago(s.startedAt)}</span></KV>{/if}
 		{#if s.spend?.turns}<KV label="Spend" value={`${cost(s.spend)} · ${tokens(s.spend.tokens)} tokens`} />{/if}
+		{#if s.coOwnerIds?.length}<KV label="Co-owners" value={s.coOwnerIds.join(', ')} mono />{/if}
 		{#if s.origin}<KV label="From" value={label(s.origin)} />{/if}
 		{#if s.discordUrl}<Row href={s.discordUrl} external title="Open in Discord" />{/if}
 	</Section>
