@@ -1,12 +1,12 @@
 module github.com/acoshift/grokwork
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/bwmarrin/discordgo v0.29.1-0.20260214123928-f43dd94faaac
 	github.com/gorilla/websocket v1.5.3
 	github.com/moonrhythm/hime v1.7.0
-	github.com/yuin/goldmark v1.8.7
+	github.com/yuin/goldmark v1.8.8
 	gopkg.in/yaml.v3 v3.0.1
 )
 
