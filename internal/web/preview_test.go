@@ -24,6 +24,7 @@ import (
 	"github.com/acoshift/grokwork/internal/filestore"
 	"github.com/acoshift/grokwork/internal/history"
 	"github.com/acoshift/grokwork/internal/identity"
+	"github.com/acoshift/grokwork/internal/projmemory"
 	"github.com/acoshift/grokwork/internal/reviewstore"
 	"github.com/acoshift/grokwork/internal/sessionstore"
 )
@@ -479,6 +480,7 @@ func TestPreviewServer(t *testing.T) {
 	}
 	seedPreviewDeploys(t, srv)
 	seedPreviewFiles(t, srv, cfg)
+	seedPreviewMemory(t, srv)
 	// Synthetic git/gh so the diff review UI can be exercised with a large
 	// changeset: /projects/webapp/commits → commit detail (lazy per-file
 	// hunks), /prs/acme/webapp/128/diff for the PR surface.
@@ -910,6 +912,31 @@ func writePreviewShot(t *testing.T, path string) {
 	defer f.Close()
 	if err := png.Encode(f, img); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// seedPreviewMemory leaves notes from an agent and a person, and one in the trash.
+func seedPreviewMemory(t *testing.T, srv *Server) {
+	t.Helper()
+	agent := projmemory.By{ActorID: "111111111111111111", SessionID: "w_preview_agent"}
+	person := projmemory.By{ActorID: "222222222222222222"}
+	for _, n := range []struct {
+		name, description, body string
+		by                      projmemory.By
+	}{
+		{"test-database-setup", "Tests need a local Postgres on port 5433", "Run `make testdb` first. It listens on **5433**, not 5432.\n\n- CI starts its own copy\n- `TEST_DB_URL` overrides the address", agent},
+		{"checkout-flags", "Checkout reads its feature flags once, at boot", "Restart the service after changing a flag.", person},
+		{"old-queue", "The email queue runs on Redis", "Moved to Postgres.", agent},
+	} {
+		got, err := srv.bot.Memory().Write("webapp", n.name, n.description, n.body, 0, n.by)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n.name == "old-queue" {
+			if _, err := srv.bot.Memory().Delete("webapp", n.name, got.Revision, person); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
 }
 

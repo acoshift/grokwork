@@ -27,6 +27,7 @@ import (
 	"github.com/acoshift/grokwork/internal/linear"
 	"github.com/acoshift/grokwork/internal/projstore"
 	"github.com/acoshift/grokwork/internal/reviewstore"
+	"github.com/acoshift/grokwork/internal/sessionstore"
 )
 
 // agentPlane holds the in-session agent control plane (auth + API + UDS bridge).
@@ -52,13 +53,15 @@ func (b *Bot) initAgentPlane() {
 	}
 	auth := agentauth.NewStore()
 	api := &agentapi.Service{
-		Auth:     auth,
-		Sessions: b.sessions,
-		Reviews:  b.reviews,
-		Storage:  storage,
-		Bot:      b,
-		Files:    b,
-		Audit:    b.audit,
+		Auth:          auth,
+		Sessions:      b.sessions,
+		Reviews:       b.reviews,
+		Storage:       storage,
+		Memory:        b.memory,
+		MemoryEnabled: b.cfg.ProjectMemoryEnabled,
+		Bot:           b,
+		Files:         b,
+		Audit:         b.audit,
 		EligibleReviewer: func(project, reviewerID string) bool {
 			return b.eligibleTeamReviewer(project, reviewerID)
 		},
@@ -365,6 +368,14 @@ func (b *Bot) prepareAgentMCP(threadID, project, actorID string, agent grokrun.A
 	if !b.cfg.ProjectFigmaCanResolve(project) {
 		caps.FigmaRead = false
 	}
+	if !b.projectMemoryOn(project) {
+		caps.MemoryRead, caps.MemoryWrite = false, false
+	}
+	// A review runs with the ship tools but reads what other people wrote, so a
+	// pull request could otherwise put a note in front of every later session.
+	if e, ok := b.sessions.Get(threadID); ok && e.SessionKind == sessionstore.SessionKindPRReview {
+		caps.MemoryWrite = false
+	}
 	if strings.TrimSpace(threadID) == "" || strings.TrimSpace(project) == "" {
 		return "", "", false
 	}
@@ -521,6 +532,9 @@ func agentMCPPromptContract(caps agentauth.Caps, figmaAccount string) string {
 		lines = append(lines,
 			"Project storage is shared across sessions in this project — use clear keys (e.g. reports/<case>/…).",
 		)
+	}
+	if caps.MemoryWrite {
+		lines = append(lines, memoryWriteRules...)
 	}
 	lines = append(lines, "")
 	return strings.Join(lines, "\n")

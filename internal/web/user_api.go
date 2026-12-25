@@ -16,6 +16,7 @@ import (
 	"github.com/acoshift/grokwork/internal/audit"
 	"github.com/acoshift/grokwork/internal/iosdevice"
 	"github.com/acoshift/grokwork/internal/logintoken"
+	"github.com/acoshift/grokwork/internal/projmemory"
 	"github.com/acoshift/grokwork/internal/usermcp"
 )
 
@@ -256,6 +257,11 @@ func (s *Server) registerUserAPIRoutes(h func(string, userAPIHandler)) {
 	h("GET /projects/{project}/actions/runs/{runId}", s.userAPIActionsRun)
 	h("GET /projects/{project}/actions/runs/{runId}/job", s.userAPIActionsJobLog)
 	h("POST /projects/{project}/actions/dispatch", s.userAPIActionsDispatch)
+	h("GET /projects/{project}/memory", s.userAPIMemoryList)
+	h("GET /projects/{project}/memory/{name}", s.userAPIMemoryRead)
+	h("POST /projects/{project}/memory/{name}", s.userAPIMemoryChange(usermcp.ToolMemoryWrite))
+	h("POST /projects/{project}/memory/{name}/delete", s.userAPIMemoryChange(usermcp.ToolMemoryDelete))
+	h("POST /projects/{project}/memory/{name}/restore", s.userAPIMemoryChange(usermcp.ToolMemoryRestore))
 	h("GET /projects/{project}/files", s.userAPIFilesList)
 	h("GET /projects/{project}/files/download", s.userAPIFilesDownload)
 	h("GET /projects/{project}/files/preview", s.userAPIFilesPreview)
@@ -414,8 +420,12 @@ func (s *Server) writeUserAPIResult(w http.ResponseWriter, err error, out any) {
 		writeUserAPIJSON(w, http.StatusOK, out)
 		return
 	}
+	if _, ok := errors.AsType[*projmemory.ConflictError](err); ok {
+		writeUserAPIError(w, http.StatusConflict, "conflict", err.Error())
+		return
+	}
 	switch {
-	case errors.Is(err, errUserMCPNotFound):
+	case errors.Is(err, errUserMCPNotFound), errors.Is(err, projmemory.ErrNoNote):
 		writeUserAPIError(w, http.StatusNotFound, "not_found", "not found")
 	case errors.Is(err, errUserMCPForbidden), errors.Is(err, errControlForbidden):
 		writeUserAPIError(w, http.StatusForbidden, "forbidden", "forbidden")

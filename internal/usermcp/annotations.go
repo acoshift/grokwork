@@ -59,6 +59,8 @@ var toolAnnotations = map[string]Annotations{
 	ToolModelsList:     readsLocal,
 	ToolCherryPickGet:  readsLocal,
 	ToolConfigGet:      readsLocal,
+	ToolMemoryList:     readsLocal,
+	ToolMemoryRead:     readsLocal,
 	ToolWorktreesList:  readsLocal,
 	ToolAPITokensList:  readsLocal,
 
@@ -169,6 +171,11 @@ var toolAnnotations = map[string]Annotations{
 	ToolActionsDispatch:    destroysOutside,
 	ToolFilesUpload:        destroysOutside,
 	ToolFilesDelete:        destroysOutside,
+
+	// Project notes. An edit replaces the text, and only a delete can be undone.
+	ToolMemoryWrite:   destroysLocal,
+	ToolMemoryDelete:  destroysLocal,
+	ToolMemoryRestore: addsLocal,
 }
 
 func annotated(defs []ToolDef) []ToolDef {

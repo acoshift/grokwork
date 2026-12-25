@@ -97,6 +97,8 @@ Cherry-pick conflicts: `GET /projects/{project}/cherrypick/{id}` includes `picke
 
 `GET /projects/{project}/code/file` includes `tokens` for a known language: one row per line of `[class, text]` pairs, where the class is `kw`, `str`, `com`, `num`, `typ`, or empty.
 
+`GET /projects/{project}/memory` lists the project's notes without their bodies: `notes` (`name`, `description`, `revision`, `createdAt`, `createdBy`, `updatedAt`, `updatedBy`), `limit`, and `enabled` (false when agents do not see them). A `…By` has `actorId`, `name`, and `sessionId` when an agent made the change. `?trash=1` lists the deleted ones, with `deletedAt` and `deletedBy`. `GET …/memory/{name}` adds `body`; for a deleted note send `?trash=1&revision=`. `POST …/memory/{name}` takes `description`, `body`, and `revision` (left out to create), and `POST …/memory/{name}/delete` and `…/restore` take `revision`. An old revision is a 409 with code `conflict`. Reading needs access to the project; changing needs the member role and a role on the project that can ship.
+
 `GET /projects/{project}/files/preview` returns the same base64 download JSON plus `previewKind` (`image` or `pdf`) and refuses types the web preview refuses. `GET /projects/{project}/code/file` stays the line-oriented read. `GET /projects/{project}/code/raw` returns the blob: UTF-8 text, or base64 when the file is binary.
 
 ## Operator notes

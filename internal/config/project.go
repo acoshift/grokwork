@@ -81,6 +81,8 @@ type ProjectConfig struct {
 	// attaches — trusted internal projects only. nil/false keeps the default
 	// (Grok investigate stays off). Host agentMCP: false still kills every attach.
 	AgentMCPAlways *bool `json:"agentMCPAlways,omitempty"`
+	// Memory lets agents read and write the project's notes. nil means on.
+	Memory *bool `json:"memory,omitempty"`
 	// SafeTeamMode enables capability templates (K16). nil/false → legacy builder default.
 	SafeTeamMode            *bool  `json:"safeTeamMode,omitempty"`
 	SafeTeamDefaultTemplate string `json:"safeTeamDefaultTemplate,omitempty"` // default investigator
@@ -280,6 +282,7 @@ func (m ProjectsMap) MarshalJSON() ([]byte, error) {
 		Disabled                 bool                    `json:"disabled,omitzero"`
 		DirectToPrimary          *bool                   `json:"directToPrimary,omitempty"`
 		AgentMCPAlways           *bool                   `json:"agentMCPAlways,omitempty"`
+		Memory                   *bool                   `json:"memory,omitempty"`
 		SafeTeamMode             *bool                   `json:"safeTeamMode,omitempty"`
 		SafeTeamDefaultTemplate  string                  `json:"safeTeamDefaultTemplate,omitempty"`
 		DefaultMode              string                  `json:"defaultMode,omitempty"`
@@ -315,6 +318,7 @@ func (m ProjectsMap) MarshalJSON() ([]byte, error) {
 			Disabled:                 pc.Disabled,
 			DirectToPrimary:          cloneBoolPtr(pc.DirectToPrimary),
 			AgentMCPAlways:           cloneBoolPtr(pc.AgentMCPAlways),
+			Memory:                   cloneBoolPtr(pc.Memory),
 			SafeTeamMode:             cloneBoolPtr(pc.SafeTeamMode),
 			SafeTeamDefaultTemplate:  pc.SafeTeamDefaultTemplate,
 			DefaultMode:              pc.DefaultMode,
@@ -389,6 +393,7 @@ func cloneProjectsMap(m ProjectsMap) ProjectsMap {
 			Disabled:                 v.Disabled,
 			DirectToPrimary:          cloneBoolPtr(v.DirectToPrimary),
 			AgentMCPAlways:           cloneBoolPtr(v.AgentMCPAlways),
+			Memory:                   cloneBoolPtr(v.Memory),
 			SafeTeamMode:             cloneBoolPtr(v.SafeTeamMode),
 			SafeTeamDefaultTemplate:  v.SafeTeamDefaultTemplate,
 			DefaultMode:              v.DefaultMode,
@@ -1100,6 +1105,40 @@ func (c *Config) SetProjectAgentMCPAlways(name string, enabled bool) error {
 		pc.AgentMCPAlways = new(true)
 	} else {
 		pc.AgentMCPAlways = nil
+	}
+	c.Projects[name] = pc
+	return c.saveLocked()
+}
+
+// ProjectMemoryEnabled reports whether agents see and change the project's notes.
+// Unset means on. An unknown project has none.
+func (c *Config) ProjectMemoryEnabled(name string) bool {
+	if c == nil {
+		return false
+	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	pc, ok := c.Projects[name]
+	return ok && (pc.Memory == nil || *pc.Memory)
+}
+
+// SetProjectMemory turns the project's notes on or off for agents and persists.
+// The notes themselves are kept.
+func (c *Config) SetProjectMemory(name string, enabled bool) error {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return fmt.Errorf("project name is required")
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	pc, ok := c.Projects[name]
+	if !ok {
+		return fmt.Errorf("project %q not found", name)
+	}
+	if enabled {
+		pc.Memory = nil
+	} else {
+		pc.Memory = new(false)
 	}
 	c.Projects[name] = pc
 	return c.saveLocked()

@@ -528,6 +528,34 @@ export interface LinearList {
 	team?: string;
 }
 
+export interface NoteBy {
+	actorId: string;
+	name?: string;
+	/** Set when an agent in this session made the change. */
+	sessionId?: string;
+}
+
+/** What agents keep for later sessions on a project. */
+export interface Note {
+	name: string;
+	description: string;
+	/** Left out of lists. */
+	body?: string;
+	revision: number;
+	createdAt: string;
+	createdBy: NoteBy;
+	updatedAt: string;
+	updatedBy: NoteBy;
+	deletedAt?: string;
+	deletedBy?: NoteBy;
+}
+
+export interface NoteList {
+	notes: Note[];
+	enabled: boolean;
+	limit: number;
+}
+
 export interface LinearIssue {
 	identifier: string;
 	title?: string;

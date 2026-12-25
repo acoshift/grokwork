@@ -79,6 +79,10 @@ A host key is optional, in the `GROK_WORK_CURSOR_API_KEY` environment variable o
 - **Which agent.** One per session; a new `agentId` replaces the last, and an empty one stops the messages. Use the id of a top-level chat: Cursor refuses messages to a subagent that only its parent can drive.
 - **Failures.** Only a rate limit or a failed connection is retried, a few times. Other errors are logged and not retried, because the API could deliver the message twice. A message still waiting for a retry is lost if grokwork restarts.
 
+## Project notes
+
+`memory_list`, `memory_read`, `memory_write`, `memory_delete`, and `memory_restore` work on the notes that agents keep for later sessions on a project. They are information, not instructions. Read a note before you change it and send its `revision`: the change is refused when someone else changed the note first. Changing notes needs a role on the project that can ship. When a project has notes turned off, all of these are refused.
+
 ## Attach files
 
 `session_start`, `session_continue`, and `case_create` take `uploads`, a list of up to 10 upload ids. File bytes do not go through the MCP call (its body is capped at 1 MiB, and base64 would fill the model's context):

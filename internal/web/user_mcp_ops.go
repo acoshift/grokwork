@@ -63,6 +63,21 @@ func (s *Server) callUserMCPOps(p userMCPPrincipal, name string, args map[string
 	case usermcp.ToolActionsDispatch:
 		out, err := s.userMCPActionsDispatch(p, args)
 		return out, err, true
+	case usermcp.ToolMemoryList:
+		out, err := s.userMCPMemoryList(p, args)
+		return out, err, true
+	case usermcp.ToolMemoryRead:
+		out, err := s.userMCPMemoryRead(p, args)
+		return out, err, true
+	case usermcp.ToolMemoryWrite:
+		out, err := s.userMCPMemoryWrite(p, args)
+		return out, err, true
+	case usermcp.ToolMemoryDelete:
+		out, err := s.userMCPMemoryDelete(p, args)
+		return out, err, true
+	case usermcp.ToolMemoryRestore:
+		out, err := s.userMCPMemoryRestore(p, args)
+		return out, err, true
 	case usermcp.ToolFilesList:
 		out, err := s.userMCPFilesList(p, args)
 		return out, err, true
@@ -1619,6 +1634,7 @@ func userMCPProjectConfigJSON(item config.ProjectItem) map[string]any {
 		"cherryPickTargets":        item.CherryPickTargets,
 		"forcePushTargets":         item.ForcePushTargets,
 		"agentMCPAlways":           item.AgentMCPAlways,
+		"memoryEnabled":            item.MemoryEnabled,
 		"safeTeamDefaultTemplate":  item.SafeTeamDefaultTemplate,
 		"verifyCommands":           item.VerifyCommandsText,
 		"slaConfigured":            item.SLAConfigured,

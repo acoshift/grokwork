@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -24,6 +25,7 @@ const (
 	sseEventConfig    = "config"
 	sseEventDeploy    = "deploy"
 	sseEventInbox     = "inbox"
+	sseEventMemory    = "memory"
 )
 
 // liveRevs are content fingerprints for each live domain.
@@ -37,6 +39,7 @@ type liveRevs struct {
 	Config    string `json:"config"`
 	Deploy    string `json:"deploy"`
 	Inbox     string `json:"inbox,omitempty"`
+	Memory    string `json:"memory"`
 }
 
 // fpInbox is this connection's inbox fingerprint. computeLiveRevs stays
@@ -131,6 +134,7 @@ func (s *Server) computeLiveRevs() liveRevs {
 		Dashboard: s.fpDashboard(),
 		Config:    s.fpConfig(),
 		Deploy:    s.fpDeploys(),
+		Memory:    s.fpMemory(),
 	}
 	if s.liveCache.have &&
 		s.liveCache.sessionRev == sessionRev &&
@@ -176,6 +180,11 @@ func (s *Server) fpDeploys() string {
 		return ""
 	}
 	return hashFingerprint(fmt.Sprintf("rev=%d active=%d", s.deploys.Rev(), s.deploys.ActiveCount()))
+}
+
+// fpMemory reads one counter, so an idle tick opens no file.
+func (s *Server) fpMemory() string {
+	return hashFingerprint(strconv.FormatInt(s.bot.Memory().Rev(), 10))
 }
 
 func (s *Server) fpDashboard() string {
@@ -474,6 +483,7 @@ func (s *Server) sse(w http.ResponseWriter, r *http.Request) {
 				{sseEventConfig, curr.Config, prev.Config},
 				{sseEventDeploy, curr.Deploy, prev.Deploy},
 				{sseEventInbox, curr.Inbox, prev.Inbox},
+				{sseEventMemory, curr.Memory, prev.Memory},
 			} {
 				if p.rev == p.prev {
 					continue

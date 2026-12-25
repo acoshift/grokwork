@@ -223,6 +223,7 @@ export const PROJECT: Pane[] = [
 			{ action: 'project-ship', title: 'Shipping', foot: 'With this on, finished work goes straight to the main branch without a pull request.', fields: [{ key: 'directToPrimary', label: 'Ship without pull requests', type: 'toggle' }] },
 			{ action: 'project-primary-branch', title: 'Main branch', foot: 'New worktrees, commits, and deploys start from it. Every repository in the project needs a branch with this name.', fields: [{ key: 'primaryBranch', label: 'Branch', mono: true, placeholder: 'Found from the repository', hint: (c) => (c.primaryBranchInvalid ? 'The stored name is not valid, so it is ignored.' : undefined) }] },
 			{ action: 'project-case-key', title: 'Case keys', foot: 'Cases already filed keep their keys.', fields: [{ key: 'caseKey', label: 'Prefix', mono: true, placeholder: 'From the project’s name', help: 'Up to 10 letters and digits, starting with a letter.' }] },
+			{ action: 'project-memory', title: 'Memory', foot: 'Notes that agents keep for later sessions. Turning this off keeps the notes but hides them from agents.', fields: [{ key: 'enabled', label: 'Let agents use project memory', type: 'toggle', from: get('memoryEnabled') }] },
 			{ action: 'project-disabled', title: 'Background work', foot: 'For a project that is not in use. Sessions, deploys, and fetching by hand still work.', fields: [{ key: 'disabled', label: 'Stop background fetches and pull request updates', type: 'toggle' }] }
 		]
 	},

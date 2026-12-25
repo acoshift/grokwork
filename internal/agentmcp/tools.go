@@ -25,6 +25,10 @@ const (
 	ToolStorageGet        = "storage_get"
 	ToolStorageList       = "storage_list"
 	ToolStorageDelete     = "storage_delete"
+	ToolMemoryList        = "memory_list"
+	ToolMemoryRead        = "memory_read"
+	ToolMemoryWrite       = "memory_write"
+	ToolMemoryDelete      = "memory_delete"
 	ToolClickUpGetTask    = "clickup_get_task"
 	ToolClickUpList       = "clickup_list_tasks"
 	ToolLinearGetIssue    = "linear_get_issue"
@@ -84,6 +88,12 @@ func ToolDefs() []ToolDef {
 		{Name: ToolStorageGet, Description: "Get a project storage object.", InputSchema: obj(map[string]any{"key": str}, "key")},
 		{Name: ToolStorageList, Description: "List project storage keys.", InputSchema: obj(map[string]any{"prefix": str, "limit": num})},
 		{Name: ToolStorageDelete, Description: "Delete a project storage object.", InputSchema: obj(map[string]any{"key": str}, "key")},
+		{Name: ToolMemoryList, Description: "List this project's notes from earlier sessions: name, description, revision, and who changed them last. No bodies.", InputSchema: obj(nil)},
+		{Name: ToolMemoryRead, Description: "Read one project note by name, with its revision.", InputSchema: obj(map[string]any{"name": str}, "name")},
+		{Name: ToolMemoryWrite, Description: "Save a project note that every later session on this project can read. One fact per note. Leave revision out to create a note. To edit one, read it first, then send its revision and the whole new description and body. The description is one line of up to 160 characters, and the body is Markdown up to 8 KB. Never save secrets or customer data.", InputSchema: obj(map[string]any{
+			"name": map[string]any{"type": "string", "description": "Lowercase letters, digits, and dashes, such as test-database-setup."}, "description": str, "body": str, "revision": num,
+		}, "name", "description", "body")},
+		{Name: ToolMemoryDelete, Description: "Delete a project note that is wrong or no longer needed. Send the revision from memory_read or memory_list. A person can restore it.", InputSchema: obj(map[string]any{"name": str, "revision": num}, "name", "revision")},
 		{Name: ToolClickUpGetTask, Description: "Get a ClickUp task by custom id, native id, or ClickUp URL. Uses the grokwork project key; do not call ClickUp HTTP.", InputSchema: obj(map[string]any{"ref": str}, "ref")},
 		{Name: ToolClickUpList, Description: "List recent ClickUp tasks on this project's configured list.", InputSchema: obj(map[string]any{"limit": num})},
 		{Name: ToolLinearGetIssue, Description: "Get one Linear issue by TEAM-N or a Linear issue URL. Uses this project's Linear key; do not call Linear HTTP.", InputSchema: obj(map[string]any{"ref": str}, "ref")},
@@ -140,6 +150,10 @@ func toolAllowed(name string, c agentauth.Caps) bool {
 		return c.StorageWrite
 	case ToolStorageGet, ToolStorageList:
 		return c.StorageRead
+	case ToolMemoryList, ToolMemoryRead:
+		return c.MemoryRead
+	case ToolMemoryWrite, ToolMemoryDelete:
+		return c.MemoryWrite
 	case ToolClickUpGetTask, ToolClickUpList:
 		return c.ClickUpRead
 	case ToolLinearGetIssue, ToolLinearList:
@@ -221,6 +235,14 @@ func Call(ctx context.Context, svc *agentapi.Service, token, name string, args m
 		return svc.StorageList(token, strArg(args, "prefix"), intArg(args, "limit"))
 	case ToolStorageDelete:
 		return map[string]string{"status": "ok"}, svc.StorageDelete(token, strArg(args, "key"))
+	case ToolMemoryList:
+		return svc.MemoryList(token)
+	case ToolMemoryRead:
+		return svc.MemoryRead(token, strArg(args, "name"))
+	case ToolMemoryWrite:
+		return svc.MemoryWrite(token, strArg(args, "name"), strArg(args, "description"), strArg(args, "body"), int64(intArg(args, "revision")))
+	case ToolMemoryDelete:
+		return map[string]string{"status": "ok"}, svc.MemoryDelete(token, strArg(args, "name"), int64(intArg(args, "revision")))
 	case ToolClickUpGetTask:
 		return svc.GetClickUpTask(ctx, token, strArg(args, "ref"))
 	case ToolClickUpList:

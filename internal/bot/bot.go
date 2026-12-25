@@ -27,6 +27,7 @@ import (
 	"github.com/acoshift/grokwork/internal/history"
 	"github.com/acoshift/grokwork/internal/identity"
 	"github.com/acoshift/grokwork/internal/inbox"
+	"github.com/acoshift/grokwork/internal/projmemory"
 	"github.com/acoshift/grokwork/internal/reviewstore"
 	"github.com/acoshift/grokwork/internal/runjournal"
 	"github.com/acoshift/grokwork/internal/sessionstore"
@@ -112,6 +113,7 @@ type Bot struct {
 	sessions *sessionstore.Store
 	history  *history.Store
 	reviews  *reviewstore.Store
+	memory   *projmemory.Store
 	states   sync.Map // threadID → *threadState
 	runs     *runjournal.Store
 	events   *timeline.Store
@@ -291,6 +293,11 @@ func New(cfg *config.Config, sessions *sessionstore.Store, hist *history.Store) 
 			log.Printf("warn: reviewstore: %v", err)
 		} else {
 			b.reviews = rev
+		}
+		if mem, err := projmemory.New(cfg.DataDir); err != nil {
+			log.Printf("error: project memory is unavailable: %v", err)
+		} else {
+			b.memory = mem
 		}
 		if tl, err := timeline.New(cfg.DataDir); err != nil {
 			log.Printf("warn: timeline: %v", err)
@@ -2537,7 +2544,7 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 	case "operate":
 		prefix = operatePromptPrefix(wtBranch)
 	case "chat":
-		prefix = projectAgentPromptPrefix(agentCLI.Agent, proj.Name, actor) +
+		prefix = projectAgentPromptPrefix(agentCLI.Agent, proj.Name, actor) + b.memoryPromptBlock(proj.Name, pol) +
 			b.projectAgentRecord(threadID) + b.agentTaskState(threadID)
 		if parsed.Kind == KindAgentReport {
 			prefix += agentReportPromptPrefix(actor)
@@ -2587,6 +2594,9 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 		prefix += issueBindingPromptMode(issueLines, promptDirect)
 	default:
 		prefix = investigatePromptPrefix(wtBranch, pol.InvestigateShell)
+	}
+	if !chat {
+		prefix = b.memoryPromptBlock(proj.Name, pol) + prefix
 	}
 	if !chat && b.borrowedPRCheckout(proj, threadID, runCwd, wtBranch) {
 		prefix += borrowedCheckoutNote()

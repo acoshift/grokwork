@@ -21,6 +21,9 @@ type Caps struct {
 	ReviewRequest  bool
 	StorageRead    bool
 	StorageWrite   bool
+	// MemoryRead and MemoryWrite cover the project's notes for later sessions.
+	MemoryRead  bool
+	MemoryWrite bool
 	// SessionFiles is sending a file to the bound session (not project storage).
 	SessionFiles      bool
 	ClickUpRead       bool
@@ -52,6 +55,8 @@ func DefaultShipCaps() Caps {
 		ReviewRequest:     true,
 		StorageRead:       true,
 		StorageWrite:      true,
+		MemoryRead:        true,
+		MemoryWrite:       true,
 		SessionFiles:      true,
 		ClickUpRead:       true,
 		LinearRead:        true,
@@ -63,16 +68,17 @@ func DefaultShipCaps() Caps {
 }
 
 // DefaultInvestigateCaps is the diagnose tool set for Claude investigate
-// attach. Board/lifecycle writes and project storage writes stay off so a
-// diagnosis run cannot mark the session done or mutate shared project
-// storage. SessionFiles is on: sending a deliverable to this session is
-// not a workflow-state mutation.
+// attach. Board/lifecycle writes, project storage writes, and changes to the
+// project's notes stay off, so a diagnosis run cannot mark the session done or
+// mutate what other sessions share. SessionFiles is on: sending a deliverable to
+// this session is not a workflow-state mutation.
 func DefaultInvestigateCaps() Caps {
 	return Caps{
 		SessionRead:       true,
 		PRsList:           true,
 		IssuesList:        true,
 		StorageRead:       true,
+		MemoryRead:        true,
 		SessionFiles:      true,
 		ClickUpRead:       true,
 		LinearRead:        true,

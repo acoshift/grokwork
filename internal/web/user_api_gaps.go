@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"mime"
 	"net/http"
 	"os"
@@ -733,6 +734,12 @@ func (s *Server) userAPIApplyConfig(p userMCPPrincipal, action string, args map[
 		return map[string]any{"ok": err == nil, "project": project}, err
 	case "project-remove":
 		err := s.cfg.RemoveProject(project)
+		if err == nil {
+			// A later project with this name must not start with these notes.
+			if err := s.bot.Memory().Archive(project); err != nil {
+				log.Printf("error: set aside memory of removed project=%s: %v", project, err)
+			}
+		}
 		return map[string]any{"ok": err == nil}, err
 	case "guild":
 		err := s.cfg.SetDiscordGuildID(argStringOrStored(args, "discordGuildId", s.cfg.DiscordGuildIDValue()))
@@ -818,6 +825,10 @@ func (s *Server) userAPIApplyConfig(p userMCPPrincipal, action string, args map[
 	case "project-agent-mcp":
 		on := argBoolOrStored(args, "enabled", s.cfg.ProjectAgentMCPAlways(project))
 		err := s.cfg.SetProjectAgentMCPAlways(project, on)
+		return map[string]any{"ok": err == nil}, err
+	case "project-memory":
+		on := argBoolOrStored(args, "enabled", s.cfg.ProjectMemoryEnabled(project))
+		err := s.cfg.SetProjectMemory(project, on)
 		return map[string]any{"ok": err == nil}, err
 	case "project-deploy-enabled":
 		on := argBoolOrStored(args, "enabled", s.cfg.ProjectDeployEnabled(project))

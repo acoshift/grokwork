@@ -1,8 +1,8 @@
 // One event stream per tab. The server names a domain when something in it
 // changed; pages that show that domain read their data again.
 
-export type Domain = 'dashboard' | 'ship' | 'cases' | 'history' | 'worktrees' | 'config' | 'deploy' | 'inbox';
-const DOMAINS: Domain[] = ['dashboard', 'ship', 'cases', 'history', 'worktrees', 'config', 'deploy', 'inbox'];
+export type Domain = 'dashboard' | 'ship' | 'cases' | 'history' | 'worktrees' | 'config' | 'deploy' | 'inbox' | 'memory';
+const DOMAINS: Domain[] = ['dashboard', 'ship', 'cases', 'history', 'worktrees', 'config', 'deploy', 'inbox', 'memory'];
 
 const listeners = new Map<Domain, Set<() => void>>(DOMAINS.map((d) => [d, new Set()]));
 let source: EventSource | undefined;

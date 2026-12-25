@@ -286,6 +286,7 @@ type ProjectItem struct {
 	Disabled                 bool   // background fetch and PR sync are off
 	DirectToPrimary          bool   // true when project ships without PRs
 	AgentMCPAlways           bool   // true when Grok investigate/plan also attach grokwork MCP
+	MemoryEnabled            bool   // agents see and change the project's notes
 	// Safe team / capabilities (K16)
 	SafeTeamMode            bool
 	SafeTeamDefaultTemplate string // effective (default "investigator")
@@ -1508,6 +1509,7 @@ func (c *Config) Snapshot() Snapshot {
 			Disabled:                 pc.Disabled,
 			DirectToPrimary:          pc.DirectToPrimary != nil && *pc.DirectToPrimary,
 			AgentMCPAlways:           pc.AgentMCPAlways != nil && *pc.AgentMCPAlways,
+			MemoryEnabled:            pc.Memory == nil || *pc.Memory,
 			SafeTeamMode:             pc.SafeTeamMode != nil && *pc.SafeTeamMode,
 			SafeTeamDefaultTemplate:  defaultTpl,
 			DefaultMode:              strings.TrimSpace(strings.ToLower(pc.DefaultMode)),

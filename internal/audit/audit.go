@@ -125,6 +125,14 @@ const (
 	ActionAgentStoragePut     = "agent.storage.put"
 	ActionAgentStorageDelete  = "agent.storage.delete"
 	ActionAgentSessionFile    = "agent.session.file"
+	ActionAgentMemoryWrite    = "agent.memory.write"
+	ActionAgentMemoryDelete   = "agent.memory.delete"
+	// Project notes changed by a person, or by an agent acting as one. Details
+	// name the note and never hold its text.
+	ActionMemoryWrite            = "memory.write"
+	ActionMemoryDelete           = "memory.delete"
+	ActionMemoryRestore          = "memory.restore"
+	ActionConfigSetProjectMemory = "config.set_project_memory"
 )
 
 // ActorAnonymous is used when web auth is off or no session is present.

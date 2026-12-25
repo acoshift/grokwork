@@ -18,6 +18,7 @@ import (
 	"github.com/acoshift/grokwork/internal/ghpr"
 	"github.com/acoshift/grokwork/internal/history"
 	"github.com/acoshift/grokwork/internal/linear"
+	"github.com/acoshift/grokwork/internal/projmemory"
 	"github.com/acoshift/grokwork/internal/projstore"
 	"github.com/acoshift/grokwork/internal/reviewstore"
 	"github.com/acoshift/grokwork/internal/sessionstore"
@@ -44,6 +45,10 @@ type Service struct {
 	Bot      SoftAbandoner
 	Files    SessionFileSink
 	Audit    *audit.Logger
+	Memory   *projmemory.Store
+	// MemoryEnabled is read on every call, so turning notes off also reaches a
+	// run that already started.
+	MemoryEnabled func(project string) bool
 	// EligibleReviewer mirrors web canRequestReviewer / eligibleReviewer.
 	EligibleReviewer func(project, reviewerID string) bool
 	// ListEligibleReviewers returns canonical member ids that pass EligibleReviewer.

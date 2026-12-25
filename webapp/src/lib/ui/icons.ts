@@ -33,6 +33,7 @@ export const icons = {
 	code: '<path d="m8 7-5 5 5 5M16 7l5 5-5 5"/>',
 	play: '<circle cx="12" cy="12" r="8.500"/><path d="m10 8.500 5.500 3.500-5.500 3.500z"/>',
 	folder: '<path d="M3.500 6h6l2 2.500h9V19h-17z"/>',
+	memory: '<path d="M6 4h12v16l-6-4-6 4zM9 8.500h6M9 12h4"/>',
 	diff: '<path d="M12 4v8M8 8h8M8 18h8"/>',
 	bell: '<path d="M6 17V11a6 6 0 0 1 12 0v6l1.500 1h-15zM10 20.500h4"/>',
 	scope: '<circle cx="12" cy="12" r="6.500"/><path d="M12 3v5M12 16v5M3 12h5M16 12h5"/>',

@@ -321,6 +321,43 @@ func TestProjectAgentMCPAlways(t *testing.T) {
 	}
 }
 
+func TestProjectMemorySwitch(t *testing.T) {
+	cfg := &Config{
+		Projects:   ProjectsMap{"solo": {Path: "/x"}},
+		ConfigPath: filepath.Join(t.TempDir(), "config.json"),
+	}
+	if !cfg.ProjectMemoryEnabled("solo") || cfg.ProjectMemoryEnabled("missing") {
+		t.Fatal("unset means on, for a project that exists")
+	}
+	if err := cfg.SetProjectMemory("solo", false); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(cfg.ConfigPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var disk struct {
+		Projects ProjectsMap `json:"projects"`
+	}
+	if err := json.Unmarshal(raw, &disk); err != nil {
+		t.Fatal(err)
+	}
+	for name, m := range map[string]ProjectsMap{"disk": disk.Projects, "clone": cloneProjectsMap(cfg.Projects)} {
+		if on := m["solo"].Memory; on == nil || *on {
+			t.Errorf("%s lost the switch", name)
+		}
+	}
+	if cfg.ProjectMemoryEnabled("solo") || cfg.Snapshot().Projects[0].MemoryEnabled {
+		t.Error("still on")
+	}
+	if err := cfg.SetProjectMemory("solo", true); err != nil || cfg.Projects["solo"].Memory != nil {
+		t.Errorf("on should clear the field: %v", err)
+	}
+	if err := cfg.SetProjectMemory("missing", true); err == nil {
+		t.Error("want an error for a missing project")
+	}
+}
+
 func TestProjectsMapDualShape(t *testing.T) {
 	raw := []byte(`{
 		"stringy": "/tmp/a",

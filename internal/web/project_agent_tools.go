@@ -40,7 +40,7 @@ const (
 // projectAgentTools is every tool the agent may call. A tool added to the user
 // MCP is not offered here until it is listed. Left out on purpose: GitHub and
 // team review verdicts, which are a person's to give; cherry-pick, revert,
-// force-push, and workflow dispatch; waiting for a session, which would hold the
+// force-push, and workflow dispatch; restoring a deleted note; waiting for a session, which would hold the
 // chat's turn (reports do that job); abandoning or claiming a session; files; config, members, and tokens;
 // and messaging a project agent, which would be itself.
 var projectAgentTools = map[string]projectAgentNeed{
@@ -76,6 +76,8 @@ var projectAgentTools = map[string]projectAgentNeed{
 	usermcp.ToolActionsList:   readsOnly,
 	usermcp.ToolActionsRun:    readsOnly,
 	usermcp.ToolModelsList:    readsOnly,
+	usermcp.ToolMemoryList:    readsOnly,
+	usermcp.ToolMemoryRead:    readsOnly,
 
 	// These start or steer work. Their handlers check who may do so.
 	usermcp.ToolSessionStart:       needsNothingMore,
@@ -108,6 +110,8 @@ var projectAgentTools = map[string]projectAgentNeed{
 	usermcp.ToolDeployTrigger:      needsNothingMore,
 	usermcp.ToolDeployCancel:       needsNothingMore,
 	usermcp.ToolDeployRedeploy:     needsNothingMore,
+	usermcp.ToolMemoryWrite:        needsNothingMore,
+	usermcp.ToolMemoryDelete:       needsNothingMore,
 
 	usermcp.ToolIssueCreate:    needsGitHubWrites,
 	usermcp.ToolIssueComment:   needsGitHubWrites,
@@ -185,7 +189,7 @@ func (s *Server) ProjectAgentTools(cred agentauth.Cred) ([]agentmcp.ToolDef, err
 	var out []agentmcp.ToolDef
 	for _, d := range usermcp.ToolsFor(s.userMCPGates(p)) {
 		need, ok := projectAgentTools[d.Name]
-		if !ok || need.errFor(cred, caps) != nil {
+		if !ok || need.errFor(cred, caps) != nil || strings.HasPrefix(d.Name, "memory_") && !s.cfg.ProjectMemoryEnabled(cred.Project) {
 			continue
 		}
 		out = append(out, agentmcp.ToolDef{
