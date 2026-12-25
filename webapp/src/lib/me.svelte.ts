@@ -48,6 +48,11 @@ class Me {
 	get canMirrorReview() {
 		return this.isMember && !!this.#features?.githubWrites;
 	}
+	/** Any member, as the merge endpoint allows. The project `merge` capability
+	 * gates only the project agent's merges, so do not ask for it here. */
+	get canMerge() {
+		return this.isMember && !!this.#features?.merge;
+	}
 	get canDeploy() {
 		return this.isMember && !!this.#features?.deploy;
 	}
@@ -55,7 +60,6 @@ class Me {
 	canStart = (p?: string) => this.canControl && !!this.#caps(p).startSessions;
 	canStartFix = (p?: string) => this.canStart(p) && this.canShip(p);
 	canGitHub = (p?: string) => this.canMirrorReview && !!this.#caps(p).githubWrites;
-	canMerge = (p?: string) => this.isMember && !!this.#features?.merge && !!this.#caps(p).merge;
 	canPick = (p?: string) => this.isMember && this.canShip(p);
 	canStore = (p?: string) => {
 		const c = this.#caps(p);

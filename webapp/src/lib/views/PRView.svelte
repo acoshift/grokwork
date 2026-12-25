@@ -65,7 +65,7 @@
 						<Status text={pr.reviewDecision} />
 						<Status text={pr.checks} />
 					{/snippet}
-					{#if isOpen && me.canMerge(pr.project)}<Btn primary icon="ship" onclick={() => show('merge')}>Merge…</Btn>{/if}
+					{#if isOpen && me.canMerge}<Btn primary icon="ship" onclick={() => show('merge')}>Merge…</Btn>{/if}
 					<Btn icon="diff" href={to(at('diff'))}>
 						{plural(pr.changedFiles, 'file')} <span class="add nums">+{pr.additions ?? 0}</span> <span class="del nums">−{pr.deletions ?? 0}</span>
 					</Btn>
