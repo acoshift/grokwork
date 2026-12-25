@@ -963,6 +963,13 @@ func (s *Server) userAPIApplyConfig(p userMCPPrincipal, action string, args map[
 			item, _ := s.userMCPProjectConfigItem(project)
 			repos = githubReposFromText(item.GitHubReposText)
 		}
+		// The setter leaves a row it cannot use out, and that would remove the
+		// repository someone only mistyped.
+		for i, ref := range repos {
+			if !ref.Valid() {
+				return nil, fmt.Errorf("repository %d is not in the form owner/name", i+1)
+			}
+		}
 		sortGitHubRepos(repos)
 		err := s.cfg.SetProjectGitHubRepos(project, repos)
 		return map[string]any{"ok": err == nil}, err
@@ -1387,9 +1394,6 @@ func githubReposFromArgs(args map[string]any) []config.GitHubRepoRef {
 	var out []config.GitHubRepoRef
 	for _, item := range raw {
 		m, _ := item.(map[string]any)
-		if m == nil {
-			continue
-		}
 		out = append(out, config.GitHubRepoRef{Owner: argString(m, "owner"), Repo: argString(m, "repo")})
 	}
 	return out
