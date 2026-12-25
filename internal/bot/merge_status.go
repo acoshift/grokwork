@@ -228,8 +228,11 @@ func (b *Bot) storedMergeJobs() []mergeStatusJob {
 				continue
 			}
 			job := mergeStatusJob{
-				project:  e.Project,
-				repoDir:  b.mergeCheckout(b.bgContext(), e.Project, b.prViewCwd(e), pr.Owner, pr.Repo),
+				project: e.Project,
+				// The worker resolves this to a checkout (mergeCheckout). Not
+				// here: that runs git once per candidate folder, and bot.New
+				// waits for this list before the web UI can listen.
+				repoDir:  b.prViewCwd(e),
 				selector: sel,
 				info: ghpr.Info{
 					Owner: pr.Owner, Repo: pr.Repo, Number: pr.Number,

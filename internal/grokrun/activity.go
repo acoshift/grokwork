@@ -67,7 +67,7 @@ func watchSessionTools(ctx context.Context, cwd, sessionID string, onActivity fu
 }
 
 func sessionUpdatesPath(cwd, sessionID string) string {
-	home := grokHome()
+	home := GrokHome()
 	if home == "" || sessionID == "" {
 		return ""
 	}

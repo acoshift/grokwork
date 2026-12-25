@@ -1606,3 +1606,44 @@ func TestMergeCheckoutUsesCatalogChild(t *testing.T) {
 		t.Fatalf("repo dir was replaced: %q", got)
 	}
 }
+
+// bot.New waits for storedMergeJobs, so building the list must not run git: one
+// lookup spawns a process per folder of a project with many checkouts. The
+// worker still finds the checkout.
+func TestStoredMergeJobsLeavesCheckoutLookupToWorker(t *testing.T) {
+	b, store := testBotSessions(t)
+	drainBotOnCleanup(t, b)
+	root := t.TempDir()
+	child := filepath.Join(root, "renamed")
+	for _, args := range [][]string{{"init", "-q", child}, {"-C", child, "remote", "add", "origin", "https://github.com/acme/multi.git"}} {
+		if out, err := exec.Command("git", args...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	b.cfg.Projects["multi"] = config.ProjectConfig{Path: root}
+	e := sessionstore.Entry{Project: "multi", SessionID: "s"}
+	e.UpsertPR(sessionstore.TrackedPR{
+		URL: "https://github.com/acme/multi/pull/7", Number: 7, State: "OPEN",
+		HeadSHA: mergeHead, BaseSHA: mergeBase, BaseRef: "main", Owner: "acme", Repo: "multi",
+	})
+	if err := store.Set("multi", e); err != nil {
+		t.Fatal(err)
+	}
+
+	jobs := b.storedMergeJobs()
+	if len(jobs) != 1 || jobs[0].repoDir != root {
+		t.Fatalf("jobs=%+v want one, with its checkout not looked up yet (%s)", jobs, root)
+	}
+	var mu sync.Mutex
+	var dirs []string
+	b.mergeCommits = func(_ context.Context, dir, _, _ string) (gitworktree.CommitMerge, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		dirs = append(dirs, dir)
+		return gitworktree.CommitMerge{Mergeable: "MERGEABLE", MergeStateStatus: "CLEAN"}, nil
+	}
+	b.runStoredMergeJobs(t.Context(), jobs)
+	if len(dirs) != 1 || dirs[0] != child {
+		t.Fatalf("calculated in %v, want %s", dirs, child)
+	}
+}

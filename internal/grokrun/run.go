@@ -684,7 +684,7 @@ func enrichContext(res *Result, cwd string) {
 }
 
 func findSignalsPath(cwd, sessionID string) (string, bool) {
-	home := grokHome()
+	home := GrokHome()
 	if home == "" || sessionID == "" {
 		return "", false
 	}
@@ -701,7 +701,8 @@ func findSignalsPath(cwd, sessionID string) (string, bool) {
 	return matches[0], true
 }
 
-func grokHome() string {
+// GrokHome is the grok CLI's state directory: GROK_HOME, or ~/.grok.
+func GrokHome() string {
 	if h := strings.TrimSpace(os.Getenv("GROK_HOME")); h != "" {
 		return h
 	}
