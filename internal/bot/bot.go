@@ -2623,7 +2623,8 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 		defer b.revokeAgentThread(threadID)
 	}
 	envPol := b.childEnvPolicyWithAgentToken(agentCLI.Agent, pol, mcpOK)
-	baseEnv := os.Environ()
+	// Again here, since the worktree folder can change while the bot runs.
+	baseEnv := append(os.Environ(), config.GitCeilingEnv+"="+b.cfg.GitCeilingValue(os.Getenv(config.GitCeilingEnv)))
 	if mcpOK && agentTok != "" {
 		baseEnv = append(baseEnv, grokrun.AgentTokenEnv+"="+agentTok)
 		if sock := b.AgentSockPath(); sock != "" {

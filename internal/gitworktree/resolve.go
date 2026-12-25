@@ -43,10 +43,18 @@ func ResolveLocalRepo(ctx context.Context, projectPath, owner, repo string) (str
 	if IsRepo(projectPath) {
 		return projectPath, nil
 	}
+	// A folder can have the right name and hold another owner's repository, so
+	// the name alone wins only when its origin agrees or no origin does. The last
+	// case is a repository that was renamed, or one with no GitHub origin.
+	named := ""
 	if repo != "" {
 		cand := filepath.Join(projectPath, repo)
 		if IsRepo(cand) {
-			return cand, nil
+			slug, ok := originSlug(ctx, cand)
+			if !ok || owner == "" || strings.EqualFold(slug, owner+"/"+repo) {
+				return cand, nil
+			}
+			named = cand
 		}
 	}
 	// Scan immediate children for a matching origin remote (layout where the
@@ -55,6 +63,9 @@ func ResolveLocalRepo(ctx context.Context, projectPath, owner, repo string) (str
 		if found, err := findChildByRemote(ctx, projectPath, owner, repo); err == nil && found != "" {
 			return found, nil
 		}
+	}
+	if named != "" {
+		return named, nil
 	}
 	if repo != "" {
 		return "", fmt.Errorf("no local checkout for %s/%s under %s (expected subdirectory %q)", owner, repo, projectPath, repo)

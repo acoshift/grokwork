@@ -574,6 +574,10 @@ type IdleRepoFetchTarget struct {
 	Interval         time.Duration // 0 = disabled
 	PreferGrokOrigin bool
 	GrokOriginRepo   string
+	// FastForward keeps the files of the main checkout current as well, for a
+	// folder grokwork made. PrimaryBranch is the project's setting, or empty.
+	FastForward   bool
+	PrimaryBranch string
 }
 
 // IdleRepoFetchTargets returns projects with their idle-fetch intervals.
@@ -630,6 +634,8 @@ func (c *Config) IdleRepoFetchTargets() []IdleRepoFetchTarget {
 			Interval:         interval,
 			PreferGrokOrigin: pc.PreferGrokOrigin,
 			GrokOriginRepo:   pc.GrokOriginRepo,
+			FastForward:      c.managedPathLocked(path),
+			PrimaryBranch:    strings.TrimSpace(pc.PrimaryBranch),
 		})
 	}
 	return out

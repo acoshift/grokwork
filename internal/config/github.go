@@ -144,6 +144,7 @@ func (c *Config) ProjectRepoCatalogWith(ctx context.Context, project string, run
 		path = pc.Path
 	}
 	configured := pc.GitHub.NormalizedRepos()
+	managed := c.managedPathLocked(path)
 	c.mu.RUnlock()
 	if !ok {
 		return nil, fmt.Errorf("unknown project %q", project)
@@ -152,10 +153,10 @@ func (c *Config) ProjectRepoCatalogWith(ctx context.Context, project string, run
 		return configured, nil
 	}
 	// Discover from git remotes.
-	return c.discoverGitHubRepos(ctx, project, path, run)
+	return c.discoverGitHubRepos(ctx, project, path, managed, run)
 }
 
-func (c *Config) discoverGitHubRepos(ctx context.Context, project, path string, run GitRunner) ([]GitHubRepoRef, error) {
+func (c *Config) discoverGitHubRepos(ctx context.Context, project, path string, managed bool, run GitRunner) ([]GitHubRepoRef, error) {
 	if run == nil {
 		run = defaultGitRunner
 	}
@@ -179,17 +180,24 @@ func (c *Config) discoverGitHubRepos(ctx context.Context, project, path string, 
 			out = append(out, r)
 		}
 	}
+	// Git run in a folder that is not a repository answers for the one around it.
+	// That is right for a project inside a monorepo, and wrong for a folder
+	// grokwork made, which may hold no repository yet.
+	rootRun := run
+	if managed && !hasGitDir(path) {
+		rootRun = func(context.Context, string, string, ...string) ([]byte, error) { return nil, os.ErrNotExist }
+	}
 	// origin first, then other remotes.
-	if raw, err := run(ctx, path, "git", "remote", "get-url", "origin"); err == nil {
+	if raw, err := rootRun(ctx, path, "git", "remote", "get-url", "origin"); err == nil {
 		addURL(string(raw))
 	}
-	if raw, err := run(ctx, path, "git", "remote"); err == nil {
+	if raw, err := rootRun(ctx, path, "git", "remote"); err == nil {
 		for name := range strings.FieldsSeq(string(raw)) {
 			name = strings.TrimSpace(name)
 			if name == "" || name == "origin" {
 				continue
 			}
-			if u, err := run(ctx, path, "git", "remote", "get-url", name); err == nil {
+			if u, err := rootRun(ctx, path, "git", "remote", "get-url", name); err == nil {
 				addURL(string(u))
 			}
 		}

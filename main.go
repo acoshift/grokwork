@@ -44,6 +44,12 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	// Every git this process starts inherits it, and so do agents.
+	if v := cfg.GitCeilingValue(os.Getenv(config.GitCeilingEnv)); v != "" {
+		if err := os.Setenv(config.GitCeilingEnv, v); err != nil {
+			log.Fatalf("set %s: %v", config.GitCeilingEnv, err)
+		}
+	}
 	phase("config", t)
 
 	t = time.Now()

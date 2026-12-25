@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/acoshift/grokwork/internal/config"
 	"github.com/acoshift/grokwork/internal/gitworktree"
 )
 
@@ -84,26 +85,41 @@ func (b *Bot) runIdleRepoFetchCycle(reason string) {
 			skipped++
 			continue
 		}
-		if !gitworktree.IsRepo(t.Path) {
+		checkouts := config.ProjectCheckouts(t.Path)
+		if len(checkouts) == 0 {
 			skipped++
 			continue
 		}
-		ctx, cancel := context.WithTimeout(bg, idleRepoFetchTimeout)
-		opts := gitworktree.FetchOpts{PreferGrokOrigin: t.PreferGrokOrigin, GrokOriginRepo: t.GrokOriginRepo}
-		ran, err := gitworktree.MaybeFetchOpts(ctx, t.Path, t.Interval, opts)
-		cancel()
-		if err != nil {
+		for _, repo := range checkouts {
+			opts := gitworktree.FetchOpts{PreferGrokOrigin: t.PreferGrokOrigin, GrokOriginRepo: t.GrokOriginRepo}
+			if repo != t.Path {
+				// The Grok Origin setting names one repository. Using it for
+				// each child would fetch that one's branches into all of them.
+				opts = gitworktree.FetchOpts{}
+			}
+			ctx, cancel := context.WithTimeout(bg, idleRepoFetchTimeout)
+			ran, err := gitworktree.MaybeFetchOpts(ctx, repo, t.Interval, opts)
+			// Also when the fetch was throttled: a session or a merge may have
+			// fetched since, and those do not touch the files.
+			if err == nil && t.FastForward {
+				if ffErr := gitworktree.FastForwardCheckout(ctx, repo, t.PrimaryBranch); ffErr != nil && ran {
+					log.Printf("warn: idle-repo checkout not updated project=%s path=%s: %v", t.Name, repo, ffErr)
+				}
+			}
+			cancel()
 			if bg.Err() != nil {
 				break
 			}
-			failed++
-			log.Printf("warn: idle-repo fetch project=%s path=%s: %v", t.Name, t.Path, err)
-			continue
-		}
-		if ran {
-			fetched++
-		} else {
-			throttled++
+			if err != nil {
+				failed++
+				log.Printf("warn: idle-repo fetch project=%s path=%s: %v", t.Name, repo, err)
+				continue
+			}
+			if ran {
+				fetched++
+			} else {
+				throttled++
+			}
 		}
 	}
 	log.Printf("bg: idle-repo fetch cycle reason=%s projects=%d fetched=%d throttled=%d skipped=%d failed=%d elapsed=%s",
