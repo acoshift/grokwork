@@ -1,6 +1,7 @@
 package projfiles
 
 import (
+	"context"
 	"errors"
 	"io"
 	"os"
@@ -91,7 +92,7 @@ func TestWriteRemoveRestore(t *testing.T) {
 	ctx := t.Context()
 	const spec = "design-spec/a.md"
 	put(t, root, spec, "from an agent")
-	if err := s.Write(ctx, root, spec, []byte("from a person"), "admin"); err != nil {
+	if err := s.Write(ctx, root, spec, []byte("from a person"), Person{Actor: "admin"}); err != nil {
 		t.Fatal(err)
 	}
 	h, err := s.History(ctx, root, 10, "", spec)
@@ -101,17 +102,17 @@ func TestWriteRemoveRestore(t *testing.T) {
 	if text, _, err := s.Diff(ctx, root, h[0].ID, spec); err != nil || text == "" {
 		t.Fatalf("diff=%q err=%v", text, err)
 	}
-	if err := s.Remove(ctx, root, spec, "admin"); err != nil {
+	if err := s.Remove(ctx, root, spec, Person{Actor: "admin"}); err != nil {
 		t.Fatal(err)
 	}
 	h, _ = s.History(ctx, root, 1, "", "")
 	if h[0].Files[0].Status != "deleted" {
 		t.Fatalf("history=%+v", h)
 	}
-	if err := s.Restore(ctx, root, h[0].ID, spec, false, "admin"); !errors.Is(err, ErrNoFile) {
+	if err := s.Restore(ctx, root, h[0].ID, spec, false, Person{Actor: "admin"}); !errors.Is(err, ErrNoFile) {
 		t.Fatalf("restored a deleted version: %v", err)
 	}
-	if err := s.Restore(ctx, root, h[0].ID, spec, true, "admin"); err != nil || read(t, root, spec) != "from a person" {
+	if err := s.Restore(ctx, root, h[0].ID, spec, true, Person{Actor: "admin"}); err != nil || read(t, root, spec) != "from a person" {
 		t.Fatalf("err=%v body=%q", err, read(t, root, spec))
 	}
 }
@@ -126,7 +127,7 @@ func TestPathsStayInProjectFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, rel := range []string{"", ".", "..", "../x", "/etc/passwd", "a/../b", "a//b", ".git/config", "x/.GIT/config", "api", "api/README", "link/secret", "a\\b"} {
-		if err := s.Write(t.Context(), root, rel, []byte("y"), "a"); err == nil {
+		if err := s.Write(t.Context(), root, rel, []byte("y"), Person{}); err == nil {
 			t.Errorf("wrote %q", rel)
 		}
 		if f, err := Open(root, rel); err == nil {
@@ -174,5 +175,40 @@ func TestSinceCoversOverlappingRuns(t *testing.T) {
 	}
 	if _, err := s.Since(ctx, root, "--output=x"); err == nil {
 		t.Fatal("took an option for an id")
+	}
+}
+
+// A change on the page also records what running sessions did so far, and says
+// that it may be theirs.
+func TestPageChangeNamesRunningSessions(t *testing.T) {
+	s, root := New(t.TempDir()), t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "agent.md"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Write(t.Context(), root, "mine.md", []byte("y"), Person{Actor: "admin", Running: []string{"s1"}}); err != nil {
+		t.Fatal(err)
+	}
+	h, err := s.History(t.Context(), root, 10, "", "")
+	if err != nil || len(h) != 2 {
+		t.Fatalf("%v %+v", err, h)
+	}
+	if h[0].Kind != KindPerson || len(h[0].Files) != 1 || len(h[0].Others) != 0 {
+		t.Errorf("page change: %+v", h[0])
+	}
+	if h[1].Kind != KindOutside || len(h[1].Others) != 1 || h[1].Others[0] != "s1" {
+		t.Errorf("session change: %+v", h[1])
+	}
+}
+
+// A person who closes the page in the middle still gets a whole change.
+func TestPageChangeOutlivesItsRequest(t *testing.T) {
+	s, root := New(t.TempDir()), t.TempDir()
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := s.Write(ctx, root, "a.md", []byte("x"), Person{Actor: "admin"}); err != nil {
+		t.Fatal(err)
+	}
+	if h, err := s.History(t.Context(), root, 10, "", ""); err != nil || len(h) != 1 || h[0].Actor != "admin" {
+		t.Fatalf("%v %+v", err, h)
 	}
 }

@@ -319,7 +319,7 @@ export const PROJECT: Pane[] = [
 			{
 				action: 'project-repo-worktrees',
 				title: 'Several repositories',
-				foot: 'Each session gets its own worktree in every repository it changes. Now sessions share this folder. A session that is already open starts a new conversation.',
+				foot: 'Each session gets its own worktree in every repository it changes. Now sessions share this folder. Members can then also read the files in it that are in no repository. A session that is already open starts a new conversation.',
 				when: (c) => c.repoFolder === true,
 				fields: [{ key: 'enabled', label: 'Give sessions their own worktrees', type: 'toggle', from: get('repoWorktrees') }]
 			},

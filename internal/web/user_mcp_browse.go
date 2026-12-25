@@ -165,6 +165,7 @@ func (s *Server) userMCPProjectGet(p userMCPPrincipal, project string) (map[stri
 		userMCPSessionStateJSON(row, t)
 		recent = append(recent, row)
 	}
+	_, hasFolder := s.cfg.ProjectFolder(project)
 	out := map[string]any{
 		"project":          project,
 		"running":          status.ActiveCount,
@@ -192,6 +193,7 @@ func (s *Server) userMCPProjectGet(p userMCPPrincipal, project string) (map[stri
 		"clickUpEnabled": s.cfg.ProjectClickUpEnabled(project),
 		"deployEnabled":  s.cfg.ProjectDeployEnabled(project),
 		"storageEnabled": s.cfg.EffectiveStorage(project) != nil,
+		"folderEnabled":  hasFolder,
 	}
 	if s.cfg.FeatureProjectAgent() {
 		if id := s.bot.FindProjectAgent(project, p.ActorID); id != "" {

@@ -397,8 +397,13 @@ func TestConfigAPIProjectCloneFailures(t *testing.T) {
 		if got, _ := cfg.ProjectPath("app"); got != filepath.Join(root, "grokwork") {
 			t.Fatalf("path=%q", got)
 		}
-		// One repository at most for now.
-		c.post("/config/project-repo-add", map[string]any{"project": "app", "remote": "acoshift/other"}).want(400, "already has a repository")
+		c.post("/config/project-repo-add", again).want(400)
+		// With a second one, sessions work in the folder that holds both.
+		c.post("/config/project-repo-add", map[string]any{"project": "app", "remote": "acoshift/other"}).want(200)
+		srv.repoJobs.wg.Wait()
+		if got, _ := cfg.ProjectPath("app"); got != root {
+			t.Fatalf("path=%q", got)
+		}
 	})
 	t.Run("project removed meanwhile", func(t *testing.T) {
 		srv, cfg, _ := testServer(t)

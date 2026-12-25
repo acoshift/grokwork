@@ -136,21 +136,19 @@
 	{#snippet lead(pane, c)}
 		{#if pane === 'repo' && c.repositories}
 			{const repos = $derived(list<Repo>(c.repositories))}
-			<Section title="Repositories">
+			<Section title="Repositories" foot="One session can change several of them.">
 				{#snippet actions()}
-					{#if !repos.some((r) => r.state !== 'failed')}
-						<ItemSheet
-							label="Add repository…"
-							title="Add a repository"
-							action="project-repo-add"
-							extra={{ project }}
-							asks={[
-								{ key: 'remote', label: 'Git repository', mono: true, placeholder: 'https://github.com/owner/name.git', help: 'Cloned with the server’s own Git login.' },
-								{ key: 'branch', label: 'Branch', mono: true, optional: true, help: 'Empty uses the repository’s default.' }
-							]}
-							saved={reload}
-						/>
-					{/if}
+					<ItemSheet
+						label="Add repository…"
+						title="Add a repository"
+						action="project-repo-add"
+						extra={{ project }}
+						asks={[
+							{ key: 'remote', label: 'Git repository', mono: true, placeholder: 'https://github.com/owner/name.git', help: 'Cloned with the server’s own Git login.' },
+							{ key: 'branch', label: 'Branch', mono: true, optional: true, help: 'Empty uses the repository’s default.' }
+						]}
+						saved={reload}
+					/>
 				{/snippet}
 				{#each repos as r (r.name)}
 					<Row title={r.name} mono sub={r.error || r.remote}>

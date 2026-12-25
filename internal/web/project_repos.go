@@ -22,9 +22,8 @@ const (
 	cloneTimeout = 10 * time.Minute
 	// maxClones bounds the clones that run at once on the host.
 	maxClones = 2
-	// maxProjectRepos is one until a session can work in several repositories
-	// without sharing their checkouts.
-	maxProjectRepos = 1
+	// maxProjectRepos keeps what every session reads about them short.
+	maxProjectRepos = 20
 )
 
 const (
@@ -245,7 +244,7 @@ func (s *Server) addProjectRepo(p userMCPPrincipal, project, remote, branch stri
 	}
 	if active >= maxProjectRepos {
 		s.repoJobs.mu.Unlock()
-		return fail(errors.New("this project already has a repository"))
+		return fail(fmt.Errorf("a project can have %d repositories", maxProjectRepos))
 	}
 	if _, err := os.Lstat(filepath.Join(root, name)); err == nil {
 		s.repoJobs.mu.Unlock()

@@ -179,6 +179,9 @@ func (f runProjectFiles) prompt(cwd string) string {
 	return sb.String()
 }
 
+// ProjectFileRuns lists the running sessions that can change the files of root.
+func (b *Bot) ProjectFileRuns(root string) []string { return b.otherFileRuns(root, "") }
+
 const projectFilesTimeout = 2 * time.Minute
 
 // projectFilesRunStart records what people changed on the host since the last

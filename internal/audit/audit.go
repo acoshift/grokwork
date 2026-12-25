@@ -133,8 +133,12 @@ const (
 	ActionAgentRepoOpen       = "agent.repo.open"
 	// Project notes changed by a person, or by an agent acting as one. Details
 	// name the note and never hold its text.
-	ActionMemoryWrite                   = "memory.write"
-	ActionMemoryDelete                  = "memory.delete"
+	ActionMemoryWrite  = "memory.write"
+	ActionMemoryDelete = "memory.delete"
+	// Files of a project folder that a person changed on the page.
+	ActionProjectFileWrite              = "project_file.write"
+	ActionProjectFileDelete             = "project_file.delete"
+	ActionProjectFileRestore            = "project_file.restore"
 	ActionMemoryRestore                 = "memory.restore"
 	ActionConfigSetProjectRepoWorktrees = "config.set_project_repo_worktrees"
 	ActionConfigSetProjectMemory        = "config.set_project_memory"

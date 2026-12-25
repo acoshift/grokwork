@@ -24,6 +24,7 @@ export function projectNav(project: string, o: ProjectOverview | undefined): Pro
 		{ suffix: '/commits', icon: 'history', label: 'Commits' },
 		{ suffix: '/code', icon: 'code', label: 'Code' },
 		o?.storageEnabled && { suffix: '/files', icon: 'folder', label: 'Files' },
+		o?.folderEnabled && { suffix: '/folder', icon: 'clip', label: 'Project files' },
 		{ suffix: '/memory', icon: 'memory', label: 'Memory' },
 		{ suffix: '/deploys', icon: 'deploys', label: 'Deploys' },
 		{ suffix: '/actions', icon: 'play', label: 'Actions' },

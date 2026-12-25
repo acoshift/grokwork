@@ -95,6 +95,7 @@ export interface ProjectOverview {
 	clickUpEnabled?: boolean;
 	deployEnabled?: boolean;
 	storageEnabled?: boolean;
+	folderEnabled?: boolean;
 }
 
 export interface ErrorSource {
@@ -752,6 +753,24 @@ export interface ReviewRow {
 	headSha?: string;
 	headNow?: string;
 	state?: string;
+}
+
+/** A file of a project folder that is in none of its repositories. */
+export interface FolderFile {
+	path: string;
+	size: number;
+	at: string;
+	noHistory?: boolean;
+}
+export interface FolderChange {
+	id: string;
+	at: string;
+	kind: 'run' | 'outside' | 'person';
+	sessionId?: string;
+	shared?: boolean;
+	actorId?: string;
+	actorName?: string;
+	files: { path: string; status: 'added' | 'changed' | 'deleted' }[];
 }
 
 export interface DiffIndex {

@@ -262,6 +262,7 @@ func (s *Server) registerUserAPIRoutes(h func(string, userAPIHandler)) {
 	h("POST /projects/{project}/memory/{name}", s.userAPIMemoryChange(usermcp.ToolMemoryWrite))
 	h("POST /projects/{project}/memory/{name}/delete", s.userAPIMemoryChange(usermcp.ToolMemoryDelete))
 	h("POST /projects/{project}/memory/{name}/restore", s.userAPIMemoryChange(usermcp.ToolMemoryRestore))
+	s.registerFolderRoutes(h)
 	h("GET /projects/{project}/files", s.userAPIFilesList)
 	h("GET /projects/{project}/files/download", s.userAPIFilesDownload)
 	h("GET /projects/{project}/files/preview", s.userAPIFilesPreview)
@@ -444,7 +445,7 @@ func (s *Server) writeUserAPIResult(w http.ResponseWriter, err error, out any) {
 func userAPIBodyLimit(r *http.Request) int64 {
 	if r != nil && r.Method == http.MethodPost {
 		path := r.URL.Path
-		if strings.HasSuffix(path, "/files/upload") {
+		if strings.HasSuffix(path, "/files/upload") || strings.HasSuffix(path, "/folder/upload") {
 			return userAPIUploadLimit
 		}
 		// Start, continue, and case create may carry the same staged attachments

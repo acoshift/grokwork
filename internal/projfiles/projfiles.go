@@ -27,6 +27,8 @@ const (
 	MaxList = 2000
 	// maxDiffBytes bounds one file's diff.
 	maxDiffBytes = 256 << 10
+	// changeTimeout bounds one change on the page, with its two snapshots.
+	changeTimeout = 2 * time.Minute
 )
 
 var (
@@ -333,10 +335,18 @@ func Open(root, rel string) (*os.File, error) {
 	return f, nil
 }
 
+// Person is who changes a file on the page.
+type Person struct {
+	Actor string
+	// Running are the sessions that can change files at that moment. What they
+	// did so far is recorded along with the change, and may be theirs.
+	Running []string
+}
+
 // Write saves a file for a person and records it. What the folder held before
-// is recorded first, so replacing a file never loses the old one.
-func (s *Store) Write(ctx context.Context, root, rel string, data []byte, actor string) error {
-	return s.change(ctx, root, rel, actor, func(r *os.Root, rel string) error {
+// is recorded first, so replacing a file the history keeps never loses the old one.
+func (s *Store) Write(ctx context.Context, root, rel string, data []byte, by Person) error {
+	return s.change(ctx, root, rel, by, func(r *os.Root, rel string) error {
 		if dir := path.Dir(rel); dir != "." {
 			if err := r.MkdirAll(dir, 0o755); err != nil {
 				return errors.New("could not make the folder")
@@ -350,8 +360,8 @@ func (s *Store) Write(ctx context.Context, root, rel string, data []byte, actor 
 }
 
 // Remove deletes a file for a person and records it.
-func (s *Store) Remove(ctx context.Context, root, rel, actor string) error {
-	return s.change(ctx, root, rel, actor, func(r *os.Root, rel string) error {
+func (s *Store) Remove(ctx context.Context, root, rel string, by Person) error {
+	return s.change(ctx, root, rel, by, func(r *os.Root, rel string) error {
 		if st, err := r.Lstat(rel); err != nil || st.IsDir() {
 			return ErrNoFile
 		}
@@ -362,13 +372,17 @@ func (s *Store) Remove(ctx context.Context, root, rel, actor string) error {
 	})
 }
 
-func (s *Store) change(ctx context.Context, root, rel, actor string, do func(*os.Root, string) error) error {
+func (s *Store) change(ctx context.Context, root, rel string, by Person, do func(*os.Root, string) error) error {
 	defer s.lock(root)()
 	rel, err := clean(root, rel)
 	if err != nil {
 		return err
 	}
-	if _, err := s.snapshot(ctx, root, Note{Kind: KindOutside}); err != nil {
+	// A closed tab must not stop git halfway: the lock it leaves would block every
+	// later snapshot.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), changeTimeout)
+	defer cancel()
+	if _, err := s.snapshot(ctx, root, Note{Kind: KindOutside, Others: by.Running}); err != nil {
 		return err
 	}
 	r, err := os.OpenRoot(root)
@@ -379,18 +393,18 @@ func (s *Store) change(ctx context.Context, root, rel, actor string, do func(*os
 	if err := do(r, rel); err != nil {
 		return err
 	}
-	_, err = s.snapshot(ctx, root, Note{Kind: KindPerson, Actor: actor})
+	_, err = s.snapshot(ctx, root, Note{Kind: KindPerson, Actor: by.Actor})
 	return err
 }
 
 // Restore puts back the version of a file that change id left, or the one it
 // replaced when before is set.
-func (s *Store) Restore(ctx context.Context, root, id, rel string, before bool, actor string) error {
+func (s *Store) Restore(ctx context.Context, root, id, rel string, before bool, by Person) error {
 	data, err := s.Version(ctx, root, id, rel, before)
 	if err != nil {
 		return err
 	}
-	return s.Write(ctx, root, rel, data, actor)
+	return s.Write(ctx, root, rel, data, by)
 }
 
 // Version reads a file as change id left it, or as it was before.
