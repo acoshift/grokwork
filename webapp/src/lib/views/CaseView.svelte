@@ -91,7 +91,7 @@
 						</Section>
 						{#if c.prs?.length}
 							<Section title="Pull requests">
-								{#each c.prs as pr (pr.url ?? pr.number)}
+								{#each c.prs as pr (pr.url || pr.number)}
 									<Row href={to(prPath(pr.owner, pr.repo, pr.number))} title={pr.title || `#${pr.number}`}>
 										{#snippet meta()}<span class="mono">#{pr.number}</span><Status text={pr.state} />{#if pr.failing}<Status text="CI failing" />{/if}{/snippet}
 									</Row>

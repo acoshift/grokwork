@@ -7,7 +7,7 @@
 
 {#if comments?.length || omitted}
 	<Section title="Comments" foot={omitted ? `${omitted} older comments are not shown.` : undefined}>
-		{#each comments ?? [] as c, i (c.url ?? i)}
+		{#each comments ?? [] as c, i (c.url || i)}
 			<article>
 				<div class="who">
 					<strong>{c.author}</strong>

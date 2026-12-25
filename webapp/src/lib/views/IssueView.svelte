@@ -82,7 +82,7 @@
 						</Section>
 						{#if i.linkedPRs?.length}
 							<Section title="Pull requests">
-								{#each i.linkedPRs as pr (pr.url ?? pr.number)}
+								{#each i.linkedPRs as pr (pr.url || pr.number)}
 									<Row href={to(prPath(pr.owner, pr.repo, pr.number))} title={pr.title || `#${pr.number}`}>
 										{#snippet meta()}<span class="mono">#{pr.number}</span><Status text={pr.isDraft ? 'draft' : pr.state} />{/snippet}
 									</Row>

@@ -66,7 +66,7 @@
 								<span class="title">{title(s.goal, title(s.lastPrompt, s.sessionId))}</span>
 								<span class="meta">
 									{#if s.running}<Status text="running" />{:else}<Status text={s.label} />{/if}
-									{#each s.prs ?? [] as pr (pr.url ?? pr.number)}
+									{#each s.prs ?? [] as pr (pr.url || pr.number)}
 										{#if !device.mac}<Status text="#{pr.number} {pr.failing ? 'CI failing' : (pr.state ?? '').toLowerCase()}" />{:else}<span class="mono">#{pr.number}</span>{/if}
 									{/each}
 									{#if !project}<span>{s.project}</span>{/if}

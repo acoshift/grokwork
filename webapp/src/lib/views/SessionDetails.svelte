@@ -28,7 +28,7 @@
 <div class="stack">
 	{#if s.prs?.length}
 		<Section title="Pull requests">
-			{#each s.prs as pr (pr.url ?? pr.number)}
+			{#each s.prs as pr (pr.url || pr.number)}
 				<Row href={to(prPath(pr.owner, pr.repo, pr.number))} title={pr.title || `#${pr.number}`}>
 					{#snippet meta()}<span class="mono">#{pr.number}</span><Status text={pr.isDraft ? 'draft' : pr.state} />{#if pr.failing}<Status text="CI failing" />{/if}{/snippet}
 				</Row>
@@ -83,7 +83,7 @@
 	</Section>
 	{#if s.issues?.length}
 		<Section title="Issues">
-			{#each s.issues as i (i.url ?? i.displayRef)}
+			{#each s.issues as i (i.url || i.displayRef)}
 				<Row {...issueLink(i)} title={i.title || i.displayRef} sub={[i.keyword, i.title ? i.displayRef : ''].filter(Boolean).join(' ')} />
 			{/each}
 		</Section>
