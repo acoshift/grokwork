@@ -1,11 +1,11 @@
-FROM node:24 AS webapp
+FROM oven/bun:1.4.5 AS webapp
 
 WORKDIR /workspace/webapp
-COPY webapp/package.json webapp/package-lock.json ./
-RUN npm ci
+COPY webapp/package.json webapp/bun.lock ./
+RUN bun install --frozen-lockfile
 COPY webapp ./
 # The build writes to ../internal/web/app/dist, where the Go binary embeds it.
-RUN mkdir -p ../internal/web/app && npm run build
+RUN mkdir -p ../internal/web/app && bun run build
 
 FROM golang:1.27.5 AS build
 

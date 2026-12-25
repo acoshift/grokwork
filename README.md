@@ -135,11 +135,11 @@ Bind for Tailscale or LAN with `"httpListen": "0.0.0.0:8787"` (or a Tailscale IP
 The web UI at `/` is a SvelteKit single-page app in `webapp/`. It looks like a Mac app on a desktop, an iPad app on a tablet, and an iOS app on a phone. Build it before the binary, which embeds it:
 
 ```bash
-cd webapp && npm ci && npm run build   # writes internal/web/app/dist
+cd webapp && bun install --frozen-lockfile && bun run build   # writes internal/web/app/dist
 cd .. && go build -o grokwork .
 ```
 
-**Without that step `go build` still works, but there is no web UI:** every page says the app was not built. Discord, the APIs, and MCP are not affected. To work on it, run the server on `:8787` and `npm run dev` in `webapp/`.
+**Without that step `go build` still works, but there is no web UI:** every page says the app was not built. Discord, the APIs, and MCP are not affected. To work on it, run the server on `:8787` and `bun run dev` in `webapp/`.
 
 The server-rendered UI that was here before is switched off, with its code still in place. To get it back, uncomment `s.registerOldUI(mux)` in `internal/web/web.go`. Its addresses redirect to the matching page in the app (`webAppMoved` in `internal/web/web_app.go`).
 
@@ -363,7 +363,7 @@ User agent that starts on login, restarts on crash, and keeps the process in the
 
 ```bash
 cd /path/to/grokwork
-(cd webapp && npm ci && npm run build)
+(cd webapp && bun install --frozen-lockfile && bun run build)
 go build -o grokwork .
 mkdir -p data
 ```
@@ -426,7 +426,7 @@ launchctl bootout gui/$(id -u)/com.acoshift.grokwork
 # launchd SIGKILLs the new image (exit 78, Launch Constraint Violation),
 # and the repair stays stuck on the old registration. bootout + bootstrap
 # pins the constraint to this build.
-(cd webapp && npm ci && npm run build)
+(cd webapp && bun install --frozen-lockfile && bun run build)
 go build -o grokwork .
 launchctl bootout gui/$(id -u)/com.acoshift.grokwork
 launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.acoshift.grokwork.plist

@@ -63,7 +63,7 @@ func webAppMovedTo(u *url.URL) string {
 // webAppMissing is served while the binary has no build of the app in it, which
 // is normal for a plain `go build` in a fresh checkout.
 const webAppMissing = `<!doctype html><meta charset="utf-8"><title>Grok Work</title>
-<p>This binary was built without the web app. Run <code>npm ci &amp;&amp; npm run build</code> in <code>webapp/</code>, then build and restart it.</p>
+<p>This binary was built without the web app. Run <code>bun install --frozen-lockfile &amp;&amp; bun run build</code> in <code>webapp/</code>, then build and restart it.</p>
 `
 
 func registerWebApp(mux *http.ServeMux) {

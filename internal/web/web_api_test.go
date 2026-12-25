@@ -204,7 +204,7 @@ func TestWebAppHandler(t *testing.T) {
 			t.Errorf("%s: cache=%q", tc.path, w.Header().Get("Cache-Control"))
 		}
 	}
-	if w := webAppGet(fstest.MapFS{}, "/"); w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), "npm run build") {
+	if w := webAppGet(fstest.MapFS{}, "/"); w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), "bun run build") {
 		t.Errorf("no build: status=%d body=%q", w.Code, w.Body)
 	}
 }

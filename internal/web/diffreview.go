@@ -74,6 +74,7 @@ type fileFragData struct {
 var generatedBasenames = map[string]bool{
 	"package-lock.json": true,
 	"yarn.lock":         true,
+	"bun.lock":          true,
 	"pnpm-lock.yaml":    true,
 	"go.sum":            true,
 	"Cargo.lock":        true,

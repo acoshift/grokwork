@@ -4,7 +4,7 @@ import { defineConfig } from 'vite';
 
 // The Go server embeds this directory and serves it at / (internal/web/web_app.go).
 const out = '../internal/web/app/dist';
-// `npm run dev` talks to a running grokwork. Cookies ignore the port, so a login
+// `bun run dev` talks to a running grokwork. Cookies ignore the port, so a login
 // there is a login here.
 const backend = process.env.GROKWORK_URL ?? 'http://127.0.0.1:8787';
 
