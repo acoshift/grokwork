@@ -5,4 +5,4 @@
 	const at = $derived(path('prs', page.params.owner!, page.params.repo!, page.params.n!));
 </script>
 
-<DiffPage title="Changes" subtitle="{page.params.owner}/{page.params.repo}#{page.params.n}" back={at} path={at + '/diff'} />
+<DiffPage title="Changes" subtitle="{page.params.owner}/{page.params.repo}#{page.params.n}" back={at} path={at + '/diff'} review="pr:{page.params.owner}/{page.params.repo}#{page.params.n}" />
