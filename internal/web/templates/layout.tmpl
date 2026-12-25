@@ -5902,7 +5902,13 @@
           <a href="/projects/{{.NavProject}}" data-icon="overview" class="{{if .IsOverview}}active{{end}}">{{template "navIcon" "overview"}}Overview</a>
           <a href="/projects/{{.NavProject}}/ship" data-icon="ship" class="{{if .IsShip}}active{{end}}">{{template "navIcon" "ship"}}{{template "navCount" "ship"}}Ship</a>
           <a href="/projects/{{.NavProject}}/cases" data-icon="cases" class="{{if .IsCases}}active{{end}}">{{template "navIcon" "cases"}}{{template "navCount" "cases"}}Cases</a>
+          {{/* Five tabs at most: the agent takes the Reviews slot, and Reviews
+               moves to the overview's Browse list. */}}
+          {{if .NavAgent}}
+          <a href="/projects/{{.NavProject}}/agent" data-icon="agent" class="{{if .IsAgent}}active{{end}}">{{template "navIcon" "agent"}}Agent</a>
+          {{else}}
           <a href="/projects/{{.NavProject}}/reviews" data-icon="reviews" class="{{if .IsReviews}}active{{end}}">{{template "navIcon" "reviews"}}{{template "navCount" "reviews"}}Reviews</a>
+          {{end}}
           {{else}}
           <a href="{{route "today"}}" data-icon="today" class="{{if .IsToday}}active{{end}}">{{template "navIcon" "today"}}{{template "navCount" "today"}}Today</a>
           <a href="{{route "home"}}" data-icon="projects" class="{{if .IsDashboard}}active{{end}}">{{template "navIcon" "projects"}}Projects</a>
@@ -7709,14 +7715,14 @@
     // a workspace but a peer of the other global tabs. Within a scope every
     // tab-bar destination is level 1 and anything else is 1 + its segment
     // count, so a deeper URL is a deeper screen. The footer tabs that are a
-    // path segment (Today, Ship, Cases, Reviews) all live in TAB_SECTIONS;
+    // path segment (Today, Ship, Cases, Reviews, Agent) all live in TAB_SECTIONS;
     // Overview (/projects/{p}) and Projects (/) are level 1 via the length
     // checks below. Sessions shares that shape from the sidebar. A footer
     // tab left out of the set slides while the others crossfade. Project
     // settings tabs are the other exception that stays flat: Access has one
     // fewer segment than the others, and counting it would slide into
     // Workflow while the rest of the strip crossfades.
-    var TAB_SECTIONS = { today: 1, ship: 1, cases: 1, sessions: 1, reviews: 1 };
+    var TAB_SECTIONS = { today: 1, ship: 1, cases: 1, sessions: 1, reviews: 1, agent: 1 };
     // Detail families (same list as Go navScopeFromURL) are always leaf
     // screens even though their URLs are short: /projects/{p}/start is four
     // segments and redirects to a two-segment /sessions/{id}, so counting

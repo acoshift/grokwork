@@ -72,11 +72,43 @@ func TestAgentPageAccess(t *testing.T) {
 	member, csrf := f.login(t, "member-1", config.WebRoleMember)
 	viewer, viewerCSRF := f.login(t, "viewer-1", config.WebRoleViewer)
 	const nav = `href="/projects/proj/agent"`
-	// Sidebar, the overview button, and the phone's Browse list: a phone has no
-	// sidebar, so without the last two it could not reach the page.
-	if n := strings.Count(getPageBody(t, f.srv, member, "/projects/proj"), nav); n != 3 {
+	const reviews = `href="/projects/proj/reviews"`
+	browse := func(body string) string {
+		t.Helper()
+		_, after, ok := strings.Cut(body, `id="m-workspace-browse"`)
+		if !ok {
+			t.Fatal("overview missing the phone's Browse list")
+		}
+		list, _, _ := strings.Cut(after, "<h2>Recent sessions")
+		return list
+	}
+	// Sidebar, the overview button, and the phone's tab bar, where the agent
+	// takes the Reviews slot. Reviews then needs a Browse row: a phone has no
+	// sidebar to reach it from.
+	overview := getPageBody(t, f.srv, member, "/projects/proj")
+	if n := strings.Count(overview, nav); n != 3 {
 		t.Fatalf("overview links to the agent %d times, want 3", n)
 	}
+	if tab := tabBarChunk(t, overview); !strings.Contains(tab, nav+` data-icon="agent" class="">`) || strings.Contains(tab, reviews) || strings.Count(tab, "<a ") != 5 {
+		t.Fatalf("phone tab bar should swap Reviews for Agent: %s", tab)
+	}
+	if list := browse(overview); !strings.Contains(list, reviews) || strings.Contains(list, nav) {
+		t.Fatal("phone Browse should list Reviews, and not the agent that has a tab")
+	}
+	if tab := tabBarChunk(t, getPageBody(t, f.srv, member, "/today")); !strings.Contains(tab, `href="/reviews"`) || strings.Contains(tab, `data-icon="agent"`) {
+		t.Fatal("the bar outside a project keeps Reviews: there is no agent across projects")
+	}
+	keepsReviews := func(who, sid string) {
+		t.Helper()
+		body := getPageBody(t, f.srv, sid, "/projects/proj")
+		if tab := tabBarChunk(t, body); !strings.Contains(tab, reviews) || strings.Contains(tab, nav) || strings.Count(tab, "<a ") != 5 {
+			t.Fatalf("%s: phone tab bar should keep Reviews", who)
+		}
+		if strings.Contains(browse(body), reviews) {
+			t.Fatalf("%s: Browse repeats the Reviews tab", who)
+		}
+	}
+	keepsReviews("viewer", viewer)
 
 	if body := getPageBody(t, f.srv, member, "/projects/proj/agent"); !strings.Contains(body, `id="page-agent"`) ||
 		!strings.Contains(body, `class="active">`) || !strings.Contains(body, `id="agent-empty"`) || strings.Contains(body, `id="btn-agent-new"`) {
@@ -117,6 +149,7 @@ func TestAgentPageAccess(t *testing.T) {
 	if body := getPageBody(t, f.srv, member, "/projects/proj"); strings.Contains(body, nav) {
 		t.Fatal("flag off still links to the page")
 	}
+	keepsReviews("flag off", member)
 }
 
 func TestAgentPageConversation(t *testing.T) {

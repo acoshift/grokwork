@@ -41,15 +41,16 @@
 </div>
 
 {{/* Phone-only: workspace sections without a bottom tab. The scoped footer
-     is Today/Overview/Ship/Cases/Reviews (five max); Start task is the
-     top-bar chip. Sessions is a sidebar row, not a tab — it belongs here,
-     in the same order as the desktop workspace sidebar. */}}
+     is Today/Overview/Ship/Cases plus Agent, or Reviews when the viewer has
+     no agent (five max); Start task is the top-bar chip. Sessions is a
+     sidebar row, not a tab — it belongs here, in the same order as the
+     desktop workspace sidebar. */}}
 <div class="section m-only" id="m-workspace-browse">
   <h2>Browse</h2>
   <div class="m-rows">
     {{if .NavAgent}}
-    <a class="m-row" href="/projects/{{.Project}}/agent">
-      <span class="m-row-main"><span class="m-row-t">Agent</span><span class="m-row-s">your private chat · start and follow work</span></span>
+    <a class="m-row" href="/projects/{{.Project}}/reviews">
+      <span class="m-row-main"><span class="m-row-t">Reviews</span><span class="m-row-s">team review requests on pull requests</span></span>
     </a>
     {{end}}
     <a class="m-row" href="/projects/{{.Project}}/issues">
