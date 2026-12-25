@@ -566,7 +566,7 @@
        hx-trigger="sse:history"
        hx-target="this"
        hx-select="unset"
-       hx-swap="innerHTML show:none focus-scroll:false"
+       hx-swap="morph show:none focus-scroll:false"
        hx-sync="this:queue last">
     {{template "pr_ask" .}}
   </div>
@@ -598,7 +598,7 @@
      hx-trigger="sse:dashboard"
      hx-target="this"
      hx-select="unset"
-     hx-swap="innerHTML show:none focus-scroll:false"
+     hx-swap="morph show:none focus-scroll:false"
      hx-sync="this:queue last">
   {{template "pr_ask_run" .}}
 </div>
@@ -609,7 +609,7 @@
   {{range $i, $_ := $turns}}
   {{$ri := sub (sub $n 1) $i}}
   {{with $t := index $turns $ri}}
-  <article class="turn">
+  <article class="turn" id="pr-ask-turn-{{add $ri 1}}">
     <header class="turn-meta">
       <span class="mono muted">#{{add $ri 1}}</span>
       <span class="badge status-{{$t.Status}}">{{$t.Status}}</span>

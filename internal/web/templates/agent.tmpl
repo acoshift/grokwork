@@ -23,7 +23,7 @@
      hx-trigger="sse:history"
      hx-target="this"
      hx-select="unset"
-     hx-swap="innerHTML show:none focus-scroll:false"
+     hx-swap="morph show:none focus-scroll:false"
      hx-sync="this:queue last">
   {{template "agent_live" .}}
 </div>
@@ -53,7 +53,7 @@
      hx-trigger="sse:history"
      hx-target="this"
      hx-select="unset"
-     hx-swap="innerHTML show:none focus-scroll:false"
+     hx-swap="morph show:none focus-scroll:false"
      hx-sync="this:queue last">
   {{template "agent_tasks" .}}
 </div>
@@ -68,7 +68,7 @@
      hx-trigger="sse:dashboard"
      hx-target="this"
      hx-select="unset"
-     hx-swap="innerHTML show:none focus-scroll:false"
+     hx-swap="morph show:none focus-scroll:false"
      hx-sync="this:queue last">
   {{template "agent_run" .}}
 </div>

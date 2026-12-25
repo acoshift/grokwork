@@ -377,7 +377,7 @@ func TestPagesRender(t *testing.T) {
 				`id="live-root"`,
 				`hx-history-elt`,
 				`id="sse-status"`,
-				`hx-ext="sse"`,
+				`hx-ext="sse, live-morph"`,
 				`sse-connect=`,
 				"/events",
 				"/static/htmx.min.js",
@@ -482,7 +482,7 @@ func TestPagesRender(t *testing.T) {
 				`id="sse-status"`,
 				"<nav",
 				"/static/htmx.min.js",
-				`hx-ext="sse"`,
+				`hx-ext="sse, live-morph"`,
 			} {
 				if strings.Contains(body, ban) {
 					t.Fatalf("%s partial should not include %q (got full page?)", tc.path, ban)
@@ -533,6 +533,7 @@ func TestPagesRender(t *testing.T) {
 		for _, path := range []string{
 			"/static/htmx.min.js",
 			"/static/sse.js",
+			"/static/live-morph.js",
 			"/static/fonts/inter-latin-var.woff2",
 			"/static/fonts/ibm-plex-mono-400.woff2",
 		} {
@@ -878,6 +879,8 @@ func TestSessionsHub(t *testing.T) {
 		`id="live-session-rail"`,
 		`hx-trigger="sse:history"`,
 		`hx-trigger="sse:dashboard"`,
+		// Refreshed every 2s while a run streams: patched, not rebuilt.
+		`hx-swap="morph show:none focus-scroll:false"`,
 		`hx-swap="innerHTML show:none focus-scroll:false"`,
 		`/partials/sessions/thread-99`,
 		`/partials/sessions/thread-99/run`,
