@@ -109,7 +109,7 @@
     {{end}}
   </form>
   <div class="attach-chips" id="continue-attach-chips" hidden></div>
-  <p class="composer-hint"><span>{{if $operate}}Follow-ups stay in operate. No code edits, no pull request.{{else if $caseInvestigate}}Queues a read-only investigate on this case. Never opens PRs.{{else if $canStartFix}}Continue stays read-only. Fix &amp; ship implements in this session.{{else if $investigate}}Queues a read-only investigate. Never opens PRs.{{else}}Queues a follow-up on this session.{{end}}</span><span class="composer-kbd"><kbd>⌘</kbd><kbd>↩</kbd> send</span></p>
+  <p class="composer-hint"><span>{{if $operate}}Follow-ups stay in operate. No code edits; only a revert opens a pull request.{{else if $caseInvestigate}}Queues a read-only investigate on this case. Never opens PRs.{{else if $canStartFix}}Continue stays read-only. Fix &amp; ship implements in this session.{{else if $investigate}}Queues a read-only investigate. Never opens PRs.{{else}}Queues a follow-up on this session.{{end}}</span><span class="composer-kbd"><kbd>⌘</kbd><kbd>↩</kbd> send</span></p>
 </div>
 {{end}}
 

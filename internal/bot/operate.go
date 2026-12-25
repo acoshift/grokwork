@@ -23,7 +23,7 @@ import (
 	"github.com/acoshift/grokwork/internal/gitworktree"
 )
 
-// Operate runs deploys, Actions dispatches, cherry-picks, and fast-forwards through the same
+// Operate runs deploys, Actions dispatches, cherry-picks, fast-forwards, and reverts through the same
 // engines as the web UI. The coding CLI is file-read only: shell and GH_TOKEN
 // stay off so a prompt cannot bypass cherry-pick allowlists, Actions branch
 // locks, or a gated deploy's expectSha check.
@@ -65,6 +65,9 @@ func (b *Bot) OpsCatalog(ctx context.Context, cred agentauth.Cred, owner, repo s
 			ForcePush: b.cfg.ProjectForcePushTargets(project),
 		},
 		Actions: agentapi.OpsActionsInfo{Feature: b.cfg.FeatureGitHubWrites()},
+	}
+	for _, t := range b.RevertTargets(ctx, project, repoPath) {
+		out.Revert.Targets = append(out.Revert.Targets, agentapi.OpsRevertTarget{Branch: t.Branch, PullRequest: t.PR})
 	}
 	if catalog, cErr := b.cfg.ProjectRepoCatalogWith(ctx, project, nil); cErr == nil {
 		for _, r := range catalog {
@@ -515,6 +518,41 @@ func (b *Bot) OpsFastForward(ctx context.Context, cred agentauth.Cred, req agent
 		status = "created"
 	}
 	return agentapi.OpsFastForwardResult{Status: status, Target: target, From: res.FromSHA, To: res.ToSHA}, nil
+}
+
+// OpsRevert is the commit page's Revert.
+func (b *Bot) OpsRevert(ctx context.Context, cred agentauth.Cred, req agentapi.OpsRevertRequest) (agentapi.OpsRevertResult, error) {
+	sha := strings.TrimSpace(req.SHA)
+	out := RevertOutcome{Target: strings.TrimSpace(req.Target)}
+	var owner, repo string
+	finish := func(err error, extra ...string) error {
+		detail := out.AuditDetail(sha)
+		detail["owner"], detail["repo"] = owner, repo
+		b.auditOperate(audit.ActionGitRevert, cred, err, detail)
+		return b.scrubProject(cred.Project, err, extra...)
+	}
+	if b == nil || b.cfg == nil {
+		return agentapi.OpsRevertResult{}, finish(fmt.Errorf("operations are not available"))
+	}
+	if !b.cfg.ResolveCapabilities(cred.Project, cred.ActorID).CanShip() {
+		return agentapi.OpsRevertResult{}, finish(ErrCannotRevert)
+	}
+	repoPath, _, owner, repo, err := b.operateRepo(ctx, cred.Project, req.Owner, req.Repo)
+	if err != nil {
+		return agentapi.OpsRevertResult{}, finish(err)
+	}
+	out, err = b.RevertCommit(ctx, RevertOpts{
+		Project: cred.Project, RepoPath: repoPath, Owner: owner, Repo: repo,
+		SHA: sha, Target: req.Target,
+		ActorID: cred.ActorID, ActorName: b.operateActor(cred).Name, Runner: b.ghRun(),
+	})
+	if err := finish(err, repoPath); err != nil {
+		return agentapi.OpsRevertResult{}, err
+	}
+	return agentapi.OpsRevertResult{
+		Status: out.Status, Target: out.Target, SHA: out.SHA,
+		From: out.FromSHA, To: out.ToSHA, Branch: out.Branch, PullRequest: out.PR.URL,
+	}, nil
 }
 
 // normalizeDispatchInputs matches the web form: unknown names are dropped,

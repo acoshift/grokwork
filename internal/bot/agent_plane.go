@@ -490,7 +490,7 @@ func agentMCPPromptContract(caps agentauth.Caps, figmaAccount string) string {
 	}
 	if caps.Operate {
 		lines = append(lines,
-			"Deploys, GitHub Actions, cherry-picks, and branch fast-forwards go through ops_catalog, ops_workflows, ops_log, ops_deploy, ops_dispatch, ops_cherry_pick, and ops_fast_forward.",
+			"Deploys, GitHub Actions, cherry-picks, branch fast-forwards, and commit reverts go through ops_catalog, ops_workflows, ops_log, ops_deploy, ops_dispatch, ops_cherry_pick, ops_fast_forward, and ops_revert.",
 			"Do not git or gh around them. A refusal is final. Do not edit source.",
 			"End with SESSION_DONE only after a tool result confirms the operation. Do not abandon unless asked.",
 		)

@@ -262,6 +262,10 @@ func (s *Server) commitDetail(ctx *hime.Context) error {
 	}
 	d.CanReviewCommit = d.CanStartSession
 	s.attachCherryPick(ctx, &d, project, path)
+	if userID, role := s.sessionIdentity(ctx); (!d.AuthEnabled || config.RoleAtLeast(role, config.WebRoleMember)) &&
+		s.cfg.ResolveCapabilities(project, userID).CanShip() {
+		d.RevertTargets = s.bot.RevertTargets(ctx.Context(), project, path)
+	}
 	s.attachModelPicker(&d, project, s.cfg.EffectiveReviewModel())
 	d.Flash = strings.TrimSpace(ctx.FormValue("ok"))
 	if e := strings.TrimSpace(ctx.FormValue("err")); e != "" {

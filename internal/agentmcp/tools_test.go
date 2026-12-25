@@ -150,7 +150,7 @@ func TestToolDefsForInvestigateOmitsWrites(t *testing.T) {
 			t.Fatalf("missing read tool %s: %+v", name, defs)
 		}
 	}
-	for _, name := range []string{ToolSessionDone, ToolSessionAbandon, ToolReviewRequest, ToolReviewersList, ToolStoragePut, ToolStorageDelete, ToolOpsCatalog, ToolOpsDeploy, ToolOpsDispatch, ToolOpsCherryPick, ToolOpsFastForward} {
+	for _, name := range []string{ToolSessionDone, ToolSessionAbandon, ToolReviewRequest, ToolReviewersList, ToolStoragePut, ToolStorageDelete, ToolOpsCatalog, ToolOpsDeploy, ToolOpsDispatch, ToolOpsCherryPick, ToolOpsFastForward, ToolOpsRevert} {
 		if got[name] {
 			t.Fatalf("investigate catalog must not list %s", name)
 		}
@@ -159,7 +159,7 @@ func TestToolDefsForInvestigateOmitsWrites(t *testing.T) {
 	for _, d := range ToolDefsFor(agentauth.DefaultShipCaps()) {
 		ship[d.Name] = true
 	}
-	if ship[ToolOpsDeploy] || ship[ToolOpsCherryPick] || ship[ToolOpsFastForward] {
+	if ship[ToolOpsDeploy] || ship[ToolOpsCherryPick] || ship[ToolOpsFastForward] || ship[ToolOpsRevert] {
 		t.Fatal("ship catalog must not list ops tools")
 	}
 }
@@ -281,6 +281,7 @@ type stubOperate struct {
 	dispatch agentapi.OpsDispatchRequest
 	cherry   agentapi.OpsCherryPickRequest
 	ff       agentapi.OpsFastForwardRequest
+	revert   agentapi.OpsRevertRequest
 }
 
 func (s *stubOperate) OpsCatalog(context.Context, agentauth.Cred, string, string) (agentapi.OpsCatalogResult, error) {
@@ -307,6 +308,11 @@ func (s *stubOperate) OpsCherryPick(_ context.Context, _ agentauth.Cred, req age
 func (s *stubOperate) OpsFastForward(_ context.Context, _ agentauth.Cred, req agentapi.OpsFastForwardRequest) (agentapi.OpsFastForwardResult, error) {
 	s.ff = req
 	return agentapi.OpsFastForwardResult{Status: "pushed", Target: req.Target}, nil
+}
+
+func (s *stubOperate) OpsRevert(_ context.Context, _ agentauth.Cred, req agentapi.OpsRevertRequest) (agentapi.OpsRevertResult, error) {
+	s.revert = req
+	return agentapi.OpsRevertResult{Status: "pr_opened", Target: req.Target}, nil
 }
 
 func TestOpsToolsRequireOperateCap(t *testing.T) {
@@ -364,6 +370,12 @@ func TestOpsToolsRequireOperateCap(t *testing.T) {
 	}
 	if want := (agentapi.OpsFastForwardRequest{Target: "staging", SHA: "aaa", ExpectFrom: "bbb", Owner: "o", Repo: "r"}); host.ff != want {
 		t.Fatalf("ff=%+v", host.ff)
+	}
+	if _, err := Call(t.Context(), svc, raw, ToolOpsRevert, map[string]any{"sha": "aaa", "target": "staging", "owner": "o", "repo": "r"}); err != nil {
+		t.Fatal(err)
+	}
+	if want := (agentapi.OpsRevertRequest{SHA: "aaa", Target: "staging", Owner: "o", Repo: "r"}); host.revert != want {
+		t.Fatalf("revert=%+v", host.revert)
 	}
 	if _, err := Call(t.Context(), svc, raw, ToolOpsDispatch, map[string]any{
 		"workflow": "deploy.yml", "ref": "main", "inputs": map[string]any{"env": "prod", "dry": true},

@@ -80,7 +80,7 @@ func TestOperateSessionComposer(t *testing.T) {
 	for _, want := range []string{
 		`id="session-mode">operate`,
 		`placeholder="What operation should run?"`,
-		"Follow-ups stay in operate. No code edits, no pull request.",
+		"Follow-ups stay in operate. No code edits; only a revert opens a pull request.",
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("missing %q", want)
