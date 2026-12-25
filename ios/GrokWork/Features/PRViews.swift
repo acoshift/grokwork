@@ -179,8 +179,9 @@ struct PRDetailView: View {
                             .foregroundStyle(.secondary)
                         }
                     }
-                    if let job = pr.mergeJob {
-                        Text("Merge \(job.status ?? "") \(job.phase ?? "") \(job.error ?? "")")
+                    // A finished merge needs no line: the state above says Merged.
+                    if let job = pr.mergeJob, job.status != "merged" {
+                        Text([job.phase ?? job.status, job.error].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ". "))
                             .font(.caption)
                         if let fix = job.fixThreadId, !fix.isEmpty {
                             NavigationLink("Open fix session", value: Route.session(fix))

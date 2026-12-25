@@ -92,7 +92,7 @@
 				{/if}
 				{#if pr.mergeJob && (merging || (pr.mergeJob.status === 'failed' && isOpen))}
 					<div class="note">
-						<span class="grow">Merge {[label(pr.mergeJob.status).toLowerCase(), pr.mergeJob.phase].filter(Boolean).join(': ')}{pr.mergeJob.error ? `. ${pr.mergeJob.error}` : ''}</span>
+						<span class="grow">{pr.mergeJob.phase || label(pr.mergeJob.status)}{pr.mergeJob.error ? `. ${pr.mergeJob.error}` : ''}</span>
 						{#if pr.mergeJob.fixThreadId}<Btn href={to(sessionPath(pr.mergeJob.fixThreadId))}>Open fix session</Btn>{/if}
 					</div>
 				{/if}
