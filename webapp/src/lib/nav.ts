@@ -1,6 +1,6 @@
 import { goto } from '$app/navigation';
 import { page } from '$app/state';
-import { withQuery, type Query } from './api';
+import { path, withQuery, type Query } from './api';
 
 /** An address inside the app. */
 export const to = (p: string, query?: Query) => withQuery(p, query);
@@ -39,7 +39,9 @@ export function fromServer(href: string | undefined): string {
 
 export const isExternal = (href: string) => !href.startsWith('/') || /^\/(\/|api\/)/.test(href);
 
-export const sessionPath = (id: string) => `/sessions/${encodeURIComponent(id)}`;
+/** A session's page. Inside a project it is the project's own, so its menu stays
+ * selected and the list beside the session stays that project's. */
+export const sessionPath = (id: string, project = page.params.project ?? '') => (project ? path('projects', project, 'sessions', id) : path('sessions', id));
 /** The pull request page for a GitHub pull request address, or nothing when the
  * repository is not one of repos: grokwork has no page for those. An address that
  * goes on, to a comment or a commit, stays on GitHub, which can show that spot. */

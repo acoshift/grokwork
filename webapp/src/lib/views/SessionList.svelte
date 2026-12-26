@@ -46,7 +46,7 @@
 
 	// Filters travel with the link so the list beside the session stays the same.
 	const href = (s: SessionRow) =>
-		to(sessionPath(s.sessionId), { project: picked, state: param('state'), mine, q });
+		to(sessionPath(s.sessionId, project), { project: project ? '' : picked, state: param('state'), mine, q });
 	const startAt = $derived(picked || (me.who?.projects.length === 1 ? me.who.projects[0] : ''));
 	const canStart = $derived(me.who?.projects.some((p) => me.canStart(p)));
 </script>

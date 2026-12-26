@@ -136,7 +136,7 @@
 	inline
 	late
 	nested={!device.phone}
-	back={device.phone ? (project ? `/projects/${project}/sessions` : '/sessions') : undefined}
+	back={device.phone ? (project ? path('projects', project, 'sessions') : '/sessions') : undefined}
 	bind:scroller
 	inspector={info}
 	inspectorOpen={details && !!s}

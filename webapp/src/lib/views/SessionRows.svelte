@@ -7,7 +7,7 @@
 </script>
 
 {#each sessions as s (s.sessionId)}
-	<Row href={to(sessionPath(s.sessionId), { project })} title={title(s.goal, title(s.lastPrompt, s.sessionId))}>
+	<Row href={to(sessionPath(s.sessionId, project))} title={title(s.goal, title(s.lastPrompt, s.sessionId))}>
 		{#snippet meta()}
 			<Status text={s.running ? 'running' : s.label} />
 			{#if !project && s.project}<span>{s.project}</span>{/if}

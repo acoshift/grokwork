@@ -31,7 +31,7 @@
 	});
 
 	// A chat's message box takes the place of the tab bar.
-	const chat = $derived(['/sessions/[id]', '/projects/[project]/agent', '/prs/[owner]/[repo]/[n]/ask'].includes(page.route.id ?? ''));
+	const chat = $derived(['/sessions/[id]', '/projects/[project]/sessions/[id]', '/projects/[project]/agent', '/prs/[owner]/[repo]/[n]/ask'].includes(page.route.id ?? ''));
 
 	onNavigate((nav) => {
 		// After a deploy the running page's code is gone from the server. Moving on

@@ -4,4 +4,4 @@
 	const id = $derived(page.params.id!);
 </script>
 
-{#key id}<SessionView {id} project={page.url.searchParams.get('project') ?? ''} />{/key}
+{#key id}<SessionView {id} />{/key}
