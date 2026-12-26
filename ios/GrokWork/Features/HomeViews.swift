@@ -219,8 +219,10 @@ struct ActiveRunRow: View {
     var body: some View {
         NavigationLink(value: Route.session(run.sessionId)) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(run.activity?.isEmpty == false ? run.activity ?? "" : "Working")
-                    .lineLimit(1)
+                Text(run.title).lineLimit(2)
+                if run.title != run.activityText {
+                    Text(run.activityText).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                }
                 MetaRow {
                     if let queue = run.queueLen, queue > 0 {
                         StatusChip(text: "\(queue) queued")
@@ -229,7 +231,8 @@ struct ActiveRunRow: View {
                     }
                     if let project = run.project, !project.isEmpty { Text(project) }
                     if let elapsed = run.elapsed, !elapsed.isEmpty { Text(elapsed) }
-                    Text(run.sessionId).font(.caption.monospaced()).lineLimit(1)
+                    // A project's own list has no goals, so the id tells its runs apart.
+                    if run.goal?.isEmpty != false { Text(run.sessionId).font(.caption.monospaced()).lineLimit(1) }
                 }
                 .font(.caption)
                 .foregroundStyle(.secondary)

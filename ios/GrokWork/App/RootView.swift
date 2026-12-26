@@ -36,8 +36,6 @@ enum Route: Hashable {
     case worktrees(String?)
     case spend(String?)
     case sessions
-    case history
-    case historyDetail(String)
     case reviews
     case account
     case config
@@ -145,8 +143,6 @@ struct RootView: View {
         case .worktrees(let p): WorktreesView(project: p)
         case .spend(let p): SpendView(project: p)
         case .sessions: SessionsView(project: nil)
-        case .history: HistoryView()
-        case .historyDetail(let id): HistoryDetailView(threadId: id)
         case .reviews: ReviewsView()
         case .account: AccountView()
         case .config: ConfigView()
@@ -267,7 +263,6 @@ struct MoreView: View {
                 RouteRow("Deploys", "paperplane", .deploys(nil))
             }
             Section("Activity") {
-                RouteRow("History", "clock.arrow.circlepath", .history)
                 RouteRow("Spend", "chart.bar", .spend(nil))
                 RouteRow("Worktrees", "arrow.triangle.branch", .worktrees(nil))
             }

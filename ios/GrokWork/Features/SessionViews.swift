@@ -314,6 +314,9 @@ struct SessionDetailView: View {
     @State private var label = ""
     @State private var live: LiveRun?
     @State private var ticks = 0
+    /// The full history, once the person asks for the turns the session GET leaves out.
+    @State private var earlier: [Turn] = []
+    @State private var loadingEarlier = false
     @State private var opened: URL?
     @State private var error: String?
     @State private var sending = false
@@ -406,7 +409,6 @@ struct SessionDetailView: View {
                     if let key = detail.caseKey, !key.isEmpty {
                         RouteRow("Case \(key)", "lifepreserver", .caseKey(key))
                     }
-                    RouteRow("Turn log", "list.bullet.rectangle", .historyDetail(sessionId))
                     if let project = detail.project, canFixAndShip(detail, project: project) {
                         Button { Task { await continueRun(intent: "fix") } } label: { Label("Fix & ship", systemImage: "shippingbox") }
                             .disabled(sending)
@@ -444,7 +446,15 @@ struct SessionDetailView: View {
                     }
                 }
                 results(detail)
-                SessionTranscript(detail: detail, sessionId: sessionId) { path, name in
+                if earlier.isEmpty, detail.earlierTurnCount > 0 {
+                    Section {
+                        Button { Task { await loadEarlier() } } label: {
+                            Label("Show \(detail.earlierTurnCount) earlier turn\(detail.earlierTurnCount == 1 ? "" : "s")", systemImage: "clock.arrow.circlepath")
+                        }
+                        .disabled(loadingEarlier)
+                    }
+                }
+                SessionTranscript(turns: detail.turns(withEarlier: earlier), sessionId: sessionId) { path, name in
                     Task { await download(path, name: name) }
                 }
                 about(detail)
@@ -650,8 +660,21 @@ struct SessionDetailView: View {
                 label = detail.label ?? ""
             }
             state = .loaded(detail)
+            // Enough new turns while the page is open would leave a gap between the two lists.
+            if let last = earlier.last?.n, last < detail.earlierTurnCount { await loadEarlier() }
         } catch {
             if !silent { state = .failed(error.localizedDescription) }
+        }
+    }
+
+    private func loadEarlier() async {
+        loadingEarlier = true
+        defer { loadingEarlier = false }
+        do {
+            let all: SessionDetail = try await model.get(UserAPI.path("history", sessionId))
+            earlier = all.turns ?? []
+        } catch {
+            self.error = error.localizedDescription
         }
     }
 
@@ -811,16 +834,16 @@ struct QuestionRow: View {
 }
 
 struct SessionTranscript: View {
-    let detail: SessionDetail
+    let turns: [Turn]
     var sessionId: String = ""
     var download: ((String, String) -> Void)? = nil
     var body: some View {
-        ForEach(detail.turns ?? []) { turn in
+        ForEach(turns) { turn in
             Section {
                 VStack(alignment: .leading, spacing: 10) {
                     MetaRow {
                         Text(turn.user?.isEmpty == false ? turn.user ?? "" : "Turn").fontWeight(.semibold).foregroundStyle(.primary)
-                        if let status = turn.status, !status.isEmpty, status != "ok" { StatusChip(text: status) }
+                        if let status = turn.status, !status.isEmpty, !["ok", "done"].contains(status) { StatusChip(text: status) }
                         if let exit = turn.exitCode, exit != 0 { Text("exit \(exit)") }
                         if let at = turn.at, !at.isEmpty { Text(DisplayDate.text(at)) }
                         if let elapsed = turn.elapsed, !elapsed.isEmpty { Text(elapsed) }
@@ -844,7 +867,7 @@ struct SessionTranscript: View {
                             Button {
                                 download(UserAPI.path("sessions", sessionId, "turns", String(n), "files", file.name), file.name)
                             } label: {
-                                Label(file.summary, systemImage: "doc").font(.subheadline)
+                                Label(file.summary, systemImage: "doc").font(.subheadline).multilineTextAlignment(.leading)
                             }
                             .buttonStyle(.borderless)
                             .accessibilityLabel("Download turn file \(file.name)")
@@ -859,7 +882,7 @@ struct SessionTranscript: View {
                             Button {
                                 download(UserAPI.path("sessions", sessionId, "artifacts", file.name), file.name)
                             } label: {
-                                Label(file.summary, systemImage: "doc").font(.subheadline)
+                                Label(file.summary, systemImage: "doc").font(.subheadline).multilineTextAlignment(.leading)
                             }
                             .buttonStyle(.borderless)
                             .accessibilityLabel("Download turn artifact \(file.name)")
@@ -871,7 +894,7 @@ struct SessionTranscript: View {
                     }
                 }
             } header: {
-                if turn.id == detail.turns?.first?.id { Text("Transcript") }
+                if turn.id == turns.first?.id { Text("Transcript") }
             }
         }
     }

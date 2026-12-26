@@ -153,14 +153,17 @@ struct MetaRow: Layout {
         var frames: [CGRect] = []
         var x: CGFloat = 0, y: CGFloat = 0, line: CGFloat = 0, widest: CGFloat = 0
         var start = 0
+        // Layout rounds the width asked for to a pixel, so the same row can come back
+        // a fraction narrower. It must not wrap into a line that has no height.
+        let limit = width + 0.5
         func centerLine() {
             for i in start..<frames.count { frames[i].origin.y += (line - frames[i].height) / 2 }
             start = frames.count
         }
         for view in subviews {
             var size = view.sizeThatFits(.unspecified)
-            if size.width > width { size = view.sizeThatFits(ProposedViewSize(width: width, height: nil)) }
-            if x > 0, x + size.width > width {
+            if size.width > limit { size = view.sizeThatFits(ProposedViewSize(width: width, height: nil)) }
+            if x > 0, x + size.width > limit {
                 centerLine()
                 x = 0
                 y += line + 4

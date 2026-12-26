@@ -63,7 +63,12 @@ struct ActiveRun: Decodable, Hashable, Identifiable {
     var elapsed: String?
     var queueLen: Int?
     var activity: String?
+    var goal: String?
     var id: String { sessionId }
+
+    /// The goal says which session this is. What it is doing now goes below.
+    var title: String { SessionTitle.display(goal, fallback: activityText) }
+    var activityText: String { activity?.isEmpty == false ? activity ?? "" : "Working" }
 }
 
 struct ProjectOverview: Decodable, Hashable {
@@ -328,13 +333,22 @@ struct SessionDetail: Decodable, Hashable {
     var labelManual: Bool?
     var issues: [BoundIssue]?
 
-    /// Files the session GET already lists. Empty means this session has none.
     var isClosedCase: Bool {
         if closed == true { return true }
         let value = (phase ?? casePhase ?? "").lowercased()
         return value == "closed"
     }
 
+    /// The session GET holds only the newest turns. This is how many came before them.
+    var earlierTurnCount: Int { max(0, (turns?.first?.n ?? 1) - 1) }
+
+    /// `all` is the full history, read once. Turns the session GET holds win.
+    func turns(withEarlier all: [Turn]) -> [Turn] {
+        all.filter { ($0.n ?? 0) <= earlierTurnCount } + (turns ?? [])
+    }
+
+    /// Files of the session and of the run in progress. The files of a turn are
+    /// listed with that turn in the transcript.
     var listedFiles: [SessionListedFile] {
         var out: [SessionListedFile] = []
         for file in artifacts ?? files ?? [] {
@@ -342,15 +356,6 @@ struct SessionDetail: Decodable, Hashable {
         }
         for file in runFiles ?? [] {
             out.append(SessionListedFile(file: file, source: .run))
-        }
-        for turn in turns ?? [] {
-            guard let n = turn.n else { continue }
-            for file in turn.files ?? [] {
-                out.append(SessionListedFile(file: file, source: .turn(n)))
-            }
-            for file in turn.artifacts ?? [] {
-                out.append(SessionListedFile(file: file, source: .artifact))
-            }
         }
         return out
     }
@@ -360,7 +365,6 @@ struct SessionListedFile: Hashable, Identifiable {
     enum Source: Hashable {
         case artifact
         case run
-        case turn(Int)
     }
 
     var file: SessionFile
@@ -369,7 +373,6 @@ struct SessionListedFile: Hashable, Identifiable {
         switch source {
         case .artifact: return "artifact-\(file.name)"
         case .run: return "run-\(file.name)"
-        case .turn(let n): return "turn-\(n)-\(file.name)"
         }
     }
 
@@ -377,7 +380,6 @@ struct SessionListedFile: Hashable, Identifiable {
         switch source {
         case .artifact: return file.summary
         case .run: return "Run · \(file.summary)"
-        case .turn(let n): return "Turn \(n) · \(file.summary)"
         }
     }
 
@@ -387,8 +389,6 @@ struct SessionListedFile: Hashable, Identifiable {
             return UserAPI.path("sessions", sessionId, "artifacts", file.name)
         case .run:
             return UserAPI.path("sessions", sessionId, "run", "files", file.name)
-        case .turn(let n):
-            return UserAPI.path("sessions", sessionId, "turns", String(n), "files", file.name)
         }
     }
 }
@@ -1939,12 +1939,6 @@ struct WorktreeRow: Decodable, Hashable, Identifiable {
     var hasSession: Bool?
     var id: String { threadId }
     var canPrune: Bool { busy != true }
-}
-
-struct HistoryList: Decodable {
-    var threads: [SessionRow]?
-    var sessions: [SessionRow]?
-    var items: [SessionRow] { threads ?? sessions ?? [] }
 }
 
 struct ConfigSnapshot: Decodable {

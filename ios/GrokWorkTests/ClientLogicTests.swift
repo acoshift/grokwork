@@ -160,14 +160,31 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertEqual(detail.turns?.first?.n, 2)
         XCTAssertEqual(detail.turns?.first?.files?.first?.contentType, "image/png")
         XCTAssertEqual(detail.phases?.text, "plan, edit")
-        XCTAssertEqual(detail.listedFiles.map(\.file.name), ["report.xlsx", "out.txt", "shot.png"])
+        XCTAssertEqual(detail.listedFiles.map(\.file.name), ["report.xlsx", "out.txt"])
         XCTAssertEqual(detail.listedFiles.map(\.label), [
             "report.xlsx · application/vnd.ms-excel · 40 B",
             "Run · out.txt · text/plain · 12 B",
-            "Turn 2 · shot.png · image/png · 9 B",
         ])
-        XCTAssertEqual(detail.listedFiles[2].downloadPath(sessionId: "w_1"), "/api/user/v1/sessions/w_1/turns/2/files/shot.png")
         XCTAssertEqual(detail.listedFiles[1].downloadPath(sessionId: "w_1"), "/api/user/v1/sessions/w_1/run/files/out.txt")
+    }
+
+    func testActiveRunIsTitledByItsGoal() throws {
+        let named = try JSONDecoder().decode(ActiveRun.self, from: Data(#"{"sessionId":"w_1","goal":"Fix retries","activity":"editing files"}"#.utf8))
+        XCTAssertEqual(named.title, "Fix retries")
+        let bare = try JSONDecoder().decode(ActiveRun.self, from: Data(#"{"sessionId":"w_1","activity":""}"#.utf8))
+        XCTAssertEqual(bare.title, "Working")
+    }
+
+    func testEarlierTurnsJoinTheNewestOnesWithoutRepeats() throws {
+        func detail(_ numbers: ClosedRange<Int>) throws -> SessionDetail {
+            let turns = numbers.map { #"{"n":\#($0)}"# }.joined(separator: ",")
+            return try JSONDecoder().decode(SessionDetail.self, from: Data(#"{"sessionId":"w_1","turns":[\#(turns)]}"#.utf8))
+        }
+        let page = try detail(4...6)
+        XCTAssertEqual(page.earlierTurnCount, 3)
+        XCTAssertEqual(page.turns(withEarlier: []).compactMap(\.n), [4, 5, 6])
+        XCTAssertEqual(page.turns(withEarlier: try detail(1...5).turns ?? []).compactMap(\.n), [1, 2, 3, 4, 5, 6])
+        XCTAssertEqual(try detail(1...3).earlierTurnCount, 0)
     }
 
     func testSessionStatusDecodesPhasesString() throws {
