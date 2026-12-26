@@ -37,7 +37,7 @@
 
 	async function download(f: StorageFile) {
 		const b = await get<Body>(withQuery(base + '/download', { key: f.key }));
-		saveAs(fromBase64(b.content, b.contentType ?? 'application/octet-stream'), b.name || f.name || 'file');
+		await saveAs(fromBase64(b.content, b.contentType ?? 'application/octet-stream'), b.name || f.name || 'file');
 	}
 	async function pick(f: StorageFile) {
 		if (f.isDir) return void open(base, { prefix: f.path || f.key });

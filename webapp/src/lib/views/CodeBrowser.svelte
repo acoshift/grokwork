@@ -50,7 +50,7 @@
 	});
 	async function save() {
 		const r = await get<{ content?: string; encoding?: string }>(withQuery(base + '/raw', { ...at, path: file }));
-		saveAs(r.encoding === 'base64' ? fromBase64(r.content ?? '', 'application/octet-stream') : new Blob([r.content ?? '']), file.split('/').pop()!);
+		await saveAs(r.encoding === 'base64' ? fromBase64(r.content ?? '', 'application/octet-stream') : new Blob([r.content ?? '']), file.split('/').pop()!);
 	}
 	async function jump(key: string, v: string) {
 		for (const k of ['file', 'path', ...(key === 'commit' ? [] : ['commit'])]) await setParam(k, undefined);

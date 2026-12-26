@@ -95,5 +95,15 @@ async function request<T>(method: string, p: string, body?: unknown, signal?: Ab
 	return decode<T>(res);
 }
 
+/** Reads a file endpoint's bytes. */
+export async function getBlob(p: string): Promise<Blob> {
+	const res = await send('GET', p, undefined);
+	if (res.status === 401) {
+		toLogin();
+		throw new ApiError(401, 'unauthorized', 'You are signed out.');
+	}
+	return res.ok ? res.blob() : decode<never>(res);
+}
+
 export const get = <T>(p: string, signal?: AbortSignal) => request<T>('GET', p, undefined, signal);
 export const post = <T = unknown>(p: string, body?: Record<string, unknown>) => request<T>('POST', p, body);

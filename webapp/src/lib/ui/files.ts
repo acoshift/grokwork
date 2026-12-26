@@ -33,11 +33,34 @@ export function fromBase64(content: string, type: string): Blob {
 	return new Blob([Uint8Array.from(atob(content), (c) => c.charCodeAt(0))], { type });
 }
 
-export function saveAs(blob: Blob, name: string) {
+/** Whether this is the app on an iPhone or iPad Home Screen. A download there
+ * covers the whole app with a file viewer that has no way back. */
+export const homeScreen = (navigator as Navigator & { standalone?: boolean }).standalone === true && navigator.maxTouchPoints > 0;
+
+export async function saveAs(blob: Blob, name: string) {
+	if (homeScreen) return share(new File([blob], name, { type: blob.type }));
 	const url = URL.createObjectURL(blob);
 	const a = document.createElement('a');
 	a.href = url;
 	a.download = name;
 	a.click();
 	setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+async function share(file: File) {
+	const data = { files: [file] };
+	if (!navigator.canShare?.(data)) throw new Error('This file can’t be saved from the Home Screen app. Open this page in Safari to download it.');
+	try {
+		await navigator.share(data);
+	} catch (err) {
+		const { name } = err as Error;
+		if (name === 'AbortError') return; // The person closed the share sheet.
+		if (name !== 'NotAllowedError') throw err;
+		// The download outlasted the tap that allows sharing, so ask for another.
+		if (await dialogs.confirm({ title: 'The file is ready', message: file.name, ok: 'Save or share' })) {
+			await navigator.share(data).catch((e: Error) => {
+				if (e.name !== 'AbortError') throw e;
+			});
+		}
+	}
 }
