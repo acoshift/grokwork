@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 
@@ -485,10 +486,9 @@ type AgentSettings struct {
 	// (then Model).
 	AskModel string
 	// ProjectAgentModel is for project-agent chats. Empty falls back to Model.
-	ProjectAgentModel   string
-	GrokBin             string
-	ClaudeBin           string
-	IncludeAnthropicEnv bool
+	ProjectAgentModel string
+	GrokBin           string
+	ClaudeBin         string
 }
 
 // SetAgentSettings persists the agent defaults edited from the web UI.
@@ -515,7 +515,6 @@ func (c *Config) SetAgentSettings(in AgentSettings) error {
 	c.ProjectAgentModel = strings.TrimSpace(in.ProjectAgentModel)
 	c.GrokBin = binOrDefault(in.GrokBin, grokrun.AgentGrok)
 	c.ClaudeBin = binOrDefault(in.ClaudeBin, grokrun.AgentClaude)
-	c.ClaudeIncludeAnthropicEnv = &in.IncludeAnthropicEnv
 	return c.saveLocked()
 }
 
@@ -526,18 +525,57 @@ func binOrDefault(bin string, a grokrun.Agent) string {
 	return a.DefaultBin()
 }
 
-// AgentIncludesAnthropicEnv reports whether ANTHROPIC_* survives the denylist
-// for this agent. Only claude can use those variables.
-//
-// ANTHROPIC_* is on the built-in denylist so host credentials never reach an
-// agent child. claude does not need it — an OAuth/keychain login authenticates
-// without any env var — so the passthrough stays opt-in for API-key, gateway,
-// or custom base-URL setups, mirroring how GitHub tokens are gated.
-func (c *Config) AgentIncludesAnthropicEnv(agent grokrun.Agent) bool {
-	if c == nil || agent.Resolve() != grokrun.AgentClaude {
-		return false
+// claudeTokenPrefix starts every token `claude setup-token` prints. API keys
+// start with sk-ant-api and do not work in its place.
+const claudeTokenPrefix = "sk-ant-oat"
+
+// SetProjectClaudeToken stores the Claude account a project's runs use. An empty
+// token keeps the stored one; clearToken removes it, and the project goes back to
+// the account signed in on the host.
+func (c *Config) SetProjectClaudeToken(name, token string, clearToken bool) error {
+	name = strings.TrimSpace(name)
+	token = strings.TrimSpace(token)
+	if !clearToken && token != "" {
+		if !strings.HasPrefix(token, claudeTokenPrefix) {
+			return errors.New("this is not a Claude token: run `claude setup-token` and paste what it prints")
+		}
+		// A terminal wraps the long token, and a copy can then hold a line break.
+		if strings.ContainsFunc(token, func(r rune) bool { return r <= ' ' || r > '~' }) {
+			return errors.New("the Claude token has a space or line break in it: copy it again as one line")
+		}
 	}
-	c.mu.RLock()
-	defer c.mu.RUnlock()
-	return c.ClaudeIncludeAnthropicEnv != nil && *c.ClaudeIncludeAnthropicEnv
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	pc, ok := c.Projects[name]
+	if !ok {
+		return fmt.Errorf("project %q not found", name)
+	}
+	if clearToken {
+		pc.ClaudeToken = ""
+	} else if token != "" {
+		pc.ClaudeToken = token
+	}
+	c.Projects[name] = pc
+	return c.saveLocked()
+}
+
+// ChildEnvPolicy is the environment gate for one of a project's agent children.
+// Every call that starts a CLI for a project must use it: one that does not runs
+// on the host's Claude account. Only claude gets the project's token.
+func (c *Config) ChildEnvPolicy(project string, agent grokrun.Agent) grokrun.ChildEnvPolicy {
+	pol := grokrun.ChildEnvPolicy{ExtraDenylist: c.GrokEnvDenylistPrefixes()}
+	if agent.Resolve() == grokrun.AgentClaude {
+		c.mu.RLock()
+		defer c.mu.RUnlock()
+		pol.ClaudeToken = strings.TrimSpace(c.Projects[project].ClaudeToken)
+	}
+	return pol
+}
+
+// ProjectCLI is a's grokrun view for a one-off call outside a session, with the
+// environment of project.
+func (c *Config) ProjectCLI(project string, a AgentCLI) grokrun.CLI {
+	cli := a.CLI()
+	cli.Env, _ = grokrun.FilterChildEnv(os.Environ(), c.ChildEnvPolicy(project, a.Agent))
+	return cli
 }

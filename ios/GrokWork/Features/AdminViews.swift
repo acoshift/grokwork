@@ -65,8 +65,6 @@ struct ConfigView: View {
     @State private var grokBinLoaded = false
     @State private var claudeBin = ""
     @State private var claudeBinLoaded = false
-    @State private var claudeIncludeAnthropicEnv = false
-    @State private var claudeEnvLoaded = false
     @State private var storageBucket = ""
     @State private var storagePrefix = ""
     @State private var storageFolder = ""
@@ -122,7 +120,6 @@ struct ConfigView: View {
                             ConfigLabeledField(title: "Ask model", text: $askModel)
                             ConfigLabeledField(title: "Grok binary", text: $grokBin)
                             ConfigLabeledField(title: "Claude binary", text: $claudeBin)
-                            Toggle("Claude include Anthropic env", isOn: $claudeIncludeAnthropicEnv)
                             Button("Save agent") { Task { await saveAgent() } }
                                 .accessibilityLabel("Save agent and models")
                         }
@@ -387,12 +384,6 @@ struct ConfigView: View {
                 claudeBinLoaded = false
                 claudeBin = ""
             }
-            if let flag = snap.claudeIncludeAnthropicEnv {
-                claudeEnvLoaded = true
-                claudeIncludeAnthropicEnv = flag
-            } else {
-                claudeEnvLoaded = false
-            }
             prLink = snap.discordPRLink ?? ""
             storageBackend = snap.storage?.backend ?? ""
             storageBucket = snap.storage?.bucket ?? ""
@@ -462,9 +453,7 @@ struct ConfigView: View {
             grokBin: grokBin,
             grokBinLoaded: grokBinLoaded,
             claudeBin: claudeBin,
-            claudeBinLoaded: claudeBinLoaded,
-            claudeIncludeAnthropicEnv: claudeIncludeAnthropicEnv,
-            claudeEnvLoaded: claudeEnvLoaded
+            claudeBinLoaded: claudeBinLoaded
         )) as OKResponse
         await load()
     }

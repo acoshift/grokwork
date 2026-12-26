@@ -1976,7 +1976,6 @@ struct ConfigSnapshot: Decodable {
     var autoFixCIMax: Int?
     var grokBin: String?
     var claudeBin: String?
-    var claudeIncludeAnthropicEnv: Bool?
     var features: WhoAmI.Features?
     var storage: ConfigStorage?
     var projects: [JSONValue]?
@@ -2130,9 +2129,7 @@ enum ConfigFieldSave {
         grokBin: String,
         grokBinLoaded: Bool,
         claudeBin: String,
-        claudeBinLoaded: Bool,
-        claudeIncludeAnthropicEnv: Bool,
-        claudeEnvLoaded: Bool
+        claudeBinLoaded: Bool
     ) -> [String: Any] {
         var body: [String: Any] = [
             "model": model,
@@ -2142,9 +2139,6 @@ enum ConfigFieldSave {
         ]
         put(&body, key: "grokBin", value: grokBin, loaded: grokBinLoaded)
         put(&body, key: "claudeBin", value: claudeBin, loaded: claudeBinLoaded)
-        if claudeEnvLoaded {
-            body["claudeIncludeAnthropicEnv"] = claudeIncludeAnthropicEnv
-        }
         return body
     }
 

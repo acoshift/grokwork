@@ -118,8 +118,7 @@ export const GLOBAL: Pane[] = [
 					{ key: 'projectAgentModel', label: 'Project agent', type: 'model', hint: (c) => (String(c.projectAgentRuns ?? '').startsWith('grok') ? 'Chats run on Grok now. Grok can’t attach one tool server alone, so a chat also reaches every server in the host’s Grok login. A Claude model keeps chats to Grok Work’s own tools.' : undefined) },
 					{ key: 'summarizeModel', label: 'Session titles', type: 'model' },
 					{ key: 'grokBin', label: 'Grok program', mono: true },
-					{ key: 'claudeBin', label: 'Claude program', mono: true },
-					{ key: 'claudeIncludeAnthropicEnv', label: 'Pass the server’s ANTHROPIC_ variables to Claude', type: 'toggle' }
+					{ key: 'claudeBin', label: 'Claude program', mono: true }
 				]
 			}
 		]
@@ -315,6 +314,12 @@ export const PROJECT: Pane[] = [
 					{ key: 'accountLabel', label: 'Account', from: get('figmaAccountLabel') },
 					{ key: 'apiKey', label: 'API key', type: 'secret', isSet: set('figmaAPIKeySet'), clear: 'clearApiKey', hint: env('figmaEnvHint') }
 				]
+			},
+			{
+				action: 'project-claude',
+				title: 'Claude account',
+				foot: 'Claude runs in this project use this account. Without a token they use the one signed in on the server.',
+				fields: [{ key: 'token', label: 'Token', type: 'secret', isSet: set('claudeTokenSet'), clear: 'clearToken', help: 'Sign in to the account and run “claude setup-token”. The token lasts one year.' }]
 			},
 			{
 				action: 'project-repo-worktrees',

@@ -165,6 +165,11 @@ func userAPIConfigAudit(action, project string, args map[string]any) (string, ma
 			detail["accountLabel"] = "[redacted]"
 		}
 		return audit.ActionConfigSetFigma, detail
+	case "project-claude":
+		clear, _ := opsArgBool(args, "clearToken")
+		detail["cleared"] = clear
+		detail["tokenSet"] = !clear && strings.TrimSpace(argString(args, "token")) != ""
+		return audit.ActionConfigSetProjectClaude, detail
 	case "project-github":
 		if raw, ok := args["repos"].([]any); ok {
 			detail["count"] = len(raw)

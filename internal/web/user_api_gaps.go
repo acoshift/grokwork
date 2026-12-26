@@ -495,7 +495,7 @@ func (s *Server) suggestCherryPick(ctx context.Context, p userMCPPrincipal, proj
 	if err != nil {
 		return "", err
 	}
-	text, err := suggest(ctx, cli.CLI(), j.Checkout, 3*time.Minute, j.Files, j.Target, j.Current, nil)
+	text, err := suggest(ctx, s.cfg.ProjectCLI(j.Project, cli), j.Checkout, 3*time.Minute, j.Files, j.Target, j.Current, nil)
 	s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionGitCherryPickSuggest, err, map[string]any{
 		"project": j.Project, "job": j.ID, "source": p.auditSource(),
 	}, p.TokenID)
@@ -800,6 +800,10 @@ func (s *Server) userAPIApplyConfig(p userMCPPrincipal, action string, args map[
 			argString(args, "apiKey"), clear,
 		)
 		return map[string]any{"ok": err == nil}, err
+	case "project-claude":
+		clear, _ := opsArgBool(args, "clearToken")
+		err := s.cfg.SetProjectClaudeToken(project, argString(args, "token"), clear)
+		return map[string]any{"ok": err == nil}, err
 	case "project-github":
 		repos := githubReposFromArgs(args)
 		if _, ok := args["repos"]; !ok {
@@ -1013,14 +1017,13 @@ func (s *Server) userAPIApplyConfig(p userMCPPrincipal, action string, args map[
 	case "agent":
 		snap := s.cfg.Snapshot()
 		err := s.cfg.SetAgentSettings(config.AgentSettings{
-			Model:               argStringOrStored(args, "model", snap.Model),
-			SummarizeModel:      argStringOrStored(args, "summarizeModel", snap.SummarizeModel),
-			ReviewModel:         argStringOrStored(args, "reviewModel", snap.ReviewModel),
-			AskModel:            argStringOrStored(args, "askModel", snap.AskModel),
-			ProjectAgentModel:   argStringOrStored(args, "projectAgentModel", snap.ProjectAgentModel),
-			GrokBin:             argStringOrStored(args, "grokBin", snap.GrokBin),
-			ClaudeBin:           argStringOrStored(args, "claudeBin", snap.ClaudeBin),
-			IncludeAnthropicEnv: argBoolOrStored(args, "claudeIncludeAnthropicEnv", snap.ClaudeIncludeAnthropicEnv),
+			Model:             argStringOrStored(args, "model", snap.Model),
+			SummarizeModel:    argStringOrStored(args, "summarizeModel", snap.SummarizeModel),
+			ReviewModel:       argStringOrStored(args, "reviewModel", snap.ReviewModel),
+			AskModel:          argStringOrStored(args, "askModel", snap.AskModel),
+			ProjectAgentModel: argStringOrStored(args, "projectAgentModel", snap.ProjectAgentModel),
+			GrokBin:           argStringOrStored(args, "grokBin", snap.GrokBin),
+			ClaudeBin:         argStringOrStored(args, "claudeBin", snap.ClaudeBin),
 		})
 		return map[string]any{"ok": err == nil}, err
 	case "models":
@@ -1268,7 +1271,7 @@ func (s *Server) userAPIGenerateProjectVerify(p userMCPPrincipal, project string
 	if err != nil {
 		return nil, err
 	}
-	raw, err := suggest(ctx, cli.CLI(), path, 3*time.Minute, nil)
+	raw, err := suggest(ctx, s.cfg.ProjectCLI(project, cli), path, 3*time.Minute, nil)
 	s.auditUserP(p, "config.generate_project_verify", err, map[string]any{"name": project})
 	if err != nil {
 		return nil, err

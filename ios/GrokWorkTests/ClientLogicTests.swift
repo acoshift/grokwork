@@ -581,20 +581,16 @@ final class ClientLogicTests: XCTestCase {
     func testAdminSaveBodiesOmitUnloadedSecretsAndKeepLoadedSiblings() {
         let unloadedAgent = ConfigFieldSave.agent(
             model: "grok-4", summarizeModel: "", reviewModel: "", askModel: "",
-            grokBin: "", grokBinLoaded: false, claudeBin: "", claudeBinLoaded: false,
-            claudeIncludeAnthropicEnv: false, claudeEnvLoaded: false
+            grokBin: "", grokBinLoaded: false, claudeBin: "", claudeBinLoaded: false
         )
         XCTAssertNil(unloadedAgent["grokBin"])
         XCTAssertNil(unloadedAgent["claudeBin"])
-        XCTAssertNil(unloadedAgent["claudeIncludeAnthropicEnv"])
         let loadedAgent = ConfigFieldSave.agent(
             model: "opus", summarizeModel: "haiku", reviewModel: "sonnet", askModel: "haiku",
-            grokBin: "/opt/grok", grokBinLoaded: true, claudeBin: "", claudeBinLoaded: true,
-            claudeIncludeAnthropicEnv: true, claudeEnvLoaded: true
+            grokBin: "/opt/grok", grokBinLoaded: true, claudeBin: "", claudeBinLoaded: true
         )
         XCTAssertEqual(loadedAgent["grokBin"] as? String, "/opt/grok")
         XCTAssertEqual(loadedAgent["claudeBin"] as? String, "")
-        XCTAssertEqual(loadedAgent["claudeIncludeAnthropicEnv"] as? Bool, true)
 
         let unloadedStorage = ConfigFieldSave.storage(
             backend: "gcs", bucket: "b", prefix: "p", folderId: "",
@@ -704,12 +700,11 @@ final class ClientLogicTests: XCTestCase {
 
     func testConfigReadbackDecodesAgentStorageActionsAndDeployVarSecret() throws {
         let json = """
-        {"grokBin":"/opt/grok","claudeBin":"/opt/claude","claudeIncludeAnthropicEnv":true,"storage":{"backend":"gcs","credentialsFile":"/etc/sa.json"},"projects":[{"storageCredentialsFile":"/etc/proj.json","gcpCredentialsFile":"/etc/gcp.json","actionsRules":[{"repo":"acme/app","workflow":"deploy.yml","branches":["production","release"]}],"deployEnvs":[{"name":"prod","stepTimeoutMaxMs":3600000,"keys":[{"key":"TOKEN","secret":false},{"key":"PUBLIC","secret":true}]}]}]}
+        {"grokBin":"/opt/grok","claudeBin":"/opt/claude","storage":{"backend":"gcs","credentialsFile":"/etc/sa.json"},"projects":[{"storageCredentialsFile":"/etc/proj.json","gcpCredentialsFile":"/etc/gcp.json","actionsRules":[{"repo":"acme/app","workflow":"deploy.yml","branches":["production","release"]}],"deployEnvs":[{"name":"prod","stepTimeoutMaxMs":3600000,"keys":[{"key":"TOKEN","secret":false},{"key":"PUBLIC","secret":true}]}]}]}
         """.data(using: .utf8)!
         let snap = try JSONDecoder().decode(ConfigSnapshot.self, from: json)
         XCTAssertEqual(snap.grokBin, "/opt/grok")
         XCTAssertEqual(snap.claudeBin, "/opt/claude")
-        XCTAssertEqual(snap.claudeIncludeAnthropicEnv, true)
         XCTAssertEqual(snap.storage?.credentialsFile, "/etc/sa.json")
         let item = try JSONDecoder().decode(JSONValue.self, from: json)["projects"]?.array?.first
         XCTAssertEqual(ConfigFieldSave.credentialPath(item!, keys: ["storageCredentialsFile", "credentialsFile"]), "/etc/proj.json")

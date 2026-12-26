@@ -84,17 +84,15 @@ func (b *Bot) session(threadID string) (sessionstore.Entry, bool) {
 }
 
 // childEnvPolicy builds the Layer A environment gate for one run.
-func (b *Bot) childEnvPolicy(agent grokrun.Agent, pol RunPolicy) grokrun.ChildEnvPolicy {
-	return grokrun.ChildEnvPolicy{
-		IncludeGHToken:      pol.IncludeGHToken,
-		IncludeAnthropicEnv: b.cfg.AgentIncludesAnthropicEnv(agent),
-		ExtraDenylist:       b.cfg.GrokEnvDenylistPrefixes(),
-	}
+func (b *Bot) childEnvPolicy(project string, agent grokrun.Agent, pol RunPolicy) grokrun.ChildEnvPolicy {
+	p := b.cfg.ChildEnvPolicy(project, agent)
+	p.IncludeGHToken = pol.IncludeGHToken
+	return p
 }
 
 // childEnvPolicyWithAgentToken is childEnvPolicy plus optional agent token re-admit.
-func (b *Bot) childEnvPolicyWithAgentToken(agent grokrun.Agent, pol RunPolicy, includeToken bool) grokrun.ChildEnvPolicy {
-	p := b.childEnvPolicy(agent, pol)
+func (b *Bot) childEnvPolicyWithAgentToken(project string, agent grokrun.Agent, pol RunPolicy, includeToken bool) grokrun.ChildEnvPolicy {
+	p := b.childEnvPolicy(project, agent, pol)
 	p.IncludeAgentToken = includeToken
 	return p
 }

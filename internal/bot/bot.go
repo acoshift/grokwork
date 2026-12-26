@@ -1934,7 +1934,7 @@ func (b *Bot) handleTaskOrigin(
 
 	// Non-blocking title improve: rename the thread later if Grok returns a better name.
 	if needTitle && b.cfg.SummarizeTitleEnabled() {
-		go b.improveThreadTitle(s, threadID, titlePrompt, username, proj.Cwd, titleIssues)
+		go b.improveThreadTitle(s, proj.Name, threadID, titlePrompt, username, proj.Cwd, titleIssues)
 	}
 
 	// Early ack so the user sees activity before materialize / worktree / Grok.
@@ -2169,7 +2169,7 @@ func (b *Bot) handleTaskOrigin(
 
 // summarizeTitleOnce is the shared tools-off title call used by Discord thread
 // rename and web-start Goal improve. Returns ("", false) when skipped or failed.
-func (b *Bot) summarizeTitleOnce(threadID, titlePrompt, cwd string) (string, bool) {
+func (b *Bot) summarizeTitleOnce(project, threadID, titlePrompt, cwd string) (string, bool) {
 	if b == nil || b.cfg == nil || strings.TrimSpace(threadID) == "" {
 		return "", false
 	}
@@ -2182,7 +2182,7 @@ func (b *Bot) summarizeTitleOnce(threadID, titlePrompt, cwd string) (string, boo
 	}
 	sumCtx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	cli := b.threadSummarizeCLI(threadID).CLI()
+	cli := b.cfg.ProjectCLI(project, b.threadSummarizeCLI(threadID))
 	log.Printf("task: summarize agent=%s model=%q thread=%s", cli.Agent, cli.Model, threadID)
 	t, ok := grokrun.SummarizeTitle(sumCtx, cli, titlePrompt, cwd, timeout)
 	if !ok || b.stopping.Load() {
@@ -2192,12 +2192,12 @@ func (b *Bot) summarizeTitleOnce(threadID, titlePrompt, cwd string) (string, boo
 }
 
 // improveThreadTitle runs SummarizeTitle off the critical path and renames the thread if useful.
-func (b *Bot) improveThreadTitle(s *discordgo.Session, threadID, titlePrompt, username, cwd string, issues []sessionstore.TrackedIssue) {
+func (b *Bot) improveThreadTitle(s *discordgo.Session, project, threadID, titlePrompt, username, cwd string, issues []sessionstore.TrackedIssue) {
 	if b == nil || s == nil || threadID == "" || b.cfg == nil {
 		return
 	}
 	log.Printf("task: summarizing title async thread=%s…", threadID)
-	t, ok := b.summarizeTitleOnce(threadID, titlePrompt, cwd)
+	t, ok := b.summarizeTitleOnce(project, threadID, titlePrompt, cwd)
 	if !ok {
 		log.Printf("task: async summarize failed thread=%s (keeping local title)", threadID)
 		return
@@ -2667,7 +2667,7 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 		prompt += b.agentMCPPromptForToken(agentTok)
 		defer b.revokeAgentThread(threadID)
 	}
-	envPol := b.childEnvPolicyWithAgentToken(agentCLI.Agent, pol, mcpOK)
+	envPol := b.childEnvPolicyWithAgentToken(proj.Name, agentCLI.Agent, pol, mcpOK)
 	// Again here, since the worktree folder can change while the bot runs.
 	baseEnv := append(os.Environ(), config.GitCeilingEnv+"="+b.cfg.GitCeilingValue(os.Getenv(config.GitCeilingEnv)))
 	if mcpOK && agentTok != "" {
@@ -2678,8 +2678,8 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 	}
 	childEnv, droppedEnv := grokrun.FilterChildEnv(baseEnv, envPol)
 	if len(droppedEnv) > 0 {
-		log.Printf("task: child env dropped names=%v includeGH=%v includeAnthropic=%v includeAgent=%v",
-			droppedEnv, envPol.IncludeGHToken, envPol.IncludeAnthropicEnv, envPol.IncludeAgentToken)
+		log.Printf("task: child env dropped names=%v includeGH=%v projectClaude=%v includeAgent=%v",
+			droppedEnv, envPol.IncludeGHToken, envPol.ClaudeToken != "", envPol.IncludeAgentToken)
 	}
 	log.Printf("task: running agent=%s bin=%s yolo=%v mode=%s allowPR=%v allowDirect=%v tools=%v mcp=%v maxTurns=%d timeout=%s cwd=%s stream=true",
 		agentCLI.Agent, agentCLI.Bin, pol.Yolo, pol.Mode, pol.AllowPR, pol.AllowDirectShip, pol.Tools != nil, mcpOK, maxTurns, timeout, runCwd)

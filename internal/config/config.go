@@ -107,11 +107,7 @@ type Config struct {
 	// ClaudeExtraArgs are extra claude CLI flags. ExtraArgs below is grok
 	// vocabulary and is never passed to claude.
 	ClaudeExtraArgs []string `json:"claudeExtraArgs,omitempty"`
-	// ClaudeIncludeAnthropicEnv keeps ANTHROPIC_* in the claude child environment.
-	// nil/false strips them like every other host credential. An OAuth/keychain
-	// login needs nothing here; enable it only for API-key or gateway setups.
-	ClaudeIncludeAnthropicEnv *bool `json:"claudeIncludeAnthropicEnv,omitempty"`
-	Yolo                      *bool `json:"yolo"`
+	Yolo            *bool    `json:"yolo"`
 	// Model is the task model for either agent. The agent that owns the name is
 	// inferred (grokrun.AgentForModel); an unrecognized name falls back to Agent.
 	Model                string   `json:"model"`
@@ -251,6 +247,7 @@ type ProjectItem struct {
 	ClickUpCustomIdPrefix string
 	ClickUpAPIKeySet      bool
 	ClickUpEnvHint        string // e.g. CLICKUP_API_KEY_APP
+	ClaudeTokenSet        bool   // true when the project has its own Claude account (never expose the token)
 	FigmaEnabled          bool
 	FigmaAccountLabel     string
 	FigmaAPIKeySet        bool   // true when config or env has a token (never expose the secret)
@@ -380,10 +377,9 @@ type Snapshot struct {
 	ProjectAgentRuns  string
 	// ModelRates is the per-model price table (curated models first, then any
 	// uncurated name a model setting holds).
-	ModelRates                []ModelRateItem
-	ClaudeIncludeAnthropicEnv bool
-	MaxTurns                  int // effective (default 40)
-	TimeoutMs                 int // effective (default 1800000 = 30m)
+	ModelRates []ModelRateItem
+	MaxTurns   int // effective (default 40)
+	TimeoutMs  int // effective (default 1800000 = 30m)
 	// MaxConcurrentRuns / MaxConcurrentRunsUser are the host-wide / per-actor
 	// active-run caps (0 = unlimited; nil and 0 collapse to the same value here).
 	MaxConcurrentRuns     int
@@ -720,6 +716,16 @@ func legacyGitHubIdentityIDs(raw []byte) []string {
 	return slices.Sorted(maps.Keys(top.DiscordUserGitHub))
 }
 
+// legacyClaudeAnthropicEnv reports whether the removed claudeIncludeAnthropicEnv
+// is still on. It reads the raw bytes because Config has no such field now. A
+// host that signed claude in through the environment stops working without it.
+func legacyClaudeAnthropicEnv(raw []byte) bool {
+	var top struct {
+		On bool `json:"claudeIncludeAnthropicEnv"`
+	}
+	return json.Unmarshal(raw, &top) == nil && top.On
+}
+
 func Load() (*Config, error) {
 	path := EnvWork("CONFIG")
 	if path == "" {
@@ -776,6 +782,13 @@ func Load() (*Config, error) {
 				"linked themselves — ask each of them to sign in to the web UI and link GitHub at /account. "+
 				"Until they do they simply get no attribution (no wrong trailer, no invented @login).\n",
 			len(ids), strings.Join(ids, ", "))
+	}
+
+	if legacyClaudeAnthropicEnv(raw) {
+		fmt.Fprintf(os.Stderr,
+			"[warn] claudeIncludeAnthropicEnv is no longer supported and was IGNORED. "+
+				"ANTHROPIC_* and CLAUDE_CODE_OAUTH_TOKEN from the server never reach claude. "+
+				"Sign in with `claude auth login` on this host, or set a Claude token in the project's settings.\n")
 	}
 
 	if token := os.Getenv("DISCORD_BOT_TOKEN"); token != "" {
@@ -939,117 +952,115 @@ func (c *Config) saveLocked() error {
 	// Re-read existing file so unknown/extra fields from other tools are not wiped
 	// for keys we don't own; we rewrite the full known schema.
 	out := struct {
-		DiscordToken              string                `json:"discordToken"`
-		DiscordClientID           string                `json:"discordClientId,omitempty"`
-		DiscordClientSecret       string                `json:"discordClientSecret,omitempty"`
-		Projects                  ProjectsMap           `json:"projects"`
-		Channels                  map[string]string     `json:"channels"`
-		GrokBin                   string                `json:"grokBin"`
-		ClaudeBin                 string                `json:"claudeBin,omitempty"`
-		SummarizeModel            string                `json:"summarizeModel,omitempty"`
-		ReviewModel               string                `json:"reviewModel,omitempty"`
-		AskModel                  string                `json:"askModel,omitempty"`
-		ProjectAgentModel         string                `json:"projectAgentModel,omitempty"`
-		ModelRates                map[string]ModelRate  `json:"modelRates,omitempty"`
-		DisabledModels            []string              `json:"disabledModels,omitempty"`
-		ClaudeExtraArgs           []string              `json:"claudeExtraArgs,omitempty"`
-		ClaudeIncludeAnthropicEnv *bool                 `json:"claudeIncludeAnthropicEnv,omitempty"`
-		Yolo                      *bool                 `json:"yolo"`
-		Model                     string                `json:"model"`
-		MaxTurns                  int                   `json:"maxTurns"`
-		TimeoutMs                 int                   `json:"timeoutMs"`
-		ExtraArgs                 []string              `json:"extraArgs"`
-		SummarizeThreadTitle      *bool                 `json:"summarizeThreadTitle"`
-		SummarizeTimeoutMs        int                   `json:"summarizeTimeoutMs"`
-		WorktreeIsolation         *bool                 `json:"worktreeIsolation"`
-		WorktreeDir               string                `json:"worktreeDir,omitempty"`
-		WorktreeIdleTTLDays       *int                  `json:"worktreeIdleTTLDays,omitempty"`
-		TerminalSessionTTLDays    *int                  `json:"terminalSessionTTLDays,omitempty"`
-		LogTailLines              *int                  `json:"logTailLines,omitempty"`
-		HTTPListen                string                `json:"httpListen,omitempty"`
-		WebPublicBaseURL          string                `json:"webPublicBaseURL,omitempty"`
-		DiscordGuildID            string                `json:"discordGuildId,omitempty"`
-		WebMergeMethod            string                `json:"webMergeMethod,omitempty"`
-		DiscordPRLink             string                `json:"discordPRLink,omitempty"`
-		WebAuth                   *WebAuthConfig        `json:"webAuth,omitempty"`
-		API                       *APIConfig            `json:"api,omitempty"`
-		UserMCP                   *UserMCPConfig        `json:"userMCP,omitempty"`
-		UserAPI                   *UserAPIConfig        `json:"userAPI,omitempty"`
-		APNs                      *APNsConfig           `json:"apns,omitempty"`
-		GrokBuildHook             *GrokBuildHookConfig  `json:"grokBuildHook,omitempty"`
-		SessionWebhook            *SessionWebhookConfig `json:"sessionWebhook,omitempty"`
-		RiskyPathGlobs            []string              `json:"riskyPathGlobs,omitempty"`
-		AutoFixCI                 *bool                 `json:"autoFixCI,omitempty"`
-		AgentMCP                  *bool                 `json:"agentMCP,omitempty"`
-		AutoFixCIMax              int                   `json:"autoFixCIMax,omitempty"`
-		BoardStaleDays            *int                  `json:"boardStaleDays,omitempty"`
-		BoardDigestChannel        string                `json:"boardDigestChannel,omitempty"`
-		ResumeActiveRuns          *bool                 `json:"resumeActiveRuns,omitempty"`
-		ShutdownTimeoutMs         int                   `json:"shutdownTimeoutMs,omitempty"`
-		MaxConcurrentRuns         *int                  `json:"maxConcurrentRuns,omitempty"`
-		MaxConcurrentRunsUser     *int                  `json:"maxConcurrentRunsUser,omitempty"`
-		GrokEnvDenylist           []string              `json:"grokEnvDenylist,omitempty"`
-		NotifyOnDone              string                `json:"notifyOnDone,omitempty"`
-		NotifyOnDoneLongMs        int                   `json:"notifyOnDoneLongMs,omitempty"`
-		MaxConcurrentDeploys      *int                  `json:"maxConcurrentDeploys,omitempty"`
-		DeployRunRetention        *int                  `json:"deployRunRetention,omitempty"`
-		Storage                   *StorageConfig        `json:"storage,omitempty"`
+		DiscordToken           string                `json:"discordToken"`
+		DiscordClientID        string                `json:"discordClientId,omitempty"`
+		DiscordClientSecret    string                `json:"discordClientSecret,omitempty"`
+		Projects               ProjectsMap           `json:"projects"`
+		Channels               map[string]string     `json:"channels"`
+		GrokBin                string                `json:"grokBin"`
+		ClaudeBin              string                `json:"claudeBin,omitempty"`
+		SummarizeModel         string                `json:"summarizeModel,omitempty"`
+		ReviewModel            string                `json:"reviewModel,omitempty"`
+		AskModel               string                `json:"askModel,omitempty"`
+		ProjectAgentModel      string                `json:"projectAgentModel,omitempty"`
+		ModelRates             map[string]ModelRate  `json:"modelRates,omitempty"`
+		DisabledModels         []string              `json:"disabledModels,omitempty"`
+		ClaudeExtraArgs        []string              `json:"claudeExtraArgs,omitempty"`
+		Yolo                   *bool                 `json:"yolo"`
+		Model                  string                `json:"model"`
+		MaxTurns               int                   `json:"maxTurns"`
+		TimeoutMs              int                   `json:"timeoutMs"`
+		ExtraArgs              []string              `json:"extraArgs"`
+		SummarizeThreadTitle   *bool                 `json:"summarizeThreadTitle"`
+		SummarizeTimeoutMs     int                   `json:"summarizeTimeoutMs"`
+		WorktreeIsolation      *bool                 `json:"worktreeIsolation"`
+		WorktreeDir            string                `json:"worktreeDir,omitempty"`
+		WorktreeIdleTTLDays    *int                  `json:"worktreeIdleTTLDays,omitempty"`
+		TerminalSessionTTLDays *int                  `json:"terminalSessionTTLDays,omitempty"`
+		LogTailLines           *int                  `json:"logTailLines,omitempty"`
+		HTTPListen             string                `json:"httpListen,omitempty"`
+		WebPublicBaseURL       string                `json:"webPublicBaseURL,omitempty"`
+		DiscordGuildID         string                `json:"discordGuildId,omitempty"`
+		WebMergeMethod         string                `json:"webMergeMethod,omitempty"`
+		DiscordPRLink          string                `json:"discordPRLink,omitempty"`
+		WebAuth                *WebAuthConfig        `json:"webAuth,omitempty"`
+		API                    *APIConfig            `json:"api,omitempty"`
+		UserMCP                *UserMCPConfig        `json:"userMCP,omitempty"`
+		UserAPI                *UserAPIConfig        `json:"userAPI,omitempty"`
+		APNs                   *APNsConfig           `json:"apns,omitempty"`
+		GrokBuildHook          *GrokBuildHookConfig  `json:"grokBuildHook,omitempty"`
+		SessionWebhook         *SessionWebhookConfig `json:"sessionWebhook,omitempty"`
+		RiskyPathGlobs         []string              `json:"riskyPathGlobs,omitempty"`
+		AutoFixCI              *bool                 `json:"autoFixCI,omitempty"`
+		AgentMCP               *bool                 `json:"agentMCP,omitempty"`
+		AutoFixCIMax           int                   `json:"autoFixCIMax,omitempty"`
+		BoardStaleDays         *int                  `json:"boardStaleDays,omitempty"`
+		BoardDigestChannel     string                `json:"boardDigestChannel,omitempty"`
+		ResumeActiveRuns       *bool                 `json:"resumeActiveRuns,omitempty"`
+		ShutdownTimeoutMs      int                   `json:"shutdownTimeoutMs,omitempty"`
+		MaxConcurrentRuns      *int                  `json:"maxConcurrentRuns,omitempty"`
+		MaxConcurrentRunsUser  *int                  `json:"maxConcurrentRunsUser,omitempty"`
+		GrokEnvDenylist        []string              `json:"grokEnvDenylist,omitempty"`
+		NotifyOnDone           string                `json:"notifyOnDone,omitempty"`
+		NotifyOnDoneLongMs     int                   `json:"notifyOnDoneLongMs,omitempty"`
+		MaxConcurrentDeploys   *int                  `json:"maxConcurrentDeploys,omitempty"`
+		DeployRunRetention     *int                  `json:"deployRunRetention,omitempty"`
+		Storage                *StorageConfig        `json:"storage,omitempty"`
 	}{
-		DiscordToken:              c.DiscordToken,
-		DiscordClientID:           c.DiscordClientID,
-		DiscordClientSecret:       c.DiscordClientSecret,
-		Projects:                  cloneProjectsMap(c.Projects),
-		Channels:                  cloneStringMap(c.Channels),
-		GrokBin:                   c.GrokBin,
-		ClaudeBin:                 c.ClaudeBin,
-		SummarizeModel:            c.SummarizeModel,
-		ReviewModel:               c.ReviewModel,
-		AskModel:                  c.AskModel,
-		ProjectAgentModel:         c.ProjectAgentModel,
-		ModelRates:                cloneModelRates(c.ModelRates),
-		DisabledModels:            slices.Clone(c.DisabledModels),
-		ClaudeExtraArgs:           slices.Clone(c.ClaudeExtraArgs),
-		ClaudeIncludeAnthropicEnv: cloneBoolPtr(c.ClaudeIncludeAnthropicEnv),
-		Yolo:                      c.Yolo,
-		Model:                     c.Model,
-		MaxTurns:                  c.MaxTurns,
-		TimeoutMs:                 c.TimeoutMs,
-		ExtraArgs:                 slices.Clone(c.ExtraArgs),
-		SummarizeThreadTitle:      c.SummarizeThreadTitle,
-		SummarizeTimeoutMs:        c.SummarizeTimeoutMs,
-		WorktreeIsolation:         c.WorktreeIsolation,
-		WorktreeDir:               strings.TrimSpace(c.WorktreeDir),
-		WorktreeIdleTTLDays:       cloneIntPtr(c.WorktreeIdleTTLDays),
-		TerminalSessionTTLDays:    cloneIntPtr(c.TerminalSessionTTLDays),
-		LogTailLines:              cloneIntPtr(c.LogTailLines),
-		HTTPListen:                c.HTTPListen,
-		WebPublicBaseURL:          c.WebPublicBaseURL,
-		DiscordGuildID:            c.DiscordGuildID,
-		WebMergeMethod:            c.WebMergeMethod,
-		DiscordPRLink:             c.DiscordPRLink,
-		WebAuth:                   cloneWebAuth(c.WebAuth),
-		API:                       cloneAPI(c.API),
-		UserMCP:                   cloneUserMCP(c.UserMCP),
-		UserAPI:                   cloneUserAPI(c.UserAPI),
-		APNs:                      cloneAPNs(c.APNs),
-		GrokBuildHook:             cloneGrokBuildHook(c.GrokBuildHook),
-		SessionWebhook:            cloneSessionWebhook(c.SessionWebhook),
-		RiskyPathGlobs:            slices.Clone(c.RiskyPathGlobs),
-		AutoFixCI:                 c.AutoFixCI,
-		AgentMCP:                  cloneBoolPtr(c.AgentMCP),
-		AutoFixCIMax:              c.AutoFixCIMax,
-		BoardStaleDays:            cloneIntPtr(c.BoardStaleDays),
-		BoardDigestChannel:        c.BoardDigestChannel,
-		ResumeActiveRuns:          cloneBoolPtr(c.ResumeActiveRuns),
-		ShutdownTimeoutMs:         c.ShutdownTimeoutMs,
-		MaxConcurrentRuns:         cloneIntPtr(c.MaxConcurrentRuns),
-		MaxConcurrentRunsUser:     cloneIntPtr(c.MaxConcurrentRunsUser),
-		GrokEnvDenylist:           slices.Clone(c.GrokEnvDenylist),
-		NotifyOnDone:              c.NotifyOnDone,
-		NotifyOnDoneLongMs:        c.NotifyOnDoneLongMs,
-		MaxConcurrentDeploys:      cloneIntPtr(c.MaxConcurrentDeploys),
-		DeployRunRetention:        cloneIntPtr(c.DeployRunRetention),
-		Storage:                   cloneStorage(c.Storage),
+		DiscordToken:           c.DiscordToken,
+		DiscordClientID:        c.DiscordClientID,
+		DiscordClientSecret:    c.DiscordClientSecret,
+		Projects:               cloneProjectsMap(c.Projects),
+		Channels:               cloneStringMap(c.Channels),
+		GrokBin:                c.GrokBin,
+		ClaudeBin:              c.ClaudeBin,
+		SummarizeModel:         c.SummarizeModel,
+		ReviewModel:            c.ReviewModel,
+		AskModel:               c.AskModel,
+		ProjectAgentModel:      c.ProjectAgentModel,
+		ModelRates:             cloneModelRates(c.ModelRates),
+		DisabledModels:         slices.Clone(c.DisabledModels),
+		ClaudeExtraArgs:        slices.Clone(c.ClaudeExtraArgs),
+		Yolo:                   c.Yolo,
+		Model:                  c.Model,
+		MaxTurns:               c.MaxTurns,
+		TimeoutMs:              c.TimeoutMs,
+		ExtraArgs:              slices.Clone(c.ExtraArgs),
+		SummarizeThreadTitle:   c.SummarizeThreadTitle,
+		SummarizeTimeoutMs:     c.SummarizeTimeoutMs,
+		WorktreeIsolation:      c.WorktreeIsolation,
+		WorktreeDir:            strings.TrimSpace(c.WorktreeDir),
+		WorktreeIdleTTLDays:    cloneIntPtr(c.WorktreeIdleTTLDays),
+		TerminalSessionTTLDays: cloneIntPtr(c.TerminalSessionTTLDays),
+		LogTailLines:           cloneIntPtr(c.LogTailLines),
+		HTTPListen:             c.HTTPListen,
+		WebPublicBaseURL:       c.WebPublicBaseURL,
+		DiscordGuildID:         c.DiscordGuildID,
+		WebMergeMethod:         c.WebMergeMethod,
+		DiscordPRLink:          c.DiscordPRLink,
+		WebAuth:                cloneWebAuth(c.WebAuth),
+		API:                    cloneAPI(c.API),
+		UserMCP:                cloneUserMCP(c.UserMCP),
+		UserAPI:                cloneUserAPI(c.UserAPI),
+		APNs:                   cloneAPNs(c.APNs),
+		GrokBuildHook:          cloneGrokBuildHook(c.GrokBuildHook),
+		SessionWebhook:         cloneSessionWebhook(c.SessionWebhook),
+		RiskyPathGlobs:         slices.Clone(c.RiskyPathGlobs),
+		AutoFixCI:              c.AutoFixCI,
+		AgentMCP:               cloneBoolPtr(c.AgentMCP),
+		AutoFixCIMax:           c.AutoFixCIMax,
+		BoardStaleDays:         cloneIntPtr(c.BoardStaleDays),
+		BoardDigestChannel:     c.BoardDigestChannel,
+		ResumeActiveRuns:       cloneBoolPtr(c.ResumeActiveRuns),
+		ShutdownTimeoutMs:      c.ShutdownTimeoutMs,
+		MaxConcurrentRuns:      cloneIntPtr(c.MaxConcurrentRuns),
+		MaxConcurrentRunsUser:  cloneIntPtr(c.MaxConcurrentRunsUser),
+		GrokEnvDenylist:        slices.Clone(c.GrokEnvDenylist),
+		NotifyOnDone:           c.NotifyOnDone,
+		NotifyOnDoneLongMs:     c.NotifyOnDoneLongMs,
+		MaxConcurrentDeploys:   cloneIntPtr(c.MaxConcurrentDeploys),
+		DeployRunRetention:     cloneIntPtr(c.DeployRunRetention),
+		Storage:                cloneStorage(c.Storage),
 	}
 	raw, err := json.MarshalIndent(out, "", "  ")
 	if err != nil {
@@ -1579,6 +1590,7 @@ func (c *Config) Snapshot() Snapshot {
 		} else if clickupAPIKeyFromEnv(n) != "" {
 			item.ClickUpAPIKeySet = true
 		}
+		item.ClaudeTokenSet = strings.TrimSpace(pc.ClaudeToken) != ""
 		item.FigmaEnvHint = "FIGMA_TOKEN_" + ProjectEnvKeySuffix(n)
 		if pc.Figma != nil {
 			item.FigmaEnabled = pc.Figma.Enabled
@@ -1695,37 +1707,36 @@ func (c *Config) Snapshot() Snapshot {
 		claudeBin = grokrun.AgentClaude.DefaultBin()
 	}
 	snap := Snapshot{
-		Projects:                  projects,
-		Channels:                  channels,
-		HTTPListen:                c.HTTPListen,
-		GrokBin:                   c.GrokBin,
-		Model:                     c.Model,
-		ClaudeBin:                 claudeBin,
-		SummarizeModel:            strings.TrimSpace(c.SummarizeModel),
-		ReviewModel:               strings.TrimSpace(c.ReviewModel),
-		AskModel:                  strings.TrimSpace(c.AskModel),
-		ProjectAgentModel:         strings.TrimSpace(c.ProjectAgentModel),
-		ProjectAgentRuns:          c.projectAgentCLILocked().Model,
-		ModelRates:                c.modelRateItemsLocked(),
-		ClaudeIncludeAnthropicEnv: c.ClaudeIncludeAnthropicEnv != nil && *c.ClaudeIncludeAnthropicEnv,
-		MaxTurns:                  maxTurns,
-		TimeoutMs:                 timeoutMs,
-		MaxConcurrentRuns:         c.MaxConcurrentRunsValue(),
-		MaxConcurrentRunsUser:     c.MaxConcurrentRunsUserValue(),
-		Yolo:                      c.YoloEnabled(),
-		WorktreeIsolation:         c.WorktreeIsolationEnabled(),
-		WorktreeDir:               strings.TrimSpace(c.WorktreeDir),
-		WorktreesRoot:             c.worktreesRootLocked(),
-		WorktreeIdleTTLDays:       idleDays,
-		TerminalSessionTTLDays:    termDays,
-		AutoFixCI:                 c.AutoFixCI != nil && *c.AutoFixCI,
-		AutoFixCIMax:              autoFixMax,
-		RiskyPathGlobsText:        riskyText,
-		RiskyPathUseDefault:       riskyDefault,
-		BoardStaleDays:            boardStale,
-		BoardDigestChannel:        strings.TrimSpace(c.BoardDigestChannel),
-		NotifyOnDone:              notifyOnDoneEffectiveLocked(c.NotifyOnDone),
-		ResumeActiveRuns:          c.ResumeActiveRuns == nil || *c.ResumeActiveRuns,
+		Projects:               projects,
+		Channels:               channels,
+		HTTPListen:             c.HTTPListen,
+		GrokBin:                c.GrokBin,
+		Model:                  c.Model,
+		ClaudeBin:              claudeBin,
+		SummarizeModel:         strings.TrimSpace(c.SummarizeModel),
+		ReviewModel:            strings.TrimSpace(c.ReviewModel),
+		AskModel:               strings.TrimSpace(c.AskModel),
+		ProjectAgentModel:      strings.TrimSpace(c.ProjectAgentModel),
+		ProjectAgentRuns:       c.projectAgentCLILocked().Model,
+		ModelRates:             c.modelRateItemsLocked(),
+		MaxTurns:               maxTurns,
+		TimeoutMs:              timeoutMs,
+		MaxConcurrentRuns:      c.MaxConcurrentRunsValue(),
+		MaxConcurrentRunsUser:  c.MaxConcurrentRunsUserValue(),
+		Yolo:                   c.YoloEnabled(),
+		WorktreeIsolation:      c.WorktreeIsolationEnabled(),
+		WorktreeDir:            strings.TrimSpace(c.WorktreeDir),
+		WorktreesRoot:          c.worktreesRootLocked(),
+		WorktreeIdleTTLDays:    idleDays,
+		TerminalSessionTTLDays: termDays,
+		AutoFixCI:              c.AutoFixCI != nil && *c.AutoFixCI,
+		AutoFixCIMax:           autoFixMax,
+		RiskyPathGlobsText:     riskyText,
+		RiskyPathUseDefault:    riskyDefault,
+		BoardStaleDays:         boardStale,
+		BoardDigestChannel:     strings.TrimSpace(c.BoardDigestChannel),
+		NotifyOnDone:           notifyOnDoneEffectiveLocked(c.NotifyOnDone),
+		ResumeActiveRuns:       c.ResumeActiveRuns == nil || *c.ResumeActiveRuns,
 		ShutdownTimeoutMs: func() int {
 			if c.ShutdownTimeoutMs <= 0 {
 				return DefaultShutdownTimeoutMs

@@ -56,8 +56,7 @@ func TestFilterChildEnvKeepGHToken(t *testing.T) {
 }
 
 // ANTHROPIC_* is a host credential like any other and is stripped by default.
-// The claude CLI authenticates from its OAuth keychain, so this costs nothing
-// until an operator explicitly opts into API-key or gateway auth.
+// The claude CLI authenticates from its OAuth keychain, so this costs nothing.
 func TestFilterChildEnvAnthropicGate(t *testing.T) {
 	base := []string{"PATH=/bin", "ANTHROPIC_API_KEY=sk-x", "ANTHROPIC_BASE_URL=https://gw"}
 
@@ -71,16 +70,6 @@ func TestFilterChildEnvAnthropicGate(t *testing.T) {
 		t.Fatalf("dropped=%v", dropped)
 	}
 
-	env, _ = FilterChildEnv(base, ChildEnvPolicy{IncludeAnthropicEnv: true})
-	var kept int
-	for _, e := range env {
-		if strings.HasPrefix(e, "ANTHROPIC_") {
-			kept++
-		}
-	}
-	if kept != 2 {
-		t.Fatalf("expected both ANTHROPIC_ vars kept, got %d: %v", kept, env)
-	}
 }
 
 // CLAUDE_CODE_OAUTH_TOKEN is the other way a host authenticates claude, so it
@@ -101,10 +90,6 @@ func TestFilterChildEnvClaudeOAuthTokenIsGated(t *testing.T) {
 		t.Fatalf("non-credential CLAUDE_ vars must survive: %v", env)
 	}
 
-	env, _ = FilterChildEnv(base, ChildEnvPolicy{IncludeAnthropicEnv: true})
-	if !slices.Contains(env, "CLAUDE_CODE_OAUTH_TOKEN=oat-secret") {
-		t.Fatalf("opting in must re-admit the OAuth token: %v", env)
-	}
 }
 
 // Every env fallback a webAuth login provider reads must be stripped from agent
@@ -156,15 +141,17 @@ func TestFilterChildEnvDropsWebAuthProviderSecrets(t *testing.T) {
 	}
 }
 
-// The gate is per-namespace: opting into claude credentials must not leak
-// unrelated cloud or Discord secrets.
-func TestFilterChildEnvAnthropicGateIsNarrow(t *testing.T) {
-	base := []string{"ANTHROPIC_API_KEY=sk", "AWS_SECRET_ACCESS_KEY=x", "DISCORD_BOT_TOKEN=d", "OPENAI_API_KEY=o"}
-	env, _ := FilterChildEnv(base, ChildEnvPolicy{IncludeAnthropicEnv: true})
-	for _, e := range env {
-		if !strings.HasPrefix(e, "ANTHROPIC_") {
-			t.Fatalf("unexpected credential kept: %s", e)
-		}
+// A project's token must be the only thing that can sign claude in: the CLI puts
+// API keys and cloud providers before it.
+func TestFilterChildEnvProjectClaudeToken(t *testing.T) {
+	base := []string{"PATH=/bin", "ANTHROPIC_API_KEY=sk", "ANTHROPIC_AUTH_TOKEN=t", "CLAUDE_CODE_OAUTH_TOKEN=host", "CLAUDE_CODE_USE_BEDROCK=1"}
+	env, _ := FilterChildEnv(base, ChildEnvPolicy{ClaudeToken: "project"})
+	if want := []string{"PATH=/bin", "CLAUDE_CODE_OAUTH_TOKEN=project"}; !slices.Equal(env, want) {
+		t.Fatalf("env=%v want %v", env, want)
+	}
+	env, _ = FilterChildEnv(base, ChildEnvPolicy{})
+	if want := []string{"PATH=/bin", "CLAUDE_CODE_USE_BEDROCK=1"}; !slices.Equal(env, want) {
+		t.Fatalf("no token: env=%v want %v", env, want)
 	}
 }
 

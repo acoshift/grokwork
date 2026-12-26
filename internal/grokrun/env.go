@@ -17,10 +17,9 @@ var DefaultEnvDenylistPrefixes = []string{
 type ChildEnvPolicy struct {
 	// IncludeGHToken keeps GH_TOKEN / GITHUB_TOKEN so the agent can push and open PRs.
 	IncludeGHToken bool
-	// IncludeAnthropicEnv keeps ANTHROPIC_*, the claude CLI's own credential
-	// namespace. An OAuth/keychain login authenticates without it, so this stays
-	// off unless the host runs on an API key, a gateway, or a custom base URL.
-	IncludeAnthropicEnv bool
+	// ClaudeToken signs the claude CLI in to a project's own account, in place of
+	// the host's stored login. The host's own ANTHROPIC_* never pass.
+	ClaudeToken string
 	// IncludeAgentToken keeps GROKWORK_AGENT_TOKEN for the in-session MCP bridge.
 	// The name is intentionally not under GROK_WORK_* (that prefix is denylisted).
 	IncludeAgentToken bool
@@ -30,6 +29,11 @@ type ChildEnvPolicy struct {
 
 // AgentTokenEnv is the child env var name for the session-bound agent API token.
 const AgentTokenEnv = "GROKWORK_AGENT_TOKEN"
+
+// claudeTokenEnv is what the claude CLI reads a `claude setup-token` token from.
+// It comes before the login stored on the host, and the CLI hides it from the
+// commands it runs.
+const claudeTokenEnv = "CLAUDE_CODE_OAUTH_TOKEN"
 
 // AgentSockEnv is the Unix socket path for the in-session MCP bridge.
 const AgentSockEnv = "GROKWORK_AGENT_SOCK"
@@ -56,11 +60,11 @@ func FilterChildEnv(base []string, pol ChildEnvPolicy) (env []string, dropped []
 			continue
 		}
 		if isClaudeCredentialName(name) {
-			if pol.IncludeAnthropicEnv {
-				env = append(env, kv)
-			} else {
-				dropped = append(dropped, name)
-			}
+			dropped = append(dropped, name)
+			continue
+		}
+		if pol.ClaudeToken != "" && isClaudeProviderName(name) {
+			dropped = append(dropped, name)
 			continue
 		}
 		if name == AgentTokenEnv {
@@ -81,6 +85,9 @@ func FilterChildEnv(base []string, pol ChildEnvPolicy) (env []string, dropped []
 		}
 		env = append(env, kv)
 	}
+	if pol.ClaudeToken != "" {
+		env = append(env, claudeTokenEnv+"="+pol.ClaudeToken)
+	}
 	return env, dropped
 }
 
@@ -91,7 +98,18 @@ func FilterChildEnv(base []string, pol ChildEnvPolicy) (env []string, dropped []
 // CLAUDE_CODE_USE_BEDROCK, …), and stripping those would change how the CLI runs
 // instead of protecting anything. Add new credential names here.
 func isClaudeCredentialName(name string) bool {
-	return strings.HasPrefix(name, "ANTHROPIC_") || name == "CLAUDE_CODE_OAUTH_TOKEN"
+	return strings.HasPrefix(name, "ANTHROPIC_") || name == claudeTokenEnv
+}
+
+// isClaudeProviderName reports whether name sends claude to a cloud provider,
+// which the CLI puts before any token.
+func isClaudeProviderName(name string) bool {
+	switch name {
+	case "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY":
+		return true
+	default:
+		return false
+	}
 }
 
 // isHostSecretName reports whether name carries a grokwork host credential that

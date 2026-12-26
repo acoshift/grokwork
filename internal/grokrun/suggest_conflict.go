@@ -60,6 +60,7 @@ func SuggestConflictResolution(ctx context.Context, cli CLI, cwd string, timeout
 		Bin:              cli.Bin,
 		Prompt:           prompt,
 		Cwd:              cwd,
+		Env:              cli.Env,
 		Yolo:             true,
 		Model:            cli.Model,
 		MaxTurns:         16,

@@ -319,6 +319,8 @@ type CLI struct {
 	Agent Agent
 	Bin   string
 	Model string
+	// Env is the child environment. nil means the host's, without its credentials.
+	Env []string
 }
 
 // Resolved fills in the default binary when Bin is unset.

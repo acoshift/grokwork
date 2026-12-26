@@ -100,13 +100,13 @@ func TestWebAPIConfigAgentModels(t *testing.T) {
 	srv, cfg, _ := testServer(t)
 	c := webAPIOpen(srv)
 	c.post(t, "/config/agent", map[string]any{
-		"claudeBin": "/opt/claude", "claudeIncludeAnthropicEnv": true, "model": "claude-opus-5-high", "summarizeModel": "claude-haiku-4-5-high",
+		"claudeBin": "/opt/claude", "model": "claude-opus-5-high", "summarizeModel": "claude-haiku-4-5-high",
 		"reviewModel": "claude-sonnet-5-high", "askModel": "grok-4.6-high", "projectAgentModel": "claude-sonnet-5-6-low",
 	}).want(t, http.StatusOK)
 	check := func() {
 		t.Helper()
 		cli, snap := cfg.ResolveAgentCLI(""), cfg.Snapshot()
-		if cli.Agent != grokrun.AgentClaude || cli.Bin != "/opt/claude" || cli.Model != "claude-opus-5-high" || !cfg.AgentIncludesAnthropicEnv(grokrun.AgentClaude) {
+		if cli.Agent != grokrun.AgentClaude || cli.Bin != "/opt/claude" || cli.Model != "claude-opus-5-high" {
 			t.Errorf("task CLI=%+v", cli)
 		}
 		if got := []string{cfg.ResolveSummarizeCLI("").Model, snap.ReviewModel, cfg.EffectiveAskModel(), cfg.ProjectAgentCLI().Model}; !slices.Equal(got, []string{"claude-haiku-4-5-high", "claude-sonnet-5-high", "grok-4.6-high", "claude-sonnet-5-6-low"}) {

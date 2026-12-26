@@ -19,6 +19,7 @@ const (
 	ActionConfigRemoveProject     = "config.remove_project"
 	ActionConfigSetLinear         = "config.set_project_linear"
 	ActionConfigSetClickUp        = "config.set_project_clickup"
+	ActionConfigSetProjectClaude  = "config.set_project_claude"
 	ActionConfigSetFigma          = "config.set_project_figma"
 	ActionConfigSetErrorsGCP      = "config.set_project_errors_gcp"
 	ActionConfigSetErrorsSentry   = "config.set_project_errors_sentry"

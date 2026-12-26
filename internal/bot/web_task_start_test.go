@@ -331,7 +331,7 @@ func TestImproveWebTaskGoalSkipsEditedGoal(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	b.improveWebTaskGoal(threadID, provisional, "alice", t.TempDir(), provisional)
+	b.improveWebTaskGoal("app", threadID, provisional, "alice", t.TempDir(), provisional)
 	e, ok := b.sessions.Get(threadID)
 	if !ok {
 		t.Fatal("missing")

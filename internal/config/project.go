@@ -89,6 +89,10 @@ type ProjectConfig struct {
 	RepoWorktrees *bool `json:"repoWorktrees,omitempty"`
 	// Memory lets agents read and write the project's notes. nil means on.
 	Memory *bool `json:"memory,omitempty"`
+	// ClaudeToken is a `claude setup-token` token. This project's claude runs use
+	// its account in place of the one signed in on the host. Secret: never log it
+	// or send it to a client.
+	ClaudeToken string `json:"claudeToken,omitempty"`
 	// SafeTeamMode enables capability templates (K16). nil/false → legacy builder default.
 	SafeTeamMode            *bool  `json:"safeTeamMode,omitempty"`
 	SafeTeamDefaultTemplate string `json:"safeTeamDefaultTemplate,omitempty"` // default investigator
@@ -290,6 +294,7 @@ func (m ProjectsMap) MarshalJSON() ([]byte, error) {
 		AgentMCPAlways           *bool                   `json:"agentMCPAlways,omitempty"`
 		RepoWorktrees            *bool                   `json:"repoWorktrees,omitempty"`
 		Memory                   *bool                   `json:"memory,omitempty"`
+		ClaudeToken              string                  `json:"claudeToken,omitempty"`
 		SafeTeamMode             *bool                   `json:"safeTeamMode,omitempty"`
 		SafeTeamDefaultTemplate  string                  `json:"safeTeamDefaultTemplate,omitempty"`
 		DefaultMode              string                  `json:"defaultMode,omitempty"`
@@ -327,6 +332,7 @@ func (m ProjectsMap) MarshalJSON() ([]byte, error) {
 			AgentMCPAlways:           cloneBoolPtr(pc.AgentMCPAlways),
 			RepoWorktrees:            cloneBoolPtr(pc.RepoWorktrees),
 			Memory:                   cloneBoolPtr(pc.Memory),
+			ClaudeToken:              pc.ClaudeToken,
 			SafeTeamMode:             cloneBoolPtr(pc.SafeTeamMode),
 			SafeTeamDefaultTemplate:  pc.SafeTeamDefaultTemplate,
 			DefaultMode:              pc.DefaultMode,
@@ -403,6 +409,7 @@ func cloneProjectsMap(m ProjectsMap) ProjectsMap {
 			AgentMCPAlways:           cloneBoolPtr(v.AgentMCPAlways),
 			RepoWorktrees:            cloneBoolPtr(v.RepoWorktrees),
 			Memory:                   cloneBoolPtr(v.Memory),
+			ClaudeToken:              v.ClaudeToken,
 			SafeTeamMode:             cloneBoolPtr(v.SafeTeamMode),
 			SafeTeamDefaultTemplate:  v.SafeTeamDefaultTemplate,
 			DefaultMode:              v.DefaultMode,

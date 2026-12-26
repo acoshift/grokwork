@@ -56,7 +56,8 @@ type Options struct {
 	// JSONSchema, when set, passes --json-schema so the model is constrained to
 	// that shape (implies --output-format json in the CLI).
 	JSONSchema string
-	// Env, when non-nil, is used as the child process environment instead of os.Environ().
+	// Env, when non-nil, is used as the child process environment. nil means
+	// os.Environ() without the host's credentials.
 	// Callers should pass a fully built env (Layer A filter, token omit, etc.).
 	Env []string
 	// MCPConfigPath, when set, is passed to claude as --mcp-config (and
@@ -350,7 +351,7 @@ func runOnce(ctx context.Context, opt Options) Result {
 	if opt.Env != nil {
 		cmd.Env = opt.Env
 	} else {
-		cmd.Env = os.Environ()
+		cmd.Env, _ = FilterChildEnv(os.Environ(), ChildEnvPolicy{})
 	}
 	cmd.Env = d.childEnv(cmd.Env)
 	if d.promptOnStdin() {
@@ -845,6 +846,7 @@ func SummarizeTitle(ctx context.Context, cli CLI, taskPrompt, cwd string, timeou
 		Bin:      cli.Bin,
 		Prompt:   prompt,
 		Cwd:      cwd,
+		Env:      cli.Env,
 		Yolo:     false,
 		Model:    cli.Model,
 		MaxTurns: 1,

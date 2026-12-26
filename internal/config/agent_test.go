@@ -200,25 +200,15 @@ func TestNoUsableTaskModelRefusesDefaults(t *testing.T) {
 	}
 }
 
-func TestAgentIncludesAnthropicEnvIsOptInAndClaudeOnly(t *testing.T) {
-	cfg, err := loadAgentConfig(t, "")
-	if err != nil {
+func TestLegacyClaudeAnthropicEnvIsIgnored(t *testing.T) {
+	if !legacyClaudeAnthropicEnv([]byte(`{"claudeIncludeAnthropicEnv": true}`)) {
+		t.Fatal("a host that still uses the setting gets no warning")
+	}
+	if legacyClaudeAnthropicEnv([]byte(`{"claudeIncludeAnthropicEnv": false}`)) || legacyClaudeAnthropicEnv([]byte(`{}`)) {
+		t.Fatal("warned about a setting that changed nothing")
+	}
+	if _, err := loadAgentConfig(t, `, "claudeIncludeAnthropicEnv": true`); err != nil {
 		t.Fatal(err)
-	}
-	if cfg.AgentIncludesAnthropicEnv(grokrun.AgentClaude) {
-		t.Fatal("ANTHROPIC_* passthrough must be opt-in")
-	}
-
-	cfg, err = loadAgentConfig(t, `, "claudeIncludeAnthropicEnv": true`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !cfg.AgentIncludesAnthropicEnv(grokrun.AgentClaude) {
-		t.Fatal("opt-in not honored")
-	}
-	// grok cannot use those variables, so they stay stripped for it regardless.
-	if cfg.AgentIncludesAnthropicEnv(grokrun.AgentGrok) {
-		t.Fatal("grok children must never receive ANTHROPIC_*")
 	}
 }
 
@@ -264,7 +254,7 @@ func TestModelGroupsCarryLimits(t *testing.T) {
 // Live config edits round-trip through save(): the web config page writes the
 // file while the bot is running.
 func TestAgentSettingsSurviveSaveRoundTrip(t *testing.T) {
-	cfg, err := loadAgentConfig(t, `, "agent": "claude", "model": "opus", "claudeExtraArgs": ["--effort", "high"], "claudeIncludeAnthropicEnv": true`)
+	cfg, err := loadAgentConfig(t, `, "agent": "claude", "model": "opus", "claudeExtraArgs": ["--effort", "high"]`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -281,9 +271,6 @@ func TestAgentSettingsSurviveSaveRoundTrip(t *testing.T) {
 	cli := reloaded.ResolveAgentCLI("claude")
 	if cli.Model != "opus" || len(cli.ExtraArgs) != 2 {
 		t.Fatalf("cli=%+v", cli)
-	}
-	if !reloaded.AgentIncludesAnthropicEnv(grokrun.AgentClaude) {
-		t.Fatal("env opt-in lost on save")
 	}
 }
 

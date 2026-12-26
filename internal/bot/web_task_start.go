@@ -128,7 +128,7 @@ func (b *Bot) StartWebTask(opts StartWebTaskOpts) (FixStartResult, error) {
 			return res, err
 		}
 		if userTitle == "" {
-			b.scheduleImproveWebTaskGoal(res.ThreadID, prompt, opts.Actor.DisplayName, cwd, goal)
+			b.scheduleImproveWebTaskGoal(project, res.ThreadID, prompt, opts.Actor.DisplayName, cwd, goal)
 		}
 		return res, nil
 	}
@@ -185,26 +185,26 @@ func (b *Bot) StartWebTask(opts StartWebTaskOpts) (FixStartResult, error) {
 
 // scheduleImproveWebTaskGoal kicks off SummarizeTitle when the start form left
 // Title blank. No-op when summarize is disabled or the unit id is empty.
-func (b *Bot) scheduleImproveWebTaskGoal(threadID, prompt, username, cwd, provisionalGoal string) {
+func (b *Bot) scheduleImproveWebTaskGoal(project, threadID, prompt, username, cwd, provisionalGoal string) {
 	if b == nil || b.cfg == nil || !b.cfg.SummarizeTitleEnabled() {
 		return
 	}
 	if strings.TrimSpace(threadID) == "" || strings.TrimSpace(prompt) == "" {
 		return
 	}
-	go b.improveWebTaskGoal(threadID, prompt, username, cwd, provisionalGoal)
+	go b.improveWebTaskGoal(project, threadID, prompt, username, cwd, provisionalGoal)
 }
 
 // improveWebTaskGoal is StartWebTask's counterpart of improveThreadTitle: one
 // tools-off summarize turn produces a short sticky Goal. When the unit is a
 // Discord thread it is also renamed. The provisional Goal stays until this
 // succeeds, and a Goal the user already edited is left alone.
-func (b *Bot) improveWebTaskGoal(threadID, prompt, username, cwd, provisionalGoal string) {
+func (b *Bot) improveWebTaskGoal(project, threadID, prompt, username, cwd, provisionalGoal string) {
 	if b == nil || b.cfg == nil || threadID == "" {
 		return
 	}
 	log.Printf("web-task: summarizing goal async unit=%s…", threadID)
-	t, ok := b.summarizeTitleOnce(threadID, prompt, cwd)
+	t, ok := b.summarizeTitleOnce(project, threadID, prompt, cwd)
 	if !ok {
 		log.Printf("web-task: async summarize failed unit=%s (keeping provisional goal)", threadID)
 		return

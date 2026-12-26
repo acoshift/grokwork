@@ -71,6 +71,7 @@ func SuggestVerifyCommands(ctx context.Context, cli CLI, cwd string, timeout tim
 		Bin:              cli.Bin,
 		Prompt:           prompt,
 		Cwd:              cwd,
+		Env:              cli.Env,
 		Yolo:             false,
 		Model:            cli.Model,
 		MaxTurns:         16,
