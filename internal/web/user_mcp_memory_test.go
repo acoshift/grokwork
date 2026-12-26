@@ -127,7 +127,7 @@ func TestRemovedProjectLeavesNoNotesBehind(t *testing.T) {
 	if got := webAPIAs(t, f.srv, "admin-1", config.WebRoleAdmin).post(t, "/config/project-remove", map[string]any{"project": "proj"}); got.code != http.StatusOK {
 		t.Fatalf("%d %s", got.code, got.raw)
 	}
-	if err := f.srv.cfg.AddProject("proj", path); err != nil {
+	if err := f.srv.cfg.AddProject("proj", path, ""); err != nil {
 		t.Fatal(err)
 	}
 	if notes, err := f.srv.bot.Memory().List("proj"); err != nil || len(notes) != 0 {

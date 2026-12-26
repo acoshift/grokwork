@@ -288,7 +288,7 @@ func TestConfigAPIProjectCloneNames(t *testing.T) {
 
 	// Names that differ in case are two projects.
 	elsewhere := t.TempDir()
-	if err := cfg.AddProject("App", elsewhere); err != nil {
+	if err := cfg.AddProject("App", elsewhere, ""); err != nil {
 		t.Fatal(err)
 	}
 	clone("app", "acoshift/grokwork").want(200)
@@ -306,6 +306,10 @@ func TestConfigAPIProjectCreateEmpty(t *testing.T) {
 	srv, cfg, _ := testServer(t)
 	c := signInOpen(t, srv)
 	c.post("/config/project-create", map[string]any{"name": "shop"}).want(200)
+	// With web auth off there is nobody to name as a member.
+	if pc := cfg.Projects["shop"]; len(pc.AllowedUserIDs) != 0 || len(pc.CapabilityByUser) != 0 {
+		t.Fatalf("members=%v caps=%v", pc.AllowedUserIDs, pc.CapabilityByUser)
+	}
 	first, _ := cfg.ProjectRoot("shop")
 	if repos := srv.projectReposJSON(t.Context(), "shop"); repos == nil || len(repos) != 0 {
 		t.Fatalf("repos=%v", repos)
@@ -442,4 +446,27 @@ func TestConfigAPIProjectCloneFailures(t *testing.T) {
 			}
 		}
 	})
+}
+
+// Whoever makes a project can use all of it at once, merging included. Adding an
+// existing one again must not hand out a grant.
+func TestConfigAPIProjectCreatorIsAdmin(t *testing.T) {
+	srv, cfg, _ := authOnServer(t)
+	cfg.WebAuth.AdminDiscordIDs = append(cfg.WebAuth.AdminDiscordIDs, "maker-1", "other-1")
+	c := signIn(t, srv, "maker-1", config.WebRoleAdmin)
+	dir := t.TempDir()
+	c.post("/config/project-create", map[string]any{"name": "made"}).want(200)
+	c.post("/config/project-add", map[string]any{"name": "added", "path": dir}).want(200)
+	for _, name := range []string{"made", "added"} {
+		if !cfg.AccessAllowed(name, "maker-1") || cfg.AccessAllowed(name, "member-1") {
+			t.Errorf("%s: wrong members", name)
+		}
+		if caps := cfg.ResolveCapabilities(name, "maker-1"); !caps.Merge || !caps.AdminProject {
+			t.Errorf("%s: caps=%+v", name, caps)
+		}
+	}
+	signIn(t, srv, "other-1", config.WebRoleAdmin).post("/config/project-add", map[string]any{"name": "added", "path": dir}).want(200)
+	if cfg.AccessAllowed("added", "other-1") {
+		t.Error("adding an existing project again granted access")
+	}
 }

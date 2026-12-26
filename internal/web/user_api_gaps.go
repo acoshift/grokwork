@@ -729,7 +729,7 @@ func (s *Server) userAPIApplyConfig(p userMCPPrincipal, action string, args map[
 		}
 		return map[string]any{"ok": err == nil, "apnsEnabled": s.cfg.APNsEnabled()}, err
 	case "project-add":
-		err := s.cfg.AddProject(project, argString(args, "path"))
+		err := s.cfg.AddProject(project, argString(args, "path"), p.ActorID)
 		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionConfigAddProject, err, map[string]any{"name": project, "via": "path", "source": p.auditSource()}, p.TokenID)
 		return map[string]any{"ok": err == nil, "project": project}, err
 	case "project-remove":

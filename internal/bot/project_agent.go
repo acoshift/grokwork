@@ -391,6 +391,28 @@ You coordinate the work. You do not do it yourself: you have no shell, no files,
 `, project, who, servers)
 }
 
+// projectAgentLimits names the actions left out of the chat's tools, and why. A
+// tool that is not offered never gets to refuse, so without this the agent can
+// only say that grokwork has no such action.
+func (b *Bot) projectAgentLimits(project string, actor Actor) string {
+	caps := b.cfg.ResolveCapabilities(project, actor.ID)
+	var out strings.Builder
+	limit := func(action, capability string, enabled, granted bool) {
+		switch {
+		case !enabled:
+			fmt.Fprintf(&out, "- %s: turned off for this whole Grok Work server.\n", action)
+		case !granted:
+			fmt.Fprintf(&out, "- %s: their role on this project does not include the %q capability. A web admin can grant it in the project's settings, under People.\n", action, capability)
+		}
+	}
+	limit("Merging pull requests", "merge", b.cfg.FeatureMerge(), caps.Merge)
+	limit("Creating, commenting on, and closing issues, and commenting on, closing, and updating pull requests", "githubWrites", b.cfg.FeatureGitHubWrites(), caps.GithubWrites)
+	if out.Len() == 0 {
+		return ""
+	}
+	return "You have no tools for these actions now. If asked for one, give the reason listed here:\n" + out.String() + "\n"
+}
+
 // dropInterruptedChat ends a chat turn that a restart cut off. A chat turn can
 // merge and deploy, so unlike a coding run it is never re-driven: the message is
 // kept in the transcript with a note, and the person decides.

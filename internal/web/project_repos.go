@@ -138,7 +138,7 @@ func (s *Server) createProject(p userMCPPrincipal, name, remote, branch string) 
 		if err != nil {
 			return err
 		}
-		if err := s.cfg.AddProject(name, root); err != nil {
+		if err := s.cfg.AddProject(name, root, p.ActorID); err != nil {
 			// Only when it is still empty, which os.Remove checks by itself.
 			_ = os.Remove(root)
 			return err

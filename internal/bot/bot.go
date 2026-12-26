@@ -2581,7 +2581,7 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 	case "operate":
 		prefix = operatePromptPrefix(wtBranch)
 	case "chat":
-		prefix = projectAgentPromptPrefix(agentCLI.Agent, proj.Name, actor) + b.memoryPromptBlock(proj.Name, pol) +
+		prefix = projectAgentPromptPrefix(agentCLI.Agent, proj.Name, actor) + b.projectAgentLimits(proj.Name, actor) + b.memoryPromptBlock(proj.Name, pol) +
 			b.projectAgentRecord(threadID) + b.agentTaskState(threadID)
 		if parsed.Kind == KindAgentReport {
 			prefix += agentReportPromptPrefix(actor)

@@ -56,7 +56,7 @@ func TestAddProjectUserRolePersistAndRuntime(t *testing.T) {
 	if err := os.MkdirAll(newProj, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := cfg.AddProject("newproj", newProj); err != nil {
+	if err := cfg.AddProject("newproj", newProj, ""); err != nil {
 		t.Fatalf("AddProject: %v", err)
 	}
 	if path, ok := cfg.ProjectPath("newproj"); !ok || path != newProj {
@@ -191,13 +191,13 @@ func TestAddProjectValidation(t *testing.T) {
 		Channels:   map[string]string{},
 		ConfigPath: filepath.Join(t.TempDir(), "config.json"),
 	}
-	if err := cfg.AddProject("", "/tmp/x"); err == nil {
+	if err := cfg.AddProject("", "/tmp/x", ""); err == nil {
 		t.Fatal("expected error for empty name")
 	}
-	if err := cfg.AddProject("p", "relative/path"); err == nil {
+	if err := cfg.AddProject("p", "relative/path", ""); err == nil {
 		t.Fatal("expected error for relative path")
 	}
-	if err := cfg.AddProject("", "/tmp/x"); err == nil {
+	if err := cfg.AddProject("", "/tmp/x", ""); err == nil {
 		// already tested empty name above
 	}
 	if err := cfg.AddProjectAllowedUser("p", ""); err == nil {

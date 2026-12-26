@@ -809,3 +809,42 @@ func TestProjectAgentRunPolicyPerCLI(t *testing.T) {
 		}
 	}
 }
+
+// A tool the person may not use is not offered, so the prompt says why.
+func TestProjectAgentLimits(t *testing.T) {
+	b, _ := testFixBot(t)
+	f := &config.WebAuthFeatures{Merge: true, GitHubWrites: true}
+	project := ""
+	for project = range b.cfg.Projects {
+		break
+	}
+	for _, tt := range []struct {
+		name, template string
+		merge          bool
+		want, lack     []string
+	}{
+		{"default builder", "", true, []string{"Merging", `"merge" capability`}, []string{"githubWrites", "turned off"}},
+		{"investigator", "investigator", true, []string{`"merge" capability`, `"githubWrites" capability`}, nil},
+		{"admin", "admin", true, nil, []string{"no tools"}},
+		{"merge off for everyone", "admin", false, []string{"Merging pull requests: turned off"}, []string{"capability"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f.Merge = tt.merge
+			b.cfg.WebAuth = &config.WebAuthConfig{Enabled: true, Features: *f}
+			if err := b.cfg.SetProjectCapabilityByUser(project, alice.ID, tt.template); err != nil {
+				t.Fatal(err)
+			}
+			got := b.projectAgentLimits(project, alice)
+			for _, w := range tt.want {
+				if !strings.Contains(got, w) {
+					t.Errorf("missing %q in %q", w, got)
+				}
+			}
+			for _, w := range tt.lack {
+				if strings.Contains(got, w) {
+					t.Errorf("unexpected %q in %q", w, got)
+				}
+			}
+		})
+	}
+}

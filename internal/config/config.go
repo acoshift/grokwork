@@ -1395,7 +1395,11 @@ func (c *Config) SetRiskyPathGlobsFromText(text string, useDefault bool) error {
 }
 
 // AddProject registers a project folder (name → absolute path) and persists.
-func (c *Config) AddProject(name, absPath string) error {
+//
+// creator, when known, becomes a member with the admin template in the same
+// write. Without it they would get the builder default, which cannot merge. An
+// existing project is left alone, so adding it again grants nothing.
+func (c *Config) AddProject(name, absPath, creator string) error {
 	name = strings.TrimSpace(name)
 	absPath = strings.TrimSpace(absPath)
 	if name == "" {
@@ -1420,7 +1424,12 @@ func (c *Config) AddProject(name, absPath string) error {
 		}
 		return fmt.Errorf("project %q already exists with path %s", name, existing.Path)
 	}
-	c.Projects[name] = ProjectConfig{Path: absPath}
+	pc := ProjectConfig{Path: absPath}
+	if creator = strings.TrimSpace(creator); creator != "" {
+		pc.AllowedUserIDs = []string{creator}
+		pc.CapabilityByUser = map[string]string{creator: "admin"}
+	}
+	c.Projects[name] = pc
 	return c.saveLocked()
 }
 

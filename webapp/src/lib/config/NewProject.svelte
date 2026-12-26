@@ -21,7 +21,7 @@
 	async function submit() {
 		const r = await post<Conf>('/config/project-create', { name: name.trim(), remote: remote.trim(), branch: remote.trim() ? branch.trim() : '' });
 		await shell.projects?.reload();
-		// Nobody but admins sees a new project until it has members.
+		// Its only member is the person who made it, so adding others comes next.
 		await go(`/projects/${encodeURIComponent(String(r.project))}/settings?pane=people`);
 	}
 </script>

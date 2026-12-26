@@ -128,7 +128,7 @@ One "New project…" form for admins, in Config and on the launcher:
 - If a clone fails, the project stays and shows the error with Retry. Temporary folders left by a restart are removed at startup.
 - If the folder name is taken, the next free one is used, such as `shop-2`.
 - Clones use the host's Git login, which may read repositories the person cannot. This is why creating stays with admins.
-- A new project has no members, so only admins see it. The form leads to the members page.
+- The person who creates a project becomes its first member, with the `admin` capability template. Nobody else but web admins sees it yet, so the form leads to the members page. With web auth off there is no person to add, and it starts with no members. "Add folder…" does the same.
 - "Add folder…" stays for folders that are already on the host.
 
 ## Repositories of a project
