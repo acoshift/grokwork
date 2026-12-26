@@ -157,7 +157,7 @@ struct CommitsView: View {
     }
 
     private func load() async {
-        state = .loading
+        state.begin()
         do {
             let list: CommitList = try await model.get(UserAPI.path("projects", project, "commits"), query: CommitsQuery.build(owner: owner, repo: repo, ref: ref, page: page))
             refs = list.refs ?? refs
@@ -196,7 +196,7 @@ struct CommitsView: View {
         defer { fetching = false }
         var body: [String: Any] = [:]
         RepoQuery.put(&body, owner: owner, repo: repo)
-        _ = try? await model.post(UserAPI.path("projects", project, "commits", "fetch"), body: body) as OKResponse
+        await model.send(UserAPI.path("projects", project, "commits", "fetch"), body: body)
         await load()
     }
 
@@ -244,8 +244,7 @@ struct CommitDetailView: View {
     let owner: String
     let repo: String
     @State private var state: LoadState<CommitRow> = .idle
-    @State private var extra = ""
-    @State private var modelName = ""
+    @State private var reviewing = false
     @State private var revertTarget = ""
     @State private var revertMessage: String?
     @State private var revertPR: CommitRevertPR?
@@ -288,12 +287,8 @@ struct CommitDetailView: View {
                     RouteRow("Browse code", "chevron.left.forwardslash.chevron.right", .codeAt(project, sha, owner, repo))
                 }
                 if model.gates?.canStart(project) == true {
-                    Section("Review") {
-                        TextField("Extra instructions", text: $extra, axis: .vertical)
-                        if model.gates?.canShip(project) == true {
-                            ModelPicker(project: project, kind: .review, selection: $modelName)
-                        }
-                        Button { Task { await review() } } label: { Label("Review commit", systemImage: "eye") }
+                    Section {
+                        Button("Have an agent review it", systemImage: "eye") { reviewing = true }
                     }
                 }
                 if model.gates?.canCherryPick(project) == true, let targets = commit.cherryPickTargets, !targets.isEmpty {
@@ -342,13 +337,20 @@ struct CommitDetailView: View {
             }
         }
         .clearsFloatingTabBar()
+        .sheet(isPresented: $reviewing) {
+            DispatchSheet("Review this commit", project: project, kind: .review, note: "The agent files what it finds as GitHub issues.") { fields in
+                var body = fields
+                RepoQuery.put(&body, owner: owner, repo: repo)
+                return try await model.post(UserAPI.path("projects", project, "commits", sha, "review"), body: body)
+            }
+        }
         .navigationTitle(String(sha.prefix(8)))
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
     }
 
     private func load() async {
-        state = .loading
+        state.begin()
         do {
             let commit: CommitRow = try await model.get(UserAPI.path("projects", project, "commits", sha), query: RepoQuery.build(owner: owner, repo: repo))
             revertTarget = CommitRevertGate.selected(revertTarget, targets: commit.revertTargets ?? [])
@@ -383,15 +385,6 @@ struct CommitDetailView: View {
             }
         } catch {
             message = error.localizedDescription
-        }
-    }
-
-    private func review() async {
-        var body = DispatchBody.build(extra: extra, model: modelName, forceNew: false, canShip: model.gates?.canShip(project) == true)
-        RepoQuery.put(&body, owner: owner, repo: repo)
-        if let result: StartResult = try? await model.post(UserAPI.path("projects", project, "commits", sha, "review"), body: body) {
-            await model.focusSession(result.sessionId, startedOrContinued: true)
-            model.pendingLink = .session(result.sessionId)
         }
     }
 
@@ -490,7 +483,7 @@ struct CherryPickView: View {
     }
 
     private func load() async {
-        state = .loading
+        state.begin()
         do {
             let job: CherryPickJob = try await model.get(UserAPI.path("projects", project, "cherrypick", jobId))
             if path.isEmpty, let first = job.files?.first {
@@ -504,7 +497,7 @@ struct CherryPickView: View {
     }
 
     private func post(_ action: String, _ body: [String: Any] = [:]) async {
-        _ = try? await model.post(UserAPI.path("projects", project, "cherrypick", jobId, action), body: body) as OKResponse
+        await model.send(UserAPI.path("projects", project, "cherrypick", jobId, action), body: body)
         await load()
     }
 }
@@ -729,7 +722,7 @@ struct CodeView: View {
     }
 
     private func load() async {
-        state = .loading
+        state.begin()
         do {
             let list: CodeList = try await model.get(UserAPI.path("projects", project, "code"), query: codeQuery(path: path))
             branches = list.branches ?? branches
@@ -775,7 +768,7 @@ struct CodeView: View {
     }
 
     private func fetch() async {
-        _ = try? await model.post(UserAPI.path("projects", project, "code", "fetch"), body: CodeQuery.fetchBody(owner: owner, repo: repo, ref: ref, commit: commit)) as OKResponse
+        await model.send(UserAPI.path("projects", project, "code", "fetch"), body: CodeQuery.fetchBody(owner: owner, repo: repo, ref: ref, commit: commit))
         await load()
     }
 
@@ -931,7 +924,7 @@ struct FilesView: View {
     }
 
     private func load() async {
-        state = .loading
+        state.begin()
         do {
             state = .loaded(try await model.get(UserAPI.path("projects", project, "files"), query: ["prefix": prefix]))
         } catch {
@@ -990,7 +983,7 @@ struct FilesView: View {
     }
 
     private func delete(_ key: String) async {
-        _ = try? await model.post(UserAPI.path("projects", project, "files", "delete"), body: ["key": key]) as OKResponse
+        await model.send(UserAPI.path("projects", project, "files", "delete"), body: ["key": key])
         await load()
     }
 

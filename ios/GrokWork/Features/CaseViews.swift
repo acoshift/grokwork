@@ -9,54 +9,35 @@ struct CasesView: View {
     @State private var sla = ""
     @State private var scope = "open"
     @State private var state: LoadState<CaseList> = .idle
+    @State private var creating = false
 
     var body: some View {
         LoadBox(state: state, retry: { Task { await load() } }) { list in
             List {
                 ForEach(list.cases) { row in
                     NavigationLink(value: row.caseKey.map(Route.caseKey) ?? Route.session(row.sessionId)) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(row.title ?? row.caseKey ?? row.sessionId).lineLimit(2)
-                            MetaRow {
-                                Text(row.caseKey ?? row.sessionId).font(.caption.monospaced())
-                                if project == nil, let proj = row.project, !proj.isEmpty { Text(proj) }
-                                if let phase = row.phase { StatusChip(text: phase) }
-                                if let severity = row.severity, !severity.isEmpty { StatusChip(text: severity) }
-                                if let badge = row.slaBadge, !badge.isEmpty {
-                                    StatusChip(text: badge)
-                                } else if row.slaBreached == true {
-                                    StatusChip(text: "SLA")
-                                }
-                                if row.slaHeld == true { StatusChip(text: "held") }
-                                if row.needsEngineer == true { StatusChip(text: "needs engineer") }
-                                if row.running == true { StatusChip(text: "running") }
-                                if let queue = row.queue, queue > 0 { StatusChip(text: "\(queue) queued") }
-                                if let resolution = row.resolution, !resolution.isEmpty { StatusChip(text: resolution) }
-                            }
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            if let detail = row.slaDetail, !detail.isEmpty {
-                                Text(detail).font(.caption).foregroundStyle(.secondary)
-                            }
-                            if let n = row.prNumber, n > 0 {
-                                StatusChip(text: row.prChecksFailing == true ? "PR #\(n) · CI failing" : "PR #\(n) · \(row.prState ?? "")")
-                            }
-                            if let update = row.customerUpdate, !update.isEmpty {
-                                Text(update).font(.caption).lineLimit(2)
-                            } else if let dossier = row.dossierSummary, !dossier.isEmpty {
-                                Text(dossier).font(.caption).foregroundStyle(.secondary).lineLimit(2)
-                            }
-                            MetaRow {
-                                if let ref = row.customerRef, !ref.isEmpty { Text(ref).font(.caption.monospaced()) }
-                                if let owner = row.ownerName, !owner.isEmpty { Text(owner) }
-                                if let engineer = row.engineerName, !engineer.isEmpty, engineer != row.ownerName { Text("Engineer: \(engineer)") }
-                                if let reporter = row.reporterName, !reporter.isEmpty, reporter != row.ownerName { Text(reporter) }
-                                if let origin = row.origin, !origin.isEmpty { Text(origin) }
-                                if let updated = row.updatedAt, !updated.isEmpty { Text(DisplayDate.text(updated)) }
-                            }
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        }
+                        RecordRow(
+                            title: row.title ?? row.caseKey ?? row.sessionId,
+                            detail: [row.customerUpdate, row.dossierSummary].compactMap { $0 }.first { !$0.isEmpty },
+                            states: [
+                                row.slaBreached == true ? "SLA breached" : nil,
+                                row.needsEngineer == true ? "needs engineer" : nil,
+                                row.running == true ? "running" : nil,
+                                (row.queue ?? 0) > 0 ? "\(row.queue ?? 0) queued" : nil,
+                                row.phase,
+                                ["critical", "high"].contains(row.severity ?? "") ? row.severity : nil,
+                                row.slaHeld == true ? "SLA on hold" : nil,
+                                row.resolution,
+                                row.prChecksFailing == true ? "#\(row.prNumber ?? 0) CI failing" : nil,
+                            ],
+                            facts: [
+                                row.caseKey,
+                                project == nil ? row.project : nil,
+                                row.customerRef,
+                                row.engineerName ?? row.ownerName,
+                                row.updatedAt.map { DisplayDate.text($0) },
+                            ]
+                        )
                     }
                 }
             }
@@ -82,10 +63,11 @@ struct CasesView: View {
             }
             if let project, model.gates?.canCaseOpen(project) == true {
                 ToolbarItem(placement: .topBarTrailing) {
-                    NavigationLink(value: Route.newCase(project)) { Label("New case", systemImage: "plus") }
+                    Button("New case", systemImage: "plus") { creating = true }
                 }
             }
         }
+        .sheet(isPresented: $creating) { if let project { NewCaseView(project: project) } }
         .task { await load() }
         .autoRefresh(every: 15) { await load(silent: true) }
         .onChange(of: phase) { _, _ in Task { await load() } }
@@ -141,7 +123,7 @@ struct CasesView: View {
     }
 
     private func load(silent: Bool = false) async {
-        if !silent { state = .loading }
+        if !silent { state.begin() }
         do {
             let query = listQuery
             let path: String
@@ -167,49 +149,30 @@ struct NewCaseView: View {
     @State private var severity = "medium"
     @State private var customerRef = ""
     @State private var attachments: [AttachmentDraft] = []
-    @State private var error: String?
 
     var body: some View {
-        Form {
-            Section {
-                TextField("Title", text: $title)
-                TextField("Notes", text: $notes, axis: .vertical).lineLimit(5...14)
-            }
-            TextField("Customer ref (optional)", text: $customerRef)
-            Picker("Severity", selection: $severity) {
-                Text("Critical").tag("critical")
-                Text("High").tag("high")
-                Text("Medium").tag("medium")
-                Text("Low").tag("low")
-            }
-            Section { AttachmentPicker(files: $attachments) }
-            if let error { Text(error).foregroundStyle(.red) }
-        }
-        .clearsFloatingTabBar()
-        .navigationTitle("New case")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .confirmationAction) {
-                Button("File case") { Task { await create() } }
-                    .disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            }
-        }
-    }
-
-    private func create() async {
-        do {
+        FormSheet(title: "New case", confirm: "File case", disabled: title.isBlank) {
             var body: [String: Any] = [
                 "title": title, "notes": notes, "severity": severity, "customerRef": customerRef,
             ]
             AttachmentDraft.put(&body, files: attachments)
             let result: JSONValue = try await model.post(UserAPI.path("projects", project, "cases"), body: body)
-            if let id = result["sessionId"]?.string {
-                model.pendingLink = .session(id)
+            if let id = result["sessionId"]?.string { model.pendingLink = .session(id) }
+        } fields: {
+            TextField("What did the customer report?", text: $title, axis: .vertical)
+            TextField("Notes", text: $notes, axis: .vertical).lineLimit(4...14)
+            Picker("Severity", selection: $severity) {
+                ForEach(["critical", "high", "medium", "low"], id: \.self) { Text(StatusStyle.label($0)).tag($0) }
             }
-        } catch {
-            self.error = error.localizedDescription
+            TextField("Customer ref (optional)", text: $customerRef).textInputAutocapitalization(.characters)
+            AttachmentPicker(files: $attachments)
         }
     }
+}
+
+enum CaseAction: String, Identifiable {
+    case escalate, answer, customerUpdate, close, reopen, link
+    var id: String { rawValue }
 }
 
 struct CaseDetailView: View {
@@ -217,115 +180,161 @@ struct CaseDetailView: View {
     let key: String?
     let sessionId: String?
     @State private var state: LoadState<CaseDetail> = .idle
-    @State private var note = ""
-    @State private var update = ""
-    @State private var linkKey = ""
-    @State private var reopenPhase = "investigate"
-    @State private var resolution = "answered"
+    @State private var sheet: CaseAction?
     @State private var error: String?
 
     var body: some View {
         LoadBox(state: state, retry: { Task { await load() } }) { detail in
             List {
+                if let error { Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red) }
                 Section {
-                    VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 6) {
                         Text(detail.customerTitle ?? detail.goal ?? detail.caseKey ?? detail.sessionId).font(.title3.weight(.semibold))
-                        MetaRow {
-                            if let phase = detail.phase { StatusChip(text: phase) }
-                            if let severity = detail.severity, !severity.isEmpty { StatusChip(text: severity) }
-                            if let sla = detail.sla?.badge, !sla.isEmpty { StatusChip(text: sla) }
+                        Text(FactLine.text(states: [detail.phase, detail.severity, detail.sla?.breached == true ? "SLA breached" : detail.sla?.badge]))
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                        if let sla = detail.sla?.detail, !sla.isEmpty { Text(sla).font(.footnote).foregroundStyle(.secondary) }
+                    }
+                }
+                if let resolution = detail.resolution, !resolution.isEmpty {
+                    Section("Resolution") {
+                        Text(StatusStyle.label(resolution))
+                        if let note = detail.resolutionNote, !note.isEmpty { Text(note).foregroundStyle(.secondary) }
+                    }
+                }
+                if let update = detail.customerUpdate, !update.isEmpty {
+                    Section("What the customer was told") { MarkdownText(update) }
+                }
+                if let dossier = detail.dossier, dossier.hasText {
+                    Section("Findings") {
+                        if let summary = dossier.summary, !summary.isEmpty { MarkdownText(summary) }
+                        ForEach(dossier.lists, id: \.title) { list in
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(list.title).font(.footnote).foregroundStyle(.secondary)
+                                ForEach(Array(list.items.enumerated()), id: \.offset) { Text("• \($0.element)") }
+                            }
                         }
                     }
+                }
+                Section("About") {
                     if let ref = detail.customerRef, !ref.isEmpty { LabeledContent("Customer ref", value: ref) }
-                    if let reporter = detail.displayReporter { LabeledContent("Reporter", value: reporter) }
+                    if let reporter = detail.displayReporter { LabeledContent("Reported by", value: reporter) }
                     if let engineer = detail.engineerName, !engineer.isEmpty { LabeledContent("Engineer", value: engineer) }
-                    if let source = detail.intakeSource, !source.isEmpty { LabeledContent("Source", value: source) }
-                    if let slaDetail = detail.sla?.detail, !slaDetail.isEmpty {
-                        Text(slaDetail).font(.caption).foregroundStyle(.secondary)
-                    }
-                    if let update = detail.customerUpdate { Text(update) }
-                    if let resolution = detail.resolution, !resolution.isEmpty {
-                        Text("resolution \(resolution)").font(.caption)
-                    }
-                    if let note = detail.resolutionNote, !note.isEmpty {
-                        Text(note)
-                    }
-                    if let dossier = detail.dossier {
-                        if let summary = dossier.summary, !summary.isEmpty {
-                            Text(summary)
+                    if let source = detail.intakeSource, !source.isEmpty { LabeledContent("Source", value: StatusStyle.label(source)) }
+                    if let project = detail.project, !project.isEmpty { LabeledContent("Project", value: project) }
+                }
+                related(detail)
+            }
+            .safeAreaBar(edge: .bottom, spacing: 0) { bar(detail) }
+            .sheet(item: $sheet) { sheetView($0, detail: detail) }
+            .toolbar {
+                if let actions = more(detail), !actions.isEmpty {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Menu {
+                            ForEach(actions) { action in Button(label(action), systemImage: icon(action)) { sheet = action } }
+                        } label: {
+                            Label("Case actions", systemImage: "ellipsis")
                         }
-                        if let next = dossier.nextActions, !next.isEmpty {
-                            Text(next.joined(separator: "; ")).font(.caption).foregroundStyle(.secondary)
-                        }
+                        .menuOrder(.fixed)
                     }
                 }
-                if let project = detail.project {
-                    Section("Actions") {
-                        TextField("Note", text: $note)
-                        if ClosedCaseGate.showEscalate(canEscalate: model.gates?.canEscalate(project) == true, closed: detail.isClosed, shipPhase: detail.isShipPhase) {
-                            Button { Task { await act(detail.sessionId, "escalate") } } label: { Label("Escalate", systemImage: "arrow.up.circle") }
-                        }
-                        if ClosedCaseGate.showAnswer(canDraft: model.gates?.canDraft(project) == true, closed: detail.isClosed, shipPhase: detail.isShipPhase) {
-                            Button { Task { await act(detail.sessionId, "answer") } } label: { Label("Answer", systemImage: "text.bubble") }
-                        }
-                        if ClosedCaseGate.showCustomerUpdate(canDraft: model.gates?.canDraft(project) == true, closed: detail.isClosed) {
-                            TextField("Customer update", text: $update, axis: .vertical)
-                            Button { Task { await customerUpdate(detail.sessionId) } } label: { Label("Send customer update", systemImage: "paperplane") }
-                        }
-                        if ClosedCaseGate.showClose(canClose: canClose(detail, project: project), closed: detail.isClosed) {
-                            Picker("Resolution", selection: $resolution) {
-                                ForEach(CaseClosePost.resolutions, id: \.self) { value in
-                                    Text(StatusStyle.label(value)).tag(value)
-                                }
-                            }
-                            ConfirmButton(title: "Close case", message: "Close this case?", icon: "checkmark.circle") {
-                                Task { await closeCase(detail.sessionId) }
-                            }
-                        }
-                        if ClosedCaseGate.showReopen(canReopen: canReopenOrLink(detail, project: project), closed: detail.isClosed) {
-                            Picker("Reopen phase", selection: $reopenPhase) {
-                                Text("Investigate").tag("investigate")
-                                Text("Fixing").tag("fixing")
-                            }
-                            Button { Task { await reopen(detail.sessionId) } } label: { Label("Reopen", systemImage: "arrow.uturn.backward") }
-                        }
-                        if ClosedCaseGate.showLink(canLink: canReopenOrLink(detail, project: project)) {
-                            TextField("Related case key", text: $linkKey)
-                            Button { Task { await link(detail.sessionId, unlink: false) } } label: { Label("Link", systemImage: "link") }
-                            Button { Task { await link(detail.sessionId, unlink: true) } } label: { Label("Unlink", systemImage: "minus.circle") }
-                        }
-                    }
-                }
-                if let related = detail.related, !related.isEmpty {
-                    Section("Related") {
-                        ForEach(related) { item in
-                            if let key = item.caseKey {
-                                NavigationLink(value: Route.caseKey(key)) {
-                                    VStack(alignment: .leading) {
-                                        Text(key).font(.body.monospaced())
-                                        HStack {
-                                            if item.inbound == true { StatusChip(text: "references this") }
-                                            if let phase = item.phase, !phase.isEmpty { StatusChip(text: phase) }
-                                            if let title = item.title, !title.isEmpty { Text(title) }
-                                        }
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                Section { RouteRow("Open session", "bubble.left.and.bubble.right", .session(detail.sessionId)) }
-                if let error { Text(error).foregroundStyle(.red) }
             }
         }
-        .clearsFloatingTabBar()
         .navigationTitle(key ?? "Case")
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await load() }
         .task { await load() }
         .autoRefresh(every: 15) { await load(silent: true) }
+    }
+
+    @ViewBuilder
+    private func related(_ detail: CaseDetail) -> some View {
+        if let related = detail.related, !related.isEmpty {
+            Section("Related cases") {
+                ForEach(related) { item in
+                    if let key = item.caseKey {
+                        NavigationLink(value: Route.caseKey(key)) {
+                            RecordRow(title: item.title ?? key, states: [item.phase], facts: [key, item.inbound == true ? "links here" : nil])
+                        }
+                        .swipeActions {
+                            // Only this case's own links can be removed here.
+                            if item.inbound != true, let project = detail.project, canReopenOrLink(detail, project: project) {
+                                Button("Unlink", role: .destructive) { Task { await unlink(detail.sessionId, key: key) } }
+                            }
+                        }
+                        .contextMenu {
+                            if item.inbound != true, let project = detail.project, canReopenOrLink(detail, project: project) {
+                                Button("Unlink", systemImage: "minus.circle", role: .destructive) { Task { await unlink(detail.sessionId, key: key) } }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: Actions
+
+    private func allowed(_ detail: CaseDetail) -> [CaseAction] {
+        guard let project = detail.project, let gates = model.gates else { return [] }
+        let closed = detail.isClosed, ship = detail.isShipPhase, draft = gates.canDraft(project)
+        var out: [CaseAction] = []
+        if ClosedCaseGate.showReopen(canReopen: canReopenOrLink(detail, project: project), closed: closed) { out.append(.reopen) }
+        if ClosedCaseGate.showCustomerUpdate(canDraft: draft, closed: closed) { out.append(.customerUpdate) }
+        if ClosedCaseGate.showEscalate(canEscalate: gates.canEscalate(project), closed: closed, shipPhase: ship) { out.append(.escalate) }
+        if ClosedCaseGate.showAnswer(canDraft: draft, closed: closed, shipPhase: ship) { out.append(.answer) }
+        if ClosedCaseGate.showClose(canClose: canClose(detail, project: project), closed: closed) { out.append(.close) }
+        if ClosedCaseGate.showLink(canLink: canReopenOrLink(detail, project: project)) { out.append(.link) }
+        return out
+    }
+
+    /// The step the bar offers next to the session. The rest is in the menu.
+    private func main(_ detail: CaseDetail) -> CaseAction? {
+        allowed(detail).first { [.reopen, .customerUpdate, .escalate].contains($0) }
+    }
+
+    private func more(_ detail: CaseDetail) -> [CaseAction]? {
+        let main = main(detail)
+        return allowed(detail).filter { $0 != main }
+    }
+
+    private func bar(_ detail: CaseDetail) -> some View {
+        ActionBar {
+            BarButton(title: "Session", icon: "bubble.left.and.bubble.right") { model.pendingRoute = .session(detail.sessionId) }
+            if let main = main(detail) {
+                BarButton(title: main == .customerUpdate ? "Add update" : label(main), icon: icon(main), main: true) { sheet = main }
+            }
+        }
+    }
+
+    private func label(_ action: CaseAction) -> String {
+        switch action {
+        case .escalate: "Escalate"
+        case .answer: "Mark answered"
+        case .customerUpdate: "Customer update"
+        case .close: "Close case"
+        case .reopen: "Reopen"
+        case .link: "Link a related case"
+        }
+    }
+
+    private func icon(_ action: CaseAction) -> String {
+        switch action {
+        case .escalate: "arrow.up.circle"
+        case .answer: "text.bubble"
+        case .customerUpdate: "paperplane"
+        case .close: "checkmark.circle"
+        case .reopen: "arrow.uturn.backward"
+        case .link: "link"
+        }
+    }
+
+    private func sheetView(_ action: CaseAction, detail: CaseDetail) -> some View {
+        CaseActionSheet(action: action, title: label(action), text: action == .customerUpdate ? detail.customerUpdate ?? "" : "") { suffix, body in
+            _ = try await model.post(UserAPI.path("sessions", detail.sessionId, "case", suffix), body: body) as OKResponse
+            error = nil
+            await load(silent: true)
+        }
     }
 
     private func controls(_ detail: CaseDetail) -> Bool {
@@ -348,7 +357,7 @@ struct CaseDetailView: View {
     }
 
     private func load(silent: Bool = false) async {
-        if !silent { state = .loading }
+        if !silent { state.begin() }
         do {
             let detail: CaseDetail
             if let key, !key.isEmpty {
@@ -364,53 +373,100 @@ struct CaseDetailView: View {
         }
     }
 
-    private func act(_ id: String, _ name: String) async {
+    private func unlink(_ id: String, key: String) async {
         do {
-            _ = try await model.post(UserAPI.path("sessions", id, "case", name), body: ["note": note]) as OKResponse
-            await load()
+            _ = try await model.post(UserAPI.path("sessions", id, "case", "unlink"), body: ["key": key]) as OKResponse
+            await load(silent: true)
         } catch {
             self.error = error.localizedDescription
         }
     }
+}
 
-    private func closeCase(_ id: String) async {
-        do {
-            _ = try await model.post(UserAPI.path("sessions", id, "case", "close"), body: CaseClosePost.body(note: note, resolution: resolution)) as OKResponse
-            await load()
-        } catch {
-            self.error = error.localizedDescription
+struct CaseActionSheet: View {
+    let action: CaseAction
+    let title: String
+    let send: (String, [String: Any]) async throws -> Void
+    @State private var text: String
+    @State private var resolution = "answered"
+    @State private var phase = "investigate"
+
+    init(action: CaseAction, title: String, text: String, send: @escaping (String, [String: Any]) async throws -> Void) {
+        self.action = action
+        self.title = title
+        self.send = send
+        _text = State(initialValue: text)
+    }
+
+    var body: some View {
+        FormSheet(title: title, confirm: confirm, note: note, disabled: needsText && text.isBlank) {
+            switch action {
+            case .escalate: try await send("escalate", ["note": text])
+            case .answer: try await send("answer", ["note": text])
+            case .customerUpdate: try await send("customer-update", ["body": text])
+            case .close: try await send("close", CaseClosePost.body(note: text, resolution: resolution))
+            case .reopen: try await send("reopen", ["note": text, "phase": phase])
+            case .link: try await send("link", ["key": text.trimmingCharacters(in: .whitespacesAndNewlines)])
+            }
+        } fields: {
+            if action == .close {
+                Picker("Resolution", selection: $resolution) {
+                    ForEach(CaseClosePost.resolutions, id: \.self) { Text(resolutionLabel($0)).tag($0) }
+                }
+            }
+            if action == .reopen {
+                Picker("Back to", selection: $phase) {
+                    Text("Investigate").tag("investigate")
+                    Text("Fixing").tag("fixing")
+                }
+            }
+            if action == .link {
+                TextField("Case key, such as WEBAPP-14", text: $text).textInputAutocapitalization(.characters).autocorrectionDisabled()
+            } else {
+                TextField(action == .customerUpdate ? "What should the customer know?" : "Note (optional)", text: $text, axis: .vertical).lineLimit(4...14)
+            }
         }
     }
 
-    private func reopen(_ id: String) async {
-        do {
-            _ = try await model.post(UserAPI.path("sessions", id, "case", "reopen"), body: [
-                "note": note, "phase": reopenPhase,
-            ]) as OKResponse
-            await load()
-        } catch {
-            self.error = error.localizedDescription
+    private var needsText: Bool { action == .customerUpdate || action == .link }
+
+    private var confirm: String {
+        switch action {
+        case .escalate: "Escalate"
+        case .answer, .customerUpdate: "Save"
+        case .close: "Close"
+        case .reopen: "Reopen"
+        case .link: "Link"
         }
     }
 
-    private func customerUpdate(_ id: String) async {
-        do {
-            _ = try await model.post(UserAPI.path("sessions", id, "case", "customer-update"), body: ["body": update]) as OKResponse
-            await load()
-        } catch {
-            self.error = error.localizedDescription
+    private var note: String {
+        switch action {
+        case .escalate: "Moves the case to engineering."
+        case .answer: "The case waits for the customer, and its resolution clock stops."
+        case .customerUpdate: "Kept on the case. Sending it to the customer is up to you."
+        case .close: ""
+        case .reopen: "The SLA clocks start again."
+        case .link: "Both cases show the link. They must be in the same project."
         }
     }
 
-    private func link(_ id: String, unlink: Bool) async {
-        do {
-            _ = try await model.post(
-                UserAPI.path("sessions", id, "case", unlink ? "unlink" : "link"),
-                body: ["key": linkKey]
-            ) as OKResponse
-            await load()
-        } catch {
-            self.error = error.localizedDescription
-        }
+    private func resolutionLabel(_ value: String) -> String {
+        value == "wontfix" ? "Won’t fix" : StatusStyle.label(value)
+    }
+}
+
+extension CaseDossier {
+    var hasText: Bool { summary?.isEmpty == false || !lists.isEmpty }
+
+    var lists: [(title: String, items: [String])] {
+        [
+            ("Environment", [environment ?? ""]),
+            ("Steps to reproduce", reproSteps ?? []),
+            ("Evidence", evidence ?? []),
+            ("Possible causes", hypotheses ?? []),
+            ("Known bugs", knownBugHits ?? []),
+            ("Next steps", nextActions ?? []),
+        ].map { ($0.0, $0.1.filter { !$0.isBlank }) }.filter { !$0.1.isEmpty }
     }
 }

@@ -118,7 +118,7 @@ struct DiffReviewView: View {
     }
 
     private func load() async {
-        state = .loading
+        state.begin()
         do {
             let index: DiffIndex
             switch kind {

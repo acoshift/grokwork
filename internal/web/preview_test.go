@@ -24,6 +24,7 @@ import (
 	"github.com/acoshift/grokwork/internal/filestore"
 	"github.com/acoshift/grokwork/internal/history"
 	"github.com/acoshift/grokwork/internal/identity"
+	"github.com/acoshift/grokwork/internal/logintoken"
 	"github.com/acoshift/grokwork/internal/projmemory"
 	"github.com/acoshift/grokwork/internal/reviewstore"
 	"github.com/acoshift/grokwork/internal/sessionstore"
@@ -50,6 +51,16 @@ func TestPreviewServer(t *testing.T) {
 			t.Fatal(err)
 		}
 		return p
+	}
+	// A folder that is no repository, so its project has project files.
+	specs := filepath.Join(dir, "specs")
+	if err := os.MkdirAll(filepath.Join(specs, "design"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, text := range map[string]string{"README.md": "# Specs\n\nWhat every session should read first.\n", "design/checkout flow.txt": "cart -> pay -> settle\n"} {
+		if err := os.WriteFile(filepath.Join(specs, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	cfg := &config.Config{
 		Model:           "grok-4.5",
@@ -97,6 +108,11 @@ func TestPreviewServer(t *testing.T) {
 					"eng": {Label: "Engineering", Members: []string{"discord:555555555555555555"}, Capabilities: "builder"},
 				},
 			},
+			"specs": {
+				Path:           specs,
+				AllowedUserIDs: []string{"111111111111111111"},
+				RepoWorktrees:  new(true),
+			},
 		},
 		Channels: map[string]string{
 			"900000000000000001": "webapp",
@@ -140,6 +156,10 @@ func TestPreviewServer(t *testing.T) {
 				ProjectAgent:  true,
 			},
 		}
+	}
+	if previewAuth {
+		// The iOS app signs in to the same preview with the token printed below.
+		cfg.UserAPI = &config.UserAPIConfig{Enabled: true}
 	}
 	if err := cfg.Save(); err != nil {
 		t.Fatal(err)
@@ -450,6 +470,11 @@ func TestPreviewServer(t *testing.T) {
 		}
 		fmt.Fprintf(os.Stderr, "preview: auth on — in devtools run: document.cookie = %q\n",
 			sessionCookieName+"="+sid+"; path=/")
+		token, _, err := srv.loginTokens.Mint(logintoken.MintOpts{OwnerID: "111111111111111111"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Fprintf(os.Stderr, "preview: iOS app login token (needs HTTPS in front of this server): %s\n", token)
 	}
 	// Team review history for acme/webapp#128 (PR detail card + ship rollup).
 	if rev := srv.bot.Reviews(); rev != nil {

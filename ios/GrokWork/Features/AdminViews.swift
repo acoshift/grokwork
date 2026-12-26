@@ -322,7 +322,7 @@ struct ConfigView: View {
 
     private func load() async {
         guard model.gates?.isAdmin == true else { return }
-        state = .loading
+        state.begin()
         do {
             let snap: ConfigSnapshot = try await model.get(UserAPI.path("config"))
             userMCP = snap.userMCPEnabled ?? false
@@ -415,7 +415,7 @@ struct ConfigView: View {
         if let n = Int(timeoutMs) { body["timeoutMs"] = n }
         body["maxConcurrentRuns"] = concurrentLimit(maxConcurrentRuns)
         body["maxConcurrentRunsUser"] = concurrentLimit(maxConcurrentRunsUser)
-        _ = try? await model.post(UserAPI.path("config", "run"), body: body) as OKResponse
+        await model.send(UserAPI.path("config", "run"), body: body)
         await load()
     }
 
@@ -440,12 +440,12 @@ struct ConfigView: View {
     }
 
     private func saveUserMCP() async {
-        _ = try? await model.post(UserAPI.path("config", "user-mcp"), body: ["enabled": userMCP]) as OKResponse
+        await model.send(UserAPI.path("config", "user-mcp"), body: ["enabled": userMCP])
         await load()
     }
 
     private func saveAgent() async {
-        _ = try? await model.post(UserAPI.path("config", "agent"), body: ConfigFieldSave.agent(
+        await model.send(UserAPI.path("config", "agent"), body: ConfigFieldSave.agent(
             model: modelName,
             summarizeModel: summarizeModel,
             reviewModel: reviewModel,
@@ -454,29 +454,29 @@ struct ConfigView: View {
             grokBinLoaded: grokBinLoaded,
             claudeBin: claudeBin,
             claudeBinLoaded: claudeBinLoaded
-        )) as OKResponse
+        ))
         await load()
     }
 
     private func saveNotify() async {
-        _ = try? await model.post(UserAPI.path("config", "notify"), body: ConfigFieldSave.notify(
+        await model.send(UserAPI.path("config", "notify"), body: ConfigFieldSave.notify(
             mode: notify, longMs: notifyLongMs, longLoaded: notifyLongLoaded
-        )) as OKResponse
+        ))
         await load()
     }
 
     private func saveGuild() async {
-        _ = try? await model.post(UserAPI.path("config", "guild"), body: ["discordGuildId": guild]) as OKResponse
+        await model.send(UserAPI.path("config", "guild"), body: ["discordGuildId": guild])
         await load()
     }
 
     private func addProject() async {
-        _ = try? await model.post(UserAPI.path("config", "project-add"), body: ["name": newProject, "path": newProjectPath]) as OKResponse
+        await model.send(UserAPI.path("config", "project-add"), body: ["name": newProject, "path": newProjectPath])
         await load()
     }
 
     private func deleteProject() async {
-        _ = try? await model.post(UserAPI.path("config", "project-remove"), body: ["name": removeProject]) as OKResponse
+        await model.send(UserAPI.path("config", "project-remove"), body: ["name": removeProject])
         await load()
     }
 
@@ -529,7 +529,7 @@ struct ConfigView: View {
     }
 
     private func fillOfficialRates() async {
-        _ = try? await model.post(UserAPI.path("config", "model-rates", "official")) as OKResponse
+        await model.send(UserAPI.path("config", "model-rates", "official"))
         await load()
     }
 
@@ -545,7 +545,7 @@ struct ConfigView: View {
     }
 
     private func postHost(_ action: String, _ body: [String: Any]) async {
-        _ = try? await model.post(UserAPI.path("config", action), body: body) as OKResponse
+        await model.send(UserAPI.path("config", action), body: body)
         await load()
     }
 
@@ -560,7 +560,7 @@ struct ConfigView: View {
     }
 
     private func revoke(_ id: String) async {
-        _ = try? await model.post(UserAPI.path("config", "api-tokens", "revoke"), body: ["id": id]) as OKResponse
+        await model.send(UserAPI.path("config", "api-tokens", "revoke"), body: ["id": id])
         await load()
     }
 }
@@ -1264,7 +1264,7 @@ struct ConfigProjectView: View {
 
     private func load() async {
         guard model.gates?.isAdmin == true else { return }
-        state = .loading
+        state.begin()
         do {
             guard let client = model.client else { throw APIClientError.signedOut }
             let snap = try await client.getJSON(UserAPI.path("config"), query: ["project": project])

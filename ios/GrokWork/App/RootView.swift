@@ -1,12 +1,7 @@
 import SwiftUI
 
-enum AppTab: Hashable {
-    case projects, today, inbox, search, more
-}
-
 enum Route: Hashable {
     case project(String)
-    case projectSection(String, String)
     case session(String)
     case sessionDiff(String)
     case cases(String?)
@@ -35,35 +30,58 @@ enum Route: Hashable {
     case files(String)
     case worktrees(String?)
     case spend(String?)
-    case sessions
+    case today(String)
+    case sessions(String?)
     case reviews
     case account
     case config
     case configProject(String)
     case cherryPick(String, String)
-    case start(String)
-    case newCase(String)
-    case newIssue(String, String, String)
     case projectAgent(String)
+    case memory(String)
+    case note(String, String, Int?)
+    case folder(String)
+    case folderFile(String, String)
 }
 
 struct RootView: View {
     @Environment(AppModel.self) private var model
-    @State private var tab: AppTab = .projects
-    @State private var path: [Route] = []
+    @Environment(\.horizontalSizeClass) private var width
+    @State private var router = Router()
 
     var body: some View {
         Group {
             if model.signedIn {
                 signedIn
+            } else if let failure = model.restoreFailure {
+                ContentUnavailableView {
+                    Label("Could not reach your host", systemImage: "wifi.exclamationmark")
+                } description: {
+                    Text(failure)
+                } actions: {
+                    Button("Try Again") { model.restore() }.buttonStyle(.borderedProminent)
+                    Button("Use another host") { model.forgetHost() }
+                }
+            } else if model.restoring {
+                ProgressView().controlSize(.large).frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 LoginView()
             }
         }
+        .environment(router)
         .onChange(of: model.pendingLink) { _, link in
             guard let link else { return }
-            open(link)
+            router.open(link)
             model.pendingLink = nil
+        }
+        .onChange(of: model.pendingRoute) { _, route in
+            guard let route else { return }
+            router.open(route)
+            model.pendingRoute = nil
+        }
+        .onChange(of: model.signedIn) { _, signedIn in
+            // The next person starts from their own home, not from this path.
+            if !signedIn { router.tab = .home; router.paths = [:]; router.composing = nil }
         }
         .task {
             if model.signedIn {
@@ -73,47 +91,38 @@ struct RootView: View {
     }
 
     private var signedIn: some View {
-        TabView(selection: $tab) {
-            Tab("Projects", systemImage: "square.grid.2x2", value: AppTab.projects) {
-                NavigationStack(path: $path) {
-                    HomeView()
-                        .navigationDestination(for: Route.self, destination: destination)
-                }
-            }
-            Tab("Today", systemImage: "sun.max", value: AppTab.today) {
-                NavigationStack {
-                    TodayView(project: nil)
-                        .navigationDestination(for: Route.self, destination: destination)
-                }
-            }
-            Tab("Inbox", systemImage: "tray", value: AppTab.inbox) {
-                NavigationStack {
-                    InboxView()
-                        .navigationDestination(for: Route.self, destination: destination)
-                }
-            }
-            .badge(model.inboxUnread)
-            Tab("More", systemImage: "ellipsis", value: AppTab.more) {
-                NavigationStack {
-                    MoreView()
-                        .navigationDestination(for: Route.self, destination: destination)
-                }
-            }
-            Tab("Search", systemImage: "magnifyingglass", value: AppTab.search, role: .search) {
-                NavigationStack {
-                    SearchView()
-                        .navigationDestination(for: Route.self, destination: destination)
-                }
+        TabView(selection: $router.tab) {
+            Tab("Home", systemImage: "house", value: AppTab.home) { stack(.home) { HomeView() } }
+            Tab("Sessions", systemImage: "bubble.left.and.bubble.right", value: AppTab.sessions) { stack(.sessions) { SessionsView(project: nil) } }
+            Tab("Projects", systemImage: "square.grid.2x2", value: AppTab.projects) { stack(.projects) { ProjectsView() } }
+            Tab("Inbox", systemImage: "tray", value: AppTab.inbox) { stack(.inbox) { InboxView() } }
+                .badge(model.inboxUnread)
+            Tab("Search", systemImage: "magnifyingglass", value: AppTab.search, role: .search) { stack(.search) { SearchView() } }
+        }
+        .focusedSessionAccessory(router.showsActionBar ? nil : model.focusedSessionId)
+        .sheet(item: $router.composing) { StartSessionView(draft: $0) }
+        .alert("That did not work", isPresented: Binding(get: { model.refusal != nil }, set: { if !$0 { model.refusal = nil } })) {
+            Button("OK") {}
+        } message: {
+            Text(model.refusal ?? "")
+        }
+    }
+
+    private func stack(_ tab: AppTab, @ViewBuilder root: () -> some View) -> some View {
+        NavigationStack(path: router.path(tab)) {
+            root().navigationDestination(for: Route.self) { route in
+                destination(route)
+                    // A wide screen has its tabs at the top, clear of the actions.
+                    .toolbar(route.hasActionBar && width == .compact ? .hidden : .automatic, for: .tabBar)
             }
         }
-        .focusedSessionAccessory(model.focusedSessionId)
     }
 
     @ViewBuilder
     private func destination(_ route: Route) -> some View {
         switch route {
         case .project(let p): ProjectHomeView(project: p)
-        case .projectSection(let p, let s): ProjectSectionView(project: p, section: s)
+        case .today(let p): TodayView(project: p)
         case .session(let id): SessionDetailView(sessionId: id)
         case .sessionDiff(let id): DiffReviewView(kind: .session(id))
         case .cases(let p): CasesView(project: p)
@@ -142,36 +151,17 @@ struct RootView: View {
         case .files(let p): FilesView(project: p)
         case .worktrees(let p): WorktreesView(project: p)
         case .spend(let p): SpendView(project: p)
-        case .sessions: SessionsView(project: nil)
+        case .sessions(let p): SessionsView(project: p)
         case .reviews: ReviewsView()
         case .account: AccountView()
         case .config: ConfigView()
         case .configProject(let p): ConfigProjectView(project: p)
         case .cherryPick(let p, let id): CherryPickView(project: p, jobId: id)
-        case .start(let p): StartSessionView(project: p)
-        case .newCase(let p): NewCaseView(project: p)
-        case .newIssue(let p, let owner, let repo): NewIssueView(project: p, owner: owner, repo: repo)
         case .projectAgent(let p): ProjectAgentView(project: p)
-        }
-    }
-
-    private func open(_ link: DeepLink) {
-        tab = .projects
-        switch link {
-        case .session(let id):
-            path = [.session(id)]
-        case .caseKey(let key):
-            path = [.caseKey(key)]
-        case .pr(let o, let r, let n):
-            path = [.pr(o, r, n)]
-        case .deploy(let p, let id):
-            path = [.deploy(p, id)]
-        case .projectDeploys(let p):
-            path = [.deploys(p)]
-        case .inbox:
-            tab = .inbox
-        case .unknown:
-            break
+        case .memory(let p): MemoryView(project: p)
+        case .note(let p, let name, let trashed): NoteView(project: p, name: name, trashed: trashed)
+        case .folder(let p): FolderView(project: p)
+        case .folderFile(let p, let path): FolderFileView(project: p, path: path)
         }
     }
 }
@@ -209,7 +199,7 @@ struct FocusBanner: View {
                 HStack(spacing: 10) {
                     Image(systemName: "scope").foregroundStyle(.tint)
                     VStack(alignment: .leading, spacing: 0) {
-                        Text("Focused session").font(.caption2).foregroundStyle(.secondary)
+                        Text("Following").font(.caption2).foregroundStyle(.secondary)
                         Text(SessionTitle.banner(goal: model.focusedGoal, caseKey: model.focusedCaseKey, fallback: sessionId))
                             .font(.subheadline)
                             .lineLimit(1)
@@ -230,6 +220,8 @@ struct FocusBanner: View {
         }
         .buttonStyle(.plain)
         .padding(.horizontal, 16)
+        // The system gives this bar a fixed height.
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
     }
 }
 
@@ -247,33 +239,5 @@ struct RouteRow: View {
 
     var body: some View {
         NavigationLink(value: route) { Label(title, systemImage: icon) }
-    }
-}
-
-struct MoreView: View {
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        List {
-            Section("Work") {
-                RouteRow("Sessions", "bubble.left.and.bubble.right", .sessions)
-                RouteRow("Cases", "lifepreserver", .cases(nil))
-                RouteRow("Ship", "shippingbox", .ship(nil))
-                RouteRow("Reviews", "checkmark.seal", .reviews)
-                RouteRow("Deploys", "paperplane", .deploys(nil))
-            }
-            Section("Activity") {
-                RouteRow("Spend", "chart.bar", .spend(nil))
-                RouteRow("Worktrees", "arrow.triangle.branch", .worktrees(nil))
-            }
-            Section {
-                RouteRow("Account", "person.crop.circle", .account)
-                if model.gates?.isAdmin == true {
-                    RouteRow("Config", "gearshape", .config)
-                }
-            }
-        }
-        .clearsFloatingTabBar()
-        .navigationTitle("More")
     }
 }

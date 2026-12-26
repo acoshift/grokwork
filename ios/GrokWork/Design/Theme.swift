@@ -86,7 +86,7 @@ struct StatusChip: View {
         Text(StatusStyle.label(text))
             .font(.caption.weight(.medium))
             .lineLimit(1)
-            .foregroundStyle(StatusStyle.color(text))
+            .foregroundStyle(StatusStyle.ink(text))
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
             .background(StatusStyle.color(text).opacity(0.14), in: Capsule())
@@ -129,9 +129,92 @@ enum StatusStyle {
         case .neutral: return .secondary
         }
     }
+
+    /// The same color for text. The system green and orange are too light to
+    /// read on a white row, so light mode uses a darker one.
+    static func ink(_ raw: String) -> Color {
+        let base = color(raw)
+        guard tone(raw) != .neutral else { return base }
+        return Color(UIColor { traits in
+            UIColor(traits.userInterfaceStyle == .dark ? base : base.mix(with: .black, by: 0.2))
+        })
+    }
+
+    static func icon(_ raw: String) -> String {
+        switch tone(raw) {
+        case .good: return "checkmark.circle"
+        case .active: return "circle.dotted.circle"
+        case .warning: return "exclamationmark.circle"
+        case .bad: return "xmark.octagon"
+        case .merged: return "arrow.triangle.merge"
+        case .neutral: return "circle"
+        }
+    }
 }
 
 // MARK: Rows
+
+/// One line of small facts. States come first, in their color.
+enum FactLine {
+    static func kept(_ parts: [String?]) -> [String] {
+        parts.compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { $0.contains { $0.isLetter || $0.isNumber } }
+    }
+
+    static func text(states: [String?] = [], facts: [String?] = []) -> AttributedString {
+        var out = AttributedString()
+        func add(_ part: AttributedString) {
+            if !out.characters.isEmpty { out += AttributedString(" · ") }
+            out += part
+        }
+        var seen: Set<String> = []
+        for state in kept(states) {
+            // A session and its case can say the same thing.
+            let label = StatusStyle.label(state)
+            guard seen.insert(label.lowercased()).inserted else { continue }
+            var part = AttributedString(label)
+            part.foregroundColor = StatusStyle.ink(state)
+            part.font = .footnote.weight(.medium)
+            add(part)
+        }
+        // "6 hr ago" goes to the next line whole.
+        for fact in kept(facts) { add(AttributedString(fact.count < 24 ? fact.replacingOccurrences(of: " ", with: "\u{A0}") : fact)) }
+        return out
+    }
+}
+
+/// The row every list of records uses: what it is, then its state and facts.
+struct RecordRow: View {
+    var title: String
+    var detail: String? = nil
+    var states: [String?] = []
+    var facts: [String?] = []
+    @ScaledMetric(relativeTo: .body) private var iconWidth: CGFloat = 22
+
+    var body: some View {
+        let state = FactLine.kept(states).first ?? ""
+        let line = FactLine.text(states: states, facts: facts)
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            if !state.isEmpty {
+                Image(systemName: StatusStyle.icon(state))
+                    .foregroundStyle(StatusStyle.tone(state) == .neutral ? Color(.tertiaryLabel) : StatusStyle.color(state))
+                    .frame(width: iconWidth)
+                    .accessibilityHidden(true)
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).lineLimit(2)
+                if let detail, !detail.isEmpty {
+                    Text(detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                }
+                if !line.characters.isEmpty {
+                    Text(line).font(.footnote).foregroundStyle(.secondary).lineLimit(3)
+                }
+            }
+        }
+        .padding(.vertical, 2)
+        .accessibilityElement(children: .combine)
+    }
+}
 
 /// Lays small facts out in a line and wraps whole items, so a chip or a date
 /// never breaks in the middle of a word.
@@ -187,6 +270,7 @@ enum DisplayDate {
         if abs(now.timeIntervalSince(date)) < 7 * 86400 {
             let style = RelativeDateTimeFormatter()
             style.dateTimeStyle = .named
+            style.unitsStyle = .short
             return style.localizedString(for: date, relativeTo: now)
         }
         return date.formatted(date: .abbreviated, time: .omitted)
@@ -195,6 +279,138 @@ enum DisplayDate {
     static func parse(_ raw: String) -> Date? {
         (try? Date(raw, strategy: .iso8601)) ?? (try? Date(raw, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)))
     }
+}
+
+// MARK: Actions
+
+/// The actions of a detail screen, always in reach at the bottom.
+struct ActionBar<Content: View>: View {
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        GlassEffectContainer(spacing: 10) {
+            // Three actions, or large text, leave no room for the icons.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) { content }.labelStyle(.titleAndIcon)
+                HStack(spacing: 10) { content }.labelStyle(.titleOnly)
+                VStack(spacing: 10) { content }.labelStyle(.titleAndIcon)
+            }
+            .controlSize(.large)
+            .buttonBorderShape(.capsule)
+        }
+        .frame(maxWidth: 560)
+        .padding(.horizontal)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity)
+    }
+}
+
+/// A button of the action bar. The main one is filled.
+struct BarButton: View {
+    let title: String
+    let icon: String
+    var main = false
+    let action: () -> Void
+
+    var body: some View {
+        if main {
+            Button(action: action) { label }.buttonStyle(.glassProminent)
+        } else {
+            Button(action: action) { label }.buttonStyle(.glass)
+        }
+    }
+
+    private var label: some View { BarLabel(title: title, icon: icon) }
+}
+
+struct BarLabel: View {
+    let title: String
+    let icon: String
+
+    var body: some View {
+        Label(title, systemImage: icon)
+            .font(.subheadline.weight(.semibold))
+            .lineLimit(1)
+            .frame(maxWidth: .infinity)
+    }
+}
+
+/// A form in a sheet. When the host refuses, the sheet stays open with the
+/// reason, and what was typed is still there.
+struct FormSheet<Fields: View>: View {
+    @Environment(\.dismiss) private var dismiss
+    let title: String
+    let confirm: String
+    var note = ""
+    var destructive = false
+    var disabled = false
+    let submit: () async throws -> Void
+    @ViewBuilder var fields: Fields
+    @State private var busy = false
+    @State private var error: String?
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                // First, so the keyboard does not cover it.
+                if let error {
+                    Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
+                }
+                Section { fields } footer: { if !note.isEmpty { Text(note) } }
+            }
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    if busy {
+                        ProgressView()
+                    } else {
+                        Button(confirm, role: destructive ? .destructive : nil) { Task { await run() } }
+                            .tint(destructive ? .red : nil)
+                            .disabled(disabled)
+                    }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .interactiveDismissDisabled(busy)
+    }
+
+    private func run() async {
+        busy = true
+        defer { busy = false }
+        do {
+            try await submit()
+            dismiss()
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+}
+
+// MARK: Conversations
+
+/// A conversation opens at its end and follows new text there. Someone who has
+/// scrolled up to read stays where they are.
+private struct FollowsNewest: ViewModifier {
+    @State private var atEnd = true
+
+    func body(content: Content) -> some View {
+        content
+            .defaultScrollAnchor(.bottom, for: .initialOffset)
+            .defaultScrollAnchor(atEnd ? .bottom : .top, for: .sizeChanges)
+            .onScrollPhaseChange { _, phase, context in
+                // Only the person's own scrolling changes this, not new text.
+                guard phase == .idle else { return }
+                let g = context.geometry
+                atEnd = g.visibleRect.maxY >= g.contentSize.height + g.contentInsets.bottom - 80
+            }
+    }
+}
+
+extension View {
+    func followsNewest() -> some View { modifier(FollowsNewest()) }
 }
 
 // MARK: Controls
@@ -223,6 +439,8 @@ struct Composer: View {
     @Binding var text: String
     var files: Binding<[AttachmentDraft]>? = nil
     var sending = false
+    /// Set while a run is going. The button stops it until something is typed.
+    var stop: (() -> Void)? = nil
     let send: () -> Void
     @State private var importing = false
     @State private var error: String?
@@ -263,14 +481,24 @@ struct Composer: View {
                         .lineLimit(1...6)
                         .padding(.vertical, 10)
                         .padding(.leading, 14)
-                    Button(action: send) {
-                        Image(systemName: "arrow.up.circle.fill").font(.title)
+                    if let stop, empty {
+                        Button(action: stop) {
+                            Image(systemName: "stop.circle.fill").font(.title)
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(.red)
+                        .padding(6)
+                        .accessibilityLabel("Stop run")
+                    } else {
+                        Button(action: send) {
+                            Image(systemName: "arrow.up.circle.fill").font(.title)
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(empty || sending ? Color.secondary : Color.accentColor)
+                        .disabled(empty || sending)
+                        .padding(6)
+                        .accessibilityLabel("Send message")
                     }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(empty || sending ? Color.secondary : Color.accentColor)
-                    .disabled(empty || sending)
-                    .padding(6)
-                    .accessibilityLabel("Send message")
                 }
                 .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 22))
             }

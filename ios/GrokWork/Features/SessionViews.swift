@@ -48,65 +48,74 @@ struct AttachmentPicker: View {
     }
 }
 
-struct DispatchFields: View {
-    var project: String
+/// Starts agent work from a record: what to add, on which model, and in which
+/// session. It opens the session it started.
+struct DispatchSheet: View {
+    @Environment(AppModel.self) private var model
+    let title: String
+    let project: String
     var kind: ModelPicker.Kind = .task
-    @Binding var extra: String
-    @Binding var modelName: String
-    @Binding var forceNew: Bool
-    var canShip: Bool
+    var note = ""
+    /// Sessions that could take the work. Empty means it always starts a new one.
+    var sessions: [BoundSession] = []
+    let start: ([String: Any]) async throws -> StartResult
+    @State private var extra = ""
+    @State private var modelName = ""
+    @State private var threadId: String
+
+    init(_ title: String, project: String, kind: ModelPicker.Kind = .task, note: String = "", sessions: [BoundSession] = [], start: @escaping ([String: Any]) async throws -> StartResult) {
+        self.title = title
+        self.project = project
+        self.kind = kind
+        self.note = note
+        self.sessions = sessions
+        self.start = start
+        _threadId = State(initialValue: ReusePick.defaultThreadId(sessions))
+    }
+
+    private var canShip: Bool { model.gates?.canShip(project) == true }
 
     var body: some View {
-        TextField("Extra instructions", text: $extra, axis: .vertical)
-        if canShip {
-            ModelPicker(project: project, kind: kind, selection: $modelName)
+        FormSheet(title: title, confirm: "Start", note: note) {
+            let forceNew = !sessions.isEmpty && threadId.isEmpty
+            let body = DispatchBody.build(extra: extra, model: modelName, forceNew: forceNew, canShip: canShip, threadId: threadId)
+            let result = try await start(body)
+            await model.focusSession(result.sessionId, startedOrContinued: true)
+            model.pendingLink = .session(result.sessionId)
+        } fields: {
+            TextField("Extra instructions (optional)", text: $extra, axis: .vertical).lineLimit(3...10)
+            if !sessions.isEmpty {
+                Picker("Run in", selection: $threadId) {
+                    ForEach(sessions) { Text(SessionTitle.display($0.goal, fallback: $0.sessionId) + ($0.busy == true ? " (running)" : "")).tag($0.sessionId) }
+                    Text("A new session").tag("")
+                }
+            }
+            // A session that goes on keeps the model it started with.
+            if canShip, threadId.isEmpty {
+                ModelPicker(project: project, kind: kind, selection: $modelName)
+            }
         }
-        Toggle("Start a new session", isOn: $forceNew)
     }
 }
 
-struct ReusePicker: View {
-    let sessions: [BoundSession]
-    @Binding var threadId: String
-    @Binding var forceNew: Bool
+/// The sessions that already work on a record.
+struct BoundSessionsSection: View {
+    let sessions: [BoundSession]?
+    var showKind = false
 
     var body: some View {
-        if !sessions.isEmpty {
-            Picker("Session", selection: $threadId) {
+        if let sessions, !sessions.isEmpty {
+            Section("Sessions") {
                 ForEach(sessions) { hit in
-                    Text(label(hit)).tag(hit.sessionId)
+                    NavigationLink(value: Route.session(hit.sessionId)) {
+                        RecordRow(
+                            title: SessionTitle.display(hit.goal, fallback: hit.sessionId),
+                            states: [hit.busy == true ? "running" : nil, (hit.queueLen ?? 0) > 0 ? "\(hit.queueLen ?? 0) queued" : nil, hit.label],
+                            facts: [showKind ? hit.kindBadge.map { StatusStyle.label($0) } : nil, hit.displayOwner]
+                        )
+                    }
                 }
             }
-            .disabled(forceNew)
-            .onAppear {
-                if threadId.isEmpty { threadId = ReusePick.defaultThreadId(sessions) }
-            }
-        }
-    }
-
-    private func label(_ hit: BoundSession) -> String {
-        hit.reuseLabel
-    }
-}
-
-struct BoundSessionTableRow: View {
-    let hit: BoundSession
-    var showKind: Bool = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(hit.goal?.isEmpty == false ? hit.goal ?? "" : hit.sessionId).lineLimit(2)
-            MetaRow {
-                if let label = hit.label, !label.isEmpty { StatusChip(text: label) }
-                if showKind, let badge = hit.kindBadge {
-                    StatusChip(text: badge)
-                }
-                if hit.busy == true { StatusChip(text: "running") }
-                if let n = hit.queueLen, n > 0 { StatusChip(text: "\(n) queued") }
-                if let owner = hit.displayOwner { Text(owner) }
-            }
-            .font(.caption)
-            .foregroundStyle(.secondary)
         }
     }
 }
@@ -152,9 +161,7 @@ struct SessionsView: View {
             List {
                 Section {
                     ForEach(list.sessions) { row in
-                        NavigationLink(value: Route.session(row.sessionId)) {
-                            SessionRowLabel(row: row)
-                        }
+                        SessionLink(row: row, showsProject: project == nil)
                     }
                 } footer: {
                     if let total = list.unfilteredTotal ?? list.total, !list.sessions.isEmpty {
@@ -193,11 +200,7 @@ struct SessionsView: View {
                     }
                 }
             }
-            if let project, model.gates?.canStart(project) == true {
-                ToolbarItem(placement: .topBarTrailing) {
-                    NavigationLink(value: Route.start(project)) { Label("Start session", systemImage: "plus") }
-                }
-            }
+            ToolbarItem(placement: .topBarTrailing) { NewSessionButton(project: project) }
         }
         .task { await load() }
         .autoRefresh(every: 10) { await load(silent: true) }
@@ -215,7 +218,7 @@ struct SessionsView: View {
     }
 
     private func load(silent: Bool = false) async {
-        if !silent { state = .loading }
+        if !silent { state.begin() }
         let asked = listQuery
         do {
             let list: SessionList = try await model.get(UserAPI.path("sessions"), query: asked)
@@ -229,81 +232,100 @@ struct SessionsView: View {
 
 struct StartSessionView: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.dismiss) private var dismiss
-    let project: String
+    @AppStorage("lastStartProject") private var lastProject = ""
+    let draft: SessionDraft
+    @State private var project = ""
     @State private var prompt = ""
     @State private var title = ""
     @State private var mode = ""
     @State private var defaultMode = ""
     @State private var modelName = ""
     @State private var attachments: [AttachmentDraft] = []
-    @State private var error: String?
-    @State private var busy = false
+    @FocusState private var typing: Bool
+
+    private var projects: [String] {
+        guard let gates = model.gates else { return [] }
+        return (model.who?.projects ?? []).filter(gates.canStart)
+    }
+
+    private var canFix: Bool { model.gates?.canStartFixMode(project) == true }
 
     var body: some View {
-        Form {
-            Section {
-                TextField("What should it do?", text: $prompt, axis: .vertical)
-                    .lineLimit(6...16)
-                    .accessibilityLabel("Prompt")
-                TextField("Title (optional)", text: $title)
+        FormSheet(
+            title: "New session",
+            confirm: "Start",
+            disabled: project.isEmpty || prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            submit: start
+        ) {
+            TextField("What should it do?", text: $prompt, axis: .vertical)
+                .lineLimit(5...16)
+                .focused($typing)
+                .accessibilityLabel("Prompt")
+            if draft.project == nil {
+                Picker("Project", selection: $project) {
+                    if project.isEmpty { Text("Choose").tag("") }
+                    ForEach(projects, id: \.self) { Text($0).tag($0) }
+                }
+            } else {
+                LabeledContent("Project", value: project)
             }
-            Section {
+            if !project.isEmpty {
                 Picker("Mode", selection: $mode) {
-                    if StartMode.showsProjectDefault(canShip: model.gates?.canStartFixMode(project) == true) {
+                    if StartMode.showsProjectDefault(canShip: canFix) {
                         Text(StartMode.label("", defaultMode: defaultMode)).tag("")
                     }
-                    ForEach(StartMode.visible(canShip: model.gates?.canStartFixMode(project) == true), id: \.self) { item in
+                    ForEach(StartMode.visible(canShip: canFix), id: \.self) { item in
                         Text(StartMode.label(item, defaultMode: defaultMode)).tag(item)
                     }
                 }
-                if model.gates?.canShip(project) == true {
-                    ModelPicker(project: project, selection: $modelName)
-                }
             }
-            Section { AttachmentPicker(files: $attachments) }
-            if let error { Text(error).foregroundStyle(.red) }
-        }
-        .clearsFloatingTabBar()
-        .navigationTitle("New session")
-        .navigationSubtitle(project)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .confirmationAction) {
-                Button(busy ? "Starting…" : "Start") { Task { await start() } }
-                    .disabled(busy || prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    .accessibilityLabel("Start session")
+            if !project.isEmpty, model.gates?.canShip(project) == true {
+                ModelPicker(project: project, selection: $modelName).id(project)
             }
+            TextField("Title (optional)", text: $title)
+            AttachmentPicker(files: $attachments)
         }
-        .task {
-            mode = StartMode.initial(canShip: model.gates?.canStartFixMode(project) == true)
-            await loadDefault()
+        .onAppear {
+            guard project.isEmpty else { return }
+            project = StartProject.initial(asked: draft.project, last: lastProject, allowed: projects)
+            typing = true
+        }
+        .task(id: project) {
+            // Another project has its own modes, models, and default.
+            mode = StartMode.initial(canShip: canFix)
+            modelName = ""
+            defaultMode = ""
+            guard !project.isEmpty else { return }
+            if let overview: ProjectOverview = try? await model.get(UserAPI.path("projects", project)), !Task.isCancelled {
+                defaultMode = overview.defaultMode ?? ""
+            }
         }
     }
 
-    private func loadDefault() async {
-        if let overview: ProjectOverview = try? await model.get(UserAPI.path("projects", project)) {
-            defaultMode = overview.defaultMode ?? ""
-        }
-    }
-
-    private func start() async {
-        busy = true
-        defer { busy = false }
-        do {
-            var body: [String: Any] = ["prompt": prompt, "title": title]
-            if !mode.isEmpty { body["mode"] = mode }
-            if model.gates?.canShip(project) == true && !modelName.isEmpty { body["model"] = modelName }
-            AttachmentDraft.put(&body, files: attachments)
-            let result: StartResult = try await model.post(UserAPI.path("projects", project, "sessions"), body: body)
-            await model.focusSession(result.sessionId, startedOrContinued: true)
-            model.pendingLink = .session(result.sessionId)
-        } catch {
-            self.error = error.localizedDescription
-        }
+    private func start() async throws {
+        var body: [String: Any] = ["prompt": prompt, "title": title]
+        if !mode.isEmpty { body["mode"] = mode }
+        if model.gates?.canShip(project) == true && !modelName.isEmpty { body["model"] = modelName }
+        AttachmentDraft.put(&body, files: attachments)
+        let result: StartResult = try await model.post(UserAPI.path("projects", project, "sessions"), body: body)
+        lastProject = project
+        await model.focusSession(result.sessionId, startedOrContinued: true)
+        model.pendingLink = .session(result.sessionId)
     }
 }
 
+enum StartProject {
+    /// The project the sheet was opened for, else the one used last, else the
+    /// only one there is.
+    static func initial(asked: String?, last: String, allowed: [String]) -> String {
+        if let asked, !asked.isEmpty { return asked }
+        if allowed.contains(last) { return last }
+        return allowed.count == 1 ? allowed[0] : ""
+    }
+}
+
+/// A session reads as a conversation. Its records are one tap away above it,
+/// and everything else is in the details sheet.
 struct SessionDetailView: View {
     @Environment(AppModel.self) private var model
     let sessionId: String
@@ -311,7 +333,6 @@ struct SessionDetailView: View {
     @State private var followUp = ""
     @State private var followAttachments: [AttachmentDraft] = []
     @State private var goal = ""
-    @State private var label = ""
     @State private var live: LiveRun?
     @State private var ticks = 0
     /// The full history, once the person asks for the turns the session GET leaves out.
@@ -321,169 +342,64 @@ struct SessionDetailView: View {
     @State private var error: String?
     @State private var sending = false
     @State private var editingGoal = false
+    @State private var showingDetails = false
     @State private var confirmingCancel = false
     @State private var confirmingAbandon = false
 
     var body: some View {
         LoadBox(state: state, retry: { Task { await load() } }) { detail in
-            List {
-                Section {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(SessionTitle.display(detail.goal, fallback: detail.caseKey ?? "Session"))
-                            .font(.title3.weight(.semibold))
-                        MetaRow {
-                            if detail.running == true { StatusChip(text: "running") }
-                            if let q = detail.queueLen, q > 0 { StatusChip(text: "\(q) queued") }
-                            if let label = detail.label, !label.isEmpty { StatusChip(text: label) }
-                            if let phase = detail.phase ?? detail.casePhase, !phase.isEmpty { StatusChip(text: phase) }
-                            if let owner = detail.ownerName, !owner.isEmpty { Text(owner) }
-                            if let modelName = detail.model ?? detail.agent, !modelName.isEmpty { Text(modelName) }
-                            if let elapsed = detail.elapsed, !elapsed.isEmpty { Text(elapsed) }
-                        }
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        if let activity = detail.activity, !activity.isEmpty {
-                            Text(activity).font(.footnote).foregroundStyle(.secondary)
-                        }
-                        if let phases = detail.phases?.text, !phases.isEmpty {
-                            Text(phases.replacingOccurrences(of: "**", with: "")).font(.footnote).foregroundStyle(.secondary)
-                        }
-                    }
-                }
-                if let error { Section { Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red) } }
-                if let questions = detail.openQuestions, !questions.isEmpty {
-                    Section("Open questions") {
-                        ForEach(questions) { q in
-                            QuestionRow(
-                                sessionId: sessionId,
-                                project: detail.project ?? "",
-                                question: q,
-                                closed: detail.isClosedCase
-                            ) {
-                                Task { await load() }
-                            }
-                        }
-                    }
-                }
-                if let live, live.busy {
-                    Section("Running now") { LiveRunView(run: live) }
-                }
-                if let queue = detail.queue, !queue.isEmpty {
-                    Section("Queue") {
-                        ForEach(queue) { item in
-                            HStack {
-                                if let pos = QueuePosition.label(item.position) {
-                                    Text(pos)
-                                        .font(.caption.monospaced())
-                                        .foregroundStyle(.secondary)
-                                }
-                                VStack(alignment: .leading) {
-                                    Text(item.authorName ?? item.authorId ?? item.taskId)
-                                    Text("\(item.mode ?? "") \(item.intent ?? "")")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
-                                Spacer()
-                                if QueuePick.canRemove(authorId: item.authorId, actorId: model.who?.actorId, canControl: canControl(detail)) {
-                                    Button { Task { await dequeue(item.taskId) } } label: { Image(systemName: "xmark.circle.fill") }
-                                    .buttonStyle(.borderless)
-                                    .foregroundStyle(.secondary)
-                                        .accessibilityLabel("Remove queued item \(item.taskId)")
-                                }
-                            }
-                        }
-                    }
-                }
-                Section {
-                    if WorktreeDiff.enabled(hasWorktree: detail.hasWorktree) {
-                        RouteRow("Changes", "plus.forwardslash.minus", .sessionDiff(sessionId))
-                    } else {
-                        LabeledContent {
-                            Text("Worktree removed")
-                        } label: {
-                            Label("Changes", systemImage: "plus.forwardslash.minus")
-                        }
-                        .foregroundStyle(.secondary)
-                        .accessibilityHint("Worktree no longer on disk")
-                    }
-                    if let key = detail.caseKey, !key.isEmpty {
-                        RouteRow("Case \(key)", "lifepreserver", .caseKey(key))
-                    }
-                    if let project = detail.project, canFixAndShip(detail, project: project) {
-                        Button { Task { await continueRun(intent: "fix") } } label: { Label("Fix & ship", systemImage: "shippingbox") }
-                            .disabled(sending)
-                            .accessibilityLabel("Fix and ship")
-                    }
-                }
-                if let prs = detail.prs, !prs.isEmpty {
-                    Section("Pull requests") {
-                        ForEach(prs) { pr in
-                            if let url = pr.url, let parsed = URL(string: url), case .pr(let o, let r, let n) = DeepLink.parse(parsed) {
-                                NavigationLink(value: Route.pr(o, r, n)) { pullRow(pr, number: pr.number ?? n) }
-                            } else {
-                                pullRow(pr, number: pr.number ?? 0)
-                            }
-                        }
-                    }
-                }
-                if let issues = detail.issues, !issues.isEmpty {
-                    Section("Bound issues") {
-                        ForEach(issues) { issue in
-                            BoundIssueRow(project: detail.project, issue: issue)
-                        }
-                    }
-                }
-                if !detail.listedFiles.isEmpty {
-                    Section("Files") {
-                        ForEach(detail.listedFiles) { item in
-                            Button {
-                                Task { await download(item.downloadPath(sessionId: sessionId), name: item.file.name) }
-                            } label: {
-                                Label(item.label, systemImage: "doc")
-                            }
-                            .accessibilityLabel("Download \(item.label)")
-                        }
-                    }
-                }
-                results(detail)
-                if earlier.isEmpty, detail.earlierTurnCount > 0 {
-                    Section {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 24) {
+                    header(detail)
+                    if earlier.isEmpty, detail.earlierTurnCount > 0 {
                         Button { Task { await loadEarlier() } } label: {
                             Label("Show \(detail.earlierTurnCount) earlier turn\(detail.earlierTurnCount == 1 ? "" : "s")", systemImage: "clock.arrow.circlepath")
                         }
+                        .buttonStyle(.bordered)
+                        .buttonBorderShape(.capsule)
+                        .controlSize(.small)
+                        .frame(maxWidth: .infinity)
                         .disabled(loadingEarlier)
                     }
-                }
-                SessionTranscript(turns: detail.turns(withEarlier: earlier), sessionId: sessionId) { path, name in
-                    Task { await download(path, name: name) }
-                }
-                about(detail)
-            }
-            .safeAreaBar(edge: .bottom, spacing: 0) {
-                if let project = detail.project, SessionContinue.visible(canContinue: model.gates?.canContinue(project) == true, closed: detail.isClosedCase) {
-                    Composer(placeholder: "Follow up…", text: $followUp, files: $followAttachments, sending: sending) {
-                        Task { await continueRun(intent: nil) }
+                    SessionTranscript(turns: detail.turns(withEarlier: earlier), sessionId: sessionId) { path, name in
+                        Task { await download(path, name: name) }
                     }
+                    if let live, live.busy { LiveRunView(run: live) }
+                    queue(detail)
+                    questions(detail)
+                    if live?.busy != true, let completion = detail.completion { LastRunCard(completion: completion) }
+                    if let error { Label(error, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(.red) }
                 }
+                .frame(maxWidth: 720, alignment: .leading)
+                .padding()
+                .frame(maxWidth: .infinity)
+            }
+            .followsNewest()
+            .scrollDismissesKeyboard(.interactively)
+            .safeAreaBar(edge: .top, spacing: 0) { SessionRecords(sessionId: sessionId, detail: detail) }
+            .safeAreaBar(edge: .bottom, spacing: 0) { bottom(detail) }
+            .navigationTitle(SessionTitle.display(detail.goal, fallback: detail.caseKey ?? "Session"))
+            .navigationSubtitle(Text(FactLine.text(states: detail.states.prefix(1).map { $0 }, facts: [detail.project])))
+            .sheet(isPresented: $showingDetails) {
+                SessionDetailsSheet(sessionId: sessionId, detail: detail) { path, name in Task { await download(path, name: name) } }
             }
         }
-        .clearsFloatingTabBar()
-        .navigationTitle("Session")
-        .navigationSubtitle(project)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.hidden, for: .tabBar)
         .toolbar {
             if case .loaded(let detail) = state {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { showingDetails = true } label: { Label("Details", systemImage: "info.circle") }
+                }
                 ToolbarItem(placement: .topBarTrailing) { actionsMenu(detail) }
             }
         }
         .alert("Goal", isPresented: $editingGoal) {
             TextField("Goal", text: $goal)
-            Button("Save") { Task { await setGoal() } }
+            Button("Save") { Task { await save("goal", goal) } }
             Button("Cancel", role: .cancel) {}
         }
-        .confirmationDialog("Cancel the active run on this session?", isPresented: $confirmingCancel, titleVisibility: .visible) {
-            Button("Cancel run", role: .destructive) { Task { await act("cancel") } }
+        .confirmationDialog("Stop the run on this session?", isPresented: $confirmingCancel, titleVisibility: .visible) {
+            Button("Stop run", role: .destructive) { Task { await act("cancel") } }
             Button("Keep running", role: .cancel) {}
         }
         .confirmationDialog("Reset and abandon this session?", isPresented: $confirmingAbandon, titleVisibility: .visible) {
@@ -492,7 +408,79 @@ struct SessionDetailView: View {
         .quickLookPreview($opened)
         .task { await load(); await refreshLive() }
         .autoRefresh(every: 2) { await refreshLive() }
-        .refreshable { await load(silent: true) }
+    }
+
+    private func header(_ detail: SessionDetail) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(SessionTitle.display(detail.goal, fallback: detail.caseKey ?? "Session")).font(.title3.weight(.semibold))
+            Text(FactLine.text(states: detail.states, facts: [detail.ownerName, detail.model ?? detail.agent]))
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder
+    private func queue(_ detail: SessionDetail) -> some View {
+        if let queue = detail.queue, !queue.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Up next").font(.subheadline.weight(.semibold))
+                ForEach(queue) { item in
+                    HStack {
+                        Text([QueuePosition.label(item.position), item.authorName ?? item.authorId, item.intent ?? item.mode].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        if QueuePick.canRemove(authorId: item.authorId, actorId: model.who?.actorId, canControl: canControl(detail)) {
+                            Button("Remove") { Task { await dequeue(item.taskId) } }
+                                .font(.subheadline)
+                                .accessibilityLabel("Remove queued item \(QueuePosition.label(item.position) ?? "")")
+                        }
+                    }
+                }
+            }
+            .padding(14)
+            .background(Theme.card, in: .rect(cornerRadius: 18))
+        }
+    }
+
+    @ViewBuilder
+    private func questions(_ detail: SessionDetail) -> some View {
+        ForEach(detail.openQuestions ?? []) { question in
+            QuestionRow(sessionId: sessionId, project: detail.project ?? "", question: question, closed: detail.isClosedCase) {
+                Task { await load(silent: true) }
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.card, in: .rect(cornerRadius: 18))
+        }
+    }
+
+    @ViewBuilder
+    private func bottom(_ detail: SessionDetail) -> some View {
+        if let project = detail.project {
+            VStack(spacing: 0) {
+                if canFixAndShip(detail, project: project), live?.busy != true {
+                    Button { Task { await continueRun(intent: "fix") } } label: { Label("Fix & ship", systemImage: "shippingbox") }
+                        .buttonStyle(.glassProminent)
+                        .buttonBorderShape(.capsule)
+                        .disabled(sending)
+                        .accessibilityLabel("Fix and ship")
+                }
+                if SessionContinue.visible(canContinue: model.gates?.canContinue(project) == true, closed: detail.isClosedCase) {
+                    let busy = live?.busy == true
+                    Composer(
+                        placeholder: busy ? "Queue a follow-up…" : "Follow up…",
+                        text: $followUp, files: $followAttachments, sending: sending,
+                        stop: busy && canControl(detail) ? { confirmingCancel = true } : nil
+                    ) {
+                        Task { await continueRun(intent: nil) }
+                    }
+                }
+            }
+            .frame(maxWidth: 752)
+            .frame(maxWidth: .infinity)
+        }
     }
 
     private var project: String {
@@ -504,13 +492,17 @@ struct SessionDetailView: View {
         Menu {
             Section {
                 if model.focusedSessionId == sessionId {
-                    Button("Unfocus", systemImage: "scope") { Task { await model.unfocus() } }
+                    Button("Stop following", systemImage: "scope") { Task { await model.unfocus() } }
                 } else {
-                    Button("Focus", systemImage: "scope") { Task { await model.focusSession(sessionId) } }
+                    Button("Follow on Lock Screen", systemImage: "scope") { Task { await model.focusSession(sessionId) } }
                 }
                 if model.gates?.canWatch() == true {
-                    Button("Watch", systemImage: "bell") { Task { await act("watch") } }
-                    Button("Unwatch", systemImage: "bell.slash") { Task { await act("unwatch") } }
+                    if detail.watching != true {
+                        Button("Notify me", systemImage: "bell") { Task { await act("watch") } }
+                    }
+                    if detail.watching != false {
+                        Button("Stop notifying me", systemImage: "bell.slash") { Task { await act("unwatch") } }
+                    }
                 }
                 if let discord = detail.discordUrl, let link = URL(string: discord) {
                     Link(destination: link) { Label("Open in Discord", systemImage: "bubble.left") }
@@ -522,7 +514,7 @@ struct SessionDetailView: View {
                         Button("Claim", systemImage: "hand.raised") { Task { await act("claim") } }
                     }
                     if ClosedCaseGate.showLabelGoal(canControl: true, closed: detail.isClosedCase) {
-                        Picker(selection: Binding(get: { detail.label ?? "" }, set: { next in label = next; Task { await setLabel() } })) {
+                        Picker(selection: Binding(get: { detail.label ?? "" }, set: { next in Task { await save("label", next) } })) {
                             ForEach(SessionLabels.choices(current: detail.label ?? ""), id: \.self) { Text(StatusStyle.label($0)).tag($0) }
                         } label: {
                             Label("Label", systemImage: "tag")
@@ -537,7 +529,7 @@ struct SessionDetailView: View {
             }
             if canControl(detail) {
                 Section {
-                    Button("Cancel run", systemImage: "stop.circle", role: .destructive) { confirmingCancel = true }
+                    Button("Stop run", systemImage: "stop.circle", role: .destructive) { confirmingCancel = true }
                         .disabled(detail.running != true && (detail.queueLen ?? 0) == 0)
                     if SessionAbandon.visible(label: detail.label) {
                         Button("Abandon", systemImage: "trash", role: .destructive) { confirmingAbandon = true }
@@ -549,73 +541,6 @@ struct SessionDetailView: View {
             Label("Session actions", systemImage: "ellipsis")
         }
         .menuOrder(.fixed)
-    }
-
-    private func pullRow(_ pr: TrackedPR, number: Int) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(pr.title?.isEmpty == false ? pr.title ?? "" : "Pull request").lineLimit(2)
-            MetaRow {
-                Text("#\(number)").font(.caption.monospaced()).foregroundStyle(.secondary)
-                if let state = pr.state, !state.isEmpty { StatusChip(text: state) }
-                if pr.isDraft == true { StatusChip(text: "draft") }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func results(_ detail: SessionDetail) -> some View {
-        if let completion = detail.completion {
-            Section("Last run") {
-                VStack(alignment: .leading, spacing: 6) {
-                    MetaRow {
-                        if let status = completion.status, !status.isEmpty { StatusChip(text: status) }
-                        if completion.uncommitted == true { StatusChip(text: "uncommitted") }
-                        if let files = completion.fileCount, files > 0 { Text("\(files) file\(files == 1 ? "" : "s")") }
-                        if let ins = completion.insertions, ins > 0 { Text("+\(ins)").foregroundStyle(.green) }
-                        if let del = completion.deletions, del > 0 { Text("−\(del)").foregroundStyle(.red) }
-                    }
-                    .font(.subheadline)
-                    if let risky = completion.risky, !risky.isEmpty {
-                        Text("Risky paths: \(risky.joined(separator: ", "))").font(.caption.monospaced()).foregroundStyle(.secondary)
-                    }
-                }
-            }
-        }
-        if let verify = detail.lastVerify {
-            Section("Last verify") {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(verify.summary ?? verify.name ?? "Verify")
-                    MetaRow {
-                        if let ok = verify.ok { StatusChip(text: ok ? "passed" : "failed") }
-                        if verify.ok == false, let exit = verify.exitCode { Text("exit \(exit)") }
-                        if let at = verify.at, !at.isEmpty { Text(DisplayDate.text(at)) }
-                    }
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    if let tail = verify.logTail, !tail.isEmpty {
-                        Text(tail).font(.caption.monospaced()).foregroundStyle(.secondary)
-                    }
-                }
-            }
-        }
-    }
-
-    private func about(_ detail: SessionDetail) -> some View {
-        Section("About") {
-            LabeledContent("Session") { Text(sessionId).font(.footnote.monospaced()).textSelection(.enabled) }
-            if let mode = detail.mode, !mode.isEmpty { LabeledContent("Mode", value: StatusStyle.label(mode)) }
-            if let agent = detail.agent, !agent.isEmpty { LabeledContent("Agent", value: agent) }
-            if let started = detail.startedAt, !started.isEmpty { LabeledContent("Started", value: DisplayDate.text(started)) }
-            if detail.label?.isEmpty == false {
-                LabeledContent("Label set", value: detail.labelManual == true ? "By hand" : "Automatically")
-            }
-            if let owners = detail.coOwnerIds, !owners.isEmpty { LabeledContent("Co-owners", value: "\(owners.count)") }
-            if let origin = detail.origin, !origin.isEmpty { LabeledContent("Origin", value: origin) }
-            if detail.worktreeCleaned == true { LabeledContent("Worktree", value: "Cleaned") }
-            if let spend = detail.spend, !spend.strip.isEmpty {
-                LabeledContent("Spend", value: spend.strip).accessibilityLabel("Session spend \(spend.strip)")
-            }
-        }
     }
 
     private func canControl(_ detail: SessionDetail) -> Bool {
@@ -639,7 +564,7 @@ struct SessionDetailView: View {
     }
 
     private func load(silent: Bool = false) async {
-        if !silent { state = .loading }
+        if !silent { state.begin() }
         do {
             var detail: SessionDetail = try await model.get(UserAPI.path("sessions", sessionId))
             if let status: SessionStatus = try? await model.get(UserAPI.path("sessions", sessionId, "status")) {
@@ -653,11 +578,6 @@ struct SessionDetailView: View {
                 if detail.caseKey == nil { detail.caseKey = status.caseKey }
                 if detail.casePhase == nil { detail.casePhase = status.casePhase }
                 if detail.phase == nil { detail.phase = status.casePhase }
-            }
-            if !silent {
-                // A silent reload must not replace what the person is typing.
-                goal = detail.goal ?? ""
-                label = detail.label ?? ""
             }
             state = .loaded(detail)
             // Enough new turns while the page is open would leave a gap between the two lists.
@@ -722,14 +642,14 @@ struct SessionDetailView: View {
         }
     }
 
-    private func setLabel() async {
-        _ = try? await model.post(UserAPI.path("sessions", sessionId, "label"), body: ["label": label]) as OKResponse
-        await load()
-    }
-
-    private func setGoal() async {
-        _ = try? await model.post(UserAPI.path("sessions", sessionId, "goal"), body: ["goal": goal]) as OKResponse
-        await load()
+    private func save(_ field: String, _ value: String) async {
+        do {
+            _ = try await model.post(UserAPI.path("sessions", sessionId, field), body: [field: value]) as OKResponse
+            error = nil
+        } catch {
+            self.error = error.localizedDescription
+        }
+        await load(silent: true)
     }
 
     private func dequeue(_ taskId: String) async {
@@ -765,15 +685,16 @@ enum SessionLabels {
 struct BoundIssueRow: View {
     let project: String?
     let issue: BoundIssue
+    let open: (Route) -> Void
 
     var body: some View {
         switch BoundIssueOpen.target(project: project, issue: issue) {
         case .issue(let number, let owner, let repo):
-            NavigationLink(issue.label, value: Route.issue(project ?? "", number, owner, repo))
+            Button(issue.label) { open(.issue(project ?? "", number, owner, repo)) }
         case .linear(let id):
-            NavigationLink(issue.label, value: Route.linearIssue(project ?? "", id))
+            Button(issue.label) { open(.linearIssue(project ?? "", id)) }
         case .clickup(let id):
-            NavigationLink(issue.label, value: Route.clickupTask(project ?? "", id))
+            Button(issue.label) { open(.clickupTask(project ?? "", id)) }
         case .external(let url):
             if let link = URL(string: url) {
                 Link(issue.label, destination: link)
@@ -836,66 +757,220 @@ struct QuestionRow: View {
 struct SessionTranscript: View {
     let turns: [Turn]
     var sessionId: String = ""
-    var download: ((String, String) -> Void)? = nil
+    let download: (String, String) -> Void
+
     var body: some View {
         ForEach(turns) { turn in
-            Section {
-                VStack(alignment: .leading, spacing: 10) {
-                    MetaRow {
-                        Text(turn.user?.isEmpty == false ? turn.user ?? "" : "Turn").fontWeight(.semibold).foregroundStyle(.primary)
-                        if let status = turn.status, !status.isEmpty, !["ok", "done"].contains(status) { StatusChip(text: status) }
-                        if let exit = turn.exitCode, exit != 0 { Text("exit \(exit)") }
-                        if let at = turn.at, !at.isEmpty { Text(DisplayDate.text(at)) }
-                        if let elapsed = turn.elapsed, !elapsed.isEmpty { Text(elapsed) }
+            VStack(alignment: .leading, spacing: 10) {
+                if let prompt = turn.prompt, !prompt.isEmpty {
+                    VStack(alignment: .trailing, spacing: 4) {
+                        ChatBubble(text: prompt)
+                        Text(FactLine.text(facts: [turn.user, turn.at.map { DisplayDate.text($0) }]))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                     }
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    if let prompt = turn.prompt, !prompt.isEmpty {
-                        MarkdownText(prompt)
-                            .padding(12)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(Theme.fill, in: .rect(cornerRadius: 14))
+                }
+                ForEach(turn.files ?? []) { file in
+                    if let n = turn.n {
+                        FileButton(file: file) { download(UserAPI.path("sessions", sessionId, "turns", String(n), "files", file.name), file.name) }
                     }
-                    if let response = turn.response, !response.isEmpty {
-                        MarkdownText(response)
+                }
+                if let response = turn.response, !response.isEmpty { MarkdownText(response) }
+                if let error = turn.error, !error.isEmpty {
+                    Label(error, systemImage: "exclamationmark.triangle").font(.subheadline).foregroundStyle(.red)
+                }
+                ForEach(turn.artifacts ?? []) { file in
+                    FileButton(file: file) { download(UserAPI.path("sessions", sessionId, "artifacts", file.name), file.name) }
+                }
+                let line = FactLine.text(
+                    states: [["ok", "done"].contains(turn.status ?? "") ? nil : turn.status],
+                    facts: [(turn.exitCode ?? 0) != 0 ? "exit \(turn.exitCode ?? 0)" : nil, turn.elapsed.map { "took \($0)" }]
+                )
+                if !line.characters.isEmpty { Text(line).font(.caption).foregroundStyle(.secondary) }
+            }
+        }
+    }
+}
+
+struct FileButton: View {
+    let file: SessionFile
+    let open: () -> Void
+
+    var body: some View {
+        Button(action: open) {
+            Label {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(file.name).font(.subheadline).lineLimit(1).truncationMode(.middle)
+                    if let size = file.size {
+                        Text(Int64(size), format: .byteCount(style: .file)).font(.caption).foregroundStyle(.secondary)
                     }
-                    if let error = turn.error, !error.isEmpty {
-                        Text(error).foregroundStyle(.red)
+                }
+            } icon: {
+                Image(systemName: "doc")
+            }
+        }
+        .buttonStyle(.bordered)
+        .buttonBorderShape(.roundedRectangle(radius: 12))
+        .accessibilityLabel("Open \(file.name)")
+    }
+}
+
+/// The records this session works on, always in reach above the conversation.
+struct SessionRecords: View {
+    let sessionId: String
+    let detail: SessionDetail
+
+    var body: some View {
+        if hasRecords {
+            ScrollView(.horizontal) {
+                HStack(spacing: 8) {
+                    if WorktreeDiff.enabled(hasWorktree: detail.hasWorktree) {
+                        chip("Changes", "plus.forwardslash.minus", .sessionDiff(sessionId))
                     }
-                    ForEach(turn.files ?? []) { file in
-                        if let n = turn.n, let download {
-                            Button {
-                                download(UserAPI.path("sessions", sessionId, "turns", String(n), "files", file.name), file.name)
-                            } label: {
-                                Label(file.summary, systemImage: "doc").font(.subheadline).multilineTextAlignment(.leading)
-                            }
-                            .buttonStyle(.borderless)
-                            .accessibilityLabel("Download turn file \(file.name)")
-                        } else {
-                            Text(file.summary)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    ForEach(turn.artifacts ?? []) { file in
-                        if let download {
-                            Button {
-                                download(UserAPI.path("sessions", sessionId, "artifacts", file.name), file.name)
-                            } label: {
-                                Label(file.summary, systemImage: "doc").font(.subheadline).multilineTextAlignment(.leading)
-                            }
-                            .buttonStyle(.borderless)
-                            .accessibilityLabel("Download turn artifact \(file.name)")
-                        } else {
-                            Text(file.summary)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                    if let key = detail.caseKey, !key.isEmpty { chip(key, "lifepreserver", .caseKey(key)) }
+                    ForEach(detail.prs ?? []) { pr in
+                        if let route = pr.route {
+                            chip("#\(pr.number ?? 0) \(pr.failing == true ? "CI failing" : pr.isDraft == true ? "draft" : (pr.state ?? "").lowercased())",
+                                 "arrow.triangle.pull", route, tone: pr.failing == true ? "failing" : "")
                         }
                     }
                 }
-            } header: {
-                if turn.id == turns.first?.id { Text("Transcript") }
+                .buttonStyle(.glass)
+                .buttonBorderShape(.capsule)
+                .controlSize(.small)
+                .padding(.horizontal)
+                .padding(.vertical, 6)
+            }
+            .scrollIndicators(.hidden)
+        }
+    }
+
+    private var hasRecords: Bool {
+        WorktreeDiff.enabled(hasWorktree: detail.hasWorktree) || detail.caseKey?.isEmpty == false || (detail.prs ?? []).contains { $0.route != nil }
+    }
+
+    private func chip(_ title: String, _ icon: String, _ route: Route, tone: String = "") -> some View {
+        NavigationLink(value: route) {
+            Label(title, systemImage: icon)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(tone.isEmpty ? Color.primary : StatusStyle.ink(tone))
+        }
+    }
+}
+
+struct LastRunCard: View {
+    let completion: SessionCompletion
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Text("Last run").font(.subheadline.weight(.semibold))
+                if let files = completion.fileCount, files > 0 {
+                    Text("\(files) file\(files == 1 ? "" : "s")").foregroundStyle(.secondary)
+                }
+                if let added = completion.insertions, added > 0 { Text("+\(added)").foregroundStyle(StatusStyle.ink("done")) }
+                if let removed = completion.deletions, removed > 0 { Text("−\(removed)").foregroundStyle(StatusStyle.ink("failed")) }
+                Spacer(minLength: 0)
+            }
+            .font(.subheadline.monospacedDigit())
+            let line = FactLine.text(states: [completion.status, completion.uncommitted == true ? "uncommitted" : nil])
+            if !line.characters.isEmpty { Text(line).font(.footnote) }
+            if let risky = completion.risky, !risky.isEmpty {
+                Text("Risky paths: \(risky.joined(separator: ", "))").font(.caption.monospaced()).foregroundStyle(.secondary)
             }
         }
+        .padding(14)
+        .background(Theme.card, in: .rect(cornerRadius: 18))
+    }
+}
+
+/// What a person looks up now and then: files, issues, the last check, spend.
+struct SessionDetailsSheet: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    let sessionId: String
+    let detail: SessionDetail
+    let download: (String, String) -> Void
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if !detail.listedFiles.isEmpty {
+                    Section("Files") {
+                        ForEach(detail.listedFiles) { item in
+                            Button {
+                                // The preview belongs to the page below, so this goes first.
+                                dismiss()
+                                download(item.downloadPath(sessionId: sessionId), item.file.name)
+                            } label: {
+                                Label(item.label, systemImage: "doc")
+                            }
+                            .accessibilityLabel("Open \(item.label)")
+                        }
+                    }
+                }
+                if let issues = detail.issues, !issues.isEmpty {
+                    Section("Issues") {
+                        ForEach(issues) { issue in
+                            BoundIssueRow(project: detail.project, issue: issue) { route in
+                                dismiss()
+                                model.pendingRoute = route
+                            }
+                        }
+                    }
+                }
+                if let verify = detail.lastVerify {
+                    Section("Last check") {
+                        RecordRow(
+                            title: verify.summary ?? verify.name ?? "Check",
+                            states: [verify.ok.map { $0 ? "passed" : "failed" }],
+                            facts: [verify.ok == false ? verify.exitCode.map { "exit \($0)" } : nil, verify.at.map { DisplayDate.text($0) }]
+                        )
+                        if let tail = verify.logTail, !tail.isEmpty {
+                            Text(tail).font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
+                        }
+                    }
+                }
+                Section("About") {
+                    if let owner = detail.ownerName, !owner.isEmpty { LabeledContent("Owner", value: owner) }
+                    if let owners = detail.coOwnerIds, !owners.isEmpty { LabeledContent("Co-owners", value: "\(owners.count)") }
+                    if let label = detail.label, !label.isEmpty {
+                        LabeledContent("Label", value: StatusStyle.label(label) + (detail.labelManual == true ? ", set by hand" : ""))
+                    }
+                    if let mode = detail.mode, !mode.isEmpty { LabeledContent("Mode", value: StatusStyle.label(mode)) }
+                    if let agent = detail.agent, !agent.isEmpty { LabeledContent("Agent", value: agent) }
+                    if let name = detail.model, !name.isEmpty { LabeledContent("Model", value: name) }
+                    if let started = detail.startedAt, !started.isEmpty { LabeledContent("Started", value: DisplayDate.text(started)) }
+                    if let origin = detail.origin, !origin.isEmpty { LabeledContent("Started from", value: StatusStyle.label(origin)) }
+                    if detail.worktreeCleaned == true || detail.hasWorktree == false { LabeledContent("Worktree", value: "Removed") }
+                    if let spend = detail.spend, !spend.strip.isEmpty {
+                        LabeledContent("Spend", value: spend.strip).accessibilityLabel("Session spend \(spend.strip)")
+                    }
+                    LabeledContent("ID") { Text(sessionId).font(.footnote.monospaced()).textSelection(.enabled) }
+                }
+            }
+            .navigationTitle("Details")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
+        .presentationDetents([.medium, .large])
+    }
+}
+
+extension SessionDetail {
+    /// The states worth showing, the most urgent first.
+    var states: [String?] {
+        [running == true ? "running" : nil, (queueLen ?? 0) > 0 ? "\(queueLen ?? 0) queued" : nil, label, phase ?? casePhase]
+            .filter { $0?.isEmpty == false }
+    }
+}
+
+extension TrackedPR {
+    var route: Route? {
+        if let owner, let repo, let number, !owner.isEmpty, !repo.isEmpty { return .pr(owner, repo, number) }
+        guard let url = url.flatMap(URL.init(string:)) else { return nil }
+        let parts = url.path.split(separator: "/").map(String.init)
+        guard parts.count >= 4, parts[2] == "pull", let number = Int(parts[3]) else { return nil }
+        return .pr(parts[0], parts[1], number)
     }
 }

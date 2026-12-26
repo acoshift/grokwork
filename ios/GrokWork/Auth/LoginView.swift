@@ -39,6 +39,9 @@ struct LoginView: View {
                 .listRowInsets(EdgeInsets())
                 .listRowBackground(Color.clear)
             }
+            .frame(maxWidth: 560)
+            .frame(maxWidth: .infinity)
+            .background(Color(.systemGroupedBackground))
             .navigationTitle("Grok Work")
             .sheet(isPresented: $scanning) {
                 NavigationStack {

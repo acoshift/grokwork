@@ -1835,4 +1835,88 @@ final class ClientLogicTests: XCTestCase {
         let old = try overview(#"{"project":"app"}"#)
         XCTAssertTrue(old.showsLinear && old.showsClickUp && old.showsErrors && old.showsDeploys && old.showsFiles)
     }
+
+    func testOpeningAScreenAlreadyOpenGoesBackToIt() {
+        let pr = Route.pr("acme", "webapp", 128), session = Route.session("1")
+        XCTAssertEqual(RoutePath.opening(session, on: []), [session])
+        XCTAssertEqual(RoutePath.opening(pr, on: [session]), [session, pr])
+        XCTAssertEqual(RoutePath.opening(session, on: [session, pr]), [session])
+    }
+
+    @MainActor
+    func testLinksOpenInTheTabThePersonIsIn() {
+        let router = Router()
+        router.tab = .inbox
+        router.open(DeepLink.session("1"))
+        XCTAssertEqual(router.tab, .inbox)
+        XCTAssertEqual(router.paths[.inbox], [.session("1")])
+        XCTAssertTrue(router.showsActionBar)
+        router.open(DeepLink.unknown)
+        XCTAssertEqual(router.paths[.inbox], [.session("1")])
+        router.tab = .projects
+        router.open(DeepLink.inbox)
+        XCTAssertEqual(router.tab, .inbox)
+        XCTAssertEqual(router.paths[.inbox], [])
+    }
+
+    func testActiveRunOpensItsOwnScreen() throws {
+        func route(_ json: String) throws -> Route { try JSONDecoder().decode(ActiveRun.self, from: Data(json.utf8)).route }
+        XCTAssertEqual(try route(#"{"sessionId":"1","project":"webapp"}"#), .session("1"))
+        XCTAssertEqual(try route(#"{"sessionId":"1","project":"webapp","sessionKind":"project_agent"}"#), .projectAgent("webapp"))
+        XCTAssertEqual(try route(#"{"sessionId":"1","project":"webapp","sessionKind":"pr_ask","askPrKey":"acme/webapp#12"}"#), .prAsk("webapp", "acme", "webapp", 12))
+        XCTAssertEqual(try route(#"{"sessionId":"1","project":"webapp","sessionKind":"pr_ask"}"#), .session("1"))
+    }
+
+    func testWaitingItemWithoutASessionOpensItsPullRequest() throws {
+        let item = try JSONDecoder().decode(TodayItem.self, from: Data(#"{"kind":"review","prNumber":7,"prUrl":"https://github.com/acme/webapp/pull/7"}"#.utf8))
+        XCTAssertEqual(item.route, .pr("acme", "webapp", 7))
+    }
+
+    func testStartSheetPicksAProjectThePersonMayUse() {
+        XCTAssertEqual(StartProject.initial(asked: "api", last: "webapp", allowed: ["webapp", "api"]), "api")
+        XCTAssertEqual(StartProject.initial(asked: nil, last: "webapp", allowed: ["webapp", "api"]), "webapp")
+        XCTAssertEqual(StartProject.initial(asked: nil, last: "gone", allowed: ["webapp", "api"]), "")
+        XCTAssertEqual(StartProject.initial(asked: nil, last: "", allowed: ["api"]), "api")
+    }
+
+    func testRefreshKeepsWhatIsOnScreen() {
+        var state = LoadState<Int>.loaded(1)
+        state.begin()
+        guard case .loaded(1) = state else { return XCTFail("a refresh dropped the content") }
+        state = .failed("offline")
+        state.begin()
+        guard case .loading = state else { return XCTFail("a retry shows no progress") }
+    }
+
+    func testPRReadinessSaysWhatIsMissing() throws {
+        func rows(_ json: String) throws -> [PRReadiness.Row] { PRReadiness.rows(try JSONDecoder().decode(PRDetail.self, from: Data(json.utf8))) }
+        let blocked = try rows(#"{"checks":"✓ 4 · ✗ 1","reviewDecision":"CHANGES_REQUESTED","mergeable":"CONFLICTING"}"#)
+        XCTAssertEqual(blocked.map(\.text), ["4 passed, 1 failed", "Changes requested", "Needs a resolution"])
+        XCTAssertTrue(blocked.allSatisfy { $0.tone == .bad })
+        let ready = try rows(#"{"checks":"✓ 6","reviewDecision":"APPROVED","mergeable":"MERGEABLE"}"#)
+        XCTAssertTrue(ready.allSatisfy { $0.tone == .good })
+        XCTAssertEqual(try rows(#"{"checks":"· 2 pending"}"#).first?.tone, .warning)
+        XCTAssertEqual(try rows("{}").first?.tone, .neutral)
+    }
+
+    func testFactLineShowsEachStateOnce() {
+        let line = FactLine.text(states: ["running", "", nil, "Running", "needs_review"], facts: ["webapp", "—", nil, "2m"])
+        XCTAssertEqual(String(line.characters), "Running · Needs review · webapp · 2m")
+    }
+
+    @MainActor
+    func testRequestPathIsEscapedOnce() throws {
+        let client = APIClient(baseURL: try XCTUnwrap(URL(string: "https://grok.example.com/base/")), token: "gl_x")
+        let request = try client.makeRequest(path: UserAPI.path("sessions", "1", "artifacts", "my report.pdf"), method: "GET", query: [:], body: nil)
+        XCTAssertEqual(request.url?.absoluteString, "https://grok.example.com/base/api/user/v1/sessions/1/artifacts/my%20report.pdf")
+    }
+
+    func testMemoryAndProjectFilesDecode() throws {
+        let notes = try JSONDecoder().decode(NoteList.self, from: Data(#"{"enabled":true,"limit":50,"notes":[{"name":"db","description":"Setup","revision":3,"createdAt":"","createdBy":{"actorId":"1"},"updatedAt":"","updatedBy":{"actorId":"1","sessionId":"9"}}]}"#.utf8))
+        XCTAssertEqual(notes.notes.first?.updatedBy?.label, "An agent")
+        let past = try JSONDecoder().decode(FolderHistory.self, from: Data(#"{"changes":[{"id":"a","at":"","kind":"person","actorName":"mint","shared":false,"files":[{"path":"spec.md","status":"deleted"}]}]}"#.utf8))
+        XCTAssertEqual(past.changes.first?.by, "mint")
+        XCTAssertEqual(past.changes.first?.deleted("spec.md"), true)
+        XCTAssertEqual(past.changes.first?.deleted("other.md"), false)
+    }
 }

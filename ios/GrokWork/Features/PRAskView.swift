@@ -40,7 +40,6 @@ struct PRAskView: View {
         .safeAreaBar(edge: .bottom, spacing: 0) {
             Composer(placeholder: "Ask about this PR…", text: $question, sending: sending) { Task { await ask() } }
         }
-        .toolbar(.hidden, for: .tabBar)
         .clearsFloatingTabBar()
         .navigationTitle("Ask about #\(number)")
         .navigationBarTitleDisplayMode(.inline)

@@ -1,90 +1,38 @@
 import SwiftUI
 
+/// One project's part of Home.
 struct TodayView: View {
     @Environment(AppModel.self) private var model
-    let project: String?
+    let project: String
     @State private var state: LoadState<TodayBoard> = .idle
 
     var body: some View {
         LoadBox(state: state, retry: { Task { await load() } }) { board in
             List {
+                WaitingSection(board: board, showsProject: false)
                 Section {
-                    if (board.waiting ?? []).isEmpty {
-                        Label("Nothing is waiting on you", systemImage: "checkmark.circle").foregroundStyle(.secondary)
-                    }
-                    ForEach(board.waiting ?? []) { item in
-                        if let id = item.sessionId {
-                            NavigationLink(value: Route.session(id)) {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(item.displayTitle)
-                                        .lineLimit(2)
-                                    MetaRow {
-                                        if let key = item.caseKey, !key.isEmpty {
-                                            Text(key).font(.caption.monospaced())
-                                        }
-                                        if project == nil, let proj = item.project, !proj.isEmpty {
-                                            Text(proj)
-                                        }
-                                        if let n = item.prNumber, n > 0 {
-                                            Text("#\(n)").font(.caption.monospaced())
-                                        }
-                                        if let updated = item.updatedAt, !updated.isEmpty {
-                                            Text(DisplayDate.text(updated))
-                                        }
-                                    }
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    if let decision = item.decisionText, !decision.isEmpty {
-                                        Text(decision).font(.caption)
-                                    }
-                                    Text((item.reasons ?? []).joined(separator: " · "))
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
-                            }
-                        } else {
-                            Text(item.displayTitle)
-                        }
-                    }
+                    ForEach(board.sessions ?? []) { SessionLink(row: $0, showsProject: false) }
                 } header: {
-                    HStack {
-                        Text("Waiting on you")
-                        if let shown = board.waitingShown, let matched = board.waitingMatched {
-                            Text("\(shown) of \(matched)").foregroundStyle(.secondary)
-                        } else if let matched = board.waitingMatched {
-                            Text("\(matched)").foregroundStyle(.secondary)
-                        }
-                    }
-                }
-                Section {
-                    ForEach(board.sessions ?? []) { row in
-                        NavigationLink(value: Route.session(row.sessionId)) {
-                            SessionRowLabel(row: row)
-                        }
-                    }
-                } header: {
-                    HStack {
-                        Text("Your sessions")
-                        if let shown = board.sessionShown, let matched = board.sessionMatched {
-                            Text("\(shown) of \(matched)").foregroundStyle(.secondary)
-                        }
+                    Text("Your sessions")
+                } footer: {
+                    if let shown = board.sessionShown, let matched = board.sessionMatched, shown < matched {
+                        Text("Showing \(shown) of \(matched)")
                     }
                 }
             }
         }
         .clearsFloatingTabBar()
-        .navigationTitle(project.map { "\($0) Today" } ?? "Today")
+        .navigationTitle("Waiting on you")
+        .navigationSubtitle(project)
         .task { await load() }
         .autoRefresh(every: 15) { await load(silent: true) }
         .refreshable { await load() }
     }
 
     private func load(silent: Bool = false) async {
-        if !silent { state = .loading }
+        if !silent { state.begin() }
         do {
-            var query: [String: String] = [:]
-            if let project { query["project"] = project }
-            let board: TodayBoard = try await model.get(UserAPI.path("today"), query: query)
+            let board: TodayBoard = try await model.get(UserAPI.path("today"), query: ["project": project])
             state = .loaded(board)
         } catch {
             if !silent { state = .failed(error.localizedDescription) }
@@ -95,10 +43,12 @@ struct TodayView: View {
 struct InboxView: View {
     @Environment(AppModel.self) private var model
     @State private var state: LoadState<InboxList> = .idle
+    @State private var unreadOnly = false
 
     var body: some View {
         LoadBox(state: state, retry: { Task { await load() } }) { list in
-            List(list.items) { item in
+            let items = unreadOnly ? list.items.filter { $0.unread == true } : list.items
+            List(items) { item in
                 Button {
                     Task { await open(item) }
                 } label: {
@@ -127,17 +77,25 @@ struct InboxView: View {
                 }
                 .tint(.primary)
                 .accessibilityValue(item.unread == true ? "Unread" : "Read")
+                .swipeActions(edge: .leading) {
+                    if item.unread == true {
+                        Button("Read", systemImage: "envelope.open") { Task { await markRead(item) } }.tint(.accentColor)
+                    }
+                }
             }
             .listStyle(.plain)
             .overlay {
-                if list.items.isEmpty {
-                    ContentUnavailableView("No notifications", systemImage: "tray")
+                if items.isEmpty {
+                    ContentUnavailableView(unreadOnly ? "All read" : "No notifications", systemImage: "tray")
                 }
             }
         }
         .clearsFloatingTabBar()
         .navigationTitle("Inbox")
         .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                FilterMenu(active: unreadOnly) { Toggle("Unread only", isOn: $unreadOnly) }
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Button { Task { await markAll() } } label: { Label("Mark all read", systemImage: "envelope.open") }
                     .disabled(model.inboxUnread == 0)
@@ -149,7 +107,7 @@ struct InboxView: View {
     }
 
     private func load(silent: Bool = false) async {
-        if !silent { state = .loading }
+        if !silent { state.begin() }
         do {
             let list: InboxList = try await model.get(UserAPI.path("inbox"))
             state = .loaded(list)
@@ -164,8 +122,13 @@ struct InboxView: View {
         await load()
     }
 
-    private func open(_ item: InboxItem) async {
+    private func markRead(_ item: InboxItem) async {
         _ = try? await model.post(UserAPI.path("inbox", "read"), body: ["seq": item.seq]) as OKResponse
+        await load(silent: true)
+    }
+
+    private func open(_ item: InboxItem) async {
+        if item.unread == true { Task { await markRead(item) } }
         if let url = item.url, !url.isEmpty {
             model.pendingLink = DeepLink.parse(url)
         } else {
@@ -176,7 +139,6 @@ struct InboxView: View {
                 "url": item.url ?? "",
             ])
         }
-        await load()
     }
 }
 
@@ -213,20 +175,7 @@ struct SearchView: View {
                             Button {
                                 open(hit)
                             } label: {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(hit.displayTitle)
-                                        .lineLimit(2)
-                                    if let mono = hit.mono, !mono.isEmpty {
-                                        Text(mono).font(.caption.monospaced()).foregroundStyle(.secondary)
-                                    }
-                                    MetaRow {
-                                        if let project = hit.project, !project.isEmpty { Text(project) }
-                                        if let detail = hit.detail, !detail.isEmpty { Text(detail) }
-                                        if let badge = hit.badge, !badge.isEmpty { StatusChip(text: badge) }
-                                    }
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                }
+                                RecordRow(title: hit.displayTitle, states: [hit.badge], facts: [hit.mono, hit.project, hit.detail])
                             }
                             .tint(.primary)
                         }
@@ -246,7 +195,7 @@ struct SearchView: View {
         .overlay {
             switch state {
             case .idle:
-                ContentUnavailableView("Search grokwork", systemImage: "magnifyingglass", description: Text("Enter a case key, session, or phrase."))
+                ContentUnavailableView("Search everything", systemImage: "magnifyingglass", description: Text("Cases, sessions, pull requests, and issues. A case key such as WEBAPP-14 opens that case."))
             case .loading:
                 ProgressView()
             case .failed(let message):
@@ -330,28 +279,12 @@ struct ReviewsView: View {
                     ForEach(list.rows) { row in
                         if let owner = row.owner, let repo = row.repo, let number = row.number {
                             NavigationLink(value: Route.pr(owner, repo, number)) {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text("\(owner)/\(repo)#\(number)")
-                                    MetaRow {
-                                        if let project = row.project, !project.isEmpty { Text(project) }
-                                        if let requester = row.requesterName ?? row.requesterId, !requester.isEmpty {
-                                            Text(requester)
-                                        }
-                                        if let created = row.createdAt, !created.isEmpty { Text(DisplayDate.text(created)) }
-                                        if let head = row.headSha, !head.isEmpty {
-                                            Text(String(head.prefix(7))).font(.caption.monospaced())
-                                        }
-                                        if let prState = row.state, !prState.isEmpty { StatusChip(text: prState) }
-                                        if row.stale == true {
-                                            StatusChip(text: "head moved")
-                                        }
-                                    }
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    Text(row.note ?? row.status ?? "")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
+                                RecordRow(
+                                    title: "\(owner)/\(repo)#\(number)",
+                                    detail: row.note,
+                                    states: [row.stale == true ? "head moved" : nil, row.status, row.state],
+                                    facts: [row.project, row.requesterName ?? row.requesterId, row.createdAt.map { DisplayDate.text($0) }]
+                                )
                             }
                         }
                     }
@@ -391,7 +324,7 @@ struct ReviewsView: View {
     }
 
     private func load(silent: Bool = false) async {
-        if !silent { state = .loading }
+        if !silent { state.begin() }
         do {
             let asked = listQuery
             let list: ReviewList = try await model.get(UserAPI.path("reviews"), query: asked)
@@ -420,6 +353,11 @@ struct AccountView: View {
             }
             if let login = account?.githubLogin, !login.isEmpty {
                 LabeledContent("GitHub", value: login)
+            }
+            Section("This host") {
+                RouteRow("Spend", "chart.bar", .spend(nil))
+                RouteRow("Worktrees", "arrow.triangle.branch", .worktrees(nil))
+                if model.gates?.isAdmin == true { RouteRow("Config", "gearshape", .config) }
             }
             if let logins = account?.logins, !logins.isEmpty {
                 Section("Logins") {
@@ -610,7 +548,7 @@ struct SpendView: View {
     }
 
     private func load() async {
-        state = .loading
+        state.begin()
         do {
             var query: [String: String] = [:]
             if let project { query["project"] = project }

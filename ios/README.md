@@ -34,6 +34,17 @@ xcodebuild -project ios/GrokWork.xcodeproj -scheme GrokWork \
   test
 ```
 
+To see the app with demo data, start the web preview with `GROKWORK_WEB_PREVIEW=1 GROKWORK_WEB_PREVIEW_AUTH=1` (see [`AGENTS.md`](../AGENTS.md)). It prints a login token. The app refuses HTTP, so put a local HTTPS proxy in front of it and add the proxy's certificate to the simulator with `xcrun simctl keychain <device> add-root-cert`.
+
+## How the screens are laid out
+
+- **Home** shows what waits on you, what is running, and the boards of all projects. The person button leads to Account, Spend, Worktrees, and Config.
+- **Sessions**, **Projects**, **Inbox**, and **Search** are the other tabs. Each tab keeps its own path (`App/Router.swift`), so a link opens in the tab you are in and Back returns there.
+- A session is a conversation. Its changes, case, and pull requests are the buttons above it, and the rest is under Details.
+- Detail screens keep their actions in a bar at the bottom (`ActionBar`), and each action opens a sheet (`FormSheet`) that stays open with the reason when the host refuses. `Route.hasActionBar` lists these screens. On iPhone they hide the tab bar.
+- Lists use `RecordRow`: a title, then states in color, then plain facts.
+- An action without a sheet goes through `AppModel.send`, which shows a refusal as an alert. Do not drop its error with `try?`.
+
 ## Sign in
 
 1. Enter the host's public HTTPS URL (`webPublicBaseURL`). HTTP is refused.

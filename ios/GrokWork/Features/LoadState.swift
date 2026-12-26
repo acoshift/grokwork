@@ -5,6 +5,13 @@ enum LoadState<T> {
     case loading
     case loaded(T)
     case failed(String)
+
+    /// Starts a load. What is on screen stays until the new answer is here, so
+    /// a refresh keeps the person's place in the list.
+    mutating func begin() {
+        if case .loaded = self { return }
+        self = .loading
+    }
 }
 
 struct LoadBox<T, Content: View>: View {
@@ -65,5 +72,15 @@ extension AppModel {
     func post<T: Decodable>(_ path: String, body: [String: Any] = [:]) async throws -> T {
         guard let client else { throw APIClientError.signedOut }
         return try await client.post(path, body: body)
+    }
+
+    /// An action whose screen has no place for an error. A refusal is shown as
+    /// an alert, so it never looks as if it worked.
+    func send(_ path: String, body: [String: Any] = [:]) async {
+        do {
+            _ = try await post(path, body: body) as OKResponse
+        } catch {
+            if !DiffFileLoad.isCancellation(error) { refusal = error.localizedDescription }
+        }
     }
 }

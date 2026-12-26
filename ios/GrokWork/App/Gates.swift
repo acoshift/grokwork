@@ -90,6 +90,9 @@ struct Gates: Equatable, Sendable {
         isMember && (features.projectAgent ?? false)
     }
 
+    /// A note steers later runs that ship, so changing one needs that right.
+    func canEditNotes(_ project: String) -> Bool { isMember && canShip(project) }
+
     func canFetch() -> Bool { isMember }
 
     func canCherryPick(_ project: String) -> Bool {

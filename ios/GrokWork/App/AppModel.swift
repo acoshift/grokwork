@@ -8,10 +8,17 @@ import UserNotifications
 final class AppModel {
     var signedIn = false
     var signingIn = false
+    /// A saved sign-in is being checked, so the sign-in form is not shown yet.
+    private(set) var restoring = false
+    private(set) var restoreFailure: String?
     var who: WhoAmI?
     var gates: Gates?
     var banner: String?
+    /// Why the host refused the last action.
+    var refusal: String?
     var pendingLink: DeepLink?
+    /// A screen to open once the sheet that asked for it is gone.
+    var pendingRoute: Route?
     var focusedSessionId: String?
     var focusedGoal: String?
     var focusedCaseKey: String?
@@ -36,13 +43,24 @@ final class AppModel {
         guard let saved = KeychainStore.load(),
               let url = try? HostURL.normalize(saved.host),
               let token = LoginToken.normalize(saved.token) else { return }
+        restoring = true
+        restoreFailure = nil
         Task {
+            defer { restoring = false }
             do {
                 try await completeSignIn(url: url, token: token, persist: false)
-            } catch {
+            } catch APIClientError.signedOut {
                 KeychainStore.clear()
+            } catch {
+                // Offline, or the host is restarting. The token is still good.
+                restoreFailure = error.localizedDescription
             }
         }
+    }
+
+    func forgetHost() {
+        KeychainStore.clear()
+        restoreFailure = nil
     }
 
     func signIn(host: String, token rawToken: String) async throws {

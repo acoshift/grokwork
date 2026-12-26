@@ -169,29 +169,25 @@ struct LiveRun: Decodable, Hashable {
     var busy: Bool { running == true || (queueLen ?? 0) > 0 }
 }
 
+/// The turn that is being written now, in the shape a finished one has.
 struct LiveRunView: View {
     let run: LiveRun
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            MetaRow {
-                StatusChip(text: run.running == true ? "running" : "queued")
-                if let elapsed = run.elapsed, !elapsed.isEmpty {
-                    Text(elapsed).font(.caption).foregroundStyle(.secondary)
-                }
-                if let queue = run.queueLen, queue > 0 {
-                    Text("\(queue) queued").font(.caption).foregroundStyle(.secondary)
-                }
+        VStack(alignment: .leading, spacing: 10) {
+            if let prompt = run.prompt, !prompt.isEmpty { ChatBubble(text: prompt) }
+            if let live = run.liveText, !live.isEmpty { MarkdownText(live) }
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                Text(FactLine.text(facts: [
+                    run.running == true ? (run.activity?.isEmpty == false ? run.activity : "Working") : "Waiting to start",
+                    run.elapsed,
+                    (run.queueLen ?? 0) > 0 ? "\(run.queueLen ?? 0) queued" : nil,
+                ]))
+                .font(.footnote)
+                .foregroundStyle(.secondary)
             }
-            if let activity = run.activity, !activity.isEmpty {
-                Text(activity).font(.caption).foregroundStyle(.secondary)
-            }
-            if let prompt = run.prompt, !prompt.isEmpty {
-                Text(prompt).font(.subheadline).lineLimit(6)
-            }
-            if let live = run.liveText, !live.isEmpty {
-                MarkdownText(live)
-            }
+            .accessibilityElement(children: .combine)
         }
     }
 }

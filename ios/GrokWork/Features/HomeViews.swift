@@ -1,51 +1,183 @@
 import SwiftUI
 
+/// What needs the person now, then what is running, then the shared boards.
 struct HomeView: View {
     @Environment(AppModel.self) private var model
-    @State private var state: LoadState<ProjectList> = .idle
+    @Environment(Router.self) private var router
+    @State private var state: LoadState<Content> = .idle
+
+    struct Content {
+        var today: TodayBoard
+        var runs: [ActiveRun]
+    }
 
     var body: some View {
-        LoadBox(state: state, retry: { Task { await load() } }) { list in
+        LoadBox(state: state, retry: { Task { await load() } }) { content in
             List {
-                Section("Now running") {
-                    if let runs = list.runs, !runs.isEmpty {
-                        ForEach(runs) { ActiveRunRow(run: $0) }
-                    } else {
-                        Text("No active runs").foregroundStyle(.secondary)
+                WaitingSection(board: content.today)
+                if !content.runs.isEmpty {
+                    Section("Running now") {
+                        ForEach(content.runs) { ActiveRunRow(run: $0) }
                     }
                 }
-                Section("Projects") {
-                    ForEach(list.projects) { project in
-                        NavigationLink(value: Route.project(project.name)) {
-                            ProjectRow(project: project)
+                let mine = recent(content)
+                if !mine.isEmpty {
+                    Section {
+                        ForEach(mine.prefix(5)) { SessionLink(row: $0) }
+                    } header: {
+                        HStack {
+                            Text("Your sessions")
+                            Spacer()
+                            Button("See all") { router.tab = .sessions }.font(.subheadline)
                         }
                     }
                 }
-            }
-            .overlay {
-                if list.projects.isEmpty {
-                    ContentUnavailableView("No projects", systemImage: "folder")
+                Section("All projects") {
+                    TileGrid {
+                        RouteTile("Pull requests", "arrow.triangle.pull", .ship(nil))
+                        RouteTile("Cases", "lifepreserver", .cases(nil))
+                        RouteTile("Reviews", "checkmark.seal", .reviews)
+                        RouteTile("Deploys", "paperplane", .deploys(nil))
+                    }
                 }
             }
         }
         .clearsFloatingTabBar()
-        .navigationTitle("Projects")
+        .navigationTitle("Home")
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                if let who = model.who {
-                    NavigationLink(value: Route.account) {
-                        Label(who.displayName.isEmpty ? who.role : who.displayName, systemImage: "person.crop.circle")
-                    }
-                }
+            ToolbarItem(placement: .topBarLeading) {
+                NavigationLink(value: Route.account) { Label("Account", systemImage: "person.crop.circle") }
             }
+            ToolbarItem(placement: .topBarTrailing) { NewSessionButton(project: nil) }
         }
         .task { await load() }
         .autoRefresh(every: 10) { await load(silent: true) }
         .refreshable { await load() }
     }
 
+    /// A session that already waits or runs above is not listed a second time.
+    private func recent(_ content: Content) -> [SessionRow] {
+        let shown = Set((content.today.waiting ?? []).compactMap(\.sessionId) + content.runs.map(\.sessionId))
+        return (content.today.sessions ?? []).filter { !shown.contains($0.sessionId) }
+    }
+
     private func load(silent: Bool = false) async {
-        if !silent { state = .loading }
+        if !silent { state.begin() }
+        do {
+            async let projects: ProjectList? = try? model.get(UserAPI.path("projects"))
+            let today: TodayBoard = try await model.get(UserAPI.path("today"))
+            state = .loaded(Content(today: today, runs: await projects?.runs ?? []))
+        } catch {
+            if !silent { state = .failed(error.localizedDescription) }
+        }
+    }
+}
+
+struct NewSessionButton: View {
+    @Environment(AppModel.self) private var model
+    @Environment(Router.self) private var router
+    let project: String?
+
+    private var allowed: Bool {
+        guard let gates = model.gates else { return false }
+        if let project { return gates.canStart(project) }
+        return (model.who?.projects ?? []).contains(where: gates.canStart)
+    }
+
+    var body: some View {
+        if allowed {
+            Button { router.composing = SessionDraft(project: project) } label: {
+                Label("New session", systemImage: "square.and.pencil")
+            }
+        }
+    }
+}
+
+struct WaitingSection: View {
+    let board: TodayBoard
+    var showsProject = true
+
+    var body: some View {
+        Section {
+            if (board.waiting ?? []).isEmpty {
+                Label("Nothing is waiting on you", systemImage: "checkmark.circle").foregroundStyle(.secondary)
+            }
+            ForEach(board.waiting ?? []) { item in
+                if let route = item.route {
+                    NavigationLink(value: route) { row(item) }
+                } else {
+                    row(item)
+                }
+            }
+        } header: {
+            Text("Waiting on you")
+        } footer: {
+            if let shown = board.waitingShown, let matched = board.waitingMatched, shown < matched {
+                Text("Showing \(shown) of \(matched)")
+            }
+        }
+    }
+
+    private func row(_ item: TodayItem) -> some View {
+        RecordRow(
+            title: item.displayTitle,
+            detail: item.decisionText,
+            states: (item.reasons ?? []).map(WaitingReason.label),
+            facts: [
+                item.caseKey,
+                (item.prNumber ?? 0) > 0 && !item.displayTitle.hasSuffix("#\(item.prNumber ?? 0)") ? "#\(item.prNumber ?? 0)" : nil,
+                showsProject ? item.project : nil,
+                item.updatedAt.map { DisplayDate.text($0) },
+            ]
+        )
+    }
+}
+
+enum WaitingReason {
+    static func label(_ raw: String) -> String {
+        switch raw {
+        case "sla": return "SLA breached"
+        case "decision": return "Needs your decision"
+        case "ci": return "CI failing"
+        case "review": return "Needs your review"
+        default: return raw
+        }
+    }
+}
+
+struct ProjectsView: View {
+    @Environment(AppModel.self) private var model
+    @State private var state: LoadState<ProjectList> = .idle
+
+    var body: some View {
+        LoadBox(state: state, retry: { Task { await load() } }) { list in
+            let active = list.projects.filter { $0.inactive != true }
+            let inactive = list.projects.filter { $0.inactive == true }
+            List {
+                ForEach(active) { link($0) }
+                if !inactive.isEmpty {
+                    Section("Inactive") { ForEach(inactive) { link($0) } }
+                }
+            }
+            .overlay {
+                if list.projects.isEmpty {
+                    ContentUnavailableView("No projects", systemImage: "square.grid.2x2", description: Text("Ask an admin to add you to a project."))
+                }
+            }
+        }
+        .clearsFloatingTabBar()
+        .navigationTitle("Projects")
+        .task { await load() }
+        .autoRefresh(every: 10) { await load(silent: true) }
+        .refreshable { await load() }
+    }
+
+    private func link(_ project: ProjectList.ProjectName) -> some View {
+        NavigationLink(value: Route.project(project.name)) { ProjectRow(project: project) }
+    }
+
+    private func load(silent: Bool = false) async {
+        if !silent { state.begin() }
         do {
             let list: ProjectList = try await model.get(UserAPI.path("projects"))
             state = .loaded(list)
@@ -63,110 +195,83 @@ struct ProjectHomeView: View {
     var body: some View {
         LoadBox(state: state, retry: { Task { await load() } }) { overview in
             List {
-                Section {
-                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
-                        ForEach(metrics(overview), id: \.title) { MetricTile(title: $0.title, icon: $0.icon, value: $0.value) }
-                    }
-                    .listRowInsets(EdgeInsets())
-                    .listRowBackground(Color.clear)
-                } footer: {
-                    if !counts(overview).isEmpty { Text(counts(overview)) }
-                }
-                if let runs = overview.runs, !runs.isEmpty {
-                    Section("Running") {
-                        ForEach(runs) { ActiveRunRow(run: $0) }
-                    }
-                }
-                if model.gates?.canStart(project) == true || model.gates?.canProjectAgent() == true {
+                if model.gates?.canProjectAgent() == true {
                     Section {
-                        if model.gates?.canStart(project) == true {
-                            RouteRow("Start session", "plus.bubble", .start(project))
-                        }
-                        if model.gates?.canProjectAgent() == true {
-                            RouteRow("Agent", "sparkles", .projectAgent(project))
-                        }
-                    }
-                }
-                Section("Work") {
-                    RouteRow("Today", "sun.max", .projectSection(project, "today"))
-                    RouteRow("Sessions", "bubble.left.and.bubble.right", .projectSection(project, "sessions"))
-                    RouteRow("Ship", "shippingbox", .ship(project))
-                    RouteRow("Cases", "lifepreserver", .cases(project))
-                }
-                Section("Trackers") {
-                    RouteRow("Issues", "smallcircle.filled.circle", .issues(project))
-                    if overview.showsLinear {
-                        RouteRow("Linear", "line.diagonal", .linear(project))
-                    }
-                    if overview.showsClickUp {
-                        RouteRow("ClickUp", "checklist", .clickup(project))
-                    }
-                    if overview.showsErrors {
-                        RouteRow("Errors", "exclamationmark.triangle", .errors(project))
-                    }
-                }
-                Section("Code") {
-                    RouteRow("Commits", "clock.arrow.circlepath", .commits(project))
-                    RouteRow("Code", "chevron.left.forwardslash.chevron.right", .code(project))
-                    if overview.showsDeploys {
-                        RouteRow("Deploys", "paperplane", .deploys(project))
-                    }
-                    RouteRow("Actions", "play.circle", .actions(project))
-                }
-                Section("More") {
-                    if overview.showsFiles {
-                        RouteRow("Files", "folder", .files(project))
-                    }
-                    RouteRow("Worktrees", "arrow.triangle.branch", .worktrees(project))
-                    RouteRow("Spend", "chart.bar", .spend(project))
-                    if model.gates?.isAdmin == true {
-                        RouteRow("Settings", "gearshape", .configProject(project))
-                    }
-                }
-                if let recent = overview.recent, !recent.isEmpty {
-                    Section("Recent sessions") {
-                        ForEach(recent) { row in
-                            NavigationLink(value: Route.session(row.sessionId)) {
-                                SessionRowLabel(row: row)
+                        NavigationLink(value: Route.projectAgent(project)) {
+                            Label {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Ask the project agent")
+                                    Text("It starts and follows sessions for you").font(.subheadline).foregroundStyle(.secondary)
+                                }
+                            } icon: {
+                                Image(systemName: "sparkles")
                             }
                         }
                     }
+                }
+                Section {
+                    TileGrid {
+                        RouteTile("Sessions", "bubble.left.and.bubble.right", .sessions(project), note: note(overview.running, "running"), tone: "running")
+                        RouteTile("Pull requests", "arrow.triangle.pull", .ship(project), note: pulls(overview), tone: (overview.checksFailing ?? 0) > 0 ? "failing" : "")
+                        RouteTile("Cases", "lifepreserver", .cases(project), note: note(overview.casesOpen, "open"))
+                        RouteTile("Issues", "smallcircle.filled.circle", .issues(project))
+                    }
+                }
+                let runs = overview.namedRuns
+                if !runs.isEmpty {
+                    Section("Running now") {
+                        ForEach(runs) { ActiveRunRow(run: $0, showsProject: false) }
+                    }
+                }
+                let recent = (overview.recent ?? []).filter { row in !runs.contains { $0.sessionId == row.sessionId } }
+                if !recent.isEmpty {
+                    Section("Recent sessions") {
+                        ForEach(recent.prefix(5)) { SessionLink(row: $0, showsProject: false) }
+                    }
+                }
+                Section("Work") {
+                    RouteRow("Waiting on you", "person.crop.circle.badge.exclamationmark", .today(project))
+                    if overview.showsLinear { RouteRow("Linear", "line.diagonal", .linear(project)) }
+                    if overview.showsClickUp { RouteRow("ClickUp", "checklist", .clickup(project)) }
+                    if overview.showsErrors { RouteRow("Errors", "exclamationmark.triangle", .errors(project)) }
+                }
+                Section("Code") {
+                    RouteRow("Browse code", "chevron.left.forwardslash.chevron.right", .code(project))
+                    RouteRow("Commits", "clock.arrow.circlepath", .commits(project))
+                    if overview.showsDeploys { RouteRow("Deploys", "paperplane", .deploys(project)) }
+                    RouteRow("Actions", "play.circle", .actions(project))
+                    RouteRow("Worktrees", "arrow.triangle.branch", .worktrees(project))
+                }
+                Section("Knowledge") {
+                    RouteRow("Memory", "brain", .memory(project))
+                    if overview.folderEnabled == true { RouteRow("Project files", "doc.on.doc", .folder(project)) }
+                    if overview.showsFiles { RouteRow("Storage", "externaldrive", .files(project)) }
+                }
+                Section {
+                    RouteRow("Spend", "chart.bar", .spend(project))
+                    if model.gates?.isAdmin == true { RouteRow("Settings", "gearshape", .configProject(project)) }
                 }
             }
         }
         .clearsFloatingTabBar()
         .navigationTitle(project)
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { NewSessionButton(project: project) } }
         .task { await load() }
         .autoRefresh(every: 10) { await load(silent: true) }
         .refreshable { await load() }
     }
 
-    private func metrics(_ o: ProjectOverview) -> [(title: String, icon: String, value: Int)] {
-        [
-            ("Running", "bolt.fill", o.running ?? 0),
-            ("Open PRs", "arrow.triangle.pull", o.openPRs ?? 0),
-            ("CI failing", "xmark.octagon.fill", o.checksFailing ?? 0),
-            ("Cases", "lifepreserver", o.casesOpen ?? 0),
-        ]
+    private func note(_ count: Int?, _ word: String) -> String {
+        (count ?? 0) > 0 ? "\(count ?? 0) \(word)" : ""
     }
 
-    /// The other counts, without the zeros.
-    private func counts(_ o: ProjectOverview) -> String {
-        func line(_ name: String, _ rows: [(Int?, String)]) -> String {
-            let shown = rows.compactMap { row in (row.0 ?? 0) > 0 ? "\(row.0 ?? 0) \(row.1)" : nil }
-            return shown.isEmpty ? "" : name + shown.joined(separator: ", ")
-        }
-        return [
-            line("", [(o.queued, "queued"), (o.draft, o.draft == 1 ? "draft PR" : "draft PRs")]),
-            line("Cases: ", [
-                (o.intake, "in intake"), (o.investigate, "being looked into"), (o.engineering, "with engineering"),
-                (o.fixing, "fixing"), (o.shipping, "shipping"), (o.answered, "answered"), (o.closed, "closed"),
-            ]),
-        ].filter { !$0.isEmpty }.joined(separator: "\n")
+    /// Failing checks say more than how many are open, and a tile has room for one.
+    private func pulls(_ o: ProjectOverview) -> String {
+        (o.checksFailing ?? 0) > 0 ? note(o.checksFailing, "failing") : note(o.openPRs, "open")
     }
 
     private func load(silent: Bool = false) async {
-        if !silent { state = .loading }
+        if !silent { state.begin() }
         do {
             let overview: ProjectOverview = try await model.get(UserAPI.path("projects", project))
             state = .loaded(overview)
@@ -176,67 +281,84 @@ struct ProjectHomeView: View {
     }
 }
 
-struct ProjectSectionView: View {
-    let project: String
-    let section: String
+// MARK: Tiles
+
+/// Large targets for the places people go most.
+struct TileGrid<Content: View>: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ViewBuilder var content: Content
 
     var body: some View {
-        switch section {
-        case "today": TodayView(project: project)
-        case "sessions": SessionsView(project: project)
-        default: Text(section)
-        }
+        LazyVGrid(columns: columns, spacing: 10) { content }
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+    }
+
+    private var columns: [GridItem] {
+        typeSize.isAccessibilitySize ? [GridItem(.flexible())] : [GridItem(.adaptive(minimum: 150), spacing: 10)]
     }
 }
 
-struct MetricTile: View {
+/// A button and not a link: a list row holds several, and a link in a row
+/// would take the taps of its neighbors.
+struct RouteTile: View {
+    @Environment(Router.self) private var router
     let title: String
     let icon: String
-    let value: Int
+    let route: Route
+    var note: String
+    var tone: String
+
+    init(_ title: String, _ icon: String, _ route: Route, note: String = "", tone: String = "") {
+        self.title = title
+        self.icon = icon
+        self.route = route
+        self.note = note
+        self.tone = tone
+    }
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("\(value)")
-                    .font(.title2.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(value == 0 ? .secondary : .primary)
-                Text(title).font(.footnote).foregroundStyle(.secondary)
+        Button { router.open(route) } label: {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Image(systemName: icon).font(.title3).foregroundStyle(.tint).frame(height: 26)
+                    Spacer()
+                    if !note.isEmpty {
+                        Text(note)
+                            .font(.footnote.weight(.medium))
+                            .foregroundStyle(tone.isEmpty ? Color.secondary : StatusStyle.ink(tone))
+                    }
+                }
+                Text(title).font(.subheadline.weight(.medium)).foregroundStyle(Color.primary)
             }
-            Spacer()
-            Image(systemName: icon)
-                .foregroundStyle(value > 0 && title == "CI failing" ? Color.red : value > 0 ? Color.accentColor : Color(.tertiaryLabel))
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 20))
+            .contentShape(.rect(cornerRadius: 20))
         }
-        .padding(14)
-        .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 20))
+        .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(title), \(value)")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityLabel(note.isEmpty ? title : "\(title), \(note)")
     }
 }
+
+// MARK: Rows
 
 struct ActiveRunRow: View {
     let run: ActiveRun
+    var showsProject = true
 
     var body: some View {
-        NavigationLink(value: Route.session(run.sessionId)) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(run.title).lineLimit(2)
-                if run.title != run.activityText {
-                    Text(run.activityText).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
-                }
-                MetaRow {
-                    if let queue = run.queueLen, queue > 0 {
-                        StatusChip(text: "\(queue) queued")
-                    } else {
-                        StatusChip(text: "live")
-                    }
-                    if let project = run.project, !project.isEmpty { Text(project) }
-                    if let elapsed = run.elapsed, !elapsed.isEmpty { Text(elapsed) }
-                    // A project's own list has no goals, so the id tells its runs apart.
-                    if run.goal?.isEmpty != false { Text(run.sessionId).font(.caption.monospaced()).lineLimit(1) }
-                }
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            }
+        NavigationLink(value: run.route) {
+            RecordRow(
+                title: run.title,
+                detail: run.title == run.activityText ? nil : run.activityText,
+                states: ["running", (run.queueLen ?? 0) > 0 ? "\(run.queueLen ?? 0) queued" : nil],
+                // Without a goal, the id tells two runs apart.
+                facts: [showsProject ? run.project : nil, run.elapsed, run.goal?.isEmpty != false ? run.sessionId : nil]
+            )
         }
     }
 }
@@ -245,76 +367,58 @@ struct ProjectRow: View {
     let project: ProjectList.ProjectName
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Text(project.name).font(.headline)
-                if project.inactive == true { StatusChip(text: "inactive") }
-            }
-            MetaRow(spacing: 10) {
-                count(project.running, "running", .blue)
-                count(project.queued, "queued", .orange)
-                count(project.openPRs, "open PRs", .secondary)
-                count(project.checksFailing, "failing", .red)
-                Text("\(project.sessions ?? 0) session\((project.sessions ?? 0) == 1 ? "" : "s")").foregroundStyle(.secondary)
-                if let last = project.lastActivity, !last.isEmpty {
-                    Text(DisplayDate.text(last)).foregroundStyle(.secondary)
-                }
-            }
-            .font(.footnote)
+        let line = FactLine.text(
+            states: [count(project.running, "running"), count(project.queued, "queued"), count(project.checksFailing, "failing")],
+            facts: [count(project.openPRs, "open PRs"), project.lastActivity.map { DisplayDate.text($0) }]
+        )
+        VStack(alignment: .leading, spacing: 3) {
+            Text(project.name).font(.headline)
+            if !line.characters.isEmpty { Text(line).font(.footnote).foregroundStyle(.secondary) }
         }
+        .padding(.vertical, 2)
     }
 
-    @ViewBuilder
-    private func count(_ value: Int?, _ label: String, _ color: Color) -> some View {
-        if let value, value > 0 { Text("\(value) \(label)").foregroundStyle(color) }
+    private func count(_ value: Int?, _ label: String) -> String? {
+        guard let value, value > 0 else { return nil }
+        return "\(value) \(value == 1 && label == "open PRs" ? "open PR" : label)"
     }
 }
 
-struct SessionRowLabel: View {
+struct SessionLink: View {
     let row: SessionRow
+    var showsProject = true
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(row.displayTitle).lineLimit(2)
-            if let prompt = row.lastPrompt, !prompt.isEmpty, prompt != row.displayTitle {
-                Text(prompt)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-            MetaRow {
-                SessionRowState(row: row)
-                ForEach(row.prs ?? []) { pr in
-                    StatusChip(text: pr.failing == true ? "#\(pr.number ?? 0) CI failing" : "#\(pr.number ?? 0) \((pr.state ?? "").lowercased())")
-                }
-                if let project = row.project { Text(project) }
-                if let user = row.lastUser, !user.isEmpty { Text(user) }
-                if let turns = row.turnCount { Text("\(turns) turn\(turns == 1 ? "" : "s")") }
-                if let updated = row.updatedAt, !updated.isEmpty { Text(DisplayDate.text(updated)) }
-            }
-            .font(.caption)
-            .foregroundStyle(.secondary)
+        NavigationLink(value: Route.session(row.sessionId)) {
+            RecordRow(title: row.displayTitle, states: row.states, facts: [
+                row.caseKey, showsProject ? row.project : nil, row.lastUser ?? row.ownerName, row.updatedAt.map { DisplayDate.text($0) },
+            ])
         }
     }
 }
 
-struct SessionRowState: View {
-    let row: SessionRow
-    var body: some View {
-        if row.running == true { StatusChip(text: "running") }
-        if row.mode == "case", row.phase == "closed" {
-            StatusChip(text: "closed")
-            if let resolution = row.resolution, !resolution.isEmpty {
-                StatusChip(text: resolution)
-            }
-        } else if let label = row.label, !label.isEmpty {
-            StatusChip(text: label)
-        } else if let phase = row.phase, !phase.isEmpty {
-            StatusChip(text: phase)
+extension SessionRow {
+    /// The states worth a row's space, the most urgent first.
+    var states: [String?] {
+        let failing = (prs ?? []).filter { $0.failing == true }.map { "#\($0.number ?? 0) CI failing" }
+        let pulls = (prs ?? []).filter { $0.failing != true }.map { "#\($0.number ?? 0) \(($0.state ?? "").lowercased())" }
+        let closedCase = mode == "case" && phase == "closed"
+        return [running == true ? "running" : nil] + failing
+            + [closedCase ? "closed" : label, closedCase ? resolution : phase, sessionKind == "imported_pr" ? "imported" : nil]
+            + pulls
+    }
+}
+
+extension TodayItem {
+    /// A pull request to review opens as one. Everything else is a session.
+    var route: Route? {
+        if let sessionId, !sessionId.isEmpty { return .session(sessionId) }
+        if let prUrl, let url = URL(string: prUrl) {
+            // GitHub writes /owner/repo/pull/7.
+            let parts = url.path.split(separator: "/").map(String.init)
+            if parts.count == 4, parts[2] == "pull", let number = Int(parts[3]) { return .pr(parts[0], parts[1], number) }
         }
-        if row.mode == "case", row.phase != "closed", row.label?.isEmpty == false, let phase = row.phase, !phase.isEmpty {
-            StatusChip(text: phase)
-        }
-        if row.sessionKind == "imported_pr" { StatusChip(text: "imported") }
+        if let caseKey, !caseKey.isEmpty { return .caseKey(caseKey) }
+        return url.flatMap { Route(DeepLink.parse($0)) }
     }
 }

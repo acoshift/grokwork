@@ -202,7 +202,7 @@ struct DeploysView: View {
         do {
             guard let client = model.client else { throw APIClientError.signedOut }
             if let project {
-                if !silent { projectState = .loading }
+                if !silent { projectState.begin() }
                 let asked = RepoQuery.build(owner: owner, repo: repo)
                 let list: DeployList = try await model.get(UserAPI.path("projects", project, "deploys"), query: asked)
                 if silent {
@@ -228,7 +228,7 @@ struct DeploysView: View {
                 if env.isEmpty || (!environments.isEmpty && !environments.contains(env)) { env = environments.first ?? "" }
                 projectState = .loaded(list)
             } else {
-                if !silent { globalState = .loading }
+                if !silent { globalState.begin() }
                 globalState = .loaded(try await model.get(UserAPI.path("deploys")))
             }
         } catch {
@@ -385,10 +385,14 @@ struct DeploysView: View {
         if !trimmed.isEmpty { body["requirements"] = trimmed }
         if !modelName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { body["model"] = modelName }
         RepoQuery.put(&body, owner: owner, repo: repo)
-        if let result: StartResult = try? await model.post(UserAPI.path("projects", project, "deploys", "generate"), body: body) {
+        do {
+            let result: StartResult = try await model.post(UserAPI.path("projects", project, "deploys", "generate"), body: body)
             generating = false
             await model.focusSession(result.sessionId, startedOrContinued: true)
             model.pendingLink = .session(result.sessionId)
+        } catch {
+            generating = false
+            model.refusal = error.localizedDescription
         }
     }
 }
@@ -511,12 +515,12 @@ struct DeployDetailView: View {
     }
 
     private func cancel() async {
-        _ = try? await model.post(UserAPI.path("projects", project, "deploys", runId, "cancel")) as OKResponse
+        await model.send(UserAPI.path("projects", project, "deploys", runId, "cancel"))
         await load()
     }
 
     private func redeploy() async {
-        _ = try? await model.post(UserAPI.path("projects", project, "deploys", runId, "redeploy")) as OKResponse
+        await model.send(UserAPI.path("projects", project, "deploys", runId, "redeploy"))
         await load()
     }
 }
@@ -719,7 +723,7 @@ struct ActionsView: View {
     }
 
     private func load(silent: Bool = false) async {
-        if !silent { state = .loading }
+        if !silent { state.begin() }
         do {
             let asked = listQuery
             let list: ActionsList = try await model.get(UserAPI.path("projects", project, "actions"), query: asked)
@@ -843,7 +847,7 @@ struct ActionRunView: View {
     }
 
     private func load(silent: Bool = false) async {
-        if !silent { state = .loading }
+        if !silent { state.begin() }
         do {
             state = .loaded(try await model.get(UserAPI.path("projects", project, "actions", "runs", String(runId)), query: RepoQuery.build(owner: owner, repo: repo)))
         } catch {
@@ -939,7 +943,7 @@ struct WorktreesView: View {
     }
 
     private func load(silent: Bool = false) async {
-        if !silent { state = .loading }
+        if !silent { state.begin() }
         do {
             var query: [String: String] = [:]
             if let project { query["project"] = project }
@@ -951,14 +955,14 @@ struct WorktreesView: View {
 
     private func prune(_ row: WorktreeRow) async {
         if !row.canPrune { return }
-        _ = try? await model.post(UserAPI.path("worktrees", "prune"), body: [
+        await model.send(UserAPI.path("worktrees", "prune"), body: [
             "threadId": row.threadId, "project": row.project ?? "",
-        ]) as OKResponse
+        ])
         await load()
     }
 
     private func pruneIdle() async {
-        _ = try? await model.post(UserAPI.path("worktrees", "prune-idle")) as OKResponse
+        await model.send(UserAPI.path("worktrees", "prune-idle"))
         await load()
     }
 }

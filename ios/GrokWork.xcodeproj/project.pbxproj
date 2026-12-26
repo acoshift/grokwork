@@ -20,6 +20,7 @@
 		34786D29FA9E7268212AD8B7 /* APIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B51E58E4BE08DED4E1402AB /* APIClient.swift */; };
 		34FE57ED791BC587EA8E2957 /* FocusController.swift in Sources */ = {isa = PBXBuildFile; fileRef = CF2F49641DEA074D0D8DE34D /* FocusController.swift */; };
 		350370CCCE0196E9E7FBA6A9 /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74D24BECA6FAAB235A63D840 /* RootView.swift */; };
+		180E98343EC9A0DA9238E8C9 /* Router.swift in Sources */ = {isa = PBXBuildFile; fileRef = 939EC3FFA3429BB21F0E00D5 /* Router.swift */; };
 		359C669BA5E08FB647E2034F /* OpsViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B0DC80E38B98E204EE07507 /* OpsViews.swift */; };
 		39D2660E4B3613370B30F440 /* CaseViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F53E5EEAE7E2323D943380F /* CaseViews.swift */; };
 		3CD296F7C18328A41BF576A6 /* GrokWorkApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A07CA39EF13E4FC68DB6C43D /* GrokWorkApp.swift */; };
@@ -32,9 +33,11 @@
 		69733875A003B167A9049109 /* QRScannerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6DDA87909012E648BB3EFB1C /* QRScannerView.swift */; };
 		6DEAE6F4094D1AE3CABECA26 /* ClientLogicTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E87199D77CAA7DF65AA31CA2 /* ClientLogicTests.swift */; };
 		6EE5E2E42AF9A4128FB33C31 /* PersonalViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC91262E85CDCFA11EB172D1 /* PersonalViews.swift */; };
+		EA58C26AA9C97273B85E486C /* FolderViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = B58F1AE19DCD5A28EC5BACBD /* FolderViews.swift */; };
 		8984A3490C212A1F463851CF /* SharedControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8984A3490C212A1F4638FFFF /* SharedControls.swift */; };
 		DFF9B7E3666A4D278DE59E94 /* PRAskView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DFF9B7E3666A4D278DE5FFFF /* PRAskView.swift */; };
 		EDFC2214B7002EB6FEFB6A6D /* MarkdownText.swift in Sources */ = {isa = PBXBuildFile; fileRef = EDFC2214B7002EB6FEFBFFFF /* MarkdownText.swift */; };
+		7C3D7D6A3C04B9AB6C317748 /* MemoryViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2195A43DBC0491AD8159976B /* MemoryViews.swift */; };
 		78F6C4DCEC278CEB7CA8EF8E /* DeepLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC3D31C81A6FF01F701E451E /* DeepLink.swift */; };
 		8490B8BD9B1D462DC27BF9E4 /* IssueViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A54C3DC63090E6CBE2F9AB2 /* IssueViews.swift */; };
 		B051FB59FC009B0DA33FF194 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 4E8096E6D947CCE58B94122A /* Assets.xcassets */; };
@@ -92,6 +95,7 @@
 		6DDA87909012E648BB3EFB1C /* QRScannerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QRScannerView.swift; sourceTree = "<group>"; };
 		7004895ED835784AA60733CC /* HostURL.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostURL.swift; sourceTree = "<group>"; };
 		74D24BECA6FAAB235A63D840 /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
+		939EC3FFA3429BB21F0E00D5 /* Router.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Router.swift; sourceTree = "<group>"; };
 		78AF35017EF1D588D1F1404B /* AutoFocus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutoFocus.swift; sourceTree = "<group>"; };
 		7CC36B52BB8A6F0960301CD3 /* RepoViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RepoViews.swift; sourceTree = "<group>"; };
 		83E4B19047D9AF1BB8C3C38F /* PushController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PushController.swift; sourceTree = "<group>"; };
@@ -108,9 +112,11 @@
 		AE5B102FC410E61521C3C270 /* HomeViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeViews.swift; sourceTree = "<group>"; };
 		AFBED399C80B2C65BC8B7622 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		BC91262E85CDCFA11EB172D1 /* PersonalViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersonalViews.swift; sourceTree = "<group>"; };
+		B58F1AE19DCD5A28EC5BACBD /* FolderViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FolderViews.swift; sourceTree = "<group>"; };
 		8984A3490C212A1F4638FFFF /* SharedControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedControls.swift; sourceTree = "<group>"; };
 		DFF9B7E3666A4D278DE5FFFF /* PRAskView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PRAskView.swift; sourceTree = "<group>"; };
 		EDFC2214B7002EB6FEFBFFFF /* MarkdownText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownText.swift; sourceTree = "<group>"; };
+		2195A43DBC0491AD8159976B /* MemoryViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemoryViews.swift; sourceTree = "<group>"; };
 		C438FB415931A3265730E974 /* GrokWorkWidgets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GrokWorkWidgets.swift; sourceTree = "<group>"; };
 		CF2F49641DEA074D0D8DE34D /* FocusController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusController.swift; sourceTree = "<group>"; };
 		E0335D9C54594E2989DF2C1B /* LoadState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoadState.swift; sourceTree = "<group>"; };
@@ -216,9 +222,11 @@
 				E0335D9C54594E2989DF2C1B /* LoadState.swift */,
 				1B0DC80E38B98E204EE07507 /* OpsViews.swift */,
 				BC91262E85CDCFA11EB172D1 /* PersonalViews.swift */,
+				B58F1AE19DCD5A28EC5BACBD /* FolderViews.swift */,
 				8984A3490C212A1F4638FFFF /* SharedControls.swift */,
 				DFF9B7E3666A4D278DE5FFFF /* PRAskView.swift */,
 				EDFC2214B7002EB6FEFBFFFF /* MarkdownText.swift */,
+				2195A43DBC0491AD8159976B /* MemoryViews.swift */,
 				EE616E7B9D441BA032CE8909 /* PRViews.swift */,
 				7CC36B52BB8A6F0960301CD3 /* RepoViews.swift */,
 				34456FBAD46137DFDEF96EBF /* SessionViews.swift */,
@@ -242,6 +250,7 @@
 				EC3D31C81A6FF01F701E451E /* DeepLink.swift */,
 				42C5B692ED32FB15BEAE531D /* Gates.swift */,
 				74D24BECA6FAAB235A63D840 /* RootView.swift */,
+				939EC3FFA3429BB21F0E00D5 /* Router.swift */,
 			);
 			path = App;
 			sourceTree = "<group>";
@@ -416,13 +425,16 @@
 				359C669BA5E08FB647E2034F /* OpsViews.swift in Sources */,
 				B82233CB072A040A17D2A74D /* PRViews.swift in Sources */,
 				6EE5E2E42AF9A4128FB33C31 /* PersonalViews.swift in Sources */,
+				EA58C26AA9C97273B85E486C /* FolderViews.swift in Sources */,
 				8984A3490C212A1F463851CF /* SharedControls.swift in Sources */,
 				DFF9B7E3666A4D278DE59E94 /* PRAskView.swift in Sources */,
 				EDFC2214B7002EB6FEFB6A6D /* MarkdownText.swift in Sources */,
+				7C3D7D6A3C04B9AB6C317748 /* MemoryViews.swift in Sources */,
 				26258C2219F5616F56BB1959 /* PushController.swift in Sources */,
 				69733875A003B167A9049109 /* QRScannerView.swift in Sources */,
 				FCC00493C32F889DEBC85C64 /* RepoViews.swift in Sources */,
 				350370CCCE0196E9E7FBA6A9 /* RootView.swift in Sources */,
+				180E98343EC9A0DA9238E8C9 /* Router.swift in Sources */,
 				CB624050E1583CCFBE8DF9EF /* SessionActivityAttributes.swift in Sources */,
 				4BA37551F5595D8C5E36F72B /* SessionViews.swift in Sources */,
 				295DE99074D225691B9922F0 /* Theme.swift in Sources */,

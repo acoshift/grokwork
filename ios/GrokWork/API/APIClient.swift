@@ -90,11 +90,13 @@ final class APIClient {
         }
     }
 
-    private func makeRequest(path: String, method: String, query: [String: String], body: [String: Any]?) throws -> URLRequest {
+    func makeRequest(path: String, method: String, query: [String: String], body: [String: Any]?) throws -> URLRequest {
         var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false) ?? URLComponents()
-        let basePath = components.path.hasSuffix("/") ? String(components.path.dropLast()) : components.path
+        let base = components.percentEncodedPath
         let suffix = path.hasPrefix("/") ? path : "/" + path
-        components.path = (basePath.isEmpty ? "" : basePath) + suffix
+        // UserAPI.path has escaped its parts. Setting `path` would escape them
+        // again, and a name with a space would not be found.
+        components.percentEncodedPath = (base.hasSuffix("/") ? String(base.dropLast()) : base) + suffix
         if !query.isEmpty {
             components.queryItems = query.filter { !$0.value.isEmpty }.map { URLQueryItem(name: $0.key, value: $0.value) }
         }

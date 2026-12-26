@@ -14,32 +14,23 @@ struct IssuesView: View {
     @State private var error: String?
     @State private var editMode = EditMode.inactive
     @State private var fixing = false
+    @State private var creating = false
 
     var body: some View {
         LoadBox(state: state, retry: { Task { await load() } }) { list in
             List(selection: $selected) {
                 ForEach(list.issues, id: \.number) { issue in
                     NavigationLink(value: Route.issue(project, issue.number, owner, repo)) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(issue.title ?? "")
-                            MetaRow {
-                                Text("#\(issue.number)").font(.caption.monospaced())
-                                if WorkState.isFixing(issue.workState) {
-                                    StatusChip(text: "FIXING")
-                                } else if let state = issue.state {
-                                    StatusChip(text: state)
-                                }
-                                if let prs = issue.linkedPRs, !prs.isEmpty {
-                                    StatusChip(text: "PR \(prs.count)")
-                                }
-                                if let author = issue.author, !author.isEmpty { Text(author) }
-                                if let date = issue.updatedAt ?? issue.createdAt, !date.isEmpty {
-                                    Text(DisplayDate.text(date))
-                                }
-                            }
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        }
+                        RecordRow(
+                            title: issue.title ?? "#\(issue.number)",
+                            states: [WorkState.isFixing(issue.workState) ? "fixing" : issue.state],
+                            facts: [
+                                "#\(issue.number)",
+                                issue.linkedPRs.flatMap { $0.isEmpty ? nil : "\($0.count) PR\($0.count == 1 ? "" : "s")" },
+                                issue.author,
+                                (issue.updatedAt ?? issue.createdAt).map { DisplayDate.text($0) },
+                            ]
+                        )
                     }
                 }
             }
@@ -81,10 +72,13 @@ struct IssuesView: View {
                         CatalogRepoPicker(repos: repos, owner: $owner, repo: $repo).pickerStyle(.menu)
                     }
                     if model.gates?.canGitHubWrite(project) == true {
-                        NavigationLink(value: Route.newIssue(project, owner, repo)) { Label("New issue", systemImage: "plus") }
+                        Button("New issue", systemImage: "plus") { creating = true }
                     }
                 }
             }
+        }
+        .sheet(isPresented: $creating) {
+            NewIssueView(project: project, owner: owner, repo: repo) { await load() }
         }
         .sheet(isPresented: $fixing) {
             NavigationStack {
@@ -125,7 +119,7 @@ struct IssuesView: View {
     }
 
     private func load() async {
-        state = .loading
+        state.begin()
         do {
             var query = ["state": filter]
             for (key, value) in RepoQuery.build(owner: owner, repo: repo) { query[key] = value }
@@ -164,43 +158,48 @@ struct NewIssueView: View {
     let project: String
     let owner: String
     let repo: String
+    let created: () async -> Void
     @State private var title = ""
     @State private var bodyText = ""
     @State private var kind = "bug"
-    @State private var error: String?
 
     var body: some View {
-        Form {
-            Section {
-                TextField("Title", text: $title)
-                TextField("Description", text: $bodyText, axis: .vertical).lineLimit(6...16)
-            }
+        FormSheet(title: "New issue", confirm: "Create", note: repo.isEmpty ? "" : "Created in \(owner)/\(repo) on GitHub.", disabled: title.isBlank) {
+            var body: [String: Any] = ["title": title, "body": bodyText, "kind": kind]
+            RepoQuery.put(&body, owner: owner, repo: repo)
+            _ = try await model.post(UserAPI.path("projects", project, "issues"), body: body) as JSONValue
+            await created()
+        } fields: {
+            TextField("Title", text: $title, axis: .vertical)
             Picker("Kind", selection: $kind) {
                 Text("Bug").tag("bug")
                 Text("Feature").tag("feature")
             }
-            if let error { Text(error).foregroundStyle(.red) }
-        }
-        .clearsFloatingTabBar()
-        .navigationTitle("New issue")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .confirmationAction) {
-                Button("Create") { Task { await create() } }
-                    .disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            }
+            TextField("Description", text: $bodyText, axis: .vertical).lineLimit(6...16)
         }
     }
+}
 
-    private func create() async {
-        do {
-            var body: [String: Any] = ["title": title, "body": bodyText, "kind": kind]
-            RepoQuery.put(&body, owner: owner, repo: repo)
-            _ = try await model.post(UserAPI.path("projects", project, "issues"), body: body) as JSONValue
-        } catch {
-            self.error = error.localizedDescription
+/// The part every ticket screen has at its top.
+struct RecordHeader: View {
+    let title: String
+    var states: [String?] = []
+    var facts: [String?] = []
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title).font(.title3.weight(.semibold))
+            let line = FactLine.text(states: states, facts: facts)
+            if !line.characters.isEmpty { Text(line).font(.footnote).foregroundStyle(.secondary) }
         }
+        .accessibilityElement(children: .combine)
     }
+}
+
+enum IssueAction: Hashable, Identifiable {
+    case fix, implement, plan, comment, close
+    case item(String)
+    var id: Self { self }
 }
 
 struct IssueDetailView: View {
@@ -210,193 +209,194 @@ struct IssueDetailView: View {
     let owner: String
     let repo: String
     @State private var state: LoadState<IssueRow> = .idle
-    @State private var comment = ""
-    @State private var modelName = ""
-    @State private var extra = ""
-    @State private var forceNew = false
-    @State private var item = ""
-    @State private var threadId = ""
-    @State private var error: String?
+    @State private var sheet: IssueAction?
+
+    private var canStart: Bool { model.gates?.canStart(project) == true }
+    private var canWrite: Bool { model.gates?.canGitHubWrite(project) == true }
 
     var body: some View {
         LoadBox(state: state, retry: { Task { await load() } }) { issue in
             List {
                 Section {
-                    Text(issue.title ?? "").font(.title3.weight(.semibold))
-                    MetaRow {
-                        if WorkState.isFixing(issue.workState) {
-                            StatusChip(text: "FIXING")
-                        } else if let state = issue.state, !state.isEmpty {
-                            StatusChip(text: state)
-                        }
-                        if let author = issue.author, !author.isEmpty {
-                            Text(author).font(.caption).foregroundStyle(.secondary)
-                        }
-                    }
-                    if let labels = issue.labels, !labels.isEmpty {
-                        Text(labels.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
-                    }
-                    if issue.truncated == true {
-                        Text("body truncated").font(.caption).foregroundStyle(.secondary)
-                    }
-                    GitHubBodyView(project: project, text: issue.body ?? "")
-                }
-                if let linked = issue.linkedPRs, !linked.isEmpty {
-                    Section("Related PRs") {
-                        ForEach(linked) { pr in
-                            if let owner = pr.owner, let repo = pr.repo, !owner.isEmpty, !repo.isEmpty {
-                                NavigationLink(value: Route.pr(owner, repo, pr.number)) {
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text(pr.title ?? "Pull request")
-                                        MetaRow {
-                                            Text("#\(pr.number)").font(.caption.monospaced())
-                                            if let state = pr.state, !state.isEmpty { StatusChip(text: state) }
-                                            if pr.isDraft == true { StatusChip(text: "draft") }
-                                            Text("\(owner)/\(repo)")
-                                        }
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                    }
-                                }
-                            } else {
-                                Text("#\(pr.number) \(pr.title ?? "")")
-                            }
-                        }
-                    }
-                }
-                if model.gates?.canGitHubWrite(project) == true {
-                    Section("GitHub") {
-                        TextField("Comment", text: $comment, axis: .vertical)
-                        Button { Task { await postComment() } } label: { Label("Comment", systemImage: "text.bubble") }
-                        ConfirmButton(title: "Close issue", message: "Post this comment and close the issue?", icon: "checkmark.circle") {
-                            Task { await close() }
-                        }
-                    }
-                }
-                if let sessions = issue.sessions, !sessions.isEmpty {
-                    Section("Sessions") {
-                        ForEach(sessions) { hit in
-                            NavigationLink(value: Route.session(hit.sessionId)) {
-                                BoundSessionTableRow(hit: hit)
-                            }
-                        }
-                    }
+                    RecordHeader(
+                        title: issue.title ?? "#\(number)",
+                        states: [WorkState.isFixing(issue.workState) ? "fixing" : issue.state],
+                        facts: [issue.author] + (issue.labels ?? [])
+                    )
+                    if let body = issue.body, !body.isEmpty { GitHubBodyView(project: project, text: body) }
+                } footer: {
+                    if issue.truncated == true { Text("The rest is on GitHub.") }
                 }
                 if let items = issue.tasklist, !items.isEmpty {
                     Section(issue.breakdownHeading) {
-                        ForEach(items) { row in
-                            VStack(alignment: .leading) {
-                                Button {
-                                    item = row.rawLine ?? row.text ?? ""
-                                } label: {
-                                    Label(row.text ?? row.rawLine ?? "", systemImage: row.checked == true ? "checkmark.circle.fill" : "circle")
-                                }
-                                .tint(.primary)
-                                if let sessionId = row.sessionId {
-                                    NavigationLink("Session", value: Route.session(sessionId))
-                                }
+                        ForEach(items) { taskRow($0) }
+                    }
+                }
+                if let linked = issue.linkedPRs, !linked.isEmpty {
+                    Section("Pull requests") {
+                        ForEach(linked) { pr in
+                            let row = RecordRow(
+                                title: pr.title ?? "Pull request",
+                                states: [pr.isDraft == true ? "draft" : pr.state],
+                                facts: ["#\(pr.number)", [pr.owner, pr.repo].compactMap { $0 }.joined(separator: "/")]
+                            )
+                            if let owner = pr.owner, let repo = pr.repo, !owner.isEmpty, !repo.isEmpty {
+                                NavigationLink(value: Route.pr(owner, repo, pr.number)) { row }
+                            } else {
+                                row
                             }
                         }
                     }
                 }
-                if model.gates?.canStart(project) == true {
-                    Section("Start") {
-                        DispatchFields(project: project, extra: $extra, modelName: $modelName, forceNew: $forceNew, canShip: model.gates?.canShip(project) == true)
-                        ReusePicker(sessions: ReusePick.pickerSessions(fixHits: issue.fixHits, sessions: issue.sessions), threadId: $threadId, forceNew: $forceNew)
-                        if issue.plan == true {
-                            Button { Task { await start("implement") } } label: { Label("Implement", systemImage: "hammer") }
-                        } else {
-                            Button { Task { await start("fix") } } label: { Label("Fix", systemImage: "wrench.and.screwdriver") }
-                        }
-                        Button { Task { await start("plan") } } label: { Label("Plan", systemImage: "list.bullet.clipboard") }
-                        TextField("Plan item", text: $item)
-                        Button { Task { await startItem() } } label: { Label("Start item", systemImage: "play") }
-                    }
-                }
-                if let comments = issue.comments {
+                BoundSessionsSection(sessions: issue.sessions)
+                if let comments = issue.comments, !comments.isEmpty {
                     Section("Comments") {
                         ForEach(comments) { c in
-                            VStack(alignment: .leading) {
-                                Text(c.author ?? "").font(.caption)
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text(FactLine.text(facts: [c.author, c.createdAt.map { DisplayDate.text($0) }])).font(.footnote).foregroundStyle(.secondary)
                                 GitHubBodyView(project: project, text: c.body ?? "")
                             }
                         }
                     }
                 }
-                if let error { Text(error).foregroundStyle(.red) }
             }
+            .safeAreaBar(edge: .bottom, spacing: 0) {
+                if canStart || canWrite {
+                    ActionBar {
+                        if canWrite { BarButton(title: "Comment", icon: "text.bubble") { sheet = .comment } }
+                        if canStart {
+                            if issue.plan == true {
+                                BarButton(title: "Implement", icon: "hammer", main: true) { sheet = .implement }
+                            } else {
+                                BarButton(title: "Plan", icon: "list.bullet.clipboard") { sheet = .plan }
+                                BarButton(title: "Fix", icon: "wrench.and.screwdriver", main: true) { sheet = .fix }
+                            }
+                        }
+                    }
+                }
+            }
+            .sheet(item: $sheet) { sheetView($0, issue: issue) }
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { menu(issue) } }
         }
-        .clearsFloatingTabBar()
         .navigationTitle("#\(number)")
         .navigationSubtitle([owner, repo].filter { !$0.isEmpty }.joined(separator: "/"))
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await load() }
-        .toolbar {
-            if case .loaded(let issue) = state, let url = issue.url, let link = URL(string: url) {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Link(destination: link) { Label("Open on GitHub", systemImage: "safari") }
-                }
-            }
-        }
         .task { await load() }
     }
 
-    private func repoQuery() -> [String: String] {
-        RepoQuery.build(owner: owner, repo: repo)
+    private func taskRow(_ row: TasklistItem) -> some View {
+        HStack {
+            Label(row.text ?? row.rawLine ?? "", systemImage: row.checked == true ? "checkmark.circle.fill" : "circle")
+            Spacer(minLength: 8)
+            if let sessionId = row.sessionId, !sessionId.isEmpty {
+                Button("Session") { model.pendingRoute = .session(sessionId) }
+            } else if canStart, row.checked != true {
+                Button("Start") { sheet = .item(row.rawLine ?? row.text ?? "") }
+            }
+        }
+        .buttonStyle(.bordered)
+        .buttonBorderShape(.capsule)
+        .controlSize(.small)
+    }
+
+    private func menu(_ issue: IssueRow) -> some View {
+        Menu {
+            if let url = issue.url, let link = URL(string: url) {
+                Section {
+                    Link(destination: link) { Label("Open on GitHub", systemImage: "safari") }
+                    ShareLink(item: link)
+                }
+            }
+            if canStart, issue.plan == true {
+                Button("Plan again", systemImage: "list.bullet.clipboard") { sheet = .plan }
+            }
+            if canWrite, (issue.state ?? "").lowercased() != "closed" {
+                Section { Button("Close issue", systemImage: "checkmark.circle", role: .destructive) { sheet = .close } }
+            }
+        } label: {
+            Label("Issue actions", systemImage: "ellipsis")
+        }
+        .menuOrder(.fixed)
+    }
+
+    @ViewBuilder
+    private func sheetView(_ action: IssueAction, issue: IssueRow) -> some View {
+        let reusable = ReusePick.pickerSessions(fixHits: issue.fixHits, sessions: issue.sessions)
+        switch action {
+        case .fix: DispatchSheet("Fix this issue", project: project, sessions: reusable) { try await start("fix", $0) }
+        case .implement: DispatchSheet("Implement the plan", project: project, sessions: reusable) { try await start("implement", $0) }
+        case .plan: DispatchSheet("Plan this issue", project: project, sessions: reusable) { try await start("plan", $0) }
+        case .item(let line): StartItemSheet(project: project, item: line) { try await start("items/start", $0) }
+        case .comment: IssueCommentSheet(closing: false) { try await post("comments", $0) }
+        case .close: IssueCommentSheet(closing: true) { try await post("close", $0) }
+        }
+    }
+
+    private func path(_ suffix: String) -> String {
+        UserAPI.path("projects", project, "issues", String(number)) + "/" + suffix
     }
 
     private func load() async {
-        state = .loading
+        state.begin()
         do {
-            let issue: IssueRow = try await model.get(UserAPI.path("projects", project, "issues", String(number)), query: repoQuery())
-            if threadId.isEmpty { threadId = ReusePick.defaultThreadId(ReusePick.pickerSessions(fixHits: issue.fixHits, sessions: issue.sessions)) }
+            let issue: IssueRow = try await model.get(UserAPI.path("projects", project, "issues", String(number)), query: RepoQuery.build(owner: owner, repo: repo))
             state = .loaded(issue)
         } catch {
             state = .failed(error.localizedDescription)
         }
     }
 
-    private func postComment() async {
-        var body: [String: Any] = ["body": comment]
+    private func post(_ suffix: String, _ text: String) async throws {
+        var body: [String: Any] = ["body": text]
         RepoQuery.put(&body, owner: owner, repo: repo)
-        _ = try? await model.post(UserAPI.path("projects", project, "issues", String(number), "comments"), body: body) as OKResponse
-        comment = ""
+        _ = try await model.post(path(suffix), body: body) as OKResponse
         await load()
     }
 
-    private func close() async {
-        var body: [String: Any] = ["body": comment]
+    private func start(_ suffix: String, _ fields: [String: Any]) async throws -> StartResult {
+        var body = fields
         RepoQuery.put(&body, owner: owner, repo: repo)
-        _ = try? await model.post(UserAPI.path("projects", project, "issues", String(number), "close"), body: body) as OKResponse
-        comment = ""
-        await load()
+        return try await model.post(path(suffix), body: body)
     }
+}
 
-    private func start(_ kind: String) async {
-        do {
-            var body = DispatchBody.build(extra: extra, model: modelName, forceNew: forceNew, canShip: model.gates?.canShip(project) == true, threadId: threadId)
-            RepoQuery.put(&body, owner: owner, repo: repo)
-            let result: StartResult = try await model.post(UserAPI.path("projects", project, "issues", String(number), kind), body: body)
+/// One line of the issue's task list, in a session of its own.
+private struct StartItemSheet: View {
+    @Environment(AppModel.self) private var model
+    let project: String
+    let item: String
+    let start: ([String: Any]) async throws -> StartResult
+    @State private var modelName = ""
+
+    var body: some View {
+        FormSheet(title: "Start this item", confirm: "Start") {
+            var body: [String: Any] = ["item": item]
+            if model.gates?.canShip(project) == true && !modelName.isEmpty { body["model"] = modelName }
+            let result = try await start(body)
             await model.focusSession(result.sessionId, startedOrContinued: true)
             model.pendingLink = .session(result.sessionId)
-        } catch {
-            self.error = error.localizedDescription
+        } fields: {
+            Text(item)
+            if model.gates?.canShip(project) == true { ModelPicker(project: project, selection: $modelName) }
         }
     }
+}
 
-    private func startItem() async {
-        do {
-            var body: [String: Any] = ["item": item]
-            RepoQuery.put(&body, owner: owner, repo: repo)
-            if model.gates?.canShip(project) == true && !modelName.isEmpty { body["model"] = modelName }
-            let result: StartResult = try await model.post(
-                UserAPI.path("projects", project, "issues", String(number), "items", "start"),
-                body: body
-            )
-            await model.focusSession(result.sessionId, startedOrContinued: true)
-            model.pendingLink = .session(result.sessionId)
-        } catch {
-            self.error = error.localizedDescription
+private struct IssueCommentSheet: View {
+    let closing: Bool
+    let send: (String) async throws -> Void
+    @State private var text = ""
+
+    var body: some View {
+        FormSheet(
+            title: closing ? "Close issue" : "Comment", confirm: closing ? "Close" : "Post",
+            note: closing ? "The comment is posted on GitHub, and then the issue is closed." : "Posted on GitHub.",
+            destructive: closing, disabled: text.isBlank
+        ) {
+            try await send(text)
+        } fields: {
+            TextField(closing ? "Why is it closed?" : "Comment", text: $text, axis: .vertical).lineLimit(4...14)
         }
     }
 }
@@ -414,13 +414,7 @@ struct LinearView: View {
                 }
                 ForEach(list.issues) { issue in
                 NavigationLink(value: Route.linearIssue(project, issue.identifier)) {
-                    VStack(alignment: .leading) {
-                        Text("\(issue.identifier) \(issue.title ?? "")")
-                        HStack {
-                            Text(issue.state ?? "").font(.caption).foregroundStyle(.secondary)
-                            if WorkState.isFixing(issue.workState) { StatusChip(text: "FIXING") }
-                        }
-                    }
+                    RecordRow(title: issue.title ?? issue.identifier, states: [WorkState.isFixing(issue.workState) ? "fixing" : nil], facts: [issue.identifier, issue.state])
                 }
                 }
             }
@@ -431,7 +425,7 @@ struct LinearView: View {
     }
 
     private func load() async {
-        state = .loading
+        state.begin()
         do {
             state = .loaded(try await model.get(UserAPI.path("projects", project, "linear")))
         } catch {
@@ -445,66 +439,68 @@ struct LinearDetailView: View {
     let project: String
     let identifier: String
     @State private var state: LoadState<LinearIssue> = .idle
-    @State private var modelName = ""
-    @State private var extra = ""
-    @State private var forceNew = false
-    @State private var threadId = ""
 
     var body: some View {
         LoadBox(state: state, retry: { Task { await load() } }) { issue in
-            List {
-                Text(issue.title ?? identifier).font(.title3)
-                HStack {
-                    if WorkState.isFixing(issue.workState) {
-                        StatusChip(text: "FIXING")
-                    } else if let state = issue.state, !state.isEmpty {
-                        StatusChip(text: state)
-                    }
-                    if let team = issue.teamKey, !team.isEmpty {
-                        Text("team \(team)").font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-                if let url = issue.url, let link = URL(string: url) {
-                    Link("Linear", destination: link)
-                }
-                MarkdownText(issue.description ?? "")
-                if let sessions = issue.sessions, !sessions.isEmpty {
-                    Section("Sessions") { ForEach(sessions) { hit in
-                        NavigationLink(value: Route.session(hit.sessionId)) {
-                            BoundSessionTableRow(hit: hit)
-                        }
-                    } }
-                }
-                if model.gates?.canStart(project) == true {
-                    Section("Start") {
-                    DispatchFields(project: project, extra: $extra, modelName: $modelName, forceNew: $forceNew, canShip: model.gates?.canShip(project) == true)
-                    ReusePicker(sessions: ReusePick.pickerSessions(fixHits: issue.fixHits, sessions: issue.sessions), threadId: $threadId, forceNew: $forceNew)
-                    Button { Task { await fix() } } label: { Label("Fix", systemImage: "wrench.and.screwdriver") }
-                    }
-                }
+            TicketPage(
+                project: project, title: issue.title ?? identifier,
+                states: [WorkState.isFixing(issue.workState) ? "fixing" : nil], facts: [issue.state, issue.teamKey],
+                text: issue.description ?? "", url: issue.url, site: "Linear", sessions: issue.sessions, fixHits: issue.fixHits
+            ) {
+                try await model.post(UserAPI.path("projects", project, "linear", identifier, "fix"), body: $0)
             }
         }
-        .clearsFloatingTabBar()
         .navigationTitle(identifier)
+        .navigationBarTitleDisplayMode(.inline)
+        .refreshable { await load() }
         .task { await load() }
     }
 
     private func load() async {
-        state = .loading
+        state.begin()
         do {
-            let issue: LinearIssue = try await model.get(UserAPI.path("projects", project, "linear", identifier))
-            if threadId.isEmpty { threadId = ReusePick.defaultThreadId(ReusePick.pickerSessions(fixHits: issue.fixHits, sessions: issue.sessions)) }
-            state = .loaded(issue)
+            state = .loaded(try await model.get(UserAPI.path("projects", project, "linear", identifier)))
         } catch {
             state = .failed(error.localizedDescription)
         }
     }
+}
 
-    private func fix() async {
-        let body = DispatchBody.build(extra: extra, model: modelName, forceNew: forceNew, canShip: model.gates?.canShip(project) == true, threadId: threadId)
-        if let result: StartResult = try? await model.post(UserAPI.path("projects", project, "linear", identifier, "fix"), body: body) {
-            await model.focusSession(result.sessionId, startedOrContinued: true)
-            model.pendingLink = .session(result.sessionId)
+/// A ticket from Linear or ClickUp. Both have the same screen.
+struct TicketPage: View {
+    @Environment(AppModel.self) private var model
+    let project: String
+    let title: String
+    let states: [String?]
+    let facts: [String?]
+    let text: String
+    let url: String?
+    let site: String
+    let sessions: [BoundSession]?
+    let fixHits: [BoundSession]?
+    let fix: ([String: Any]) async throws -> StartResult
+    @State private var fixing = false
+
+    var body: some View {
+        List {
+            Section {
+                RecordHeader(title: title, states: states, facts: facts)
+                if !text.isBlank { MarkdownText(text) }
+            }
+            BoundSessionsSection(sessions: sessions)
+        }
+        .safeAreaBar(edge: .bottom, spacing: 0) {
+            if model.gates?.canStart(project) == true {
+                ActionBar { BarButton(title: "Fix", icon: "wrench.and.screwdriver", main: true) { fixing = true } }
+            }
+        }
+        .toolbar {
+            if let url, let link = URL(string: url) {
+                ToolbarItem(placement: .topBarTrailing) { Link(destination: link) { Label("Open in \(site)", systemImage: "safari") } }
+            }
+        }
+        .sheet(isPresented: $fixing) {
+            DispatchSheet("Fix this ticket", project: project, sessions: ReusePick.pickerSessions(fixHits: fixHits, sessions: sessions), start: fix)
         }
     }
 }
@@ -522,17 +518,7 @@ struct ClickUpView: View {
                 }
                 ForEach(list.items) { task in
                 NavigationLink(value: Route.clickupTask(project, task.id)) {
-                    VStack(alignment: .leading) {
-                        Text(task.displayTitle)
-                        HStack {
-                            Text(task.displayId).font(.caption.monospaced()).foregroundStyle(.secondary)
-                            if WorkState.isFixing(task.workState) {
-                                StatusChip(text: "FIXING")
-                            } else if let status = task.status, !status.isEmpty {
-                                Text(status).font(.caption).foregroundStyle(.secondary)
-                            }
-                        }
-                    }
+                    RecordRow(title: task.displayTitle, states: [WorkState.isFixing(task.workState) ? "fixing" : nil], facts: [task.displayId, task.status])
                 }
                 }
             }
@@ -543,7 +529,7 @@ struct ClickUpView: View {
     }
 
     private func load() async {
-        state = .loading
+        state.begin()
         do {
             state = .loaded(try await model.get(UserAPI.path("projects", project, "clickup")))
         } catch {
@@ -557,62 +543,29 @@ struct ClickUpDetailView: View {
     let project: String
     let taskId: String
     @State private var state: LoadState<ClickUpTask> = .idle
-    @State private var modelName = ""
-    @State private var extra = ""
-    @State private var forceNew = false
-    @State private var threadId = ""
 
     var body: some View {
         LoadBox(state: state, retry: { Task { await load() } }) { task in
-            List {
-                Text(task.displayTitle).font(.title3)
-                Text(task.displayId).font(.caption.monospaced())
-                if task.displayId != task.id {
-                    Text(task.id).font(.caption.monospaced()).foregroundStyle(.secondary)
-                }
-                Text(task.status ?? "")
-                if WorkState.isFixing(task.workState) { StatusChip(text: "FIXING") }
-                if let url = task.url, let link = URL(string: url) {
-                    Link("ClickUp", destination: link)
-                }
-                MarkdownText(task.description ?? "")
-                if let sessions = task.sessions, !sessions.isEmpty {
-                    Section("Sessions") { ForEach(sessions) { hit in
-                        NavigationLink(value: Route.session(hit.sessionId)) {
-                            BoundSessionTableRow(hit: hit)
-                        }
-                    } }
-                }
-                if model.gates?.canStart(project) == true {
-                    Section("Start") {
-                    DispatchFields(project: project, extra: $extra, modelName: $modelName, forceNew: $forceNew, canShip: model.gates?.canShip(project) == true)
-                    ReusePicker(sessions: ReusePick.pickerSessions(fixHits: task.fixHits, sessions: task.sessions), threadId: $threadId, forceNew: $forceNew)
-                    Button { Task { await fix() } } label: { Label("Fix", systemImage: "wrench.and.screwdriver") }
-                    }
-                }
+            TicketPage(
+                project: project, title: task.displayTitle,
+                states: [WorkState.isFixing(task.workState) ? "fixing" : nil], facts: [task.status, task.displayId],
+                text: task.description ?? "", url: task.url, site: "ClickUp", sessions: task.sessions, fixHits: task.fixHits
+            ) {
+                try await model.post(UserAPI.path("projects", project, "clickup", taskId, "fix"), body: $0)
             }
         }
-        .clearsFloatingTabBar()
         .navigationTitle(taskId)
+        .navigationBarTitleDisplayMode(.inline)
+        .refreshable { await load() }
         .task { await load() }
     }
 
     private func load() async {
-        state = .loading
+        state.begin()
         do {
-            let task: ClickUpTask = try await model.get(UserAPI.path("projects", project, "clickup", taskId))
-            if threadId.isEmpty { threadId = ReusePick.defaultThreadId(ReusePick.pickerSessions(fixHits: task.fixHits, sessions: task.sessions)) }
-            state = .loaded(task)
+            state = .loaded(try await model.get(UserAPI.path("projects", project, "clickup", taskId)))
         } catch {
             state = .failed(error.localizedDescription)
-        }
-    }
-
-    private func fix() async {
-        let body = DispatchBody.build(extra: extra, model: modelName, forceNew: forceNew, canShip: model.gates?.canShip(project) == true, threadId: threadId)
-        if let result: StartResult = try? await model.post(UserAPI.path("projects", project, "clickup", taskId, "fix"), body: body) {
-            await model.focusSession(result.sessionId, startedOrContinued: true)
-            model.pendingLink = .session(result.sessionId)
         }
     }
 }
@@ -632,23 +585,12 @@ struct ErrorsView: View {
                 List {
                     ForEach(list.items) { row in
                         NavigationLink(value: Route.error(project, row.src ?? row.provider ?? src, row.errorId, row.location ?? "", row.locatorName)) {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(row.displayTitle)
-                                MetaRow {
-                                    if let status = row.status { StatusChip(text: status) }
-                                    if let count = row.count { Text("\(count)×").font(.caption) }
-                                    if let last = row.lastSeen { Text(last).font(.caption).foregroundStyle(.secondary) }
-                                }
-                                let whereText = [row.location, row.resource]
-                                    .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
-                                    .filter { !$0.isEmpty }
-                                    .joined(separator: " / ")
-                                if !whereText.isEmpty {
-                                    Text(whereText)
-                                        .font(.caption.monospaced())
-                                        .foregroundStyle(.secondary)
-                                }
-                            }
+                            RecordRow(
+                                title: row.displayTitle,
+                                detail: FactLine.kept([row.location, row.resource]).joined(separator: " / "),
+                                states: [row.status],
+                                facts: [row.count.map { "\($0)×" }, row.lastSeen.map { DisplayDate.text($0) }]
+                            )
                         }
                     }
                     if let next = list.nextCursor, !next.isEmpty {
@@ -704,7 +646,7 @@ struct ErrorsView: View {
     }
 
     private func load() async {
-        state = .loading
+        state.begin()
         do {
             let list: ErrorList = try await model.get(UserAPI.path("projects", project, "errors"), query: ErrorsListQuery.build(src: src, cursor: cursor, status: status, sort: sort))
             if let listed = list.sources, !listed.isEmpty { sources = listed }
@@ -724,115 +666,103 @@ struct ErrorDetailView: View {
     let location: String
     let name: String
     @State private var state: LoadState<ErrorRow> = .idle
-    @State private var modelName = ""
-    @State private var extra = ""
-    @State private var forceNew = false
-    @State private var threadId = ""
+    @State private var action: Action?
+    @State private var failure: String?
+
+    private enum Action: String, Identifiable {
+        case investigate, fix
+        var id: String { rawValue }
+    }
 
     var body: some View {
         LoadBox(state: state, retry: { Task { await load() } }) { error in
             List {
-                Text(error.displayTitle).font(.title3)
-                HStack {
-                    if let status = error.status { StatusChip(text: status) }
-                    if let count = error.count { Text("\(count)×").font(.caption) }
-                }
-                if let last = error.lastSeen, !last.isEmpty {
-                    Text("Last seen \(last)").font(.caption).foregroundStyle(.secondary)
-                }
-                if let culprit = error.culprit, !culprit.isEmpty {
-                    Text(culprit).font(.caption.monospaced())
-                }
-                if let loc = error.location, !loc.isEmpty {
-                    Text(error.resource?.isEmpty == false ? "\(loc) / \(error.resource ?? "")" : loc)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                } else if let resource = error.resource, !resource.isEmpty {
-                    Text(resource).font(.caption).foregroundStyle(.secondary)
-                }
-                if let url = error.url, let link = URL(string: url) {
-                    Link("Console", destination: link)
+                if let failure { Label(failure, systemImage: "exclamationmark.triangle").foregroundStyle(.red) }
+                Section {
+                    RecordHeader(
+                        title: error.displayTitle, states: [error.status],
+                        facts: [error.count.map { "\($0)×" }, error.lastSeen.flatMap { $0.isEmpty ? nil : "last seen \(DisplayDate.text($0))" }]
+                    )
+                    if let culprit = error.culprit, !culprit.isEmpty { Text(culprit).font(.footnote.monospaced()).textSelection(.enabled) }
+                    let place = FactLine.kept([error.location, error.resource]).joined(separator: " / ")
+                    if !place.isEmpty { Text(place).font(.footnote).foregroundStyle(.secondary) }
                 }
                 if let sample = error.sample, !sample.isEmpty {
                     Section("Sample stack") {
-                        Text(sample).font(.footnote.monospaced()).textSelection(.enabled)
+                        ScrollView(.horizontal) {
+                            Text(sample).font(.footnote.monospaced()).textSelection(.enabled).fixedSize(horizontal: true, vertical: false)
+                        }
                     }
                 }
                 if let recent = error.recent, !recent.isEmpty {
                     Section("Recent events") {
                         ForEach(recent) { event in
-                            VStack(alignment: .leading) {
-                                Text(event.timestamp ?? "").font(.caption.monospaced())
-                                Text(event.culprit ?? "").font(.caption)
-                                Text(event.extra ?? event.message ?? "").font(.caption).foregroundStyle(.secondary)
-                            }
+                            RecordRow(title: event.extra ?? event.message ?? event.culprit ?? "Event", facts: [event.timestamp.map { DisplayDate.text($0) }, event.culprit])
                         }
                     }
                 }
-                if let sessions = error.sessions, !sessions.isEmpty {
-                    Section("Sessions") {
-                        ForEach(sessions) { hit in
-                            NavigationLink(value: Route.session(hit.sessionId)) {
-                                VStack(alignment: .leading) {
-                                    Text(hit.sessionId).font(.caption.monospaced())
-                                    if let goal = hit.goal, !goal.isEmpty {
-                                        Text(goal).font(.caption).foregroundStyle(.secondary)
-                                    }
-                                    if let label = hit.label, !label.isEmpty {
-                                        Text(label).font(.caption).foregroundStyle(.secondary)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+                BoundSessionsSection(sessions: error.sessions)
+            }
+            .safeAreaBar(edge: .bottom, spacing: 0) {
                 if model.gates?.canStart(project) == true {
-                    DispatchFields(project: project, extra: $extra, modelName: $modelName, forceNew: $forceNew, canShip: model.gates?.canShip(project) == true)
-                    ReusePicker(sessions: error.sessions ?? [], threadId: $threadId, forceNew: $forceNew)
-                    Button { Task { await start("investigate") } } label: { Label("Investigate", systemImage: "magnifyingglass") }
-                    if model.gates?.canStartFixMode(project) == true {
-                        Button { Task { await start("fix") } } label: { Label("Fix", systemImage: "wrench.and.screwdriver") }
-                        if error.isResolved {
-                            Button { Task { await resolve(status: "open") } } label: { Label("Reopen", systemImage: "arrow.uturn.backward") }
-                        } else {
-                            Button { Task { await resolve(status: "resolved") } } label: { Label("Resolve", systemImage: "checkmark.circle") }
+                    ActionBar {
+                        BarButton(title: "Investigate", icon: "magnifyingglass") { action = .investigate }
+                        if model.gates?.canStartFixMode(project) == true {
+                            BarButton(title: "Fix", icon: "wrench.and.screwdriver", main: true) { action = .fix }
                         }
                     }
                 }
             }
+            .sheet(item: $action) { kind in
+                DispatchSheet(kind == .fix ? "Fix this error" : "Investigate this error", project: project, sessions: error.sessions ?? []) { fields in
+                    var body = fields
+                    ErrorLocator.put(&body, location: location, name: name)
+                    return try await model.post(UserAPI.path("projects", project, "errors", src, errorId, kind.rawValue), body: body)
+                }
+            }
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        if let url = error.url, let link = URL(string: url) {
+                            Link(destination: link) { Label("Open in its console", systemImage: "safari") }
+                        }
+                        if model.gates?.canStartFixMode(project) == true {
+                            if error.isResolved {
+                                Button("Reopen", systemImage: "arrow.uturn.backward") { Task { await resolve(status: "open") } }
+                            } else {
+                                Button("Mark resolved", systemImage: "checkmark.circle") { Task { await resolve(status: "resolved") } }
+                            }
+                        }
+                    } label: {
+                        Label("Error actions", systemImage: "ellipsis")
+                    }
+                }
+            }
         }
-        .clearsFloatingTabBar()
         .navigationTitle("Error")
+        .navigationSubtitle(project)
+        .navigationBarTitleDisplayMode(.inline)
+        .refreshable { await load() }
         .task { await load() }
     }
 
-    private func locatorQuery() -> [String: String] {
-        ErrorLocator.query(location: location, name: name)
-    }
-
     private func load() async {
-        state = .loading
+        state.begin()
         do {
-            let error: ErrorRow = try await model.get(UserAPI.path("projects", project, "errors", src, errorId), query: locatorQuery())
-            if threadId.isEmpty { threadId = ReusePick.defaultThreadId(error.sessions) }
-            state = .loaded(error)
+            state = .loaded(try await model.get(UserAPI.path("projects", project, "errors", src, errorId), query: ErrorLocator.query(location: location, name: name)))
         } catch {
             state = .failed(error.localizedDescription)
         }
     }
 
-    private func start(_ kind: String) async {
-        var body = DispatchBody.build(extra: extra, model: modelName, forceNew: forceNew, canShip: model.gates?.canShip(project) == true, threadId: threadId)
-        ErrorLocator.put(&body, location: location, name: name)
-        if let result: StartResult = try? await model.post(UserAPI.path("projects", project, "errors", src, errorId, kind), body: body) {
-            await model.focusSession(result.sessionId, startedOrContinued: true)
-            model.pendingLink = .session(result.sessionId)
-        }
-    }
-
     private func resolve(status: String) async {
-        let body = ErrorResolveBody.build(status: status, location: location, name: name)
-        _ = try? await model.post(UserAPI.path("projects", project, "errors", src, errorId, "resolve"), body: body) as OKResponse
+        do {
+            let body = ErrorResolveBody.build(status: status, location: location, name: name)
+            _ = try await model.post(UserAPI.path("projects", project, "errors", src, errorId, "resolve"), body: body) as OKResponse
+            failure = nil
+        } catch {
+            failure = error.localizedDescription
+        }
         await load()
     }
 }

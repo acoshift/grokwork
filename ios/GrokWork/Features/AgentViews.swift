@@ -62,7 +62,6 @@ struct ProjectAgentView: View {
         .navigationTitle("Agent")
         .navigationSubtitle(project)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.hidden, for: .tabBar)
         .toolbar {
             if case .loaded(let chat) = state, let tasks = chat.tasks, !tasks.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -168,8 +167,7 @@ struct ProjectAgentView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding()
             }
-            .defaultScrollAnchor(.bottom, for: .initialOffset)
-            .defaultScrollAnchor(.bottom, for: .sizeChanges)
+            .followsNewest()
             .scrollDismissesKeyboard(.interactively)
             .safeAreaBar(edge: .bottom, spacing: 0) {
                 if chat.off?.isEmpty != false {
@@ -207,7 +205,7 @@ struct ProjectAgentView: View {
     }
 
     private func load(silent: Bool = false) async {
-        if !silent { state = .loading }
+        if !silent { state.begin() }
         do {
             let chat: ProjectAgentChat = try await model.get(UserAPI.path("projects", project, "agent"), query: ProjectAgentQuery.all(showAll))
             state = .loaded(chat)
@@ -267,11 +265,21 @@ struct ChatBubble: View {
     let text: String
 
     var body: some View {
-        MarkdownText(text)
+        content
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
             .background(Theme.fill, in: .rect(cornerRadius: 20))
             .frame(maxWidth: .infinity, alignment: .trailing)
             .padding(.leading, 48)
+    }
+
+    /// Plain text keeps the bubble as narrow as the text.
+    @ViewBuilder
+    private var content: some View {
+        if case let blocks = Markdown.blocks(in: text), blocks.count == 1, case .paragraph(let line) = blocks[0] {
+            Text(Markdown.inline(line)).textSelection(.enabled)
+        } else {
+            MarkdownText(text)
+        }
     }
 }

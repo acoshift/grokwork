@@ -64,10 +64,22 @@ struct ActiveRun: Decodable, Hashable, Identifiable {
     var queueLen: Int?
     var activity: String?
     var goal: String?
+    var sessionKind: String?
+    var askPrKey: String?
     var id: String { sessionId }
 
+    /// A run can be the person's own private chat, which has its own screen.
+    var route: Route {
+        if sessionKind == "project_agent", let project, !project.isEmpty { return .projectAgent(project) }
+        if sessionKind == "pr_ask", let project, let key = askPrKey,
+           let match = key.wholeMatch(of: /([^\/]+)\/([^#]+)#(\d+)/), let number = Int(match.3) {
+            return .prAsk(project, String(match.1), String(match.2), number)
+        }
+        return .session(sessionId)
+    }
+
     /// The goal says which session this is. What it is doing now goes below.
-    var title: String { SessionTitle.display(goal, fallback: activityText) }
+    var title: String { sessionKind == "project_agent" ? "Your agent chat" : SessionTitle.display(goal, fallback: activityText) }
     var activityText: String { activity?.isEmpty == false ? activity ?? "" : "Working" }
 }
 
@@ -97,6 +109,17 @@ struct ProjectOverview: Decodable, Hashable {
     var clickUpEnabled: Bool?
     var deployEnabled: Bool?
     var storageEnabled: Bool?
+    var folderEnabled: Bool?
+
+    /// The overview sends its runs without goals. The session list has them.
+    var namedRuns: [ActiveRun] {
+        (runs ?? []).map { run in
+            guard run.goal?.isEmpty != false, let row = recent?.first(where: { $0.sessionId == run.sessionId }) else { return run }
+            var named = run
+            named.goal = row.goal
+            return named
+        }
+    }
 
     /// Optional screens the project has turned on. A host too old to send a
     /// flag keeps the row, so nothing that works disappears.
@@ -1086,8 +1109,17 @@ struct PRDetail: Decodable, Hashable {
     var teamReviews: [TeamReview]?
     var pendingReviewRequests: [ReviewRequest]?
     var mergeJob: MergeJob?
+    var mergeMethod: String?
+    var reviewers: [Reviewer]?
     var sessions: [BoundSession]?
     var fixHits: [BoundSession]?
+}
+
+/// A person who may be asked for a team review.
+struct Reviewer: Decodable, Hashable, Identifiable {
+    var id: String
+    var name: String?
+    var label: String { name?.isEmpty == false ? name ?? id : id }
 }
 
 struct TeamReview: Decodable, Hashable, Identifiable {
@@ -2946,4 +2978,97 @@ enum DeployTriggerBody {
         if !sha.isEmpty { body["expectSha"] = sha }
         return body
     }
+}
+
+// MARK: Project memory
+
+struct NoteBy: Decodable, Hashable {
+    var actorId: String?
+    var name: String?
+    /// Set when an agent in this session made the change.
+    var sessionId: String?
+
+    var label: String {
+        if sessionId?.isEmpty == false { return "An agent" }
+        if let name, !name.isEmpty { return name }
+        return actorId?.isEmpty == false ? actorId ?? "" : "Unknown"
+    }
+}
+
+struct Note: Decodable, Hashable, Identifiable {
+    var name: String
+    var description: String?
+    var body: String?
+    var revision: Int
+    var createdAt: String?
+    var createdBy: NoteBy?
+    var updatedAt: String?
+    var updatedBy: NoteBy?
+    var deletedAt: String?
+    var deletedBy: NoteBy?
+    /// The same name can be in the trash more than once.
+    var id: String { "\(name)@\(revision)" }
+}
+
+struct NoteList: Decodable {
+    var notes: [Note]
+    var enabled: Bool?
+}
+
+// MARK: Project files
+
+struct FolderFile: Decodable, Hashable, Identifiable {
+    var path: String
+    var size: Int?
+    var at: String?
+    var noHistory: Bool?
+    var id: String { path }
+}
+
+struct FolderList: Decodable {
+    var files: [FolderFile]
+    var truncated: Bool?
+    var canWrite: Bool?
+}
+
+struct FolderBody: Decodable {
+    var name: String
+    var size: Int?
+    var content: String
+    var text: String?
+}
+
+struct FolderChange: Decodable, Hashable, Identifiable {
+    struct File: Decodable, Hashable {
+        var path: String
+        var status: String?
+    }
+    var id: String
+    var at: String?
+    var kind: String?
+    var sessionId: String?
+    var shared: Bool?
+    var actorId: String?
+    var actorName: String?
+    var files: [File]
+
+    /// Who made the change, in the web's words.
+    var by: String {
+        switch kind {
+        case "run": return shared == true ? "A session, or one next to it" : "A session"
+        case "person": return [actorName, actorId].compactMap { $0 }.first { !$0.isEmpty } ?? "Someone"
+        default: return shared == true ? "A session that was running, or outside Grok Work" : "Outside Grok Work"
+        }
+    }
+
+    func deleted(_ path: String) -> Bool { files.contains { $0.path == path && $0.status == "deleted" } }
+}
+
+struct FolderHistory: Decodable {
+    var changes: [FolderChange]
+}
+
+struct FolderDiffText: Decodable {
+    var diff: String?
+    var clipped: Bool?
 }
