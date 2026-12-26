@@ -452,7 +452,8 @@ func auditContains(t *testing.T, srv *Server, substr string) bool {
 }
 
 // agentFixture is projectAgentFixture without its seeded sessions, with a fake
-// claude that answers while no hold file exists.
+// claude that answers while no hold file exists. It writes hold+".started" when
+// it starts.
 func agentFixture(t *testing.T) (f *authFixture, hold string) {
 	t.Helper()
 	f = projectAgentFixture(t)
@@ -464,7 +465,7 @@ func agentFixture(t *testing.T) (f *authFixture, hold string) {
 	dir := t.TempDir()
 	hold = filepath.Join(dir, "hold")
 	bin := filepath.Join(dir, "claude")
-	script := "#!/bin/sh\ncat >/dev/null\nwhile [ -e '" + hold + "' ]; do sleep 0.02; done\n" +
+	script := "#!/bin/sh\ncat >/dev/null\n: >'" + hold + ".started'\nwhile [ -e '" + hold + "' ]; do sleep 0.02; done\n" +
 		`printf '%s\n' '{"type":"system","subtype":"init","session_id":"sess-a"}'` + "\n" +
 		`printf '%s\n' '{"type":"result","subtype":"success","session_id":"sess-a","result":"Started **the fix**.","num_turns":1,"usage":{"input_tokens":3,"output_tokens":3}}'` + "\n"
 	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {

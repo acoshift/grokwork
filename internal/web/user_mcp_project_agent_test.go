@@ -135,6 +135,15 @@ func TestUserMCPProjectAgentSendWhileOnGrok(t *testing.T) {
 	args := map[string]any{"project": "proj", "message": "hi"}
 	sent, _, _ := mcpTool(t, f.srv, token, usermcp.ToolProjectAgentSend, args)
 	id, _ := sent["sessionId"].(string)
+	// A turn stamps the chat's agent as it begins, which would undo the change below.
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		if _, err := os.Stat(hold + ".started"); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the turn did not start")
+		}
+	}
 	if _, ok, err := f.srv.sessions.Patch(id, func(e *sessionstore.Entry) { e.Agent = "grok" }); err != nil || !ok {
 		t.Fatal(ok, err)
 	}
