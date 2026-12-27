@@ -1,6 +1,7 @@
 package config
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -54,7 +55,10 @@ func (c *Config) TaskAgentCLI() (AgentCLI, error) {
 	}
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	model := strings.TrimSpace(c.Model)
+	model := c.taskModelLocked()
+	if model == "" && isAuto(c.Model) {
+		return AgentCLI{}, fmt.Errorf("%w: Auto has no enabled model for standard tasks, so %s", ErrNoTaskModel, fix)
+	}
 	if model == "" {
 		return AgentCLI{}, fmt.Errorf("%w: %s", ErrNoTaskModel, fix)
 	}
@@ -80,10 +84,8 @@ func (c *Config) DefaultAgent() grokrun.Agent {
 }
 
 func (c *Config) defaultAgentLocked() grokrun.Agent {
-	if c.modelAllowedLocked(c.Model) {
-		if a, ok := grokrun.AgentForModel(c.Model); ok {
-			return a
-		}
+	if a, ok := c.usableModelLocked(c.taskModelLocked()); ok {
+		return a
 	}
 	return grokrun.AgentGrok
 }
@@ -98,7 +100,8 @@ func (c *Config) SummarizeModelAgent() (grokrun.Agent, bool) {
 	return grokrun.AgentForModel(c.SummarizeModel)
 }
 
-// TaskModel is the configured task model. Empty means none is set.
+// TaskModel is the configured task model, which may be ModelAuto. Empty means none
+// is set.
 func (c *Config) TaskModel() string {
 	if c == nil {
 		return ""
@@ -123,7 +126,7 @@ func (c *Config) EffectiveReviewModel() string {
 	}
 	c.mu.RLock()
 	review := strings.TrimSpace(c.ReviewModel)
-	task := strings.TrimSpace(c.Model)
+	task := c.taskModelLocked()
 	reviewOK := c.modelAllowedLocked(review)
 	taskOK := c.modelAllowedLocked(task)
 	c.mu.RUnlock()
@@ -244,7 +247,7 @@ func (c *Config) ResolveAgentCLI(agent string) AgentCLI {
 	if !explicit {
 		a = c.defaultAgentLocked()
 	}
-	model := c.Model
+	model := c.taskModelLocked()
 	if !c.modelAllowedLocked(model) {
 		model = ""
 	}
@@ -268,6 +271,11 @@ func (c *Config) cliLocked(a grokrun.Agent, model string) AgentCLI {
 		out.Bin = a.DefaultBin()
 	}
 	m := strings.TrimSpace(model)
+	if isAuto(m) {
+		// No CLI knows this name. Callers resolve it first; this is for a hand-edited
+		// setting that Auto does not apply to.
+		m = ""
+	}
 	if next, changed := grokrun.MigrateRetiredCursorModel(m); changed {
 		m = next
 	}
@@ -297,7 +305,7 @@ func (c *Config) ProjectAgentCLI() AgentCLI {
 }
 
 func (c *Config) projectAgentCLILocked() AgentCLI {
-	for _, model := range []string{c.ProjectAgentModel, c.Model} {
+	for _, model := range []string{c.ProjectAgentModel, c.taskModelLocked()} {
 		if owner, ok := grokrun.AgentForModel(model); ok && c.modelAllowedLocked(model) {
 			return c.cliLocked(owner, model)
 		}
@@ -325,7 +333,7 @@ func (c *Config) ResolveSummarizeCLI(agent string) AgentCLI {
 	owner, owned := grokrun.AgentForModel(summarize)
 	c.mu.RUnlock()
 
-	if summarize == "" || !c.ModelAllowed(summarize) {
+	if summarize == "" || isAuto(summarize) || !c.ModelAllowed(summarize) {
 		return c.ResolveAgentCLI(agent)
 	}
 	if owned {
@@ -362,7 +370,7 @@ func (c *Config) PinnedAgentCLI(agent, model string) AgentCLI {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	if !stamped {
-		return c.cliLocked(grokrun.AgentGrok, c.Model)
+		return c.cliLocked(grokrun.AgentGrok, c.taskModelLocked())
 	}
 	return c.cliLocked(a, model)
 }
@@ -492,6 +500,8 @@ type AgentSettings struct {
 	ProjectAgentModel string
 	GrokBin           string
 	ClaudeBin         string
+	// Auto is what ModelAuto chooses from. Nil keeps the stored settings.
+	Auto *AutoModel
 }
 
 // SetAgentSettings persists the agent defaults edited from the web UI.
@@ -500,8 +510,21 @@ type AgentSettings struct {
 func (c *Config) SetAgentSettings(in AgentSettings) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if !isAuto(in.Model) {
+		if err := c.checkModelChoiceLocked("model", in.Model, c.Model); err != nil {
+			return err
+		}
+	} else {
+		in.Model = ModelAuto
+	}
+	auto := c.AutoModel
+	if in.Auto != nil || isAuto(in.Model) {
+		var err error
+		if auto, err = c.checkAutoModelLocked(cmp.Or(in.Auto, c.AutoModel), in.Model); err != nil {
+			return err
+		}
+	}
 	for _, f := range []struct{ label, submitted, current string }{
-		{"model", in.Model, c.Model},
 		{"thread-title model", in.SummarizeModel, c.SummarizeModel},
 		{"review model", in.ReviewModel, c.ReviewModel},
 		{"ask model", in.AskModel, c.AskModel},
@@ -512,6 +535,7 @@ func (c *Config) SetAgentSettings(in AgentSettings) error {
 		}
 	}
 	c.Model = strings.TrimSpace(in.Model)
+	c.AutoModel = auto
 	c.SummarizeModel = strings.TrimSpace(in.SummarizeModel)
 	c.ReviewModel = strings.TrimSpace(in.ReviewModel)
 	c.AskModel = strings.TrimSpace(in.AskModel)
@@ -638,7 +662,11 @@ func (c *Config) UsesGrok() bool {
 	}
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	return slices.ContainsFunc([]string{c.Model, c.SummarizeModel, c.ReviewModel, c.AskModel, c.ProjectAgentModel}, func(m string) bool {
+	models := []string{c.Model, c.SummarizeModel, c.ReviewModel, c.AskModel, c.ProjectAgentModel}
+	if isAuto(c.Model) && c.AutoModel != nil {
+		models = slices.Concat(models, []string{c.AutoModel.ClassifierModel}, c.AutoModel.Light, c.AutoModel.Standard, c.AutoModel.Hard)
+	}
+	return slices.ContainsFunc(models, func(m string) bool {
 		a, ok := grokrun.AgentForModel(m)
 		return ok && a == grokrun.AgentGrok
 	})

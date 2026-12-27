@@ -541,6 +541,9 @@ func preserveWorkflowFields(next *sessionstore.Entry, prev sessionstore.Entry) {
 	if next.AskPRKey == "" {
 		next.AskPRKey = prev.AskPRKey
 	}
+	if next.AutoTier == "" {
+		next.AutoTier, next.AutoReason = prev.AutoTier, prev.AutoReason
+	}
 	if len(next.AgentUnits) == 0 {
 		next.AgentUnits = prev.AgentUnits
 	}

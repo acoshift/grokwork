@@ -110,13 +110,15 @@ type Config struct {
 	Yolo            *bool    `json:"yolo"`
 	// Model is the task model for either agent. The agent that owns the name is
 	// inferred (grokrun.AgentForModel); an unrecognized name falls back to Agent.
-	Model                string   `json:"model"`
-	MaxTurns             int      `json:"maxTurns"`
-	TimeoutMs            int      `json:"timeoutMs"`
-	ExtraArgs            []string `json:"extraArgs"`
-	SummarizeThreadTitle *bool    `json:"summarizeThreadTitle"`
-	SummarizeTimeoutMs   int      `json:"summarizeTimeoutMs"`
-	WorktreeIsolation    *bool    `json:"worktreeIsolation"`
+	Model string `json:"model"`
+	// AutoModel applies while Model is ModelAuto.
+	AutoModel            *AutoModel `json:"autoModel,omitempty"`
+	MaxTurns             int        `json:"maxTurns"`
+	TimeoutMs            int        `json:"timeoutMs"`
+	ExtraArgs            []string   `json:"extraArgs"`
+	SummarizeThreadTitle *bool      `json:"summarizeThreadTitle"`
+	SummarizeTimeoutMs   int        `json:"summarizeTimeoutMs"`
+	WorktreeIsolation    *bool      `json:"worktreeIsolation"`
 	// WorktreeDir is the root directory for per-thread git worktrees
 	// (<root>/<project>/<unitID>). Empty/omitted → <DataDir>/worktrees.
 	// Absolute, or relative to the config file directory. Applies to newly
@@ -964,6 +966,7 @@ func (c *Config) saveLocked() error {
 		ReviewModel            string                `json:"reviewModel,omitempty"`
 		AskModel               string                `json:"askModel,omitempty"`
 		ProjectAgentModel      string                `json:"projectAgentModel,omitempty"`
+		AutoModel              *AutoModel            `json:"autoModel,omitempty"`
 		ModelRates             map[string]ModelRate  `json:"modelRates,omitempty"`
 		DisabledModels         []string              `json:"disabledModels,omitempty"`
 		ClaudeExtraArgs        []string              `json:"claudeExtraArgs,omitempty"`
@@ -1019,6 +1022,7 @@ func (c *Config) saveLocked() error {
 		ReviewModel:            c.ReviewModel,
 		AskModel:               c.AskModel,
 		ProjectAgentModel:      c.ProjectAgentModel,
+		AutoModel:              c.AutoModel.clone(),
 		ModelRates:             cloneModelRates(c.ModelRates),
 		DisabledModels:         slices.Clone(c.DisabledModels),
 		ClaudeExtraArgs:        slices.Clone(c.ClaudeExtraArgs),

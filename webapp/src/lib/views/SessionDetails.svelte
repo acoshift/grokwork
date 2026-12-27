@@ -76,7 +76,8 @@
 			</KV>
 		{:else}<KV label="Label" value={label(s.label)} />{/if}
 		<KV label="Mode" value={label(s.mode)} />
-		<KV label="Model" value={s.model || s.agent} />
+		<KV label="Model" value={s.autoPending ? 'Auto' : s.model || s.agent} />
+		{#if s.autoReason}<KV label="Auto" value={s.autoReason} />{/if}
 		{#if s.startedAt}<KV label="Started"><span title={exact(s.startedAt)}>{ago(s.startedAt)}</span></KV>{/if}
 		{#if s.spend?.turns}<KV label="Spend" value={`${cost(s.spend)} · ${tokens(s.spend.tokens)} tokens`} />{/if}
 		{#if s.coOwnerIds?.length}<KV label="Co-owners" value={s.coOwnerIds.join(', ')} mono />{/if}

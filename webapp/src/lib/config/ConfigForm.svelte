@@ -49,6 +49,7 @@
 			return Math.round(f.minutes ? n * 60_000 : n);
 		}
 		if (f.type === 'secret') return v.trim() || undefined;
+		if (f.type === 'models') return v.split('\n').filter(Boolean);
 		if (f.type === 'lines') {
 			const lines = v.split('\n').map((x) => x.trim()).filter(Boolean);
 			if (f.key !== 'repos') return lines;
@@ -78,11 +79,16 @@
 	}
 	// A stored value that is no longer offered stays in the list. Without it the
 	// field would look empty, and the next save would change it.
-	function choices(f: FieldSpec) {
-		const list: ({ value: string; label: string } | (typeof models)[number])[] | undefined = f.type === 'model' ? [{ value: '', label: f.unset ?? 'Default' }, ...models] : (f.choices?.(conf) ?? f.options);
-		const v = stored[f.key] as string;
+	function choices(f: FieldSpec, v = stored[f.key] as string, unset = f.unset ?? 'Default') {
+		const list: ({ value: string; label: string } | (typeof models)[number])[] | undefined = f.type?.startsWith('model') ? [{ value: '', label: unset }, ...(f.auto ? [{ value: 'auto', label: 'Auto' }] : []), ...models] : (f.choices?.(conf) ?? f.options);
 		if (!list || !v || list.some((o) => ('group' in o ? o.options.some((x) => x.value === v) : o.value === v))) return list;
-		return [...list, { value: v, label: `${v} (${f.type !== 'model' ? 'unknown' : ((conf.disabledModels as string[] | null) ?? []).includes(v) ? 'turned off, so not used' : 'not in the list'})` }];
+		return [...list, { value: v, label: `${v} (${!f.type?.startsWith('model') ? 'unknown' : ((conf.disabledModels as string[] | null) ?? []).includes(v) ? 'turned off, so not used' : 'not in the list'})` }];
+	}
+	// An ordered list of models is one menu per model and an empty one to add more.
+	function setLine(f: FieldSpec, i: number, v: string) {
+		const lines = (now[f.key] as string).split('\n').filter(Boolean);
+		lines[i] = v;
+		edits[f.key] = [...new Set(lines.filter(Boolean))].join('\n');
 	}
 	async function clear(f: FieldSpec) {
 		if (await dialogs.confirm({ title: `Remove the stored ${f.label.toLowerCase()}?`, ok: 'Remove', danger: true })) await save({ [f.clear!]: true });
@@ -100,6 +106,16 @@
 			{#if !f.when || f.when(now)}
 				{#if f.type === 'toggle'}
 					<Toggle label={f.label} help={f.help} bind:checked={() => now[f.key] as boolean, (v) => (edits[f.key] = v)} onchange={() => single && void save()} />
+				{:else if f.type === 'models'}
+					{const lines = $derived([...(now[f.key] as string).split('\n').filter(Boolean), ''])}
+					{#each lines as line, i (i)}
+						<Field
+							label={i ? `${f.label}, choice ${i + 1}` : f.label}
+							bind:value={() => line, (v) => setLine(f, i, v)}
+							options={choices(f, line, line ? 'Remove' : i ? 'Add another model…' : 'None')}
+							help={i === lines.length - 1 ? f.help : undefined}
+						/>
+					{/each}
 				{:else}
 					<Field
 						label={f.label}

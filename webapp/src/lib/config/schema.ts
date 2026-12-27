@@ -8,7 +8,7 @@ export interface FieldSpec {
 	/** Key in the request body. */
 	key: string;
 	label: string;
-	type?: 'text' | 'number' | 'toggle' | 'select' | 'area' | 'lines' | 'secret' | 'model';
+	type?: 'text' | 'number' | 'toggle' | 'select' | 'area' | 'lines' | 'secret' | 'model' | 'models';
 	/** Reads the stored value. Defaults to the same key. */
 	from?: (c: Conf) => unknown;
 	options?: { value: string; label: string }[];
@@ -16,6 +16,8 @@ export interface FieldSpec {
 	choices?: (c: Conf) => { value: string; label: string }[];
 	/** For a model: what the empty choice is called. */
 	unset?: string;
+	/** For a model: offers Auto, which picks one for each session. */
+	auto?: boolean;
 	help?: string;
 	/** Shown in place of help when it says something about the stored value. */
 	hint?: (c: Conf) => string | undefined;
@@ -55,6 +57,8 @@ export interface Pane {
 const get = (path: string) => (c: Conf) => path.split('.').reduce<unknown>((o, k) => (o as Conf | undefined)?.[k], c);
 const set = (key: string) => (c: Conf) => !!get(key)(c);
 const opts = (...pairs: [string, string][]) => pairs.map(([value, label]) => ({ value, label }));
+
+const isAuto = (v: Record<string, string | boolean>) => v.model === 'auto';
 
 export const TEMPLATES = opts(['investigator', 'Investigator'], ['operator', 'Operator'], ['builder', 'Builder'], ['approver', 'Approver'], ['admin', 'Project admin']);
 export const DEPLOY_CAPS = opts(['', 'Anyone who can ship'], ['approve', 'Approvers'], ['adminProject', 'Project admins'], ['merge', 'People who can merge'], ['safeOps', 'Operators']);
@@ -109,10 +113,17 @@ export const GLOBAL: Pane[] = [
 		forms: [
 			{
 				action: 'agent',
+				// The fields for Auto are hidden while it is off, and then stay as stored.
+				body: (b) => (b.model === 'auto' ? b : Object.fromEntries(Object.entries(b).filter(([k]) => !k.startsWith('auto')))),
 				title: 'Models',
 				foot: 'A session keeps the agent and model it began with. The project agent’s chat is the exception: it moves on its next message.',
 				fields: [
-					{ key: 'model', label: 'Tasks', type: 'model', unset: 'Not set', help: 'Required. New sessions run on this model unless a person picks another, and it decides whether they use Grok or Claude.' },
+					{ key: 'model', label: 'Tasks', type: 'model', unset: 'Not set', auto: true, help: 'Required. New sessions run on this model unless a person picks another, and it decides whether they use Grok or Claude. Auto picks a model for each session, by how hard the task is and how much of each plan is left.' },
+					{ key: 'autoStandard', label: 'Auto: standard tasks', type: 'models', from: get('autoModel.standard'), when: isAuto, help: 'Required. The first model whose plan has room is used. Work that Auto doesn’t judge, such as reviews with no model of their own, uses the first one.' },
+					{ key: 'autoLight', label: 'Auto: light tasks', type: 'models', from: get('autoModel.light'), when: isAuto, help: 'Questions and small, obvious changes. Empty uses the standard models.' },
+					{ key: 'autoHard', label: 'Auto: hard tasks', type: 'models', from: get('autoModel.hard'), when: isAuto, help: 'Unclear causes, design, security, wide changes. Empty uses the standard models.' },
+					{ key: 'autoClassifierModel', label: 'Auto: model that judges the task', type: 'model', from: get('autoModel.classifierModel'), when: isAuto, help: 'A small, fast one is enough. Default is the session titles model, then the first standard model. If it fails, the task counts as standard.' },
+					{ key: 'autoMaxUsedPercent', label: 'Auto: pass over a plan that is this full (%)', type: 'number', from: get('autoModel.maxUsedPercent'), when: isAuto, help: 'If every plan is fuller, the one with the most left is used. Auto never goes past 100%, even if the plan can go on for extra money.' },
 					{ key: 'reviewModel', label: 'Reviews', type: 'model' },
 					{ key: 'askModel', label: 'Questions on a pull request', type: 'model' },
 					{ key: 'projectAgentModel', label: 'Project agent', type: 'model', hint: (c) => (String(c.projectAgentRuns ?? '').startsWith('grok') ? 'Chats run on Grok now. Grok can’t attach one tool server alone, so a chat also reaches every server in the host’s Grok login. A Claude model keeps chats to Grok Work’s own tools.' : undefined) },

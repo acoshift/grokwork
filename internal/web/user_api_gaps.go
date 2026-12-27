@@ -1016,7 +1016,12 @@ func (s *Server) userAPIApplyConfig(p userMCPPrincipal, action string, args map[
 		return map[string]any{"ok": err == nil}, err
 	case "agent":
 		snap := s.cfg.Snapshot()
-		err := s.cfg.SetAgentSettings(config.AgentSettings{
+		auto, err := s.autoModelArgs(args)
+		if err != nil {
+			return nil, err
+		}
+		err = s.cfg.SetAgentSettings(config.AgentSettings{
+			Auto:              auto,
 			Model:             argStringOrStored(args, "model", snap.Model),
 			SummarizeModel:    argStringOrStored(args, "summarizeModel", snap.SummarizeModel),
 			ReviewModel:       argStringOrStored(args, "reviewModel", snap.ReviewModel),
@@ -1187,6 +1192,40 @@ func modelRatesFromArgs(args map[string]any) (map[string]config.ModelRate, error
 
 // argStringOrStored keeps the stored value when the JSON key is omitted.
 // An explicit empty string still clears the field.
+// autoModelArgs is the stored Auto settings with the submitted keys written over
+// them. Nil means none was submitted.
+func (s *Server) autoModelArgs(args map[string]any) (*config.AutoModel, error) {
+	auto := s.cfg.AutoModelSettings()
+	found := false
+	has := func(key string) bool {
+		_, ok := args[key]
+		found = found || ok
+		return ok
+	}
+	if has("autoClassifierModel") {
+		auto.ClassifierModel = argString(args, "autoClassifierModel")
+	}
+	for _, l := range []struct {
+		key  string
+		list *[]string
+	}{{"autoLight", &auto.Light}, {"autoStandard", &auto.Standard}, {"autoHard", &auto.Hard}} {
+		if has(l.key) {
+			*l.list = opsArgStringSlice(args, l.key)
+		}
+	}
+	if has("autoMaxUsedPercent") {
+		n, ok := opsArgInt(args, "autoMaxUsedPercent")
+		if !ok {
+			return nil, errors.New("autoMaxUsedPercent must be a whole number")
+		}
+		auto.MaxUsedPercent = new(n)
+	}
+	if !found {
+		return nil, nil
+	}
+	return &auto, nil
+}
+
 func argStringOrStored(args map[string]any, key, stored string) string {
 	if args == nil {
 		return stored

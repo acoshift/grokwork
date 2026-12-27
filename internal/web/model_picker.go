@@ -2,6 +2,7 @@ package web
 
 import (
 	"cmp"
+	"slices"
 	"strings"
 
 	"github.com/acoshift/grokwork/internal/config"
@@ -40,6 +41,7 @@ func (s *Server) modelPickerFor(project, actorID string) modelPicker {
 		}
 	}
 	task := strings.TrimSpace(s.cfg.TaskModel())
+	auto := s.cfg.AutoTaskModel()
 	if !s.cfg.ModelAllowed(task) {
 		// Same rule as EffectiveReviewModel: a Default label that names a model
 		// the run will not use is worse than no label.
@@ -51,10 +53,26 @@ func (s *Server) modelPickerFor(project, actorID string) modelPicker {
 		Review: def(s.cfg.EffectiveReviewModel()),
 		Ask:    def(s.cfg.EffectiveAskModel()),
 	}
+	if auto {
+		p.Task = modelDefault{Label: "Auto"}
+		if s.autoMayUseGrok() {
+			p.Task.Limits = grokrun.AgentGrok.Limitations()
+		}
+	}
 	if s.cfg.AgentMCPEnabled() && s.cfg.ProjectAgentMCPAlways(project) {
 		p.dropGrokLimits()
 	}
 	return p
+}
+
+// autoMayUseGrok reports whether Auto can choose a Grok model.
+func (s *Server) autoMayUseGrok() bool {
+	for _, clis := range s.cfg.AutoCandidates() {
+		if slices.ContainsFunc(clis, func(c config.AgentCLI) bool { return c.Agent == grokrun.AgentGrok }) {
+			return true
+		}
+	}
+	return false
 }
 
 // dropGrokLimits removes Grok's "investigate cannot attach MCP" caveat, for a

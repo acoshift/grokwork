@@ -173,6 +173,10 @@ func TestPreviewServer(t *testing.T) {
 	seedSessions := map[string]sessionstore.Entry{
 		"1390000000000000001": {
 			SessionID:      "sess-a1",
+			Agent:          "claude",
+			Model:          "claude-opus-5-6-medium",
+			AutoTier:       "standard",
+			AutoReason:     "Standard task. Grok skipped: 92% of its weekly limit is used.",
 			Project:        "webapp",
 			LastUser:       "mint#0",
 			OwnerName:      "mint",
@@ -444,6 +448,11 @@ func TestPreviewServer(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	if err := cfg.SetAgentSettings(config.AgentSettings{Model: config.ModelAuto, GrokBin: cfg.GrokBin, ClaudeBin: cfg.ClaudeBin, Auto: &config.AutoModel{
+		Light: []string{"claude-haiku-5-5-high"}, Standard: []string{"claude-opus-5-6-medium", "grok-4.7-high"},
+	}}); err != nil {
+		t.Fatal(err)
+	}
 	b := bot.New(cfg, store, hist)
 	bot.RecordQuotaForTest(b, "grok", "", quota.Update{Windows: []quota.Window{{Name: "weekly", UsedPercent: 100, ResetsAt: time.Now().Add(20 * time.Hour)}}})
 	bot.RecordQuotaForTest(b, "claude", "", quota.Update{Windows: []quota.Window{

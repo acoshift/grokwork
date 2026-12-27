@@ -93,6 +93,9 @@ func (s *Server) errorInvestigateOnGrok(project, reuseThread string) bool {
 	if s.cfg == nil {
 		return true
 	}
+	if s.cfg.AutoTaskModel() {
+		return s.autoMayUseGrok()
+	}
 	return s.cfg.ResolveAgentCLI("").Agent.Resolve() == grokrun.AgentGrok
 }
 

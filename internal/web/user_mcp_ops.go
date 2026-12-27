@@ -1574,6 +1574,7 @@ func (s *Server) userMCPConfigGet(p userMCPPrincipal, args map[string]any) (map[
 	return map[string]any{
 		"httpListen":             snap.HTTPListen,
 		"model":                  snap.Model,
+		"autoModel":              autoModelJSON(s.cfg),
 		"grokBin":                snap.GrokBin,
 		"claudeBin":              snap.ClaudeBin,
 		"summarizeModel":         snap.SummarizeModel,
@@ -1717,6 +1718,15 @@ func userMCPProjectConfigJSON(item config.ProjectItem) map[string]any {
 		"storageDriveFolderId":     item.StorageDriveFolderID,
 		"storageCredentialsFile":   item.StorageCredentialsFile,
 		"actionsRules":             userMCPActionsRulesJSON(item.ActionsRules),
+	}
+}
+
+// autoModelJSON is what Auto chooses from, with the limit that is in effect.
+func autoModelJSON(cfg *config.Config) map[string]any {
+	a := cfg.AutoModelSettings()
+	return map[string]any{
+		"classifierModel": a.ClassifierModel, "maxUsedPercent": cfg.AutoMaxUsedPercent(),
+		"light": userMCPStringList(a.Light), "standard": userMCPStringList(a.Standard), "hard": userMCPStringList(a.Hard),
 	}
 }
 

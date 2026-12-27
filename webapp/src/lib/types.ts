@@ -199,6 +199,9 @@ export interface SessionDetail {
 	queue?: QueueItem[];
 	spend?: SessionSpend;
 	agent?: string;
+	/** Auto has still to choose the model. */
+	autoPending?: boolean;
+	autoReason?: string;
 	model?: string;
 	lastVerify?: LastVerify;
 	completion?: SessionCompletion;

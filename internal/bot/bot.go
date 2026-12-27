@@ -1020,7 +1020,12 @@ func (b *Bot) onMessage(s *discordgo.Session, m *discordgo.MessageCreate) {
 			if cli.Model != "" {
 				agentLine += " (`" + cli.Model + "`)"
 			}
+			if e.AutoReason != "" {
+				agentLine += ", chosen by Auto. " + e.AutoReason
+			}
 			lines = append(lines, agentLine)
+		} else if b.AutoPending(m.ChannelID) {
+			lines = append(lines, "**agent:** Auto (chosen when the first run starts)")
 		}
 		if e.HasOwner() {
 			ownerLine := fmt.Sprintf("**owner:** <@%s>", e.OwnerID)
@@ -2276,14 +2281,26 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 	b.refreshProjectAgentModel(threadID)
 	// Every start path checks this before it creates anything. It is checked again
 	// here for work that waited in the queue while config changed.
-	if err := b.requireCanRun(threadID, proj.Name); err != nil {
+	err := b.requireCanRun(threadID, proj.Name)
+	if err == nil && b.AutoPending(threadID) {
+		b.publishRunActivity(threadID, autoActivity, "")
+		if present {
+			item.statusMsgID = b.postOrEditThreadStatus(s, threadID, item.statusMsgID, "Choosing a model…", actionBarRunning(threadID, b.sessionWebURL(threadID)))
+		}
+		err = b.chooseAutoModel(ctx, proj.Name, item)
+	}
+	if err != nil {
 		log.Printf("error: start thread=%s: %v", threadID, err)
 		pol := b.resolveRunPolicy(threadID, proj.Name, item, shipMode, actor, b.threadCLI(threadID).Agent)
 		b.recordFailedStart(ctx, item, actor, pol, err.Error(), time.Since(job.start))
-		if present {
-			b.postOrEditThreadStatus(s, threadID, item.statusMsgID, "Could not start: "+err.Error()+".", actionBarDone(threadID, b.sessionWebURL(threadID)))
+		outcome, status := outcomeError, "Could not start: "+err.Error()+"."
+		if ctx.Err() != nil {
+			outcome, status = outcomeCancelled, "Stopped before it started."
 		}
-		return outcomeError
+		if present {
+			b.postOrEditThreadStatus(s, threadID, item.statusMsgID, status, actionBarDone(threadID, b.sessionWebURL(threadID)))
+		}
+		return outcome
 	}
 	// Resolve the agent once, before anything derived from it. Two things depend on
 	// getting this before the run rather than after: investigate tool names are

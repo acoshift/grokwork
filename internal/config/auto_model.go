@@ -1,0 +1,191 @@
+package config
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/acoshift/grokwork/internal/grokrun"
+)
+
+// ModelAuto, as the task model, means grokwork picks the model of each new
+// session: a small model judges how hard the task is, and the session gets the
+// first model listed for that level whose account has room (bot.resolveAutoCLI).
+//
+// It is not the name of a model. Anything that runs a CLI without that choice
+// gets the first standard model instead (taskModelLocked).
+const ModelAuto = "auto"
+
+const defaultAutoMaxUsedPercent = 85
+
+// AutoModel is what Auto may choose from.
+type AutoModel struct {
+	// ClassifierModel judges the task. Empty falls back to SummarizeModel, then to
+	// the first standard model.
+	ClassifierModel string `json:"classifierModel,omitempty"`
+	// The models for each level, best first. An empty Light or Hard uses Standard.
+	Light    []string `json:"light,omitempty"`
+	Standard []string `json:"standard,omitempty"`
+	Hard     []string `json:"hard,omitempty"`
+	// MaxUsedPercent is how full an account's plan may be before Auto prefers
+	// another one. Unset means 85.
+	MaxUsedPercent *int `json:"maxUsedPercent,omitempty"`
+}
+
+func (a *AutoModel) clone() *AutoModel {
+	if a == nil {
+		return nil
+	}
+	return &AutoModel{
+		ClassifierModel: a.ClassifierModel,
+		Light:           slices.Clone(a.Light),
+		Standard:        slices.Clone(a.Standard),
+		Hard:            slices.Clone(a.Hard),
+		MaxUsedPercent:  cloneIntPtr(a.MaxUsedPercent),
+	}
+}
+
+func isAuto(model string) bool { return strings.EqualFold(strings.TrimSpace(model), ModelAuto) }
+
+// AutoTaskModel reports whether the task model is Auto.
+func (c *Config) AutoTaskModel() bool {
+	if c == nil {
+		return false
+	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return isAuto(c.Model)
+}
+
+// AutoModelSettings is a copy of the stored settings.
+func (c *Config) AutoModelSettings() AutoModel {
+	if c == nil {
+		return AutoModel{}
+	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	if c.AutoModel == nil {
+		return AutoModel{}
+	}
+	return *c.AutoModel.clone()
+}
+
+// AutoMaxUsedPercent is how full a plan may be before Auto prefers another.
+func (c *Config) AutoMaxUsedPercent() int {
+	if m := c.AutoModelSettings().MaxUsedPercent; m != nil {
+		return *m
+	}
+	return defaultAutoMaxUsedPercent
+}
+
+// AutoCandidates is what Auto may choose for each level, best first, without the
+// disabled models. A level with no list of its own is left out.
+func (c *Config) AutoCandidates() map[grokrun.Difficulty][]AgentCLI {
+	out := map[grokrun.Difficulty][]AgentCLI{}
+	if c == nil {
+		return out
+	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	if c.AutoModel == nil {
+		return out
+	}
+	for level, models := range map[grokrun.Difficulty][]string{
+		grokrun.TaskLight: c.AutoModel.Light, grokrun.TaskStandard: c.AutoModel.Standard, grokrun.TaskHard: c.AutoModel.Hard,
+	} {
+		for _, m := range models {
+			if a, ok := c.usableModelLocked(m); ok {
+				out[level] = append(out[level], c.cliLocked(a, m))
+			}
+		}
+	}
+	return out
+}
+
+// AutoClassifierCLI is the invocation that judges a task.
+func (c *Config) AutoClassifierCLI() (AgentCLI, error) {
+	if c == nil {
+		return AgentCLI{}, ErrNoTaskModel
+	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	models := []string{c.SummarizeModel, c.taskModelLocked()}
+	if c.AutoModel != nil {
+		models = slices.Insert(models, 0, c.AutoModel.ClassifierModel)
+	}
+	for _, m := range models {
+		if a, ok := c.usableModelLocked(m); ok {
+			return c.cliLocked(a, m), nil
+		}
+	}
+	return AgentCLI{}, ErrNoTaskModel
+}
+
+// usableModelLocked reports which CLI runs m, if m is enabled and names one.
+func (c *Config) usableModelLocked(m string) (grokrun.Agent, bool) {
+	if !c.modelAllowedLocked(m) {
+		return "", false
+	}
+	return grokrun.AgentForModel(m)
+}
+
+// taskModelLocked is the task model as a name a CLI knows. Read it, never c.Model,
+// to run or label something: under Auto it is the first enabled standard model,
+// or empty when there is none.
+func (c *Config) taskModelLocked() string {
+	if !isAuto(c.Model) {
+		return strings.TrimSpace(c.Model)
+	}
+	if c.AutoModel != nil {
+		for _, m := range c.AutoModel.Standard {
+			if _, ok := c.usableModelLocked(m); ok {
+				return strings.TrimSpace(m)
+			}
+		}
+	}
+	return ""
+}
+
+// checkAutoModelLocked cleans submitted settings. model is the task model being
+// saved with them.
+func (c *Config) checkAutoModelLocked(in *AutoModel, model string) (*AutoModel, error) {
+	out := in.clone()
+	if out == nil {
+		out = &AutoModel{}
+	}
+	var stored AutoModel
+	if c.AutoModel != nil {
+		stored = *c.AutoModel
+	}
+	out.ClassifierModel = strings.TrimSpace(out.ClassifierModel)
+	if err := c.checkModelChoiceLocked("Auto's judge model", out.ClassifierModel, stored.ClassifierModel); err != nil {
+		return nil, err
+	}
+	for _, l := range []struct {
+		label  string
+		models *[]string
+		stored []string
+	}{{"light", &out.Light, stored.Light}, {"standard", &out.Standard, stored.Standard}, {"hard", &out.Hard, stored.Hard}} {
+		var clean []string
+		for _, m := range *l.models {
+			m = strings.TrimSpace(m)
+			if m == "" || slices.Contains(clean, m) {
+				continue
+			}
+			// A disabled model may stay in the list: Auto passes over it.
+			if !grokrun.IsKnownModel(m) && !slices.Contains(l.stored, m) {
+				return nil, fmt.Errorf("%s model %q is not a known model", l.label, m)
+			}
+			clean = append(clean, m)
+		}
+		*l.models = clean
+	}
+	if p := out.MaxUsedPercent; p != nil && (*p < 1 || *p > 100) {
+		return nil, errors.New("the limit for Auto must be from 1 to 100 percent")
+	}
+	if isAuto(model) && !slices.ContainsFunc(out.Standard, func(m string) bool { _, ok := c.usableModelLocked(m); return ok }) {
+		return nil, errors.New("Auto needs at least one enabled model for standard tasks")
+	}
+	return out, nil
+}

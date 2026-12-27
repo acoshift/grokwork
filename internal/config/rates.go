@@ -213,6 +213,9 @@ func (c *Config) rateModelsLocked() []rateModel {
 		add(opt.Value, true)
 	}
 	for _, name := range []string{c.Model, c.SummarizeModel, c.ReviewModel, c.AskModel, c.ProjectAgentModel} {
+		if isAuto(name) {
+			continue
+		}
 		add(name, false)
 	}
 	return out

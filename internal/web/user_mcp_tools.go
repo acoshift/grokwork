@@ -726,6 +726,9 @@ func (s *Server) userMCPSessionJSON(id, project string, ent sessionstore.Entry) 
 	live["closed"] = ent.IsCaseClosed()
 	live["agent"] = ent.Agent
 	live["model"] = ent.Model
+	live["autoPending"] = s.bot.AutoPending(id)
+	live["autoTier"] = ent.AutoTier
+	live["autoReason"] = ent.AutoReason
 	checkpoints := []map[string]any{}
 	for _, cp := range ent.Checkpoints {
 		checkpoints = append(checkpoints, checkpointJSON(cp))

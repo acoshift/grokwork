@@ -125,6 +125,13 @@
   "claudeExtraArgs": [],
   "yolo": true,
   "model": "grok-4.6-high",
+  "autoModel": {
+    "classifierModel": "claude-haiku-5-5-high",
+    "light": ["claude-sonnet-5-6-low"],
+    "standard": ["claude-opus-5-6-medium", "grok-4.7-high"],
+    "hard": ["claude-opus-5-6-xhigh", "grok-4.7-xhigh"],
+    "maxUsedPercent": 85
+  },
   "summarizeModel": "",
   "reviewModel": "",
   "askModel": "",

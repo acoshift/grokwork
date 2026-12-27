@@ -50,3 +50,46 @@ func TestConfigGetQuotas(t *testing.T) {
 		t.Errorf("project account=%+v", p)
 	}
 }
+
+func TestConfigAgentAuto(t *testing.T) {
+	f := newAuthFixture(t, nil)
+	enableUserAPI(t, f.cfg)
+	admin := mintUserAPIAdminToken(t, f.srv)
+	if code, _ := configAPI(t, f, admin, "agent", `{"model":"auto"}`); code < 400 {
+		t.Fatalf("saved Auto without a standard model: %d", code)
+	}
+	if code, out := configAPI(t, f, admin, "agent", `{"model":"auto","autoStandard":["claude-opus-5-6-high","grok-4.7-high"],"autoMaxUsedPercent":70}`); code != http.StatusOK {
+		t.Fatalf("code=%d out=%v", code, out)
+	}
+	// Omitted keys stay as they are.
+	if code, out := configAPI(t, f, admin, "agent", `{"autoLight":["claude-haiku-5-5-high"]}`); code != http.StatusOK {
+		t.Fatalf("code=%d out=%v", code, out)
+	}
+	w := userAPIReq(t, f.srv, http.MethodGet, "/api/user/v1/config", admin, "", "")
+	var out struct {
+		Model     string
+		AutoModel struct {
+			Light, Standard []string
+			MaxUsedPercent  int
+		}
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if a := out.AutoModel; out.Model != "auto" || len(a.Light) != 1 || len(a.Standard) != 2 || a.MaxUsedPercent != 70 {
+		t.Fatalf("config=%+v", out)
+	}
+	if !f.srv.errorInvestigateOnGrok("proj", "") {
+		t.Error("Auto can choose Grok, and the page does not say so")
+	}
+	if err := f.cfg.AddProjectAllowedUser("proj", "member-1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.cfg.SetProjectCapabilityByUser("proj", "member-1", "builder"); err != nil {
+		t.Fatal(err)
+	}
+	p := f.srv.modelPickerFor("proj", "member-1")
+	if p.Task.Label != "Auto" || p.Task.Limits == "" || p.Review.Label != "claude-opus-5-6-high" {
+		t.Errorf("defaults: task=%+v review=%+v", p.Task, p.Review)
+	}
+}
