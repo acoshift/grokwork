@@ -2,11 +2,14 @@ package web
 
 import (
 	"encoding/json"
+	"errors"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/acoshift/grokwork/internal/apitoken"
 	"github.com/acoshift/grokwork/internal/config"
+	"github.com/acoshift/grokwork/internal/deploy"
 )
 
 func mintAdminLoginToken(t *testing.T, srv *Server) string {
@@ -234,5 +237,26 @@ func TestUserMCPAPITokensListHasNoTokenHash(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("minted id %s missing from %v", rec.ID, tokens)
+	}
+}
+
+func TestDeployTriggerNotEnabledPointsAgentsToActions(t *testing.T) {
+	f := projectAgentFixture(t)
+	if err := execGitInit(t, filepath.Join(f.cfg.Projects["proj"].Path, "app")); err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		source string
+		hint   bool
+	}{{"", true}, {projectAgentSource, true}, {"user-api", false}} {
+		p := mcpAs("allow-user", config.WebRoleMember)
+		p.Source = tt.source
+		_, err := f.srv.userMCPDeployTrigger(p, map[string]any{"project": "proj", "env": "prod"})
+		if !errors.Is(err, deploy.ErrNotEnabled) {
+			t.Fatalf("source %q: err=%v, want ErrNotEnabled", tt.source, err)
+		}
+		if got := strings.Contains(err.Error(), "actions_list"); got != tt.hint {
+			t.Errorf("source %q: hint=%v, want %v: %v", tt.source, got, tt.hint, err)
+		}
 	}
 }
