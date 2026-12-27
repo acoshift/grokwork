@@ -10,6 +10,7 @@ Start with whoami and projects_list. project_get lists a project's repositories;
 Work happens in sessions, one branch each:
 - Start: session_start for free-form work, or the start tool of the issue, error, case, or pull request it is about. The call returns a sessionId at once.
 - Follow: session_wait until the session is idle, then session_get for the reply, pull requests, and files.
+- If you are a Grok Build agent and have session_wake, use it in place of session_wait: call it once per session, right after the call that started or continued it, with the agent id (bc-...) of your top-level chat. Unless the reply says idle is true, you can end your turn: a message in that chat tells you each time the session goes idle.
 - Follow up on the same work with session_continue, not a new session. An investigate session changes code only once you pass intent fix.
 - Open questions in session_get stop the work until someone answers: session_answer. Ask the user when the answer is theirs to give.
 - When a start tool says several sessions work on the same thing, pass threadId to continue one or forceNew to start another.
