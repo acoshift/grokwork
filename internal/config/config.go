@@ -162,6 +162,7 @@ type Config struct {
 	// The operator holds the .p8 at KeyFile; the key bytes never enter config.json.
 	APNs *APNsConfig `json:"apns,omitempty"`
 	// GrokBuildHook wakes a Grok Build agent when a session it follows goes idle.
+	// Nil means on.
 	GrokBuildHook *GrokBuildHookConfig `json:"grokBuildHook,omitempty"`
 	// SessionWebhook lets people get a POST when a session goes idle.
 	SessionWebhook *SessionWebhookConfig `json:"sessionWebhook,omitempty"`
@@ -896,8 +897,8 @@ func Load() (*Config, error) {
 	c.ConfigPath = path
 	c.DataDir = filepath.Join(filepath.Dir(path), "data")
 
-	if h := c.GrokBuildHook; h != nil && h.Enabled && len(h.UserIDs) == 0 {
-		fmt.Fprintln(os.Stderr, "[warn] grokBuildHook is enabled but stays off: userIds names nobody")
+	for _, name := range legacyGrokBuildHookSettings(raw) {
+		fmt.Fprintf(os.Stderr, "[warn] %s is no longer supported and was IGNORED: each person saves their own Cursor API key at /account\n", name)
 	}
 	if h := c.SessionWebhook; h != nil && h.Enabled && len(h.AllowedHosts) == 0 {
 		fmt.Fprintln(os.Stderr, "[warn] sessionWebhook is enabled but stays off: allowedHosts is empty")

@@ -403,7 +403,7 @@ struct AccountView: View {
                     }
                     .disabled(cursorKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     if settings.cursorKeySet == true {
-                        ConfirmButton(title: "Clear key", message: "Clear your Cursor API key? grokwork then uses the host's key, if there is one.") {
+                        ConfirmButton(title: "Clear key", message: "Clear your Cursor API key? Your Grok Build agents get no more messages from grokwork until you save another.") {
                             Task { await updateKey("cursor-key", "clear") }
                         }
                     }
@@ -413,7 +413,7 @@ struct AccountView: View {
                 } footer: {
                     Text(settings.wakeOn == true
                         ? "grokwork uses this key to message your Grok Build agent when a session it follows goes idle."
-                        : "Messages to Grok Build agents are off for your account, so a key is not used yet. An admin turns them on.")
+                        : "Messages to Grok Build agents are turned off on this host, so a key is not used.")
                 }
             }
             Section {

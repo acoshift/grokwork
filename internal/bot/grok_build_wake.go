@@ -30,16 +30,11 @@ func (b *Bot) CursorKeys() *cursorkey.Store {
 	return b.cursorKeys
 }
 
-// cursorAPIKey is the key that wakes agents for this account: its own, else the
-// host's.
-func (b *Bot) cursorAPIKey(actorID string) string {
-	return cmp.Or(b.CursorKeys().Key(actorID), b.cfg.GrokBuildAPIKey())
-}
-
-// GrokBuildWakeAllowed reports whether the hook is on for this account and
-// there is a key to send with.
+// GrokBuildWakeAllowed reports whether the hook is on and this account saved a
+// Cursor API key to send with. There is no other key: one person's key must
+// never message agents for another.
 func (b *Bot) GrokBuildWakeAllowed(actorID string) bool {
-	return b != nil && b.cfg.GrokBuildHookAllowed(actorID) && b.cursorAPIKey(actorID) != ""
+	return b != nil && b.cfg.GrokBuildHookEnabled() && b.CursorKeys().Key(actorID) != ""
 }
 
 // SetGrokBuildWake makes agentID the Grok Build agent that is woken each time
@@ -90,11 +85,11 @@ func (b *Bot) wakeGrokBuild(threadID string, outcome runOutcome) {
 	}
 	// Access can be taken away after the hook was set.
 	if !b.GrokBuildWakeAllowed(e.WakeActorID) || !b.mayFollowSession(e, e.WakeActorID) {
-		log.Printf("wake: skip thread=%s: the hook is off, has no key, or its user lost access", threadID)
+		log.Printf("wake: skip thread=%s: the hook is off, or its user has no key or lost access", threadID)
 		return
 	}
 	text := grokBuildWakeText(threadID, e, outcome, b.sessionWebURL(threadID))
-	client := &grokbuild.Client{APIKey: b.cursorAPIKey(e.WakeActorID), Endpoint: b.wakeEndpoint}
+	client := &grokbuild.Client{APIKey: b.CursorKeys().Key(e.WakeActorID), Endpoint: b.wakeEndpoint}
 	b.drainWG.Go(func() { b.sendGrokBuildWake(client, threadID, e.WakeAgentID, text) })
 }
 

@@ -83,12 +83,12 @@
 		</State>
 		{#if me.who?.authEnabled}<LoginTokens />{/if}
 		{#if settings.data?.available}
-			<Section title="Grok Build" foot={settings.data.wakeOn ? 'Used to tell your Grok Build agent that a session it waits for has finished.' : `Not used yet: messages to Grok Build agents are off for your account. An admin turns them on in grokBuildHook in config.json, with the account ID ${settings.data.actorId ?? me.id}.`}>
-				<Row title="Cursor API key" sub={settings.data.cursorKeySet ? `Stored ${ago(settings.data.cursorKeySavedAt)}` : 'Not set. The server’s own key is used, if there is one.'}>
+			<Section title="Grok Build" foot={settings.data.wakeOn ? 'Used to tell your Grok Build agent that a session it waits for has finished.' : 'Not used: messages to Grok Build agents are turned off on this server, in grokBuildHook in config.json.'}>
+				<Row title="Cursor API key" sub={settings.data.cursorKeySet ? `Stored ${ago(settings.data.cursorKeySavedAt)}` : 'Not set. Add one to get these messages.'}>
 					{#snippet end()}
 						<Btn onclick={() => ((key = ''), (sheet = true))}>{settings.data?.cursorKeySet ? 'Replace…' : 'Add…'}</Btn>
 						{#if settings.data?.cursorKeySet}
-							<Btn plain icon="trash" label="Remove the key" confirm={{ title: 'Remove your Cursor API key?', message: 'The server’s own key is used instead, if there is one.', ok: 'Remove', danger: true }} onclick={async () => { await post('/account/settings/cursor-key/clear'); await settings.reload(); }} />
+							<Btn plain icon="trash" label="Remove the key" confirm={{ title: 'Remove your Cursor API key?', message: 'Your Grok Build agents get no more messages from grokwork until you add another.', ok: 'Remove', danger: true }} onclick={async () => { await post('/account/settings/cursor-key/clear'); await settings.reload(); }} />
 						{/if}
 					{/snippet}
 				</Row>

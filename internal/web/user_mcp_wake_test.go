@@ -24,18 +24,29 @@ func TestUserMCPSessionWake(t *testing.T) {
 	}
 	args := map[string]any{"sessionId": "w_wake", "agentId": agent}
 
-	// Off, then on for somebody else: the tool does not exist.
-	for _, hook := range []*config.GrokBuildHookConfig{nil, {Enabled: true, APIKey: "test-key", UserIDs: []string{"someone-else"}}} {
-		cfg.GrokBuildHook = hook
+	// Without a key of your own, or with the hook off, the tool does not exist.
+	refused := func(why string) {
+		t.Helper()
 		if _, isErr, _ := mcpTool(t, srv, secret, "session_wake", args); !isErr || listed() {
-			t.Fatalf("session_wake offered with hook=%+v", hook)
+			t.Fatalf("session_wake offered: %s", why)
 		}
 	}
+	saveKey := func(actorID string) {
+		t.Helper()
+		if _, err := srv.bot.CursorKeys().Set(actorID, "test-key"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	saveKey("someone-else")
+	refused("only someone else has a key")
+	saveKey("member-1")
+	cfg.GrokBuildHook = &config.GrokBuildHookConfig{Enabled: new(false)}
+	refused("hook off")
 	if e, _ := srv.sessions.Get("w_wake"); e.WakeAgentID != "" {
 		t.Fatal("a refused call set the wake")
 	}
 
-	cfg.GrokBuildHook = &config.GrokBuildHookConfig{Enabled: true, APIKey: "test-key", UserIDs: []string{"member-1"}}
+	cfg.GrokBuildHook = nil // on by default
 	if !listed() {
 		t.Fatal("session_wake not listed")
 	}

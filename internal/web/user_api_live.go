@@ -152,7 +152,7 @@ func (s *Server) userAPIAccountSettingsJSON(p userMCPPrincipal) map[string]any {
 		return out
 	}
 	out["available"] = true
-	out["wakeOn"] = s.cfg.GrokBuildHookAllowed(p.ActorID)
+	out["wakeOn"] = s.cfg.GrokBuildHookEnabled()
 	if at, ok := s.bot.CursorKeys().SavedAt(p.ActorID); ok {
 		out["cursorKeySet"] = true
 		out["cursorKeySavedAt"] = at.UTC().Format(time.RFC3339)

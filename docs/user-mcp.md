@@ -78,17 +78,15 @@ None of them pushes. Restore and sync are refused while the session runs. The ow
 
 A Grok Build agent does not have to stay in its turn and wait. It calls `session_wake` with the `sessionId` and its own `agentId` (`bc-…`), and grokwork messages that agent through the Cursor Cloud Agents API each time the session goes idle. The agent then reads the session with `session_get` and goes on with `session_continue`.
 
-Turn it on in `config.json` and restart grokwork:
+It is on by default. Each person saves their own Cursor API key at `/account`, and the tool then appears for them. Use a key of the Cursor account that owns the agent. grokwork sends with the key of whoever called `session_wake`. The page says only whether a key is set. Keys are stored in `data/cursor-keys.json`, in plain text, readable by the host user only. Coding agents run as that user, so an agent with a shell can read the file, as it can `config.json`.
+
+Set `webPublicBaseURL` too, or the message carries only the path of the session page. To turn the feature off for everyone, set this in `config.json` and restart grokwork:
 
 ```json
-"grokBuildHook": { "enabled": true, "userIds": ["<your actor id, from whoami>"] }
+"grokBuildHook": { "enabled": false }
 ```
 
-Then each person saves their own Cursor API key at `/account`. Use a key of the Cursor account that owns the agent. grokwork sends with the key of whoever called `session_wake`. The page says only whether a key is set. Keys are stored in `data/cursor-keys.json`, in plain text, readable by the host user only. Coding agents run as that user, so an agent with a shell can read the file, as it can `config.json`.
-
-A host key is optional, in the `GROK_WORK_CURSOR_API_KEY` environment variable or `grokBuildHook.apiKey`. It is used for listed people who saved no key of their own. If their own key is refused, the host key is not tried. Set `webPublicBaseURL` too, or the message carries only the path of the session page.
-
-- **Who may use it.** The host key can message every agent its owner has, so only the accounts in `userIds` can set a wake, also with a key of their own. For everyone else, and for a listed account with no key to use, the tool does not exist. An empty list allows nobody.
+- **Who may use it.** Every member who saved a key. For anyone without one, the tool does not exist. A person's wakes never use another person's key.
 - **When it sends.** Once per idle: the run ended and nothing is queued. A run with a follow-up behind it sends nothing.
 - **What it sends.** Session id, project, result (`completed`, `failed`, or `stopped` when a user stopped it), label, and link. Never the goal, a prompt, or a reply.
 - **Busy agents.** The message is sent as a steer, so a working agent gets it in its current turn.

@@ -67,7 +67,7 @@ func (a *cursorAPI) got() (texts []string, calls int) {
 	return append([]string(nil), a.texts...), a.calls
 }
 
-// wakeBot is a bot with the hook on for alice. Its claude waits while the
+// wakeBot is a bot with a Cursor key saved for alice. Its claude waits while the
 // returned hold file exists, then runs script.
 func wakeBot(t *testing.T, script string) (b *Bot, api *cursorAPI, hold string) {
 	t.Helper()
@@ -89,7 +89,7 @@ func wakeBot(t *testing.T, script string) (b *Bot, api *cursorAPI, hold string) 
 	pc := b.cfg.Projects["app"]
 	pc.AllowedUserIDs = []string{alice.ID}
 	b.cfg.Projects["app"] = pc
-	b.cfg.GrokBuildHook = &config.GrokBuildHookConfig{Enabled: true, APIKey: "test-key", UserIDs: []string{alice.ID}}
+	saveKey(t, b, alice.ID, "test-key")
 	api = &cursorAPI{}
 	srv := httptest.NewServer(api)
 	t.Cleanup(srv.Close)
@@ -234,54 +234,28 @@ func TestGrokBuildWakeStopBeforeRestart(t *testing.T) {
 	}
 }
 
-// The key of whoever set the wake is used, then the host's. The sessions run
-// for real, and nothing logged may contain either key.
-func TestGrokBuildWakePicksKey(t *testing.T) {
+// Only the key of whoever set the wake is used. The session runs for real, and
+// nothing logged may contain a key.
+func TestGrokBuildWakeUsesOwnKey(t *testing.T) {
 	const own, other = "own-key-of-alice", "own-key-of-bob"
-	for _, tc := range []struct {
-		name  string
-		setup func(*testing.T, *Bot)
-		want  string
-	}{
-		{"own key over the host key", func(t *testing.T, b *Bot) { saveKey(t, b, alice.ID, own) }, own},
-		{"own key without a host key", func(t *testing.T, b *Bot) {
-			b.cfg.GrokBuildHook.APIKey = ""
-			saveKey(t, b, alice.ID, own)
-		}, own},
-		{"host key from config", func(t *testing.T, b *Bot) {}, "test-key"},
-		{"host key from the environment", func(t *testing.T, b *Bot) {
-			b.cfg.GrokBuildHook.APIKey = ""
-			t.Setenv("GROK_WORK_CURSOR_API_KEY", "env-key")
-		}, "env-key"},
-		{"host key once the own key is cleared", func(t *testing.T, b *Bot) {
-			saveKey(t, b, alice.ID, own)
-			if _, err := b.CursorKeys().Clear(alice.ID); err != nil {
-				t.Fatal(err)
-			}
-		}, "test-key"},
-		{"never another person's key", func(t *testing.T, b *Bot) { saveKey(t, b, "999", other) }, "test-key"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Setenv("GROK_WORK_CURSOR_API_KEY", "")
-			var logs bytes.Buffer
-			log.SetOutput(&logs)
-			t.Cleanup(func() { log.SetOutput(os.Stderr) })
-			b, api, hold := wakeBot(t, claudeSays("ok"))
-			tc.setup(t, b)
-			id := startWoken(t, b)
-			_ = os.Remove(hold)
-			waitWakes(t, b, id)
-			api.mu.Lock()
-			defer api.mu.Unlock()
-			if !slices.Equal(api.keys, []string{tc.want}) {
-				t.Fatalf("keys used=%q want %q", api.keys, tc.want)
-			}
-			for _, k := range []string{own, other, "test-key", "env-key"} {
-				if strings.Contains(logs.String(), k) || strings.Contains(api.texts[0], k) {
-					t.Fatalf("%q leaked", k)
-				}
-			}
-		})
+	var logs bytes.Buffer
+	log.SetOutput(&logs)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	b, api, hold := wakeBot(t, claudeSays("ok"))
+	saveKey(t, b, alice.ID, own)
+	saveKey(t, b, "999", other)
+	id := startWoken(t, b)
+	_ = os.Remove(hold)
+	waitWakes(t, b, id)
+	api.mu.Lock()
+	defer api.mu.Unlock()
+	if !slices.Equal(api.keys, []string{own}) {
+		t.Fatalf("keys used=%q want %q", api.keys, own)
+	}
+	for _, k := range []string{own, other} {
+		if strings.Contains(logs.String(), k) || strings.Contains(api.texts[0], k) {
+			t.Fatalf("%q leaked", k)
+		}
 	}
 }
 
@@ -292,32 +266,35 @@ func saveKey(t *testing.T, b *Bot, actorID, key string) {
 	}
 }
 
-// Your own key does not get you past userIds.
-func TestGrokBuildWakeOwnKeyKeepsGate(t *testing.T) {
+// Anyone who saved a key may use the hook, and nobody else, until it is turned off.
+func TestGrokBuildWakeAllowed(t *testing.T) {
+	t.Setenv("GROK_WORK_CURSOR_API_KEY", "removed-host-key")
 	b, _, _ := wakeBot(t, "")
-	saveKey(t, b, "999", "k")
-	if !b.GrokBuildWakeAllowed(alice.ID) || b.GrokBuildWakeAllowed("999") {
-		t.Fatal("userIds must decide")
+	if !b.GrokBuildWakeAllowed(alice.ID) || b.GrokBuildWakeAllowed("999") || b.GrokBuildWakeAllowed("") {
+		t.Fatal("the account's own key must decide")
 	}
-	saveKey(t, b, alice.ID, "k")
-	b.cfg.GrokBuildHook = nil
+	saveKey(t, b, "999", "k")
+	if !b.GrokBuildWakeAllowed("999") {
+		t.Fatal("a saved key is not enough")
+	}
+	b.cfg.GrokBuildHook = &config.GrokBuildHookConfig{Enabled: new(false)}
 	if b.GrokBuildWakeAllowed(alice.ID) {
 		t.Fatal("a key must not turn the hook on")
 	}
 }
 
 func TestGrokBuildWakeNeedsHookAndAccess(t *testing.T) {
-	for name, revoke := range map[string]func(*config.Config){
-		"default off":     func(c *config.Config) { c.GrokBuildHook = nil },
-		"disabled":        func(c *config.Config) { c.GrokBuildHook.Enabled = false },
-		"no key":          func(c *config.Config) { c.GrokBuildHook.APIKey = "" },
-		"user not listed": func(c *config.Config) { c.GrokBuildHook.UserIDs = []string{"999"} },
-		"left the project": func(c *config.Config) {
+	for name, revoke := range map[string]func(*Bot){
+		"disabled": func(b *Bot) { b.cfg.GrokBuildHook = &config.GrokBuildHookConfig{Enabled: new(false)} },
+		"no key":   func(b *Bot) { _, _ = b.CursorKeys().Clear(alice.ID) },
+		"left the project": func(b *Bot) {
+			c := b.cfg
 			pc := c.Projects["app"]
 			pc.AllowedUserIDs = []string{"999"}
 			c.Projects["app"] = pc
 		},
-		"role lowered": func(c *config.Config) {
+		"role lowered": func(b *Bot) {
+			c := b.cfg
 			c.WebAuth.MemberDiscordIDs, c.WebAuth.ViewerDiscordIDs = nil, []string{alice.ID}
 			pc := c.Projects["app"]
 			pc.AllowedUserIDs = nil
@@ -325,12 +302,11 @@ func TestGrokBuildWakeNeedsHookAndAccess(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			t.Setenv("GROK_WORK_CURSOR_API_KEY", "")
 			b, api, _ := wakeBot(t, "")
 			if err := b.sessions.Set("w_1", sessionstore.Entry{Project: "app", WakeAgentID: wakeAgent, WakeActorID: alice.ID}); err != nil {
 				t.Fatal(err)
 			}
-			revoke(b.cfg)
+			revoke(b)
 			b.sessionIdle("w_1", outcomeOK)
 			b.drainWG.Wait()
 			if _, calls := api.got(); calls != 0 {

@@ -83,7 +83,7 @@ cp config.example.json config.json
 | `userMCP.enabled` | External-agent MCP (`POST /mcp/user`) as a signed-in web user. Default off. Requires `webAuth`. See `docs/user-mcp.md` |
 | `userAPI.enabled` | Signed-in JSON API (`/api/user/v1`) for the iOS app. Default off. Requires `webAuth`. Independent of `userMCP`. See `docs/user-api.md` |
 | `apns` | Token-auth Apple push for inbox alerts and Live Activities. Default off. Operator holds the `.p8` at `apns.keyFile`. |
-| `grokBuildHook` | Message a Grok Build agent each time a session it follows goes idle (`enabled`, `userIds`, and `apiKey` as the host key). People save their own key at `/account/settings`. Default off. Requires `userMCP`. See `docs/user-mcp.md` |
+| `grokBuildHook` | Message a Grok Build agent each time a session it follows goes idle with the Cursor API key that each person saves at `/account`. On by default; `enabled: false` turns it off. Requires `userMCP`. See `docs/user-mcp.md` |
 | `sessionWebhook` | Let people have grokwork POST to their own URL each time a session goes idle (`enabled`, and `allowedHosts`, the only hosts it sends to). Default off. Requires `userMCP`. See `docs/user-mcp.md` |
 | `httpListen` | Private-network web UI bind address (default `:8787`; override with `GROK_WORK_HTTP_LISTEN`) |
 | `webPublicBaseURL` | Absolute origin for OAuth redirect URIs (e.g. `http://100.x.y.z:8787`). Required when `webAuth.enabled` |
@@ -480,7 +480,6 @@ rm -f ~/Library/LaunchAgents/com.acoshift.grokwork.plist
 | `GROK_WORK_GITHUB_CLIENT_SECRET` / `GITHUB_CLIENT_SECRET` | GitHub login client secret (`webAuth.providers.github.clientSecret` wins). Distinct from `GH_TOKEN`/`GITHUB_TOKEN`, which are push credentials |
 | `GROK_WORK_SESSION_SECRET` | Optional / reserved (`webAuth.sessionSecret`) |
 | `GROK_WORK_BOOTSTRAP_ADMIN_DISCORD_ID` | First admin when `adminDiscordIds` empty |
-| `GROK_WORK_CURSOR_API_KEY` | Host Cursor API key for `grokBuildHook`, for people without their own (`grokBuildHook.apiKey` wins) |
 | `LINEAR_API_KEY_<PROJECT>` | Per-project Linear API key when not set in config (`PROJECT` uppercased; non-alnum → `_`) |
 | `XAI_API_KEY` | Auth for headless grok if not logged in |
 

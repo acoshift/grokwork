@@ -169,9 +169,7 @@
     "sandbox": true
   },
   "grokBuildHook": {
-    "enabled": false,
-    "apiKey": "",
-    "userIds": []
+    "enabled": true
   },
   "sessionWebhook": {
     "enabled": false,

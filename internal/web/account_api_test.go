@@ -55,10 +55,8 @@ func TestAccountAPICursorKey(t *testing.T) {
 	var logs bytes.Buffer
 	log.SetOutput(&logs)
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
-	t.Setenv("GROK_WORK_CURSOR_API_KEY", "")
 	f := newAuthFixture(t, nil)
 	enableUserMCP(t, f.cfg)
-	f.cfg.GrokBuildHook = &config.GrokBuildHookConfig{Enabled: true, UserIDs: []string{"member-1"}}
 	member, other := signIn(t, f.srv, "member-1", config.WebRoleMember), signIn(t, f.srv, "viewer-1", config.WebRoleViewer)
 	tok := createLoginToken(t, f.srv.Handler(), member.sid, member.csrf, "")
 	wakeOffered := func() bool {
@@ -66,6 +64,9 @@ func TestAccountAPICursorKey(t *testing.T) {
 		return strings.Contains(mcpRPC(t, f.srv, tok, "tools/list", nil).Body.String(), `"session_wake"`)
 	}
 
+	if wakeOffered() {
+		t.Fatal("session_wake offered without a key")
+	}
 	const path = "/account/settings/cursor-key"
 	keys := f.srv.bot.CursorKeys()
 	for i, key := range []string{"first-SECRET-key", "second-SECRET-key"} {
@@ -104,7 +105,7 @@ func TestAccountAPICursorKey(t *testing.T) {
 
 	member.post(path+"/clear", nil).want(200, `"cursorKeySet":false`)
 	if wakeOffered() {
-		t.Fatal("no key at all: session_wake should be gone")
+		t.Fatal("no key: session_wake should be gone")
 	}
 	rows, _ := json.Marshal(append(auditRows(t, f.srv, audit.ActionCursorKeySet), auditRows(t, f.srv, audit.ActionCursorKeyClear)...))
 	if strings.Contains(logs.String()+string(rows), "SECRET") {
