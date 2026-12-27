@@ -52,6 +52,7 @@ func (b *Bot) initAgentPlane() {
 		return
 	}
 	auth := agentauth.NewStore()
+	figmaCache := figma.NewCache()
 	api := &agentapi.Service{
 		Auth:          auth,
 		Sessions:      b.sessions,
@@ -72,20 +73,24 @@ func (b *Bot) initAgentPlane() {
 			}
 			return id
 		},
-		GitHubRepo:           b.agentGitHubRepo,
-		GH:                   b.ghRunner,
-		ClickUpEnabled:       b.cfg.ProjectClickUpEnabled,
-		ClickUpAPIKey:        b.cfg.ProjectClickUpAPIKey,
-		ClickUpWorkspaceID:   b.cfg.ProjectClickUpWorkspaceID,
-		ClickUpListID:        b.cfg.ProjectClickUpListID,
-		ClickUpNew:           clickup.New,
-		LinearEnabled:        b.cfg.ProjectLinearEnabled,
-		LinearAPIKey:         b.cfg.ProjectLinearAPIKey,
-		LinearTeamKey:        b.cfg.ProjectLinearTeamKey,
-		LinearNew:            linear.New,
-		FigmaEnabled:         b.cfg.ProjectFigmaEnabled,
-		FigmaAPIKey:          b.cfg.ProjectFigmaAPIKey,
-		FigmaNew:             figma.New,
+		GitHubRepo:         b.agentGitHubRepo,
+		GH:                 b.ghRunner,
+		ClickUpEnabled:     b.cfg.ProjectClickUpEnabled,
+		ClickUpAPIKey:      b.cfg.ProjectClickUpAPIKey,
+		ClickUpWorkspaceID: b.cfg.ProjectClickUpWorkspaceID,
+		ClickUpListID:      b.cfg.ProjectClickUpListID,
+		ClickUpNew:         clickup.New,
+		LinearEnabled:      b.cfg.ProjectLinearEnabled,
+		LinearAPIKey:       b.cfg.ProjectLinearAPIKey,
+		LinearTeamKey:      b.cfg.ProjectLinearTeamKey,
+		LinearNew:          linear.New,
+		FigmaEnabled:       b.cfg.ProjectFigmaEnabled,
+		FigmaAPIKey:        b.cfg.ProjectFigmaAPIKey,
+		FigmaNew: func(key string) *figma.Client {
+			c := figma.New(key)
+			c.Cache = figmaCache
+			return c
+		},
 		DeploysErrorsEnabled: b.cfg.ProjectDeploysErrorsEnabled,
 		DeploysAPIToken:      b.cfg.ProjectDeploysAPIToken,
 		DeploysBasicUser: func(project string) string {

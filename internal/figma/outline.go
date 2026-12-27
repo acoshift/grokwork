@@ -25,6 +25,8 @@ type Outline struct {
 	NodeID       string `json:"nodeId,omitempty"`
 	Node         *Node  `json:"node,omitempty"`
 	Truncated    bool   `json:"truncated,omitempty"`
+	// AgeSeconds is set when the answer came from the cache.
+	AgeSeconds int `json:"ageSeconds,omitzero"`
 }
 
 // Bounds is a node's absolute box in the file.

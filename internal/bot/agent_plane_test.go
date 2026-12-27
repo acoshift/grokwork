@@ -387,3 +387,16 @@ func TestAgentAPISessionBoundViaBot(t *testing.T) {
 		t.Fatal("wrong")
 	}
 }
+
+func TestFigmaClientsShareOneCache(t *testing.T) {
+	cfg := cherryCfg(t.TempDir(), nil, false)
+	cfg.DataDir = t.TempDir()
+	b := &Bot{cfg: cfg}
+	if err := b.ensureAgentPlaneForTest(); err != nil {
+		t.Fatal(err)
+	}
+	x, y := b.agent.API.FigmaNew("a"), b.agent.API.FigmaNew("b")
+	if x == y || x.Cache == nil || x.Cache != y.Cache {
+		t.Fatalf("clients must be separate and share a cache: %p %p", x.Cache, y.Cache)
+	}
+}

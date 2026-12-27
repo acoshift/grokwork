@@ -31,7 +31,7 @@ func (img FigmaImage) ContentBlocks() []map[string]any {
 	return blocks
 }
 
-func (s *Service) figmaClient(project string) (*figma.Client, error) {
+func (s *Service) figmaClient(project string, fresh bool) (*figma.Client, error) {
 	if s.FigmaEnabled != nil && !s.FigmaEnabled(project) {
 		return nil, fmt.Errorf("figma is not enabled for this project")
 	}
@@ -42,15 +42,18 @@ func (s *Service) figmaClient(project string) (*figma.Client, error) {
 	if strings.TrimSpace(key) == "" {
 		return nil, fmt.Errorf("figma: no API token")
 	}
-	if s.FigmaNew != nil {
-		return s.FigmaNew(key), nil
+	newClient := s.FigmaNew
+	if newClient == nil {
+		newClient = figma.New
 	}
-	return figma.New(key), nil
+	c := newClient(key)
+	c.Fresh = fresh
+	return c, nil
 }
 
 // GetFigma returns a trimmed outline for a file URL or file key on the
-// token's project. It has no project argument: the minted session picks the account.
-func (s *Service) GetFigma(ctx context.Context, token, ref, node string) (figma.Outline, error) {
+// token's project, from the cache unless fresh. It has no project argument: the minted session picks the account.
+func (s *Service) GetFigma(ctx context.Context, token, ref, node string, fresh bool) (figma.Outline, error) {
 	cred, err := s.verify(token)
 	if err != nil {
 		return figma.Outline{}, err
@@ -62,7 +65,7 @@ func (s *Service) GetFigma(ctx context.Context, token, ref, node string) (figma.
 	if err != nil {
 		return figma.Outline{}, err
 	}
-	client, err := s.figmaClient(cred.Project)
+	client, err := s.figmaClient(cred.Project, fresh)
 	if err != nil {
 		return figma.Outline{}, err
 	}
@@ -70,7 +73,7 @@ func (s *Service) GetFigma(ctx context.Context, token, ref, node string) (figma.
 }
 
 // FigmaImage renders one node with the token's project account.
-func (s *Service) FigmaImage(ctx context.Context, token, ref, node string) (FigmaImage, error) {
+func (s *Service) FigmaImage(ctx context.Context, token, ref, node string, fresh bool) (FigmaImage, error) {
 	cred, err := s.verify(token)
 	if err != nil {
 		return FigmaImage{}, err
@@ -82,19 +85,20 @@ func (s *Service) FigmaImage(ctx context.Context, token, ref, node string) (Figm
 	if err != nil {
 		return FigmaImage{}, err
 	}
-	client, err := s.figmaClient(cred.Project)
+	client, err := s.figmaClient(cred.Project, fresh)
 	if err != nil {
 		return FigmaImage{}, err
 	}
-	png, w, h, err := client.RenderPNG(ctx, fileKey, nodeID)
+	img, err := client.RenderPNG(ctx, fileKey, nodeID)
 	if errors.Is(err, figma.ErrRenderTooLarge) {
 		return FigmaImage{Caption: "render is too large; narrow the node", TooBig: true}, nil
 	}
 	if err != nil {
 		return FigmaImage{}, err
 	}
-	return FigmaImage{
-		Caption: fmt.Sprintf("Figma render of node %s in file %s, %dx%d px", nodeID, fileKey, w, h),
-		PNG:     png,
-	}, nil
+	caption := fmt.Sprintf("Figma render of node %s in file %s, %dx%d px", nodeID, fileKey, img.Width, img.Height)
+	if img.AgeSeconds > 0 {
+		caption += fmt.Sprintf(", read %ds ago", img.AgeSeconds)
+	}
+	return FigmaImage{Caption: caption, PNG: img.PNG}, nil
 }

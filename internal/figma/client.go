@@ -6,10 +6,12 @@ import (
 	"bytes"
 	"context"
 	json "encoding/json/v2"
+	"errors"
 	"fmt"
 	"image"
 	_ "image/png" // register the PNG decoder for DecodeConfig
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/netip"
@@ -38,6 +40,9 @@ type Client struct {
 	APIKey   string
 	Endpoint string
 	HTTP     *http.Client
+	// Cache is optional. Fresh skips reading it, but still saves the answer.
+	Cache *Cache
+	Fresh bool
 }
 
 // New returns a client for the given token (empty token → calls fail).
@@ -76,14 +81,18 @@ func (c *Client) Outline(ctx context.Context, fileKey, nodeID string) (Outline, 
 	if err != nil {
 		return Outline{}, err
 	}
-	var raw []byte
+	path := "/v1/files/" + url.PathEscape(fileKey)
 	if nodeID == "" {
-		q := url.Values{"depth": {fileDepth}}
-		raw, err = c.get(ctx, "/v1/files/"+url.PathEscape(fileKey)+"?"+q.Encode())
+		path += "?" + url.Values{"depth": {fileDepth}}.Encode()
 	} else {
-		q := url.Values{"ids": {nodeID}}
-		raw, err = c.get(ctx, "/v1/files/"+url.PathEscape(fileKey)+"/nodes?"+q.Encode())
+		path += "/nodes?" + url.Values{"ids": {nodeID}}.Encode()
 	}
+	if v, age, ok := c.cached(path); ok {
+		out := v.(Outline)
+		out.AgeSeconds = ageSeconds(age)
+		return out, nil
+	}
+	raw, err := c.get(ctx, path)
 	if err != nil {
 		return Outline{}, err
 	}
@@ -91,37 +100,62 @@ func (c *Client) Outline(ctx context.Context, fileKey, nodeID string) (Outline, 
 	if err != nil {
 		return Outline{}, scrubErr(err, c.APIKey)
 	}
+	c.Cache.put(c.cacheKey(path), out, outlineCost)
 	return out, nil
+}
+
+// cached looks path up unless the caller asked for a fresh read.
+func (c *Client) cached(path string) (any, time.Duration, bool) {
+	if c.Fresh {
+		return nil, 0, false
+	}
+	return c.Cache.get(c.cacheKey(path))
+}
+
+// ageSeconds is at least 1, so a cached answer never reads as a live one.
+func ageSeconds(age time.Duration) int { return max(1, int(age.Seconds())) }
+
+// Render is one node drawn as a PNG. AgeSeconds is 0 for a live read.
+type Render struct {
+	PNG           []byte
+	Width, Height int
+	AgeSeconds    int
 }
 
 // RenderPNG downloads one node render. The Figma token is sent only to the
 // API host, never to the short-lived image URL.
-func (c *Client) RenderPNG(ctx context.Context, fileKey, nodeID string) ([]byte, int, int, error) {
+func (c *Client) RenderPNG(ctx context.Context, fileKey, nodeID string) (Render, error) {
 	if err := requireKey(c); err != nil {
-		return nil, 0, 0, err
+		return Render{}, err
 	}
 	fileKey, err := cleanFileKey(fileKey)
 	if err != nil {
-		return nil, 0, 0, err
+		return Render{}, err
 	}
 	if strings.TrimSpace(nodeID) == "" {
-		return nil, 0, 0, fmt.Errorf("figma: node id is required to render")
+		return Render{}, fmt.Errorf("figma: node id is required to render")
 	}
 	q := url.Values{"ids": {nodeID}, "format": {"png"}, "scale": {imageScale}}
-	raw, err := c.get(ctx, "/v1/images/"+url.PathEscape(fileKey)+"?"+q.Encode())
+	path := "/v1/images/" + url.PathEscape(fileKey) + "?" + q.Encode()
+	if v, age, ok := c.cached(path); ok {
+		out := v.(Render)
+		out.AgeSeconds = ageSeconds(age)
+		return out, nil
+	}
+	raw, err := c.get(ctx, path)
 	if err != nil {
-		return nil, 0, 0, err
+		return Render{}, err
 	}
 	var body struct {
 		Err    *string            `json:"err"`
 		Images map[string]*string `json:"images"`
 	}
 	if err := json.Unmarshal(raw, &body); err != nil {
-		return nil, 0, 0, fmt.Errorf("figma: decode images: %w", scrubErr(err, c.APIKey))
+		return Render{}, fmt.Errorf("figma: decode images: %w", scrubErr(err, c.APIKey))
 	}
 	if body.Err != nil {
 		if msg := strings.TrimSpace(*body.Err); msg != "" {
-			return nil, 0, 0, scrubErr(fmt.Errorf("figma: %s", truncate(msg, 200)), c.APIKey)
+			return Render{}, scrubErr(fmt.Errorf("figma: %s", truncate(msg, 200)), c.APIKey)
 		}
 	}
 	imageURL := ""
@@ -137,17 +171,19 @@ func (c *Client) RenderPNG(ctx context.Context, fileKey, nodeID string) ([]byte,
 		}
 	}
 	if imageURL == "" {
-		return nil, 0, 0, fmt.Errorf("figma: no render for node %s", nodeID)
+		return Render{}, fmt.Errorf("figma: no render for node %s", nodeID)
 	}
 	png, err := c.fetchImage(ctx, imageURL)
 	if err != nil {
-		return nil, 0, 0, scrubErr(err, c.APIKey)
+		return Render{}, scrubErr(err, c.APIKey)
 	}
 	cfg, _, err := image.DecodeConfig(bytes.NewReader(png))
 	if err != nil {
-		return nil, 0, 0, fmt.Errorf("figma: render was not a png")
+		return Render{}, fmt.Errorf("figma: render was not a png")
 	}
-	return png, cfg.Width, cfg.Height, nil
+	out := Render{PNG: png, Width: cfg.Width, Height: cfg.Height}
+	c.Cache.put(c.cacheKey(path), out, len(png))
+	return out, nil
 }
 
 func requireKey(c *Client) error {
@@ -157,7 +193,27 @@ func requireKey(c *Client) error {
 	return nil
 }
 
+// get reads path. When Figma asks for a short delay it waits and tries once more.
 func (c *Client) get(ctx context.Context, path string) ([]byte, error) {
+	body, err := c.getOnce(ctx, path)
+	limited, ok := errors.AsType[*rateLimitError](err)
+	if !ok {
+		return body, err
+	}
+	retry := limited.RetryAfter >= 0 && limited.RetryAfter <= maxRetryWait
+	log.Printf("warn: figma 429: seat=%q plan=%q retryAfter=%s retry=%v", limited.Seat, limited.Plan, limited.RetryAfter, retry)
+	if !retry {
+		return nil, err
+	}
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-time.After(max(limited.RetryAfter, time.Second)):
+	}
+	return c.getOnce(ctx, path)
+}
+
+func (c *Client) getOnce(ctx context.Context, path string) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.apiBase()+path, nil)
 	if err != nil {
 		return nil, err
@@ -178,7 +234,7 @@ func (c *Client) get(ctx context.Context, path string) ([]byte, error) {
 		return nil, fmt.Errorf("figma: response too large; narrow the node")
 	}
 	if resp.StatusCode == http.StatusTooManyRequests {
-		return nil, fmt.Errorf("figma: rate limited (429); do not retry")
+		return nil, newRateLimitError(resp.Header)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, scrubErr(fmt.Errorf("figma: HTTP %d: %s", resp.StatusCode, truncate(string(body), 200)), c.APIKey)

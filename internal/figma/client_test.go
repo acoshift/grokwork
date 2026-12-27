@@ -212,7 +212,8 @@ func TestRenderPNG(t *testing.T) {
 	c.Endpoint = srv.URL
 	c.HTTP = srv.Client()
 
-	got, w, h, err := c.RenderPNG(t.Context(), "AbC123", "1:2")
+	render, err := c.RenderPNG(t.Context(), "AbC123", "1:2")
+	got, w, h := render.PNG, render.Width, render.Height
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -223,15 +224,15 @@ func TestRenderPNG(t *testing.T) {
 		t.Fatalf("image request carried token %q", imageAuth)
 	}
 
-	_, _, _, err = c.RenderPNG(t.Context(), "AbC123", "9:9")
+	_, err = c.RenderPNG(t.Context(), "AbC123", "9:9")
 	if err == nil || !strings.Contains(err.Error(), "rejected") || strings.Contains(err.Error(), token) {
 		t.Fatalf("private url: %v", err)
 	}
-	_, _, _, err = c.RenderPNG(t.Context(), "AbC123", "8:8")
+	_, err = c.RenderPNG(t.Context(), "AbC123", "8:8")
 	if err == nil || !strings.Contains(err.Error(), "rejected") || strings.Contains(err.Error(), token) {
 		t.Fatalf("redirect: %v", err)
 	}
-	_, _, _, err = c.RenderPNG(t.Context(), "AbC123", "7:7")
+	_, err = c.RenderPNG(t.Context(), "AbC123", "7:7")
 	if err == nil || !strings.Contains(err.Error(), "too large") || strings.Contains(err.Error(), token) {
 		t.Fatalf("big: %v", err)
 	}
@@ -253,7 +254,7 @@ func TestMissingTokenDoesNotCall(t *testing.T) {
 	if _, err := c.Outline(t.Context(), "AbC123", "1:2"); err == nil || !strings.Contains(err.Error(), "missing API token") {
 		t.Fatalf("outline: %v", err)
 	}
-	if _, _, _, err := c.RenderPNG(t.Context(), "AbC123", "1:2"); err == nil || !strings.Contains(err.Error(), "missing API token") {
+	if _, err := c.RenderPNG(t.Context(), "AbC123", "1:2"); err == nil || !strings.Contains(err.Error(), "missing API token") {
 		t.Fatalf("render: %v", err)
 	}
 	if hits != 0 {

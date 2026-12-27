@@ -56,7 +56,7 @@ func TestGetFigmaUsesCredProjectToken(t *testing.T) {
 	}
 	// A project argument on the call cannot exist: GetFigma has no such parameter.
 	// Passing one through the URL query must not retarget the account.
-	out, err := svc.GetFigma(t.Context(), raw, "https://www.figma.com/design/AbC123/Card?node-id=1-2&project=other", "")
+	out, err := svc.GetFigma(t.Context(), raw, "https://www.figma.com/design/AbC123/Card?node-id=1-2&project=other", "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +78,7 @@ func TestGetFigmaUsesCredProjectToken(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.GetFigma(t.Context(), rawOther, "AbC123", "1:2"); err != nil {
+	if _, err := svc.GetFigma(t.Context(), rawOther, "AbC123", "1:2", false); err != nil {
 		t.Fatal(err)
 	}
 	if gotProject != "other" || gotToken != "token-other" {
@@ -99,15 +99,15 @@ func TestGetFigmaDisabledNoKeyForbiddenNoHTTP(t *testing.T) {
 	}
 
 	svc.FigmaEnabled = func(string) bool { return false }
-	if _, err := svc.GetFigma(t.Context(), raw, "AbC123", "1:2"); err == nil || !strings.Contains(err.Error(), "not enabled") {
+	if _, err := svc.GetFigma(t.Context(), raw, "AbC123", "1:2", false); err == nil || !strings.Contains(err.Error(), "not enabled") {
 		t.Fatalf("disabled: %v", err)
 	}
 	svc.FigmaEnabled = func(string) bool { return true }
 	svc.FigmaAPIKey = func(string) string { return "" }
-	if _, err := svc.GetFigma(t.Context(), raw, "AbC123", "1:2"); err == nil || !strings.Contains(err.Error(), "no API token") {
+	if _, err := svc.GetFigma(t.Context(), raw, "AbC123", "1:2", false); err == nil || !strings.Contains(err.Error(), "no API token") {
 		t.Fatalf("nokey: %v", err)
 	}
-	if _, err := svc.FigmaImage(t.Context(), raw, "AbC123", "1:2"); err == nil || !strings.Contains(err.Error(), "no API token") {
+	if _, err := svc.FigmaImage(t.Context(), raw, "AbC123", "1:2", false); err == nil || !strings.Contains(err.Error(), "no API token") {
 		t.Fatalf("image nokey: %v", err)
 	}
 	caps := agentauth.DefaultShipCaps()
@@ -117,10 +117,10 @@ func TestGetFigmaDisabledNoKeyForbiddenNoHTTP(t *testing.T) {
 		t.Fatal(err)
 	}
 	svc.FigmaAPIKey = func(string) string { return "token-app" }
-	if _, err := svc.GetFigma(t.Context(), rawNo, "AbC123", "1:2"); err == nil || !strings.Contains(err.Error(), "forbidden") {
+	if _, err := svc.GetFigma(t.Context(), rawNo, "AbC123", "1:2", false); err == nil || !strings.Contains(err.Error(), "forbidden") {
 		t.Fatalf("cap: %v", err)
 	}
-	if _, err := svc.GetFigma(t.Context(), raw, "https://www.figma.com/board/AbC123/Jam", ""); err == nil || !strings.Contains(err.Error(), "FigJam") {
+	if _, err := svc.GetFigma(t.Context(), raw, "https://www.figma.com/board/AbC123/Jam", "", false); err == nil || !strings.Contains(err.Error(), "FigJam") {
 		t.Fatalf("figjam: %v", err)
 	}
 	if hits != 0 {
@@ -146,7 +146,7 @@ func TestFigmaImageTooLargeIsText(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	img, err := svc.FigmaImage(t.Context(), raw, "https://www.figma.com/design/AbC123/Card?node-id=1-2", "")
+	img, err := svc.FigmaImage(t.Context(), raw, "https://www.figma.com/design/AbC123/Card?node-id=1-2", "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
