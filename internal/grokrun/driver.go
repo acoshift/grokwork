@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io"
 	"strings"
+
+	"github.com/acoshift/grokwork/internal/quota"
 )
 
 // driver holds everything that differs between coding CLIs. Process lifecycle,
@@ -67,9 +69,10 @@ type finalOut struct {
 }
 
 type streamCallbacks struct {
-	onText     func(string)
-	onThought  func(string)
-	onActivity func(string)
+	onText      func(string)
+	onThought   func(string)
+	onActivity  func(string)
+	onRateLimit func(quota.Update)
 	// cwd is the run's working directory. Activity lines are shown in Discord and
 	// must never carry a local path (see AGENTS.md), so drivers whose tool payloads
 	// are absolute report them relative to this.

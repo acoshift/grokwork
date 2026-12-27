@@ -3,9 +3,11 @@ package web
 import (
 	"cmp"
 	"errors"
+	"math"
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/acoshift/grokwork/internal/audit"
 	"github.com/acoshift/grokwork/internal/config"
@@ -25,6 +27,7 @@ func (s *Server) userAPIConfigGet(w http.ResponseWriter, r *http.Request, p user
 	out["worktreesRoot"] = snap.WorktreesRoot
 	out["projectAgentRuns"] = snap.ProjectAgentRuns
 	out["storageInheritCount"] = s.cfg.CountInheritingStorageProjects()
+	out["quotas"] = s.quotasJSON()
 	// Names come from Discord when nothing here knows them, so they are looked up
 	// for the one project a page shows and never for all of them.
 	one := strings.TrimSpace(argString(args, "project")) != ""
@@ -41,6 +44,35 @@ func (s *Server) userAPIConfigGet(w http.ResponseWriter, r *http.Request, p user
 		}
 	}
 	writeUserAPIJSON(w, http.StatusOK, out)
+}
+
+// quotasJSON lists the agent accounts and what is known of their limits. A
+// project's own account is listed even before its first run.
+func (s *Server) quotasJSON() []map[string]any {
+	out := []map[string]any{}
+	now := time.Now()
+	stamp := func(t time.Time) string {
+		if t.IsZero() {
+			return ""
+		}
+		return t.UTC().Format(time.RFC3339)
+	}
+	for _, a := range s.cfg.QuotaAccounts() {
+		r := s.bot.AccountQuota(a.Key, now)
+		windows := make([]map[string]any, 0, len(r.Windows))
+		for _, w := range r.Windows {
+			windows = append(windows, map[string]any{
+				"name": w.Name, "usedPercent": math.Round(w.UsedPercent*10) / 10, "resetsAt": stamp(w.ResetsAt),
+			})
+		}
+		until, blocked := r.Blocked("")
+		out = append(out, map[string]any{
+			"account": a.Key, "agent": a.Agent.Label(), "projects": userMCPStringList(a.Projects),
+			"windows": windows, "observedAt": stamp(r.ObservedAt),
+			"blocked": blocked, "blockedUntil": stamp(until),
+		})
+	}
+	return out
 }
 
 func (s *Server) addProjectSettingsJSON(row map[string]any, item *config.ProjectItem) {

@@ -1,8 +1,11 @@
 package config
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -570,6 +573,75 @@ func (c *Config) ChildEnvPolicy(project string, agent grokrun.Agent) grokrun.Chi
 		pol.ClaudeToken = strings.TrimSpace(c.Projects[project].ClaudeToken)
 	}
 	return pol
+}
+
+// QuotaAccount names the account a's runs in project are charged to. It is safe to
+// show: a project's own Claude token only appears as a hash.
+func (c *Config) QuotaAccount(project string, a grokrun.Agent) string {
+	name := a.Resolve().String()
+	if c == nil || a.Resolve() != grokrun.AgentClaude {
+		return name
+	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return claudeAccount(c.Projects[project].ClaudeToken)
+}
+
+func claudeAccount(token string) string {
+	name := grokrun.AgentClaude.String()
+	token = strings.TrimSpace(token)
+	if token == "" {
+		return name
+	}
+	sum := sha256.Sum256([]byte(token))
+	return name + ":" + hex.EncodeToString(sum[:8])
+}
+
+// QuotaAccountInfo is one account that runs can be charged to.
+type QuotaAccountInfo struct {
+	Key   string
+	Agent grokrun.Agent
+	// Projects are the ones with this account's token. Empty is the login on the host.
+	Projects []string
+}
+
+// QuotaAccounts lists the host's logins first, then the projects' own accounts.
+func (c *Config) QuotaAccounts() []QuotaAccountInfo {
+	out := []QuotaAccountInfo{
+		{Key: grokrun.AgentGrok.String(), Agent: grokrun.AgentGrok},
+		{Key: grokrun.AgentClaude.String(), Agent: grokrun.AgentClaude},
+	}
+	if c == nil {
+		return out
+	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	for _, name := range slices.Sorted(maps.Keys(c.Projects)) {
+		token := c.Projects[name].ClaudeToken
+		if strings.TrimSpace(token) == "" {
+			continue
+		}
+		key := claudeAccount(token)
+		if i := slices.IndexFunc(out, func(a QuotaAccountInfo) bool { return a.Key == key }); i >= 0 {
+			out[i].Projects = append(out[i].Projects, name)
+		} else {
+			out = append(out, QuotaAccountInfo{Key: key, Agent: grokrun.AgentClaude, Projects: []string{name}})
+		}
+	}
+	return out
+}
+
+// UsesGrok reports whether a model setting names a grok model.
+func (c *Config) UsesGrok() bool {
+	if c == nil {
+		return false
+	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return slices.ContainsFunc([]string{c.Model, c.SummarizeModel, c.ReviewModel, c.AskModel, c.ProjectAgentModel}, func(m string) bool {
+		a, ok := grokrun.AgentForModel(m)
+		return ok && a == grokrun.AgentGrok
+	})
 }
 
 // ProjectCLI is a's grokrun view for a one-off call outside a session, with the

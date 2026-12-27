@@ -5,7 +5,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
+	"time"
+
+	"github.com/acoshift/grokwork/internal/quota"
 )
 
 // claudeDriver runs the `claude` CLI (Claude Code headless / print mode).
@@ -225,6 +229,55 @@ type claudeEvent struct {
 	NumTurns       int                    `json:"num_turns"`
 	Usage          *claudeUsage           `json:"usage"`
 	ModelUsage     map[string]claudeModel `json:"modelUsage"`
+
+	// type=rate_limit_event
+	RateLimit *claudeRateLimit `json:"rate_limit_info"`
+}
+
+// claudeRateLimit is what the CLI passes on from the response's rate limit
+// headers. An account that has no plan (an API key) sends none.
+type claudeRateLimit struct {
+	Status string `json:"status"`
+	// Type is the limit Status, ResetsAt, and Utilization are about.
+	Type        string   `json:"rateLimitType"`
+	ResetsAt    int64    `json:"resetsAt"`
+	Utilization *float64 `json:"utilization"`
+	// Windows are the account's limits. Older CLIs do not send them.
+	Windows map[string]struct {
+		Utilization *float64 `json:"utilization"`
+		ResetsAt    int64    `json:"resetsAt"`
+	} `json:"unifiedWindows"`
+}
+
+// The limits that cover every model. Others, such as seven_day_opus, cover one.
+var claudeAccountLimits = []string{"five_hour", "seven_day"}
+
+func (l claudeRateLimit) update() quota.Update {
+	u := quota.Update{
+		Refused:      l.Status == "rejected",
+		RefusedUntil: unixTime(l.ResetsAt),
+		ModelOnly:    l.Type != "" && !slices.Contains(claudeAccountLimits, l.Type),
+	}
+	add := func(name string, used *float64, resetsAt int64) {
+		if used != nil {
+			u.Windows = append(u.Windows, quota.Window{Name: name, UsedPercent: *used * 100, ResetsAt: unixTime(resetsAt)})
+		}
+	}
+	for _, name := range claudeAccountLimits {
+		if w, ok := l.Windows[name]; ok {
+			add(name, w.Utilization, w.ResetsAt)
+		} else if l.Type == name {
+			add(name, l.Utilization, l.ResetsAt)
+		}
+	}
+	return u
+}
+
+func unixTime(sec int64) time.Time {
+	if sec <= 0 {
+		return time.Time{}
+	}
+	return time.Unix(sec, 0)
 }
 
 // failureText is the human-readable reason a run failed, preferring the most
@@ -319,6 +372,10 @@ func (claudeDriver) decodeLine(line []byte, acc *streamAccum) {
 	case "system":
 		if ev.Subtype == "status" {
 			acc.activity(claudeStatusActivity(ev.Status))
+		}
+	case "rate_limit_event":
+		if ev.RateLimit != nil && acc.cb.onRateLimit != nil {
+			acc.cb.onRateLimit(ev.RateLimit.update())
 		}
 	case "stream_event":
 		// Subagent deltas are not this run's answer.

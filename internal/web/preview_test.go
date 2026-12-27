@@ -26,6 +26,7 @@ import (
 	"github.com/acoshift/grokwork/internal/identity"
 	"github.com/acoshift/grokwork/internal/logintoken"
 	"github.com/acoshift/grokwork/internal/projmemory"
+	"github.com/acoshift/grokwork/internal/quota"
 	"github.com/acoshift/grokwork/internal/reviewstore"
 	"github.com/acoshift/grokwork/internal/sessionstore"
 )
@@ -444,6 +445,11 @@ func TestPreviewServer(t *testing.T) {
 	}
 
 	b := bot.New(cfg, store, hist)
+	bot.RecordQuotaForTest(b, "grok", "", quota.Update{Windows: []quota.Window{{Name: "weekly", UsedPercent: 100, ResetsAt: time.Now().Add(20 * time.Hour)}}})
+	bot.RecordQuotaForTest(b, "claude", "", quota.Update{Windows: []quota.Window{
+		{Name: "five_hour", UsedPercent: 4, ResetsAt: time.Now().Add(3 * time.Hour)},
+		{Name: "seven_day", UsedPercent: 61.5, ResetsAt: time.Now().Add(90 * time.Hour)},
+	}})
 	links, err := identity.New(cfg.DataDir)
 	if err != nil {
 		t.Fatal(err)

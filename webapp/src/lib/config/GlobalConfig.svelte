@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { post } from '#lib/api.ts';
 	import { device } from '#lib/device.svelte.ts';
-	import { ago, plural } from '#lib/format.ts';
+	import { ago, exact, plural } from '#lib/format.ts';
 	import { open, to } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
 	import { shell } from '#lib/ui/shell.svelte.ts';
@@ -45,6 +45,24 @@
 	// Disabled models can't be chosen, so they are not offered.
 	const models = $derived(agents.map((agent) => ({ group: agent, options: names.filter((m) => m.agent === agent && !off(conf.data ?? {}).includes(m.value)) })));
 
+	interface Quota {
+		account: string;
+		agent: string;
+		projects: string[];
+		windows: { name: string; usedPercent: number; resetsAt?: string }[];
+		observedAt?: string;
+		blocked: boolean;
+		blockedUntil?: string;
+	}
+	const LIMITS: Record<string, string> = { five_hour: '5 hours', seven_day: '7 days', weekly: 'Week', monthly: 'Month' };
+	const quotas = (c: Conf) => (c.quotas as Quota[] | null) ?? [];
+	const limits = (q: Quota) => [
+		...(q.windows.length ? q.windows.map((w) => `${LIMITS[w.name] ?? w.name}: ${w.usedPercent}% used${w.resetsAt ? `, resets ${exact(w.resetsAt)}` : ''}`) : ['Use not known yet']),
+		// A full window says when it resets. A refusal without one has only this.
+		...(q.blockedUntil && !q.windows.some((w) => w.resetsAt === q.blockedUntil) ? [`Refused until ${exact(q.blockedUntil)}`] : []),
+		...(q.observedAt ? [`Read ${ago(q.observedAt)}`] : [])
+	];
+
 	const RATE = [
 		['Input', 'inputPerMTok', 'Input'],
 		['Output', 'outputPerMTok', 'Output'],
@@ -86,6 +104,14 @@
 <SettingsFrame title="Config" base="/config" back="/more" panes={GLOBAL} of={conf} {models}>
 	{#snippet extra(pane, c)}
 		{#if pane === 'models'}
+			<Section title="Plan limits" foot="Claude reports its limits as it runs. Grok is asked every 5 minutes while a model setting uses it.">
+				{#each quotas(c) as q (q.account)}
+					<Row title={q.projects.length ? `${q.agent} account of ${q.projects.join(', ')}` : q.agent}>
+						{#each limits(q) as line (line)}<span class="limit">{line}</span>{/each}
+						{#snippet end()}{#if q.blocked}<Status text="limit reached" as="bad" />{/if}{/snippet}
+					</Row>
+				{/each}
+			</Section>
 			{#each agents as agent (agent)}
 			{const mine = $derived(names.filter((m) => m.agent === agent).map((m) => m.value))}
 			<Section title="{agent} models people can use" foot="A model setting above that names a model turned off here counts as not set." padded>
@@ -238,6 +264,14 @@
 </SettingsFrame>
 
 <style>
+	.limit {
+		display: block;
+		color: var(--sec);
+		font-size: 13px;
+	}
+	:global([data-ui='mac']) .limit {
+		font-size: 12px;
+	}
 	.scroll {
 		overflow-x: auto;
 	}

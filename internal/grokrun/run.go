@@ -15,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/acoshift/grokwork/internal/quota"
 )
 
 type Options struct {
@@ -73,6 +75,10 @@ type Options struct {
 	OnThought   func(delta string)
 	// OnActivity receives tool/status lines when the CLI emits them.
 	OnActivity func(line string)
+	// OnRateLimit receives what the CLI says about the account's limits, as it says
+	// it. Only claude does, and only on a streaming run; this callback does not make
+	// the run a streaming one.
+	OnRateLimit func(quota.Update)
 	// OnStartPID is called with the child process id after Start succeeds.
 	OnStartPID func(pid int)
 }
@@ -438,10 +444,11 @@ func runOnce(ctx context.Context, opt Options) Result {
 	}()
 
 	streamed, parseErr := decodeStream(stdout, d, streamCallbacks{
-		onText:     opt.OnTextDelta,
-		onThought:  opt.OnThought,
-		onActivity: opt.OnActivity,
-		cwd:        opt.Cwd,
+		onText:      opt.OnTextDelta,
+		onThought:   opt.OnThought,
+		onActivity:  opt.OnActivity,
+		onRateLimit: opt.OnRateLimit,
+		cwd:         opt.Cwd,
 	})
 	waitErr := cmd.Wait()
 	close(killDone)

@@ -31,6 +31,7 @@ import (
 	"github.com/acoshift/grokwork/internal/inbox"
 	"github.com/acoshift/grokwork/internal/projfiles"
 	"github.com/acoshift/grokwork/internal/projmemory"
+	"github.com/acoshift/grokwork/internal/quota"
 	"github.com/acoshift/grokwork/internal/reviewstore"
 	"github.com/acoshift/grokwork/internal/runjournal"
 	"github.com/acoshift/grokwork/internal/sessionstore"
@@ -199,6 +200,10 @@ type Bot struct {
 	gatewayWatchOnce  sync.Once
 	logTrimOnce       sync.Once
 	slaNotifyOnce     sync.Once
+	grokQuotaOnce     sync.Once
+
+	// quotas is how much of each agent account's plan is used.
+	quotas quota.Store
 
 	// lastPRImportUnix is the last time importOpenGitHubPRs ran (Unix nano).
 	// The 90s PR poller reuses it so listing every GitHub repo is not on that cadence.
@@ -345,6 +350,7 @@ func New(cfg *config.Config, sessions *sessionstore.Store, hist *history.Store) 
 		b.startPRStatusPoller()
 		b.startLogTrim()
 		b.startSLAInboxSweep()
+		b.startGrokQuotaPoll()
 	}
 	b.resumeMergeJobs()
 	return b
@@ -2718,6 +2724,7 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 		OnActivity: func(line string) {
 			thoughts.OnActivity(line)
 		},
+		OnRateLimit: b.recordQuota(proj.Name, agentCLI),
 		OnStartPID: func(pid int) {
 			b.patchJournal(threadID, func(j *runjournal.Journal) {
 				j.GrokPID = pid

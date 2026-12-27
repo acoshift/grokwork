@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/acoshift/grokwork/internal/history"
+	"github.com/acoshift/grokwork/internal/quota"
 )
 
 // FakeThreadAPI is a test double for createWorkflowThread.
@@ -204,4 +205,9 @@ func WaitIdleForTest(b *Bot, timeout time.Duration) {
 		}
 		time.Sleep(15 * time.Millisecond)
 	}
+}
+
+// RecordQuotaForTest stores a plan reading, as a CLI run would.
+func RecordQuotaForTest(b *Bot, account, model string, u quota.Update) {
+	b.quotas.Record(account, model, u, time.Now())
 }
