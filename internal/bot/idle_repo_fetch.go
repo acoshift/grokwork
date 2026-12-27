@@ -130,7 +130,7 @@ func (b *Bot) runIdleRepoFetchCycle(reason string) {
 // A merge this process just performed moved origin. Idle fetch may be
 // disabled or minutes away, and the commits page, deploy board, and new
 // worktrees read origin/*. The fetch uses the bot lifetime so shutdown
-// cancels it. Errors are logged; they do not affect the merge that already
+// cancels it, and Stop waits for it to end. Errors are logged; they do not affect the merge that already
 // landed. cwd is the catalog checkout for that repo, not a session worktree.
 // project selects the Grok Origin preference. A catalog checkout lives in a
 // subdirectory of a multi-repo project, so a path lookup would miss the flag.
@@ -145,7 +145,7 @@ func (b *Bot) ScheduleRepoFetch(project, cwd, label string) {
 	}
 	project = strings.TrimSpace(project)
 	label = strings.TrimSpace(label)
-	go b.repoFetch(project, cwd, label)
+	b.drainWG.Go(func() { b.repoFetch(project, cwd, label) })
 }
 
 func (b *Bot) repoFetch(project, cwd, label string) {

@@ -17,7 +17,7 @@ import (
 // impossible rather than remembered. git and sh stay real — the runner and the
 // manifest loader genuinely need them.
 func TestMain(m *testing.M) {
-	disableGitCommitSigning()
+	setTestGitConfig()
 	dir, err := os.MkdirTemp("", "gw-deploy-poison-bin-")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "poison bin:", err)
@@ -39,12 +39,20 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-func disableGitCommitSigning() {
+// setTestGitConfig sets git config for the git processes the tests start, but
+// not for the receiving side of a push: git clears this environment there.
+// Signing would stall fixture commits on the host's SSH signer. Maintenance
+// detaches from git fetch and commit, so it can still be writing in .git/objects
+// after git has returned, while a test removes its TempDir.
+func setTestGitConfig() {
 	n := 0
 	if v := strings.TrimSpace(os.Getenv("GIT_CONFIG_COUNT")); v != "" {
 		n, _ = strconv.Atoi(v)
 	}
-	_ = os.Setenv(fmt.Sprintf("GIT_CONFIG_KEY_%d", n), "commit.gpgsign")
-	_ = os.Setenv(fmt.Sprintf("GIT_CONFIG_VALUE_%d", n), "false")
-	_ = os.Setenv("GIT_CONFIG_COUNT", strconv.Itoa(n+1))
+	for _, key := range []string{"commit.gpgsign", "maintenance.auto"} {
+		_ = os.Setenv(fmt.Sprintf("GIT_CONFIG_KEY_%d", n), key)
+		_ = os.Setenv(fmt.Sprintf("GIT_CONFIG_VALUE_%d", n), "false")
+		n++
+	}
+	_ = os.Setenv("GIT_CONFIG_COUNT", strconv.Itoa(n))
 }

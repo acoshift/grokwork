@@ -80,6 +80,28 @@ func TestScheduleRepoFetchDoesNotBlock(t *testing.T) {
 	}
 }
 
+func TestStopWaitsForScheduledRepoFetch(t *testing.T) {
+	orig := runRepoFetch
+	t.Cleanup(func() { runRepoFetch = orig })
+	started := make(chan struct{})
+	var ended atomic.Bool
+	runRepoFetch = func(ctx context.Context, _ string, _ gitworktree.FetchOpts) (bool, error) {
+		close(started)
+		<-ctx.Done()
+		time.Sleep(50 * time.Millisecond) // git takes a moment to go away
+		ended.Store(true)
+		return false, ctx.Err()
+	}
+	bg, cancel := context.WithCancel(t.Context())
+	b := &Bot{bgCtx: bg, bgCancel: cancel}
+	b.ScheduleRepoFetch("", t.TempDir(), "project=proj acme/app")
+	<-started
+	b.Stop(t.Context())
+	if !ended.Load() {
+		t.Fatal("Stop returned while the fetch was still running")
+	}
+}
+
 func TestScheduleRepoFetchRetries(t *testing.T) {
 	orig := runRepoFetch
 	t.Cleanup(func() { runRepoFetch = orig })

@@ -331,6 +331,9 @@ func testRemotePair(t *testing.T) (remote, seed string) {
 	t.Helper()
 	remote = t.TempDir()
 	gitRun(t, remote, "init", "--bare")
+	// The receiving side of a push does not see setTestGitConfig: git clears
+	// that environment for it.
+	gitRun(t, remote, "config", "receive.autogc", "false")
 	seed = t.TempDir()
 	gitRun(t, seed, "init")
 	if err := os.WriteFile(filepath.Join(seed, "a.txt"), []byte("v1\n"), 0o644); err != nil {
