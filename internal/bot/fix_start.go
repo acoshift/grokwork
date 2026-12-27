@@ -549,19 +549,12 @@ func fixThreadTitle(tracked sessionstore.TrackedIssue, opts FixStartOpts) string
 }
 
 func fixStarterContent(tracked sessionstore.TrackedIssue, actor Actor, useGoal bool) string {
-	who := actor.DisplayName
-	if who == "" {
-		who = actor.ID
-	}
-	if who == "" {
-		who = "web"
-	}
 	ref := tracked.DisplayRef()
 	verb := "Fix"
 	if useGoal {
 		verb = "Implement"
 	}
-	line := fmt.Sprintf("**Grok Work** · %s %s · started by %s (web)", verb, ref, who)
+	line := fmt.Sprintf("**Grok Work** · %s %s · started by %s", verb, ref, actor.starterLabel())
 	if u := strings.TrimSpace(tracked.URL); u != "" {
 		line += "\n" + u
 	}

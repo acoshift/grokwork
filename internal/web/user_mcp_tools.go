@@ -973,7 +973,7 @@ func (s *Server) userMCPSessionStart(p userMCPPrincipal, args map[string]any) (m
 		Title:           title,
 		Mode:            mode,
 		Model:           model,
-		Actor:           bot.Actor{ID: p.ActorID, DisplayName: p.DisplayName},
+		Actor:           bot.Actor{ID: p.ActorID, DisplayName: p.DisplayName, Via: p.actorVia()},
 		AttachmentPaths: attach,
 		// Discord-prefer: do not set WebNative.
 	})

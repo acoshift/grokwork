@@ -131,7 +131,7 @@ func (s *Server) userMCPCasesActor(p userMCPPrincipal) bot.Actor {
 	if name == "" {
 		name = p.ActorID
 	}
-	return bot.Actor{ID: p.ActorID, DisplayName: name}
+	return bot.Actor{ID: p.ActorID, DisplayName: name, Via: p.actorVia()}
 }
 
 func (s *Server) userMCPCasesEnsureProject(p userMCPPrincipal, project string) error {

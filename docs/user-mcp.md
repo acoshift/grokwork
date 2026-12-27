@@ -34,7 +34,7 @@ This is not access control: it only changes what is listed.
 
 ## Start destination
 
-`session_start` prefers a Discord thread when the gateway is up and a channel is mapped, same as the web composer. Otherwise it allocates a web-native `w_*` unit.
+`session_start` prefers a Discord thread when the gateway is up and a channel is mapped, same as the web composer. Otherwise it allocates a web-native `w_*` unit. The message that opens the thread names the starter with `(mcp)`, where the web app shows `(web)`.
 
 ## Hand work to a project's agent
 

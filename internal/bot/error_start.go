@@ -414,18 +414,11 @@ func errorThreadTitle(tracked sessionstore.TrackedError, opts ErrorStartOpts) st
 }
 
 func errorStarterContent(tracked sessionstore.TrackedError, actor Actor, intent ErrorIntent) string {
-	who := actor.DisplayName
-	if who == "" {
-		who = actor.ID
-	}
-	if who == "" {
-		who = "web"
-	}
 	verb := "Investigate"
 	if intent == ErrorIntentFix {
 		verb = "Fix"
 	}
-	line := fmt.Sprintf("**Grok Work** · %s %s · started by %s (web)", verb, tracked.DisplayRef(), who)
+	line := fmt.Sprintf("**Grok Work** · %s %s · started by %s", verb, tracked.DisplayRef(), actor.starterLabel())
 	if u := strings.TrimSpace(tracked.URL); u != "" {
 		line += "\n" + u
 	}

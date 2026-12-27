@@ -123,18 +123,11 @@ func (b *Bot) StartCase(opts StartCaseOpts) (FixStartResult, error) {
 	return webNative()
 }
 
-// caseStarterContent is the parent-channel message a web-opened case thread
+// caseStarterContent is the parent-channel message a case thread opened outside Discord
 // starts on: the same card Discord "/case" posts, so both intakes look alike.
 func caseStarterContent(actor Actor, severity, ref, title string) string {
-	who := actor.DisplayName
-	if who == "" {
-		who = actor.ID
-	}
-	if who == "" {
-		who = "web"
-	}
-	return sanitizeDiscordContent(fmt.Sprintf("**Grok Work** · case · opened by %s (web)\n%s",
-		who, formatCaseCard(severity, title, ref, sessionstore.PhaseIntake, "")))
+	return sanitizeDiscordContent(fmt.Sprintf("**Grok Work** · case · opened by %s\n%s",
+		actor.starterLabel(), formatCaseCard(severity, title, ref, sessionstore.PhaseIntake, "")))
 }
 
 // caseIntakePrompt frames the queued investigate run: a fresh headless session

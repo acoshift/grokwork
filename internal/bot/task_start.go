@@ -1,6 +1,7 @@
 package bot
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"os"
@@ -26,6 +27,19 @@ const (
 type Actor struct {
 	ID          string // Discord snowflake preferred
 	DisplayName string
+	// Via is the label for how they reached us in the message that opens a
+	// Discord thread. Empty means the web UI.
+	Via string
+}
+
+// ViaMCP is Actor.Via for a call to the user MCP.
+const ViaMCP = "mcp"
+
+// starterLabel names the actor in the message that opens a Discord thread:
+// "Alice (web)", or "Alice (mcp)".
+func (a Actor) starterLabel() string {
+	via := cmp.Or(a.Via, SourceWeb)
+	return fmt.Sprintf("%s (%s)", cmp.Or(a.DisplayName, a.ID, via), via)
 }
 
 // String returns a stable display form.

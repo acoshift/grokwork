@@ -44,6 +44,15 @@ func (p userMCPPrincipal) auditSource() string {
 // agent share its handlers but do not have all of its tools.
 func (p userMCPPrincipal) isUserMCP() bool { return p.auditSource() == "user-mcp" }
 
+// actorVia is bot.Actor.Via. The web app, the JSON API, and the project agent keep
+// the default.
+func (p userMCPPrincipal) actorVia() string {
+	if p.isUserMCP() {
+		return bot.ViaMCP
+	}
+	return ""
+}
+
 func (s *Server) userMCPEnabled() bool {
 	return s != nil && s.cfg != nil && s.cfg.UserMCPEnabled() && s.cfg.WebAuthEnabled()
 }

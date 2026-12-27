@@ -431,12 +431,5 @@ func (b *Bot) bindWebStartedSession(threadID, project, goal string, actor Actor,
 }
 
 func webTaskStarter(actor Actor) string {
-	who := actor.DisplayName
-	if who == "" {
-		who = actor.ID
-	}
-	if who == "" {
-		who = "web"
-	}
-	return fmt.Sprintf("**Grok Work** · task · started by %s (web)", who)
+	return fmt.Sprintf("**Grok Work** · task · started by %s", actor.starterLabel())
 }
