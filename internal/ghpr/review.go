@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // ReviewComment is one unresolved PR review comment / thread leaf for Address review.
@@ -134,6 +135,50 @@ func parseReviewThreadsJSON(raw []byte) ([]ReviewComment, error) {
 			Author: author,
 			URL:    c.URL,
 		})
+	}
+	return out, nil
+}
+
+// Review is one submitted review on a pull request.
+type Review struct {
+	Author      string
+	State       string // APPROVED, CHANGES_REQUESTED, COMMENTED, DISMISSED
+	Body        string
+	SubmittedAt time.Time
+}
+
+// ListReviewsWith lists submitted reviews, oldest first. A comment-only review
+// with no text is left out: its words are in the review threads.
+func ListReviewsWith(ctx context.Context, run Runner, repoDir, selector string) ([]Review, error) {
+	if run == nil {
+		run = defaultRunner
+	}
+	selector = strings.TrimSpace(selector)
+	if selector == "" {
+		return nil, fmt.Errorf("empty PR selector")
+	}
+	raw, err := run(ctx, repoDir, "gh", "pr", "view", selector, "--json", "reviews")
+	if err != nil {
+		return nil, err
+	}
+	var j struct {
+		Reviews []struct {
+			Author      any    `json:"author"`
+			State       string `json:"state"`
+			Body        string `json:"body"`
+			SubmittedAt string `json:"submittedAt"`
+		} `json:"reviews"`
+	}
+	if err := json.Unmarshal(raw, &j); err != nil {
+		return nil, fmt.Errorf("gh pr view reviews json: %w", err)
+	}
+	var out []Review
+	for _, r := range j.Reviews {
+		body := strings.TrimSpace(r.Body)
+		if body == "" && strings.EqualFold(r.State, "COMMENTED") {
+			continue
+		}
+		out = append(out, Review{Author: authorLogin(r.Author), State: r.State, Body: body, SubmittedAt: parseGHTime(r.SubmittedAt)})
 	}
 	return out, nil
 }

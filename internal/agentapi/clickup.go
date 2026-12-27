@@ -22,6 +22,11 @@ type ClickUpTask struct {
 	Description string `json:"description,omitempty"`
 	ListID      string `json:"listId,omitempty"`
 	WorkspaceID string `json:"workspaceId,omitempty"`
+	// Comments are the newest that fit, oldest first. CommentsError says they
+	// could not be read, which is not the same as having none.
+	Comments        []CommentRow `json:"comments,omitempty"`
+	CommentsOmitted int          `json:"commentsOmitted,omitzero"`
+	CommentsError   string       `json:"commentsError,omitempty"`
 }
 
 // ClickUpTaskRow is a list row without description.
@@ -101,7 +106,18 @@ func (s *Service) GetClickUpTask(ctx context.Context, token, ref string) (ClickU
 	if err != nil {
 		return ClickUpTask{}, err
 	}
-	return taskFromClickUp(got), nil
+	out := taskFromClickUp(got)
+	comments, err := client.ListComments(ctx, got.ID)
+	if err != nil {
+		out.CommentsError = err.Error()
+		return out, nil
+	}
+	rows := make([]CommentRow, 0, len(comments))
+	for _, c := range comments {
+		rows = append(rows, CommentRow{Author: c.Author, Body: c.Body, CreatedAt: c.CreatedAt})
+	}
+	out.Comments, out.CommentsOmitted = newestComments(rows)
+	return out, nil
 }
 
 // ListClickUpTasks lists the project's configured ClickUp list.

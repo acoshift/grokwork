@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -170,15 +171,56 @@ func (c *Client) ListTasks(ctx context.Context, listID string, limit int) ([]Tas
 	return out, nil
 }
 
+// Comment is one comment on a task.
+type Comment struct {
+	Author    string
+	Body      string
+	CreatedAt time.Time
+}
+
+// ListComments returns a task's most recent comments, oldest first. ClickUp
+// answers with one page of 25. taskID is the native id.
+func (c *Client) ListComments(ctx context.Context, taskID string) ([]Comment, error) {
+	taskID = strings.TrimSpace(taskID)
+	if taskID == "" {
+		return nil, fmt.Errorf("clickup: empty task id")
+	}
+	var raw struct {
+		Comments []struct {
+			Text string `json:"comment_text"`
+			Date string `json:"date"` // unix milliseconds
+			User *struct {
+				Username string `json:"username"`
+			} `json:"user"`
+		} `json:"comments"`
+	}
+	if err := c.do(ctx, http.MethodGet, "/api/v2/task/"+url.PathEscape(taskID)+"/comment", nil, &raw); err != nil {
+		return nil, err
+	}
+	out := make([]Comment, 0, len(raw.Comments))
+	for _, r := range raw.Comments {
+		cm := Comment{Body: strings.TrimSpace(r.Text)}
+		if r.User != nil {
+			cm.Author = strings.TrimSpace(r.User.Username)
+		}
+		if ms, err := strconv.ParseInt(r.Date, 10, 64); err == nil {
+			cm.CreatedAt = time.UnixMilli(ms).UTC()
+		}
+		out = append(out, cm)
+	}
+	slices.SortStableFunc(out, func(a, b Comment) int { return a.CreatedAt.Compare(b.CreatedAt) })
+	return out, nil
+}
+
 type taskJSON struct {
-	ID                   string `json:"id"`
-	CustomID             string `json:"custom_id"`
-	Name                 string `json:"name"`
-	URL                  string `json:"url"`
-	Description          string `json:"description"`
-	TextContent          string `json:"text_content"`
-	MarkdownDescription  string `json:"markdown_description"`
-	Status               *struct {
+	ID                  string `json:"id"`
+	CustomID            string `json:"custom_id"`
+	Name                string `json:"name"`
+	URL                 string `json:"url"`
+	Description         string `json:"description"`
+	TextContent         string `json:"text_content"`
+	MarkdownDescription string `json:"markdown_description"`
+	Status              *struct {
 		Status string `json:"status"`
 	} `json:"status"`
 	List *struct {

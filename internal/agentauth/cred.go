@@ -18,9 +18,11 @@ type Caps struct {
 	SessionAbandon bool
 	PRsList        bool
 	IssuesList     bool
-	ReviewRequest  bool
-	StorageRead    bool
-	StorageWrite   bool
+	// CIRead is GitHub Actions runs and job logs.
+	CIRead        bool
+	ReviewRequest bool
+	StorageRead   bool
+	StorageWrite  bool
 	// MemoryRead and MemoryWrite cover the project's notes for later sessions.
 	MemoryRead  bool
 	MemoryWrite bool
@@ -55,6 +57,7 @@ func DefaultShipCaps() Caps {
 		SessionAbandon:    true,
 		PRsList:           true,
 		IssuesList:        true,
+		CIRead:            true,
 		ReviewRequest:     true,
 		StorageRead:       true,
 		StorageWrite:      true,
@@ -81,6 +84,7 @@ func DefaultInvestigateCaps() Caps {
 		SessionRead:       true,
 		PRsList:           true,
 		IssuesList:        true,
+		CIRead:            true,
 		StorageRead:       true,
 		MemoryRead:        true,
 		SessionFiles:      true,

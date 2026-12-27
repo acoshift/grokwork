@@ -57,8 +57,8 @@ type Service struct {
 	DisplayName func(actorID string) string
 	// OnReviewRequested is best-effort notify after a successful team review request.
 	OnReviewRequested func(req reviewstore.Request)
-	// RepoDir resolves a project checkout path for gh issue list.
-	RepoDir func(project string) string
+	// GitHubRepo resolves one repository of the project's catalog for gh reads.
+	GitHubRepo func(ctx context.Context, project, owner, repo string) (GitHubRepo, error)
 	// GH runner optional.
 	GH ghpr.Runner
 	// OpenRepo gives a session a worktree in one of its project's repositories.
@@ -319,49 +319,6 @@ func (s *Service) ListPRs(token, scope string) ([]PRRow, error) {
 	return rows, nil
 }
 
-// ListIssues lists GitHub issues for the bound project repo.
-func (s *Service) ListIssues(ctx context.Context, token string, state string, limit int, labels []string) ([]IssueRow, error) {
-	cred, err := s.verify(token)
-	if err != nil {
-		return nil, err
-	}
-	if !cred.Caps.IssuesList {
-		return nil, fmt.Errorf("forbidden: issues list")
-	}
-	if s.RepoDir == nil {
-		return nil, fmt.Errorf("repo resolver unavailable")
-	}
-	dir := s.RepoDir(cred.Project)
-	if dir == "" {
-		return nil, fmt.Errorf("no checkout for project")
-	}
-	if limit <= 0 {
-		limit = 20
-	}
-	if limit > 50 {
-		limit = 50
-	}
-	run := s.GH
-	if run == nil {
-		run = nil // ListIssuesWith uses default
-	}
-	infos, err := ghpr.ListIssuesWith(ctx, run, dir, ghpr.IssueListOpts{
-		State:  state,
-		Limit:  limit,
-		Labels: labels,
-	})
-	if err != nil {
-		return nil, err
-	}
-	out := make([]IssueRow, 0, len(infos))
-	for _, i := range infos {
-		out = append(out, IssueRow{
-			Number: i.Number, Title: i.Title, State: i.State, URL: i.URL, Labels: i.Labels,
-		})
-	}
-	return out, nil
-}
-
 // RequestTeamReview creates a team review request (not GitHub formal).
 func (s *Service) RequestTeamReview(token, owner, repo string, number int, reviewerID, note, headSHA string) (reviewstore.Request, error) {
 	cred, err := s.verify(token)
@@ -533,23 +490,19 @@ func (s *Service) SessionSendFile(token, path, name, content, contentType, encod
 	return SessionFile{Name: att.Name, Rel: att.Rel, Size: att.Size, Type: att.ContentType}, nil
 }
 
-// StorageGet reads a project blob (content base64).
-func (s *Service) StorageGet(token, key string) (contentB64 string, meta projstore.Meta, err error) {
+// StorageGet reads a project blob.
+func (s *Service) StorageGet(token, key string) (data []byte, meta projstore.Meta, err error) {
 	cred, err := s.verify(token)
 	if err != nil {
-		return "", projstore.Meta{}, err
+		return nil, projstore.Meta{}, err
 	}
 	if !cred.Caps.StorageRead {
-		return "", projstore.Meta{}, fmt.Errorf("forbidden: storage read")
+		return nil, projstore.Meta{}, fmt.Errorf("forbidden: storage read")
 	}
 	if s.Storage == nil {
-		return "", projstore.Meta{}, fmt.Errorf("storage unavailable")
+		return nil, projstore.Meta{}, fmt.Errorf("storage unavailable")
 	}
-	data, meta, err := s.Storage.Get(cred.Project, key)
-	if err != nil {
-		return "", projstore.Meta{}, err
-	}
-	return base64.StdEncoding.EncodeToString(data), meta, nil
+	return s.Storage.Get(cred.Project, key)
 }
 
 // StorageList lists keys for the bound project.

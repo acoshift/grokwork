@@ -106,22 +106,21 @@ func TestSessionGetBoundToCred(t *testing.T) {
 	if _, err := svc.StoragePut(raw, "shared/x", "test", "text/plain", "text"); err != nil {
 		t.Fatal(err)
 	}
-	b64probe, _, err := svc.StorageGet(raw, "shared/x")
+	probe, _, err := svc.StorageGet(raw, "shared/x")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if dec, _ := base64.StdEncoding.DecodeString(b64probe); string(dec) != "test" {
-		t.Fatalf("text put corrupted: %q", dec)
+	if string(probe) != "test" {
+		t.Fatalf("text put corrupted: %q", probe)
 	}
 	// base64 encoding path
 	if _, err := svc.StoragePut(raw, "shared/x", base64.StdEncoding.EncodeToString([]byte("data")), "text/plain", "base64"); err != nil {
 		t.Fatal(err)
 	}
-	b64, meta, err := svc.StorageGet(raw, "shared/x")
+	dec, meta, err := svc.StorageGet(raw, "shared/x")
 	if err != nil {
 		t.Fatal(err)
 	}
-	dec, _ := base64.StdEncoding.DecodeString(b64)
 	if string(dec) != "data" || meta.Key != "shared/x" {
 		t.Fatalf("%q %+v", dec, meta)
 	}

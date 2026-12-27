@@ -88,3 +88,18 @@ func TestMissingKey(t *testing.T) {
 		t.Fatal("expected error")
 	}
 }
+
+func TestListComments(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"data":{"issue":{"comments":{"nodes":[
+			{"body":"new","createdAt":"2026-01-02T00:00:00Z","botActor":{"name":"Bot"}},
+			{"body":"old","createdAt":"2026-01-01T00:00:00Z","user":{"name":"Ann"}}]}}}}`))
+	}))
+	t.Cleanup(srv.Close)
+	c := New("k")
+	c.Endpoint = srv.URL
+	got, err := c.ListComments(t.Context(), "uuid-1")
+	if err != nil || len(got) != 2 || got[0].Author != "Ann" || got[1].Author != "Bot" {
+		t.Fatalf("%+v %v", got, err)
+	}
+}

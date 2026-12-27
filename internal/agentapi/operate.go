@@ -15,6 +15,8 @@ type OperateHost interface {
 	OpsWorkflows(ctx context.Context, cred agentauth.Cred, owner, repo string) (OpsWorkflowsResult, error)
 	OpsLog(ctx context.Context, cred agentauth.Cred, ref, owner, repo string, limit int) (OpsLogResult, error)
 	OpsDeploy(ctx context.Context, cred agentauth.Cred, req OpsDeployRequest) (OpsDeployResult, error)
+	OpsDeployGet(ctx context.Context, cred agentauth.Cred, runID string, waitSeconds int) (OpsDeployRun, error)
+	OpsDeployLog(ctx context.Context, cred agentauth.Cred, runID string, step *int) (OpsDeployLogResult, error)
 	OpsDispatch(ctx context.Context, cred agentauth.Cred, req OpsDispatchRequest) (OpsDispatchResult, error)
 	OpsCherryPick(ctx context.Context, cred agentauth.Cred, req OpsCherryPickRequest) (OpsCherryPickResult, error)
 	OpsFastForward(ctx context.Context, cred agentauth.Cred, req OpsFastForwardRequest) (OpsFastForwardResult, error)
@@ -122,10 +124,12 @@ type OpsCommit struct {
 	Subject string `json:"subject"`
 }
 
-// OpsLogResult is a short commit log on one ref.
+// OpsLogResult is a short commit log on one ref. FetchFailed means origin could
+// not be reached, so the commits are as of an earlier fetch.
 type OpsLogResult struct {
-	Ref     string      `json:"ref"`
-	Commits []OpsCommit `json:"commits"`
+	Ref         string      `json:"ref"`
+	FetchFailed bool        `json:"fetchFailed,omitzero"`
+	Commits     []OpsCommit `json:"commits"`
 }
 
 // OpsDeployRequest starts one deploy. Empty Ref means the project primary.
@@ -147,6 +151,44 @@ type OpsDeployResult struct {
 	Env     string `json:"env"`
 	Ref     string `json:"ref"`
 	URL     string `json:"url"`
+}
+
+// OpsDeployStep is one step of a deploy run. Its command is not included.
+type OpsDeployStep struct {
+	Index    int    `json:"index"`
+	Name     string `json:"name"`
+	Status   string `json:"status"`
+	ExitCode int    `json:"exitCode,omitzero"`
+	Error    string `json:"error,omitempty"`
+}
+
+// OpsDeployRun is the state of one deploy. Done means it has ended; Status says
+// whether it succeeded.
+type OpsDeployRun struct {
+	RunID        string          `json:"runId"`
+	Service      string          `json:"service"`
+	Env          string          `json:"env"`
+	Ref          string          `json:"ref"`
+	SHA          string          `json:"sha"`
+	Status       string          `json:"status"`
+	Done         bool            `json:"done"`
+	CurrentStep  int             `json:"currentStep"`
+	Steps        []OpsDeployStep `json:"steps"`
+	QueuedAt     string          `json:"queuedAt,omitempty"`
+	StartedAt    string          `json:"startedAt,omitempty"`
+	EndedAt      string          `json:"endedAt,omitempty"`
+	SupersededBy string          `json:"supersededBy,omitempty"`
+	Error        string          `json:"error,omitempty"`
+	URL          string          `json:"url"`
+}
+
+// OpsDeployLogResult is the end of one step's log.
+type OpsDeployLogResult struct {
+	RunID   string `json:"runId"`
+	Step    int    `json:"step"`
+	Name    string `json:"name,omitempty"`
+	Log     string `json:"log"`
+	Clipped bool   `json:"clipped,omitzero"`
 }
 
 // OpsDispatchRequest starts one workflow_dispatch.
@@ -282,6 +324,24 @@ func (s *Service) OpsDeploy(ctx context.Context, token string, req OpsDeployRequ
 		return OpsDeployResult{}, err
 	}
 	return s.Operate.OpsDeploy(ctx, cred, req)
+}
+
+// OpsDeployGet reads one deploy of this project, and can wait for it to end.
+func (s *Service) OpsDeployGet(ctx context.Context, token, runID string, waitSeconds int) (OpsDeployRun, error) {
+	cred, err := s.operateCred(token, "", false)
+	if err != nil {
+		return OpsDeployRun{}, err
+	}
+	return s.Operate.OpsDeployGet(ctx, cred, runID, waitSeconds)
+}
+
+// OpsDeployLog reads one step's log. A nil step is the current one.
+func (s *Service) OpsDeployLog(ctx context.Context, token, runID string, step *int) (OpsDeployLogResult, error) {
+	cred, err := s.operateCred(token, "", false)
+	if err != nil {
+		return OpsDeployLogResult{}, err
+	}
+	return s.Operate.OpsDeployLog(ctx, cred, runID, step)
 }
 
 // OpsDispatch dispatches a GitHub Actions workflow.

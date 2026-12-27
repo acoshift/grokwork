@@ -71,10 +71,18 @@ func TestCallSessionGetAndStorage(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := got.(map[string]any)
-	b64 := m["contentBase64"].(string)
-	dec, _ := base64.StdEncoding.DecodeString(b64)
-	if string(dec) != "v" {
-		t.Fatalf("%q", dec)
+	if m["content"] != "v" || m["encoding"] != "text" {
+		t.Fatalf("%v", m)
+	}
+	bin := base64.StdEncoding.EncodeToString([]byte{0xff, 0, 1})
+	if _, err = Call(t.Context(), svc, raw, ToolStoragePut, map[string]any{"key": "b", "content": bin, "encoding": "base64"}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err = Call(t.Context(), svc, raw, ToolStorageGet, map[string]any{"key": "b"}); err != nil {
+		t.Fatal(err)
+	}
+	if m = got.(map[string]any); m["content"] != bin || m["encoding"] != "base64" {
+		t.Fatalf("%v", m)
 	}
 }
 
@@ -145,12 +153,12 @@ func TestToolDefsForInvestigateOmitsWrites(t *testing.T) {
 	for _, d := range defs {
 		got[d.Name] = true
 	}
-	for _, name := range []string{ToolSessionGet, ToolSessionSendFile, ToolPRsList, ToolIssuesList, ToolStorageGet, ToolStorageList, ToolClickUpGetTask, ToolLinearGetIssue, ToolFigmaGet, ToolFigmaImage, ToolDeploysErrorsGet, ToolDeploysErrorsList} {
+	for _, name := range []string{ToolSessionGet, ToolSessionSendFile, ToolPRsList, ToolIssuesList, ToolIssueGet, ToolPRGet, ToolPRDiff, ToolCIRuns, ToolCIRunGet, ToolCILog, ToolCaseGet, ToolStorageGet, ToolStorageList, ToolClickUpGetTask, ToolLinearGetIssue, ToolFigmaGet, ToolFigmaImage, ToolDeploysErrorsGet, ToolDeploysErrorsList} {
 		if !got[name] {
 			t.Fatalf("missing read tool %s: %+v", name, defs)
 		}
 	}
-	for _, name := range []string{ToolSessionDone, ToolSessionAbandon, ToolReviewRequest, ToolReviewersList, ToolStoragePut, ToolStorageDelete, ToolOpsCatalog, ToolOpsDeploy, ToolOpsDispatch, ToolOpsCherryPick, ToolOpsFastForward, ToolOpsRevert} {
+	for _, name := range []string{ToolSessionDone, ToolSessionAbandon, ToolReviewRequest, ToolReviewersList, ToolStoragePut, ToolStorageDelete, ToolOpsCatalog, ToolOpsDeploy, ToolOpsDeployGet, ToolOpsDeployLog, ToolOpsDispatch, ToolOpsCherryPick, ToolOpsFastForward, ToolOpsRevert} {
 		if got[name] {
 			t.Fatalf("investigate catalog must not list %s", name)
 		}
@@ -282,6 +290,15 @@ type stubOperate struct {
 	cherry   agentapi.OpsCherryPickRequest
 	ff       agentapi.OpsFastForwardRequest
 	revert   agentapi.OpsRevertRequest
+	logStep  *int
+}
+
+func (s *stubOperate) OpsDeployGet(_ context.Context, _ agentauth.Cred, runID string, _ int) (agentapi.OpsDeployRun, error) {
+	return agentapi.OpsDeployRun{RunID: runID}, nil
+}
+func (s *stubOperate) OpsDeployLog(_ context.Context, _ agentauth.Cred, runID string, step *int) (agentapi.OpsDeployLogResult, error) {
+	s.logStep = step
+	return agentapi.OpsDeployLogResult{RunID: runID}, nil
 }
 
 func (s *stubOperate) OpsCatalog(context.Context, agentauth.Cred, string, string) (agentapi.OpsCatalogResult, error) {
@@ -384,5 +401,40 @@ func TestOpsToolsRequireOperateCap(t *testing.T) {
 	}
 	if host.dispatch.Workflow != "deploy.yml" || host.dispatch.Inputs["env"] != "prod" || host.dispatch.Inputs["dry"] != "true" {
 		t.Fatalf("dispatch=%+v", host.dispatch)
+	}
+}
+
+func TestOpsDeployLogStepIsOptional(t *testing.T) {
+	auth := agentauth.NewStore()
+	host := &stubOperate{}
+	svc := &agentapi.Service{Auth: auth, Operate: host}
+	raw, _, err := auth.Mint("t1", "app", "a", "", agentauth.Caps{Operate: true}, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Call(t.Context(), svc, raw, ToolOpsDeployLog, map[string]any{"runId": "r"}); err != nil || host.logStep != nil {
+		t.Fatalf("step=%v err=%v", host.logStep, err)
+	}
+	if _, err := Call(t.Context(), svc, raw, ToolOpsDeployLog, map[string]any{"runId": "r", "step": float64(0)}); err != nil || host.logStep == nil || *host.logStep != 0 {
+		t.Fatalf("step=%v err=%v", host.logStep, err)
+	}
+}
+
+// Every tool needs a cap rule and a dispatch case, or it is listed and fails.
+func TestEveryToolIsAllowedAndDispatched(t *testing.T) {
+	all := agentauth.DefaultShipCaps()
+	all.Operate = true
+	listed := map[string]bool{}
+	for _, d := range ToolDefsFor(all) {
+		listed[d.Name] = true
+	}
+	svc := &agentapi.Service{Auth: agentauth.NewStore()}
+	for _, d := range ToolDefs() {
+		if !listed[d.Name] {
+			t.Errorf("%s has no cap rule", d.Name)
+		}
+		if _, err := Call(t.Context(), svc, "bad-token", d.Name, nil); err == nil || strings.Contains(err.Error(), "unknown tool") {
+			t.Errorf("%s: %v", d.Name, err)
+		}
 	}
 }

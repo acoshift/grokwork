@@ -6,11 +6,11 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log"
 	"maps"
 	"net/url"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -32,6 +32,8 @@ const (
 	opsWorkflowCap = 40
 	opsLogDefault  = 15
 	opsLogMax      = 30
+	// opsDeployLogBytes is the end of a step log that one read returns.
+	opsDeployLogBytes = 32 << 10
 )
 
 // SetDeploys installs the web server's deploy engine. Host methods read it
@@ -167,6 +169,15 @@ func (b *Bot) OpsLog(ctx context.Context, cred agentauth.Cred, ref, owner, repo 
 	if err != nil {
 		return agentapi.OpsLogResult{}, b.scrubProject(cred.Project, err)
 	}
+	// Refs move only on a fetch, and a branch nobody fetched is not there at all.
+	// A failure is not fatal: the log still helps while GitHub is down.
+	fetchFailed := false
+	if gitworktree.IsRepo(repoPath) {
+		if err := b.fetchMergeRepo(ctx, cred.Project, repoPath); err != nil {
+			log.Printf("warn: ops log fetch %s: %v", cred.Project, err)
+			fetchFailed = true
+		}
+	}
 	if ref == "" {
 		ref = gitworktree.PrimaryStartRef(ctx, repoPath, b.cfg.ProjectPrimaryBranch(cred.Project))
 	} else if remote := "origin/" + ref; gitworktree.IsRepo(repoPath) {
@@ -180,7 +191,7 @@ func (b *Bot) OpsLog(ctx context.Context, cred agentauth.Cred, ref, owner, repo 
 	if err != nil {
 		return agentapi.OpsLogResult{}, b.scrubProject(cred.Project, err, repoPath)
 	}
-	out := agentapi.OpsLogResult{Ref: ref, Commits: make([]agentapi.OpsCommit, 0, len(rows))}
+	out := agentapi.OpsLogResult{Ref: ref, FetchFailed: fetchFailed, Commits: make([]agentapi.OpsCommit, 0, len(rows))}
 	for _, c := range rows {
 		out.Commits = append(out.Commits, agentapi.OpsCommit{
 			SHA: c.SHA, Short: operateShort(c.SHA), Subject: c.Subject,
@@ -247,6 +258,127 @@ func (b *Bot) OpsDeploy(ctx context.Context, cred agentauth.Cred, req agentapi.O
 	}, nil
 }
 
+// operateRun loads a deploy of the credential's project. A run of another
+// project answers as a missing one.
+func (b *Bot) operateRun(cred agentauth.Cred, runID string) (deploy.Run, error) {
+	if b == nil || b.cfg == nil || b.deploys == nil || !b.cfg.FeatureDeploy() {
+		return deploy.Run{}, fmt.Errorf("deploys are not available")
+	}
+	run, ok, err := b.deploys.Store().Get(strings.TrimSpace(runID))
+	if err != nil || !ok || run.Project != cred.Project {
+		return deploy.Run{}, fmt.Errorf("deploy run not found")
+	}
+	return run, nil
+}
+
+func (b *Bot) OpsDeployGet(ctx context.Context, cred agentauth.Cred, runID string, waitSeconds int) (agentapi.OpsDeployRun, error) {
+	deadline := time.Now().Add(agentapi.WaitFor(waitSeconds))
+	for {
+		run, err := b.operateRun(cred, runID)
+		if err != nil {
+			return agentapi.OpsDeployRun{}, err
+		}
+		left := time.Until(deadline)
+		if run.Status.Terminal() || left <= 0 {
+			return b.operateDeployRun(cred.Project, run), nil
+		}
+		select {
+		case <-ctx.Done():
+			return agentapi.OpsDeployRun{}, ctx.Err()
+		case <-time.After(min(left, time.Second)):
+		}
+	}
+}
+
+func (b *Bot) operateDeployRun(project string, run deploy.Run) agentapi.OpsDeployRun {
+	out := agentapi.OpsDeployRun{
+		RunID: run.ID, Service: run.Service, Env: run.Env, Ref: run.Ref, SHA: run.SHA,
+		Status: string(run.Status), Done: run.Status.Terminal(), CurrentStep: run.CurrentStep,
+		Steps:    make([]agentapi.OpsDeployStep, 0, len(run.Steps)),
+		QueuedAt: run.QueuedAt, StartedAt: run.StartedAt, EndedAt: run.EndedAt, SupersededBy: run.SupersededBy,
+		Error: b.scrubOpsText(project, run.Error, run.CheckoutPath),
+		URL:   b.operateURL(project, "/deploys/"+url.PathEscape(run.ID)),
+	}
+	for i, st := range run.Steps {
+		out.Steps = append(out.Steps, agentapi.OpsDeployStep{
+			Index: i, Name: st.Name, Status: string(st.Status), ExitCode: st.ExitCode,
+			Error: b.scrubOpsText(project, st.Error, run.CheckoutPath),
+		})
+	}
+	return out
+}
+
+func (b *Bot) OpsDeployLog(_ context.Context, cred agentauth.Cred, runID string, step *int) (agentapi.OpsDeployLogResult, error) {
+	run, err := b.operateRun(cred, runID)
+	if err != nil {
+		return agentapi.OpsDeployLogResult{}, err
+	}
+	idx := run.CurrentStep
+	if step != nil {
+		idx = *step
+	}
+	if idx < 0 || idx >= len(run.Steps) {
+		return agentapi.OpsDeployLogResult{}, fmt.Errorf("step %d is out of range: this deploy has %d steps", idx, len(run.Steps))
+	}
+	name := run.Steps[idx].Name
+	raw, clipped, err := b.deploys.Store().ReadStepLogTail(run.ID, idx, name, opsDeployLogBytes)
+	if err != nil {
+		return agentapi.OpsDeployLogResult{}, b.scrubProject(cred.Project, err)
+	}
+	return agentapi.OpsDeployLogResult{
+		RunID: run.ID, Step: idx, Name: name, Clipped: clipped,
+		Log: b.scrubOpsText(cred.Project, strings.ToValidUTF8(string(raw), ""), run.CheckoutPath),
+	}, nil
+}
+
+// scrubOpsText takes host paths out of text that is not an error.
+func (b *Bot) scrubOpsText(project, text string, extra ...string) string {
+	if text == "" {
+		return ""
+	}
+	return b.scrubProject(project, errors.New(text), extra...).Error()
+}
+
+// agentGitHubRepo picks the repository an in-session agent reads with gh. The
+// catalog is the limit of what the host's login reaches for a project, so
+// nothing outside it is accepted, and a project folder with several repositories
+// has no default: the first one would answer for the wrong repository.
+func (b *Bot) agentGitHubRepo(ctx context.Context, project, owner, repo string) (agentapi.GitHubRepo, error) {
+	if b == nil || b.cfg == nil {
+		return agentapi.GitHubRepo{}, fmt.Errorf("repositories are not available")
+	}
+	root, ok := b.cfg.ProjectPath(project)
+	if !ok || strings.TrimSpace(root) == "" {
+		return agentapi.GitHubRepo{}, fmt.Errorf("unknown project %q", project)
+	}
+	catalog, err := b.cfg.ProjectRepoCatalogWith(ctx, project, nil)
+	if err != nil {
+		return agentapi.GitHubRepo{}, b.scrubProject(project, err)
+	}
+	slugs := make([]string, 0, len(catalog))
+	var named []config.GitHubRepoRef
+	for _, r := range catalog {
+		slugs = append(slugs, r.Slug())
+		if strings.EqualFold(r.Repo, repo) {
+			named = append(named, r)
+		}
+	}
+	switch {
+	case owner == "" && repo == "" && len(catalog) > 1 && !gitworktree.IsRepo(root):
+		return agentapi.GitHubRepo{}, fmt.Errorf("this project has several repositories; pass repo: %s", strings.Join(slugs, ", "))
+	case owner == "" && len(named) == 1:
+		owner, repo = named[0].Owner, named[0].Repo
+	}
+	active, err := config.ResolveRepoPicker(catalog, owner, repo)
+	if err != nil {
+		if len(slugs) > 0 {
+			err = fmt.Errorf("%w; it has %s", err, strings.Join(slugs, ", "))
+		}
+		return agentapi.GitHubRepo{}, err
+	}
+	return agentapi.GitHubRepo{Owner: active.Owner, Repo: active.Repo, Dir: root}, nil
+}
+
 func (b *Bot) OpsDispatch(ctx context.Context, cred agentauth.Cred, req agentapi.OpsDispatchRequest) (agentapi.OpsDispatchResult, error) {
 	workflow := strings.TrimSpace(req.Workflow)
 	ref := strings.TrimSpace(req.Ref)
@@ -283,7 +415,7 @@ func (b *Bot) OpsDispatch(ctx context.Context, cred agentauth.Cred, req agentapi
 	if err != nil {
 		return fail(err)
 	}
-	found := findWorkflow(list, workflow)
+	found := ghpr.FindWorkflow(list, workflow)
 	if found == nil {
 		return fail(fmt.Errorf("workflow %q not found", workflow))
 	}
@@ -730,6 +862,11 @@ func (b *Bot) scrubOps(err error, extra ...string) error {
 		if len(p) < 2 {
 			continue
 		}
+		// A relative "data" is an ordinary word in a log. What a tool prints is
+		// the absolute path.
+		if abs, err := filepath.Abs(p); err == nil {
+			p = abs
+		}
 		if strings.Contains(msg, p) {
 			msg = strings.ReplaceAll(msg, p, "[path]")
 			changed = true
@@ -739,23 +876,6 @@ func (b *Bot) scrubOps(err error, extra ...string) error {
 		return err
 	}
 	return errors.New(msg)
-}
-
-func findWorkflow(list []ghpr.WorkflowInfo, workflow string) *ghpr.WorkflowInfo {
-	workflow = strings.TrimSpace(workflow)
-	if workflow == "" {
-		return nil
-	}
-	base := filepath.Base(workflow)
-	for i := range list {
-		w := &list[i]
-		if w.Path == workflow || filepath.Base(w.Path) == base ||
-			strings.EqualFold(filepath.Base(w.Path), base) ||
-			strconv.FormatInt(w.ID, 10) == workflow {
-			return w
-		}
-	}
-	return nil
 }
 
 func workflowRunnable(state string) bool {

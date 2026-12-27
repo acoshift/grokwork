@@ -212,3 +212,19 @@ func TestLooksLikeCustomID(t *testing.T) {
 		t.Fatal("expected fail")
 	}
 }
+
+func TestListComments(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v2/task/abc/comment" {
+			t.Errorf("path=%s", r.URL.Path)
+		}
+		_, _ = w.Write([]byte(`{"comments":[{"comment_text":"new","date":"2000","user":{"username":"b"}},{"comment_text":"old","date":"1000"}]}`))
+	}))
+	t.Cleanup(srv.Close)
+	c := New("k")
+	c.Base = srv.URL
+	got, err := c.ListComments(t.Context(), "abc")
+	if err != nil || len(got) != 2 || got[0].Body != "old" || got[1].Author != "b" {
+		t.Fatalf("%+v %v", got, err)
+	}
+}

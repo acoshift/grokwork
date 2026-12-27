@@ -110,6 +110,37 @@ func ListWorkflowsWith(ctx context.Context, run Runner, repoDir string) ([]Workf
 	return ParseWorkflowsJSON(raw)
 }
 
+// WithRepo makes every gh call through run name owner/repo, for the commands
+// whose helpers otherwise leave gh to pick a repository from its directory.
+func WithRepo(run Runner, owner, repo string) Runner {
+	if run == nil {
+		run = defaultRunner
+	}
+	return func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
+		if name == "gh" {
+			args = append(slices.Clone(args), "--repo", owner+"/"+repo)
+		}
+		return run(ctx, dir, name, args...)
+	}
+}
+
+// FindWorkflow finds a workflow by path, file name, or id.
+func FindWorkflow(list []WorkflowInfo, workflow string) *WorkflowInfo {
+	workflow = strings.TrimSpace(workflow)
+	if workflow == "" {
+		return nil
+	}
+	base := filepath.Base(workflow)
+	for i := range list {
+		w := &list[i]
+		if w.Path == workflow || strings.EqualFold(filepath.Base(w.Path), base) ||
+			strconv.FormatInt(w.ID, 10) == workflow {
+			return w
+		}
+	}
+	return nil
+}
+
 // ListRuns lists recent workflow runs.
 func ListRuns(ctx context.Context, repoDir string, opts RunListOpts) ([]RunInfo, error) {
 	return ListRunsWith(ctx, defaultRunner, repoDir, opts)

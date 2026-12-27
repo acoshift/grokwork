@@ -3,11 +3,13 @@ package linear
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 )
@@ -167,6 +169,72 @@ query IssueByIdentifier($team: String!, $number: Float!) {
 		TeamKey:     n.Team.Key,
 		Description: n.Description,
 	}, nil
+}
+
+// Comment is one comment on an issue.
+type Comment struct {
+	Author    string
+	Body      string
+	URL       string
+	CreatedAt time.Time
+}
+
+// maxComments is one page of the newest comments.
+const maxComments = 50
+
+// ListComments returns an issue's most recent comments, oldest first. issueID
+// is the id from GetByIdentifier.
+func (c *Client) ListComments(ctx context.Context, issueID string) ([]Comment, error) {
+	issueID = strings.TrimSpace(issueID)
+	if issueID == "" {
+		return nil, fmt.Errorf("linear: empty issue id")
+	}
+	const q = `
+query IssueComments($id: String!, $first: Int!) {
+  issue(id: $id) {
+    comments(first: $first, orderBy: createdAt) {
+      nodes {
+        body
+        url
+        createdAt
+        user { name }
+        botActor { name }
+      }
+    }
+  }
+}`
+	type actor struct {
+		Name string `json:"name"`
+	}
+	var data struct {
+		Issue *struct {
+			Comments struct {
+				Nodes []struct {
+					Body      string    `json:"body"`
+					URL       string    `json:"url"`
+					CreatedAt time.Time `json:"createdAt"`
+					User      *actor    `json:"user"`
+					BotActor  *actor    `json:"botActor"`
+				} `json:"nodes"`
+			} `json:"comments"`
+		} `json:"issue"`
+	}
+	if err := c.do(ctx, q, map[string]any{"id": issueID, "first": maxComments}, &data); err != nil {
+		return nil, err
+	}
+	if data.Issue == nil {
+		return nil, fmt.Errorf("linear: issue not found")
+	}
+	out := make([]Comment, 0, len(data.Issue.Comments.Nodes))
+	for _, n := range data.Issue.Comments.Nodes {
+		cm := Comment{Body: strings.TrimSpace(n.Body), URL: n.URL, CreatedAt: n.CreatedAt}
+		if a := cmp.Or(n.User, n.BotActor); a != nil {
+			cm.Author = a.Name
+		}
+		out = append(out, cm)
+	}
+	slices.SortStableFunc(out, func(a, b Comment) int { return a.CreatedAt.Compare(b.CreatedAt) })
+	return out, nil
 }
 
 // ListTeamIssues returns recent issues for a team key (e.g. ENG).

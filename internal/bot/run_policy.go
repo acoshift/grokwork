@@ -510,6 +510,7 @@ func operatePromptPrefix(branch string) string {
 		"Each tool uses the same gates as the web UI. A refusal is final.",
 		"On a cherry-pick conflict, stop and report the conflict page. Do not resolve it by editing files.",
 		"Before a production deploy or a cherry-pick, fast-forward, or revert onto a release branch, restate the exact target, then call the tool once.",
+		"ops_deploy and ops_dispatch only start the work. Check the result with ops_deploy_get, or with ci_runs and ci_run_get, and use waitSeconds instead of asking again and again. If it is still going after about ten minutes, report that and give the link.",
 		"Do not claim success unless the tool result says the operation completed.",
 		"For a gated environment, pass expectSha from ops_catalog or ops_log. If the tool says the ref moved, stop and ask again. Do not deploy the new SHA.",
 		"After a confirmed operation you may end with SESSION_DONE. Do not abandon unless asked.",

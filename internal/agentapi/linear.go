@@ -20,6 +20,11 @@ type LinearIssue struct {
 	URL         string `json:"url,omitempty"`
 	TeamKey     string `json:"teamKey,omitempty"`
 	Description string `json:"description,omitempty"`
+	// Comments are the newest that fit, oldest first. CommentsError says they
+	// could not be read, which is not the same as having none.
+	Comments        []CommentRow `json:"comments,omitempty"`
+	CommentsOmitted int          `json:"commentsOmitted,omitzero"`
+	CommentsError   string       `json:"commentsError,omitempty"`
 }
 
 // LinearIssueRow is a list row without description.
@@ -82,7 +87,18 @@ func (s *Service) GetLinearIssue(ctx context.Context, token, ref string) (Linear
 	if err != nil {
 		return LinearIssue{}, err
 	}
-	return issueFromLinear(got), nil
+	out := issueFromLinear(got)
+	comments, err := client.ListComments(ctx, got.ID)
+	if err != nil {
+		out.CommentsError = err.Error()
+		return out, nil
+	}
+	rows := make([]CommentRow, 0, len(comments))
+	for _, c := range comments {
+		rows = append(rows, CommentRow{Author: c.Author, Body: c.Body, URL: c.URL, CreatedAt: c.CreatedAt})
+	}
+	out.Comments, out.CommentsOmitted = newestComments(rows)
+	return out, nil
 }
 
 // ListLinearIssues lists recent issues for the bound project's Linear team key.
