@@ -198,7 +198,8 @@ func TestFilterChildEnvDropsClickUpAndLinear(t *testing.T) {
 func TestFilterChildEnvAntigravityAuth(t *testing.T) {
 	base := []string{
 		"GEMINI_API_KEY=k", "GOOGLE_GEMINI_BASE_URL=u", "GEMINI_OTHER=x",
-		"GOOGLE_APPLICATION_CREDENTIALS=/sa.json", "GOOGLE_CLOUD_PROJECT=p", "GOOGLE_CLIENT_SECRET=s", "PATH=/bin",
+		"GOOGLE_APPLICATION_CREDENTIALS=/sa.json", "GOOGLE_CLOUD_PROJECT=p", "GOOGLE_CLIENT_SECRET=s",
+		"AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1", "PATH=/bin",
 	}
 	get := func(base []string, pol ChildEnvPolicy) string {
 		env, _ := FilterChildEnv(base, pol)
@@ -208,7 +209,7 @@ func TestFilterChildEnvAntigravityAuth(t *testing.T) {
 		t.Errorf("other CLIs got %s", got)
 	}
 	agy := ChildEnvPolicy{IncludeAntigravityAuth: true}
-	if got := get(base, agy); got != "GEMINI_API_KEY=k GOOGLE_GEMINI_BASE_URL=u PATH=/bin" {
+	if got := get(base, agy); got != "GEMINI_API_KEY=k GOOGLE_GEMINI_BASE_URL=u AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 PATH=/bin" {
 		t.Errorf("agy got %s", got)
 	}
 	adc := get(append(base, "AGY_ADC_AUTH=true"), agy)

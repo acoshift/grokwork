@@ -103,11 +103,16 @@ func FilterChildEnv(base []string, pol ChildEnvPolicy) (env []string, dropped []
 	return env, dropped
 }
 
+// antigravityFileTokenEnv makes agy read its sign-in from the file it writes when
+// somebody signs in over SSH. Without it agy on macOS looks only in an unlocked
+// Keychain, and says that nobody is signed in.
+const antigravityFileTokenEnv = "AGY_CLI_FORCE_FILE_TOKEN_STORAGE"
+
 // antigravityAuthNames are the variables in base that sign agy in. An API key counts
 // only when agy's own settings choose it. The Google Cloud ones also belong to other
 // parts of the host, so they pass only when the operator turned on that sign-in.
 func antigravityAuthNames(base []string) map[string]bool {
-	names := map[string]bool{"GEMINI_API_KEY": true, "GOOGLE_GEMINI_BASE_URL": true, "AGY_ADC_AUTH": true}
+	names := map[string]bool{"GEMINI_API_KEY": true, "GOOGLE_GEMINI_BASE_URL": true, "AGY_ADC_AUTH": true, antigravityFileTokenEnv: true}
 	for _, kv := range base {
 		if v, ok := strings.CutPrefix(kv, "AGY_ADC_AUTH="); ok && (v == "1" || strings.EqualFold(v, "true")) {
 			for _, name := range []string{

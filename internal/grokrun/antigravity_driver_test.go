@@ -314,7 +314,9 @@ echo '{"event":"result","result":{"conversation_id":"new","status":"SUCCESS","re
 func TestParseAntigravityUsage(t *testing.T) {
 	now := time.Date(2026, 12, 28, 0, 0, 0, 0, time.UTC)
 	for name, in := range map[string]string{
-		"map of limits":  `{"quota":{"gemini-weekly":{"remaining_fraction":0.25,"reset_time":"2027-01-01T00:00:00Z"},"gemini-5h":{"remaining_fraction":0.9,"reset_in_seconds":3600},"claude-weekly":{"remaining_fraction":0}}}`,
+		"map of limits": `{"quota":{"gemini-weekly":{"remaining_fraction":0.25,"reset_time":"2027-01-01T00:00:00Z"},"gemini-5h":{"remaining_fraction":0.9,"reset_in_seconds":3600},"claude-weekly":{"remaining_fraction":0}}}`,
+		// What agy 1.6.4 prints, shortened to the fields that matter.
+		"agy 1.6.4":      `{"status":"SUCCESS","response":"Gemini Models\tWeekly Limit Remaining\t25%\n","command":{"name":"usage","data":{"description":"Within each group, models share a weekly limit and a 5-hour limit.","groups":[{"name":"Gemini Models","buckets":[{"id":"gemini-weekly","name":"Weekly Limit Remaining","window":"weekly","remaining_fraction":0.25,"reset_time":"2027-01-01T00:00:00Z"},{"id":"gemini-5h","name":"Five Hour Limit Remaining","window":"5h","remaining_fraction":0.9,"reset_in_seconds":3600}]},{"name":"Claude and GPT models","buckets":[{"id":"3p-weekly","name":"Weekly Limit Remaining","window":"weekly","remaining_fraction":0},{"id":"3p-5h","name":"Five Hour Limit Remaining","window":"5h","remaining_fraction":0}]}]}}}`,
 		"list of limits": `{"groups":[{"name":"Gemini models","limits":[{"limit":"Weekly limit","remaining_fraction":0.25,"reset_time":"2027-01-01T00:00:00Z"},{"limit":"Five-hour limit","remaining_fraction":0.9,"reset_in_seconds":3600}]},{"name":"Other","limits":[{"limit":"Weekly limit","remaining_fraction":0}]}]}`,
 	} {
 		u, err := parseAntigravityUsage([]byte(in), now)

@@ -264,6 +264,7 @@ func decodeStream(r io.Reader, d driver, cb streamCallbacks) (streamOut, error) 
 		}
 		d.decodeLine(line, acc)
 	}
+	acc.antigravity.links.flush(acc) // the stream may end early
 	out, noteErr := acc.finish()
 	if scanErr := sc.Err(); scanErr != nil {
 		return out, scanErr

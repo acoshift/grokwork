@@ -58,7 +58,7 @@
 	const LIMITS: Record<string, string> = { five_hour: '5 hours', seven_day: '7 days', weekly: 'Week', monthly: 'Month' };
 	const quotas = (c: Conf) => (c.quotas as Quota[] | null) ?? [];
 	const limits = (q: Quota) => [
-		...(q.signedOut ? ['Run “agy login” on the server, as the user that runs Grok Work.'] : []),
+		...(q.signedOut ? ['Run “agy login” on the server, as the user that runs Grok Work. After a sign-in over SSH, see “Gemini models” in the README.'] : []),
 		...(q.windows.length ? q.windows.map((w) => `${LIMITS[w.name] ?? w.name}: ${w.usedPercent}% used${w.resetsAt ? `, resets ${exact(w.resetsAt)}` : ''}`) : ['Use not known yet']),
 		// A full window says when it resets. A refusal without one has only this.
 		...(q.blockedUntil && !q.windows.some((w) => w.resetsAt === q.blockedUntil) ? [`Refused until ${exact(q.blockedUntil)}`] : []),

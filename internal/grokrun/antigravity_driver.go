@@ -373,6 +373,7 @@ type antigravityState struct {
 	replyStep    int
 	replies      int
 	textStep     int // the value of replies when text last arrived
+	links        antigravityLinks
 }
 
 func (antigravityDriver) decodeLine(line []byte, acc *streamAccum) {
@@ -398,6 +399,9 @@ func (antigravityDriver) decodeLine(line []byte, acc *streamAccum) {
 				acc.context(u.InputTokens+u.CacheReadTokens+u.OutputTokens, 0)
 			}
 		}
+		if own && (step.Type != "agent_response" || step.Index != st.replyStep) {
+			st.links.flush(acc)
+		}
 		switch {
 		case !own:
 		case step.Type == "agent_response":
@@ -410,7 +414,7 @@ func (antigravityDriver) decodeLine(line []byte, acc *streamAccum) {
 				st.textStep = st.replies
 				startParagraph(acc)
 			}
-			acc.delta(step.TextDelta)
+			st.links.add(step.TextDelta, acc)
 		case step.Type == "tool" && !st.tools[key]:
 			if st.tools == nil {
 				st.tools = map[antigravityStep]bool{}
@@ -425,6 +429,7 @@ func (antigravityDriver) decodeLine(line []byte, acc *streamAccum) {
 		}
 	case ev.Event == "result" && ev.Result != nil:
 		res := ev.Result
+		st.links.flush(acc)
 		acc.session(res.ConversationID)
 		// Its usage and turns are those of the whole conversation, earlier runs too.
 		if res.Status != "SUCCESS" {
@@ -439,7 +444,7 @@ func (antigravityDriver) decodeLine(line []byte, acc *streamAccum) {
 		}
 		if text := strings.TrimSpace(res.Response); text != "" {
 			if strings.TrimSpace(acc.b.String()) == "" {
-				acc.text(text)
+				acc.text(withoutFileLinks(text, acc.cb.cwd))
 			}
 			return
 		}
@@ -487,7 +492,7 @@ func (st *antigravityState) addUsage(key antigravityStep, u antigravityUsage, ac
 	acc.usage(&sum)
 }
 
-const antigravitySignIn = "The Antigravity CLI is not signed in on this server. Someone with access to it must run `agy login` as the user that runs Grok Work."
+const antigravitySignIn = "The Antigravity CLI is not signed in on this server. Someone with access to it must run `agy login` as the user that runs Grok Work. If they did so over SSH, the README section on Gemini models says what else to set."
 
 func antigravityFailure(status, reason string) string {
 	reason = strings.TrimSpace(reason)
