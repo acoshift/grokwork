@@ -3,7 +3,7 @@
 	import { device } from '#lib/device.svelte.ts';
 	import { ago, bytes } from '#lib/format.ts';
 	import { me } from '#lib/me.svelte.ts';
-	import { open, param } from '#lib/nav.ts';
+	import { leave, open, param } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
 	import type { FileList, StorageFile } from '#lib/types.ts';
 	import { Btn, Empty, Icon, Page, Section, Sheet, State } from '#lib/ui/index.ts';
@@ -42,7 +42,7 @@
 	async function pick(f: StorageFile) {
 		if (f.isDir) return void open(base, { prefix: f.path || f.key });
 		if (!f.key || f.cannotDownload || f.downloadable === false) {
-			if (f.openURL?.startsWith('https://')) window.open(f.openURL, '_blank', 'noopener');
+			if (f.openURL?.startsWith('https://')) leave(f.openURL);
 			return;
 		}
 		busy = f.key;
@@ -113,7 +113,7 @@
 								<span class="grow name">{f.name || f.key}</span>
 								<span class="sec small">{f.isDir ? '' : [f.kindLabel, f.size ? bytes(f.size) : '', ago(f.updated, true)].filter(Boolean).join(', ')}</span>
 							</button>
-							{#if f.openURL?.startsWith('https://')}<Btn plain icon="external" label="Open {f.name} in Drive" onclick={() => void window.open(f.openURL, '_blank', 'noopener')} />{/if}
+							{#if f.openURL?.startsWith('https://')}<Btn plain icon="external" label="Open {f.name} in Drive" onclick={() => leave(f.openURL!)} />{/if}
 							{#if canWrite && f.key && !f.isDir}
 								<Btn
 									plain

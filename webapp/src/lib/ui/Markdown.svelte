@@ -3,9 +3,23 @@
 	import { Marked } from 'marked';
 	import { fromServer, isExternal, prFromGitHub } from '#lib/nav.ts';
 	import { fileURL, path } from '#lib/api.ts';
+	import { colorBlock } from '#lib/highlight.svelte.ts';
 	import type { GitHubRepoRef } from '#lib/types.ts';
 
 	const marked = new Marked({ gfm: true, breaks: true });
+	// The class that names a block's language is dropped below, with every other one.
+	marked.use({
+		renderer: {
+			code({ text, lang }) {
+				const pre = document.createElement('pre');
+				const code = pre.appendChild(document.createElement('code'));
+				const name = lang?.trim().split(/\s/)[0];
+				if (name) code.dataset.lang = name;
+				code.textContent = text + '\n';
+				return pre.outerHTML;
+			}
+		}
+	});
 	const purify = DOMPurify();
 
 	// GitHub keeps pasted images behind a login; the server fetches those. An image
@@ -49,6 +63,22 @@
 				a.target = '_blank';
 				a.rel = 'noopener noreferrer';
 			}
+		}
+		for (const code of body.querySelectorAll<HTMLElement>('pre > code[data-lang]')) {
+			const lines = colorBlock(code.dataset.lang!, code.textContent);
+			if (!lines) continue;
+			code.replaceChildren(
+				...lines.flatMap((line, i) => [
+					...(i ? ['\n'] : []),
+					...line.map(([kind, text]) => {
+						if (!kind) return text;
+						const span = document.createElement('span');
+						span.className = 'tok-' + kind;
+						span.textContent = text;
+						return span;
+					})
+				])
+			);
 		}
 		return body.innerHTML;
 	}

@@ -5,7 +5,7 @@
 	import { device } from '#lib/device.svelte.ts';
 	import { connect } from '#lib/live.ts';
 	import { me } from '#lib/me.svelte.ts';
-	import { open } from '#lib/nav.ts';
+	import { leaveByLink, open } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
 	import type { InboxList, ProjectList } from '#lib/types.ts';
 	import { Btn, Spinner } from '#lib/ui/index.ts';
@@ -51,7 +51,7 @@
 	}
 </script>
 
-<svelte:window bind:innerWidth={width} onkeydown={key} />
+<svelte:window bind:innerWidth={width} onkeydown={key} onclick={leaveByLink} />
 
 {#if me.who}
 	<div class="shell">

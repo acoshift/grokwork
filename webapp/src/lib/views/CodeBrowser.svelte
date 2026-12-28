@@ -5,12 +5,13 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { bytes, plural, sha7 } from '#lib/format.ts';
+	import { colorFile } from '#lib/highlight.svelte.ts';
 	import { me } from '#lib/me.svelte.ts';
 	import { param, setParam, to } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
 	import type { CodeEntry, CodeList, CodeRead, ProjectOverview } from '#lib/types.ts';
 	import { fromBase64, saveAs } from '#lib/ui/files.ts';
-	import { Btn, Empty, Icon, Menu, Page, Pop, Search, State } from '#lib/ui/index.ts';
+	import { Btn, Code, Empty, Icon, Menu, Page, Pop, Search, State } from '#lib/ui/index.ts';
 	import { act } from '#lib/ui/dialogs.svelte.ts';
 	import { repoParam, repoSlug } from './repo';
 	import RepoPick from './RepoPick.svelte';
@@ -30,7 +31,11 @@
 	const link = (over: Record<string, string>) => to(base, { ref: param('ref'), commit: param('commit'), repo: slug, path: dir, q, file, ...over });
 	const entries = $derived((q ? list.data?.matches?.map((m): CodeEntry => ({ name: m.path || m.name, path: m.path || m.name })) : (list.data?.entries ?? list.data?.files)) ?? []);
 	const refs = $derived([...(list.data?.branches ?? []), ...(list.data?.tags ?? []).map((t) => ({ value: t.ref, label: t.label || t.ref }))]);
-	const lines = $derived(read.data?.tokens ?? read.data?.content?.replace(/\n$/, '').split('\n').map((t) => [['', t]]) ?? []);
+	const lines = $derived.by(() => {
+		const { tokens, content } = read.data ?? {};
+		const text = content?.replace(/\n$/, '');
+		return tokens ?? (text ? colorFile(read.data!.path ?? file, text) : undefined) ?? text?.split('\n').map((t) => [['', t]]) ?? [];
+	});
 
 	// An old link names a file in ?path=.
 	$effect(() => {
@@ -122,7 +127,7 @@
 					{#if f.lfs}<p class="sec note">A Git LFS pointer. The real contents are not in this view.</p>{/if}
 					<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 					<div class="code" tabindex="0" role="region" aria-label="Contents of {f.path}">
-						<ol>{#each lines as line, i (i)}<li id="L{i + 1}" class={{ marked: i + 1 >= marked[0] && i < marked[1] }}><a class="ln" href="#L{i + 1}" aria-label="Line {i + 1}">{i + 1}</a><code>{#each line as t, j (j)}{#if t[0]}<span class={t[0]}>{t[1]}</span>{:else}{t[1]}{/if}{/each}{'\n'}</code></li>{/each}</ol>
+						<ol>{#each lines as line, i (i)}<li id="L{i + 1}" class={{ marked: i + 1 >= marked[0] && i < marked[1] }}><a class="ln" href="#L{i + 1}" aria-label="Line {i + 1}">{i + 1}</a><code><Code tokens={line} />{'\n'}</code></li>{/each}</ol>
 					</div>
 				{/if}
 			</div>
@@ -273,21 +278,6 @@
 		padding-right: 16px;
 		font: inherit;
 		white-space: pre;
-	}
-	.kw {
-		color: var(--purple);
-	}
-	.str {
-		color: var(--green);
-	}
-	.com {
-		color: var(--sec);
-	}
-	.num {
-		color: var(--orange);
-	}
-	.typ {
-		color: var(--blue);
 	}
 	@media (hover: hover) {
 		nav a:hover {

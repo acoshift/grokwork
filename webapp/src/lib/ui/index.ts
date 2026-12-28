@@ -2,6 +2,7 @@ export { default as Act } from './Act.svelte';
 export { default as Board } from './Board.svelte';
 export type { Col } from './Board.svelte';
 export { default as Btn } from './Btn.svelte';
+export { default as Code } from './Code.svelte';
 export { default as Composer } from './Composer.svelte';
 export { default as Empty } from './Empty.svelte';
 export { default as Field } from './Field.svelte';

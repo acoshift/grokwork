@@ -32,8 +32,9 @@
 
 <script lang="ts">
 	import { get } from '#lib/api.ts';
+	import { colorHunk } from '#lib/highlight.svelte.ts';
 	import type { DiffFile } from '#lib/types.ts';
-	import { Btn, Icon, Spinner } from '#lib/ui/index.ts';
+	import { Btn, Code, Icon, Spinner } from '#lib/ui/index.ts';
 
 	interface Props {
 		f: DiffFile;
@@ -117,8 +118,9 @@
 					<tbody>
 						{#each hunks as h, i (i)}
 							<tr class="hunk"><td colspan="3">{h.header}</td></tr>
+							{const colors = $derived(colorHunk(f.path, h.lines.map((l) => l.text)))}
 							{#each h.lines as l, j (j)}
-								<tr class={l.kind}><td class="no">{l.old || ''}</td><td class="no">{l.new || ''}</td><td class="t">{l.text}</td></tr>
+								<tr class={l.kind}><td class="no">{l.old || ''}</td><td class="no">{l.new || ''}</td><td class="t"><Code tokens={colors[j]} text={l.text} /></td></tr>
 							{/each}
 						{/each}
 					</tbody>

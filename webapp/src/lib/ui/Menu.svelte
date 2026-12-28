@@ -1,4 +1,5 @@
 <script module lang="ts">
+	import { newTab } from '#lib/nav.ts';
 	import type { ConfirmOptions } from './dialogs.svelte';
 	import type { IconName } from './icons';
 
@@ -73,7 +74,7 @@
 			{#each items as item (item.label)}
 				{#if item.gap}<hr />{/if}
 				{#if item.href}
-					<a class={['item', { danger: item.danger }]} role="menuitem" href={item.href} onclick={() => pop.hidePopover()}>
+					<a class={['item', { danger: item.danger }]} role="menuitem" href={item.href} {...newTab(item.href)} onclick={() => pop.hidePopover()}>
 						{@render inner(item)}
 					</a>
 				{:else}

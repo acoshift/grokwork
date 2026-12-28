@@ -135,6 +135,22 @@ svg {
 .del {
 	color: var(--red);
 }
+/* Code. The classes come from highlight.svelte.ts and from the server. */
+.tok-kw {
+	color: var(--purple);
+}
+.tok-str {
+	color: var(--green);
+}
+.tok-com {
+	color: var(--sec);
+}
+.tok-num {
+	color: var(--orange);
+}
+.tok-typ {
+	color: var(--blue);
+}
 .trunc {
 	overflow: hidden;
 	text-overflow: ellipsis;

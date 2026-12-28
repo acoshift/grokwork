@@ -1,9 +1,10 @@
 <script lang="ts">
 	import { path, post, withQuery } from '#lib/api.ts';
 	import { ago, bytes } from '#lib/format.ts';
+	import { colorFile } from '#lib/highlight.svelte.ts';
 	import { Resource } from '#lib/query.svelte.ts';
 	import type { FolderChange } from '#lib/types.ts';
-	import { Btn, Markdown, Row, Section, State } from '#lib/ui/index.ts';
+	import { Btn, Code, Markdown, Row, Section, State } from '#lib/ui/index.ts';
 	import { fromBase64, saveAs } from '#lib/ui/files.ts';
 	import { changedBy, NO_HISTORY } from './folder.ts';
 	import FolderDiff from './FolderDiff.svelte';
@@ -46,7 +47,7 @@
 				</RecordHead>
 				{#if b.text === undefined}<Section><Row sub="This file can’t be shown here. Download it to open it." /></Section>
 				{:else if /\.(md|markdown)$/i.test(file)}<Section padded><Markdown text={b.text} {project} /></Section>
-				{:else}<Section><pre>{b.text}</pre></Section>{/if}
+				{:else}{const colors = $derived(colorFile(file, b.text))}<Section><pre>{#if colors}{#each colors as line, i (i)}<Code tokens={line} />{'\n'}{/each}{:else}{b.text}{/if}</pre></Section>{/if}
 			{/snippet}
 		</State>
 		<State of={past}>

@@ -1,6 +1,7 @@
 import { goto } from '$app/navigation';
 import { page } from '$app/state';
 import { path, withQuery, type Query } from './api';
+import { homeScreen } from './ui/files';
 
 /** An address inside the app. */
 export const to = (p: string, query?: Query) => withQuery(p, query);
@@ -38,6 +39,33 @@ export function fromServer(href: string | undefined): string {
 }
 
 export const isExternal = (href: string) => !href.startsWith('/') || /^\/(\/|api\/)/.test(href);
+
+const offSite = (href: string) => /^https?:/i.test(href) && new URL(href).origin !== location.origin;
+
+/** What a link to another site needs so that it does not replace the app. */
+export const newTab = (href?: string) => (href && offSite(href) ? { target: '_blank', rel: 'noopener noreferrer' } : {});
+
+/** iOS shows links from a Home Screen app in a small browser on top of it, where the
+ * person may not be signed in. This scheme opens Safari itself. It came with iOS 17,
+ * as URL.canParse did, and Apple does not document it. Discord is left out because its
+ * links open the Discord app, which Safari would keep from happening. */
+const inSafari = (href: string) => (homeScreen && offSite(href) && /^https:\/\/(?!([\w-]+\.)?discord\.com\/)/i.test(href) && 'canParse' in URL ? 'x-safari-' + href : '');
+
+/** Opens another site from code. */
+export function leave(href: string) {
+	const safari = inSafari(href);
+	if (safari) location.href = safari;
+	else window.open(href, '_blank', 'noopener');
+}
+
+/** Sends every link to another site to Safari in the Home Screen app. */
+export function leaveByLink(ev: MouseEvent) {
+	const a = (ev.target as Element).closest?.('a');
+	const safari = a && !ev.defaultPrevented && !a.hasAttribute('download') && inSafari(a.href);
+	if (!safari) return;
+	ev.preventDefault();
+	location.href = safari;
+}
 
 /** A session's page. Inside a project it is the project's own, so its menu stays
  * selected and the list beside the session stays that project's. */

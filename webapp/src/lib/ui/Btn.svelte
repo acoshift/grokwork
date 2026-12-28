@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import { newTab } from '#lib/nav.ts';
 	import { act, dialogs, type ConfirmOptions } from './dialogs.svelte';
 	import Icon from './Icon.svelte';
 	import type { IconName } from './icons';
@@ -44,7 +45,7 @@
 {/snippet}
 
 {#if href}
-	<a class={['btn', { primary, plain, danger, 'icon-only': !children }]} {href} aria-label={label} title={label}>{@render inner()}</a>
+	<a class={['btn', { primary, plain, danger, 'icon-only': !children }]} {href} {...newTab(href)} aria-label={label} title={label}>{@render inner()}</a>
 {:else}
 	<button
 		class={['btn', { primary, plain, danger, 'icon-only': !children }]}
