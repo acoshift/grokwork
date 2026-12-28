@@ -475,6 +475,12 @@ func (b *Bot) prepareAgentMCP(threadID, project, actorID string, agent grokrun.A
 	return cfgPath, raw, true
 }
 
+// antigravityPathsPrompt is for Gemini, which likes to link files by their whole local
+// path. The driver cleans the reply, but never sees what the agent writes to GitHub.
+const antigravityPathsPrompt = "\n\nName files by their path in the repository, such as `calc.go:4`. " +
+	"Never write a `file://` link or an absolute local path: not in your reply, and not in commit messages, " +
+	"pull requests, issues, comments, or tool arguments. People elsewhere read those.\n"
+
 // agentScratchDir is where a CLI's own files for this session go. The path must stay
 // the same: see grokrun.Options.ScratchDir.
 func (b *Bot) agentScratchDir(threadID string, agent grokrun.Agent) string {

@@ -124,6 +124,9 @@ func TestGeminiSessionKeepsItsConversation(t *testing.T) {
 	if strings.Contains(first, "--conversation") || !strings.Contains(first, "--dangerously-skip-permissions") || strings.Contains(first, "--agent") {
 		t.Errorf("args=%s", first)
 	}
+	if !strings.Contains(readFile(t, dir, "stdin.1"), "Never write a `file://` link") {
+		t.Error("the run is not told to keep local paths out of what it writes")
+	}
 	if got := readFile(t, dir, "env.1"); got != "key=host-key gh=gh\n" {
 		t.Errorf("env=%s", got)
 	}

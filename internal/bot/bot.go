@@ -2699,6 +2699,9 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 		prompt += b.agentMCPPromptForToken(agentTok)
 		defer b.revokeAgentThread(threadID)
 	}
+	if agentCLI.Agent == grokrun.AgentAntigravity {
+		prompt += antigravityPathsPrompt
+	}
 	envPol := b.childEnvPolicyWithAgentToken(proj.Name, agentCLI.Agent, pol, mcpOK)
 	// Again here, since the worktree folder can change while the bot runs.
 	baseEnv := append(os.Environ(), config.GitCeilingEnv+"="+b.cfg.GitCeilingValue(os.Getenv(config.GitCeilingEnv)))
