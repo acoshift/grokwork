@@ -275,8 +275,13 @@ svg {
 .md th,
 .md td {
 	padding: 5px 10px;
-	border: 0.5px solid var(--line);
+	/* Stops a very long word, such as a URL, from making a column wider than the screen. */
+	max-width: 75vw;
+	/* Not 0.5px: Safari on a 3x screen drops a collapsed border that thin. */
+	border: 1px solid var(--line);
 	text-align: left;
+	/* With `anywhere` from .md, a column can shrink to one letter and the table never scrolls. */
+	overflow-wrap: break-word;
 }
 .md img {
 	max-width: 100%;
