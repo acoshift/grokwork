@@ -8,6 +8,7 @@ import (
 	"io"
 	"maps"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -19,6 +20,7 @@ import (
 const (
 	defaultXAIRatesURL       = "https://docs.x.ai/developers/models.md"
 	defaultAnthropicRatesURL = "https://platform.claude.com/docs/en/about-claude/pricing.md"
+	defaultGoogleRatesURL    = "https://aistudio.google.com/docs/pricing.md"
 	officialRatesUserAgent   = "grokwork"
 	maxOfficialRatesBody     = 2 << 20
 	officialRatesHTTPTimeout = 15 * time.Second
@@ -29,6 +31,7 @@ const (
 type OfficialRateURLs struct {
 	XAI       string
 	Anthropic string
+	Google    string
 }
 
 // OfficialRateCatalog is list prices from each agent's official docs, already
@@ -53,9 +56,9 @@ type officialSource struct {
 	parse func(body []byte) map[string]ModelRate
 }
 
-// FetchOfficialRates GETs the xAI and Anthropic markdown pricing pages in
-// parallel and maps them onto grokwork model names. One failed source does not
-// fail the other; the catalog errors only when every source fails.
+// FetchOfficialRates GETs the xAI, Anthropic, and Google markdown pricing pages
+// in parallel and maps them onto grokwork model names. One failed source does not
+// fail the others; the catalog errors only when every source fails.
 func FetchOfficialRates(ctx context.Context, client *http.Client, urls OfficialRateURLs) (OfficialRateCatalog, error) {
 	if client == nil {
 		client = &http.Client{Timeout: officialRatesHTTPTimeout}
@@ -63,6 +66,7 @@ func FetchOfficialRates(ctx context.Context, client *http.Client, urls OfficialR
 	sources := []officialSource{
 		{name: "xAI", url: cmp.Or(strings.TrimSpace(urls.XAI), defaultXAIRatesURL), parse: parseXAIRates},
 		{name: "Anthropic", url: cmp.Or(strings.TrimSpace(urls.Anthropic), defaultAnthropicRatesURL), parse: parseAnthropicRates},
+		{name: "Google", url: cmp.Or(strings.TrimSpace(urls.Google), defaultGoogleRatesURL), parse: parseGoogleRates},
 	}
 	var (
 		mu  sync.Mutex
@@ -210,6 +214,73 @@ func parseAnthropicRates(body []byte) map[string]ModelRate {
 		}
 	}
 	return out
+}
+
+var googleCell = regexp.MustCompile(`(?s)<t[hd](?:\s[^>]*)?>(.*?)</t[hd]>`)
+
+// parseGoogleRates reads the Gemini page: a section for each model, headed
+// "## Gemini Neon {#gemini-4-neon}", with one HTML table for each service tier. Only
+// the Standard table counts, because the others hold discounts and surcharges.
+// There is no cache write price in it.
+func parseGoogleRates(body []byte) map[string]ModelRate {
+	out := map[string]ModelRate{}
+	page := strings.ReplaceAll(string(body), "\r\n", "\n")
+	for section := range strings.SplitSeq(page, "\n## ") {
+		heading, rest, _ := strings.Cut(section, "\n")
+		_, id, _ := strings.Cut(heading, "{#")
+		id, _, ok := strings.Cut(id, "}")
+		if !ok || !strings.HasPrefix(id, "gemini-") {
+			continue
+		}
+		if r, ok := rateFromCells(googleStandardCells(rest)); ok {
+			out[strings.ToLower(id)] = r
+		}
+	}
+	return out
+}
+
+// googleStandardCells returns the paid prices in the Standard table of one model's
+// section, by the names that rateFromCells reads.
+func googleStandardCells(section string) map[string]string {
+	for {
+		before, rest, ok := strings.Cut(section, "<table>")
+		if !ok {
+			return nil
+		}
+		table, after, _ := strings.Cut(rest, "</table>")
+		section = after
+		before = strings.TrimSpace(before)
+		tier := strings.Trim(before[strings.LastIndex(before, "\n")+1:], "#* ")
+		if !strings.EqualFold(tier, "Standard") {
+			continue
+		}
+		cells := map[string]string{}
+		perMTok := false
+		for tr := range strings.SplitSeq(table, "</tr>") {
+			tds := googleCell.FindAllStringSubmatch(tr, -1)
+			if len(tds) < 2 {
+				continue
+			}
+			label := strings.ToLower(strings.TrimSpace(tds[0][1]))
+			// The free tier has its own column before the paid one.
+			paid := strings.TrimSpace(tds[len(tds)-1][1])
+			switch {
+			case strings.HasPrefix(label, "feature"):
+				perMTok = strings.Contains(paid, "per 1M tokens")
+			case !strings.HasPrefix(paid, "$"):
+			case strings.HasPrefix(label, "input price"):
+				cells["input"] = paid
+			case strings.HasPrefix(label, "output price"):
+				cells["output"] = paid
+			case strings.HasPrefix(label, "context caching price"):
+				cells["cacheRead"] = paid
+			}
+		}
+		if !perMTok {
+			return nil
+		}
+		return cells
+	}
 }
 
 func rateFromCells(row map[string]string) (ModelRate, bool) {

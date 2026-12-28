@@ -40,7 +40,7 @@ func (b *Bot) startQuotaPoll() {
 				if b.cfg.UsesAgent(grokrun.AgentGrok) {
 					b.pollGrokQuota(ctx)
 				}
-				if b.cfg.UsesAgent(grokrun.AgentAntigravity) {
+				if b.cfg.GeminiAvailable() {
 					b.pollAntigravity(ctx)
 				}
 			}

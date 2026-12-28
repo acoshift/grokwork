@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -622,5 +623,41 @@ func TestSetAgentSettingsKeepsHandEditedAskModel(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("hand-edited askModel must stay in the dropdown")
+	}
+}
+
+func TestGeminiAvailable(t *testing.T) {
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "agy")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var gemini []string
+	for _, m := range grokrun.ModelOptions() {
+		if m.Agent == grokrun.AgentAntigravity {
+			gemini = append(gemini, m.Value)
+		}
+	}
+	missing := filepath.Join(dir, "none")
+	for _, c := range []struct {
+		name string
+		cfg  *Config
+		want bool
+	}{
+		{"installed, no setting names it", &Config{AgyBin: bin, Model: "claude-opus-5-6-high"}, true},
+		{"one model on", &Config{AgyBin: bin, DisabledModels: gemini[1:]}, true},
+		{"every model off", &Config{AgyBin: bin, DisabledModels: gemini}, false},
+		{"not installed", &Config{AgyBin: missing}, false},
+		// The row then says what is wrong instead of missing.
+		{"not installed, but a setting names it", &Config{AgyBin: missing, ReviewModel: gemini[0]}, true},
+		{"nil", nil, false},
+	} {
+		if got := c.cfg.GeminiAvailable(); got != c.want {
+			t.Errorf("%s: %v", c.name, got)
+		}
+		listed := slices.ContainsFunc(c.cfg.QuotaAccounts(), func(a QuotaAccountInfo) bool { return a.Agent == grokrun.AgentAntigravity })
+		if listed != c.want {
+			t.Errorf("%s: listed=%v", c.name, listed)
+		}
 	}
 }

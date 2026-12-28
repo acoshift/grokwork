@@ -3,6 +3,7 @@ package config
 import (
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -56,6 +57,78 @@ const anthropicFixture = `## Model pricing
 | --- | --- | --- |
 | Claude Opus 5 | $2.50 / MTok | $12.50 / MTok |
 `
+
+// googleFixture has the layout of the real page: an HTML table for each service tier,
+// with every cell on lines of its own.
+var googleFixture = "# Gemini Developer API pricing\n\nStart building free of charge.\n" +
+	"\n## Gemini Neon {#gemini-4-neon}\n\n*[`gemini-4-neon`](/docs/models/gemini-4-neon)*\n" +
+	googleTable("Standard", "Not available", "$3.00", "$15.00", "$0.15   \nImplicit caching only (explicit caching is not supported).") +
+	googleTable("Batch", "Not available", "$1.50", "$7.50", "$0.075") +
+	googleTable("Priority", "Not available", "$5.40", "$27.00", "$0.27") +
+	"\n## Gemini Helium {#gemini-helium}\n" +
+	googleTable("Standard", "Free of charge", "$1.50", "$7.50", "$0.075") +
+	"\n## Gemini Batch Only {#gemini-batch-only}\n" +
+	googleTable("Batch", "Not available", "$1.00", "$2.00", "$0.10") +
+	"\n## Gemini Free {#gemini-free}\n" +
+	googleTable("Standard", "Free of charge", "Not available", "Not available", "Not available") +
+	"\n## Gemini Video {#gemini-video}\n" +
+	strings.ReplaceAll(googleTable("Standard", "Not available", "$0.40", "$0.40", "$0.40"), "per 1M tokens", "per second") +
+	"\n## Imagen {#imagen-9}\n" +
+	googleTable("Standard", "Not available", "$1.00", "$2.00", "$0.10") +
+	"\n## Pricing for tools {#pricing-for-tools}\n\nText.\n"
+
+func googleTable(tier, free, input, output, cache string) string {
+	var b strings.Builder
+	b.WriteString("\n" + tier + "\n\n<table>\n<thead>\n")
+	for i, row := range [][3]string{
+		{"Feature", "Free Tier", "Paid Tier, per 1M tokens in USD"},
+		{"Input price", free, input},
+		{"Output price (including thinking tokens)", free, output},
+		{"Context caching price", free, cache},
+		{"Grounding with Google Search*", "Not available", "5,000 free search requests per month,\nthen $14 per 1,000 requests."},
+	} {
+		tag := "td"
+		if i < 2 {
+			tag = "th"
+		}
+		b.WriteString("<tr>\n")
+		for _, cell := range row {
+			b.WriteString("<" + tag + ">\n\n" + cell + "\n\n</" + tag + ">\n")
+		}
+		b.WriteString("</tr>\n")
+	}
+	b.WriteString("</tbody>\n</table>\n")
+	return b.String()
+}
+
+func TestParseGoogleRates(t *testing.T) {
+	for name, page := range map[string]string{"lf": googleFixture, "crlf": strings.ReplaceAll(googleFixture, "\n", "\r\n")} {
+		t.Run(name, func(t *testing.T) {
+			got := parseGoogleRates([]byte(page))
+			if keys := slices.Sorted(maps.Keys(got)); !slices.Equal(keys, []string{"gemini-4-neon", "gemini-helium"}) {
+				t.Fatalf("models=%v", keys)
+			}
+			assertRate(t, got["gemini-4-neon"], 3, 15, 0.15, -1)
+			assertRate(t, got["gemini-helium"], 1.5, 7.5, 0.075, -1)
+			for _, model := range []string{"gemini-4-neon-xhigh", "gemini-4-neon-low"} {
+				r, ok := (OfficialRateCatalog{rates: got}).RateFor(model)
+				if !ok {
+					t.Fatalf("no price for %s", model)
+				}
+				assertRate(t, r, 3, 15, 0.15, -1)
+			}
+			// Not on the page, so it must not borrow the price of the model it runs on.
+			if _, ok := (OfficialRateCatalog{rates: got}).RateFor("gemini-pro-orchestrator-neon"); ok {
+				t.Fatal("the orchestrator has no published price")
+			}
+		})
+	}
+	for _, page := range []string{"", "## Gemini Neon {#gemini-4-neon}\n\nStandard\n\n<table>", "<html><body>Sign in</body></html>"} {
+		if got := parseGoogleRates([]byte(page)); len(got) != 0 {
+			t.Errorf("%q: %v", page, got)
+		}
+	}
+}
 
 func TestParseXAIRatesUsesStandardContextNotLong(t *testing.T) {
 	got := parseXAIRates([]byte(xaiFixture))
@@ -252,9 +325,15 @@ func TestFetchOfficialRatesPartialSourceFailure(t *testing.T) {
 	}))
 	t.Cleanup(fail.Close)
 
+	google := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		io.WriteString(w, googleFixture)
+	}))
+	t.Cleanup(google.Close)
+
 	cat, err := FetchOfficialRates(t.Context(), xai.Client(), OfficialRateURLs{
 		XAI:       xai.URL,
 		Anthropic: fail.URL,
+		Google:    google.URL,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -268,6 +347,9 @@ func TestFetchOfficialRatesPartialSourceFailure(t *testing.T) {
 	if _, ok := cat.RateFor("grok-4.6"); !ok {
 		t.Fatal("xAI rates missing after partial failure")
 	}
+	if _, ok := cat.RateFor("gemini-4-neon-high"); !ok {
+		t.Fatal("Google rates missing after partial failure")
+	}
 	if _, ok := cat.RateFor("claude-opus-5"); ok {
 		t.Fatal("Anthropic must be absent")
 	}
@@ -277,7 +359,7 @@ func TestFetchOfficialRatesPartialSourceFailure(t *testing.T) {
 	}))
 	t.Cleanup(allFail.Close)
 	if _, err := FetchOfficialRates(t.Context(), allFail.Client(), OfficialRateURLs{
-		XAI: allFail.URL, Anthropic: allFail.URL,
+		XAI: allFail.URL, Anthropic: allFail.URL, Google: allFail.URL,
 	}); err == nil {
 		t.Fatal("every source failing must error")
 	}

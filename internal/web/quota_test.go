@@ -40,13 +40,14 @@ func TestConfigGetQuotas(t *testing.T) {
 		t.Fatal(err)
 	}
 	q := out.Quotas
-	if len(q) != 3 {
+	// agy is on PATH and its models can be picked, so Gemini is there without a setting.
+	if len(q) != 4 || q[2].Agent != "Gemini" {
 		t.Fatalf("quotas=%+v", q)
 	}
 	if g := q[0]; g.Agent != "Grok" || !g.Blocked || g.BlockedUntil != "2100-01-01T00:00:00Z" || len(g.Windows) != 1 || g.Windows[0].UsedPercent != 100 {
 		t.Errorf("grok=%+v", g)
 	}
-	if p := q[2]; p.Agent != "Claude" || p.Blocked || len(p.Projects) != 1 || p.Projects[0] != "proj" {
+	if p := q[3]; p.Agent != "Claude" || p.Blocked || len(p.Projects) != 1 || p.Projects[0] != "proj" {
 		t.Errorf("project account=%+v", p)
 	}
 }

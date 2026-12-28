@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"os/exec"
 	"slices"
 	"strings"
 
@@ -639,7 +640,7 @@ type QuotaAccountInfo struct {
 }
 
 // QuotaAccounts lists the host's logins first, then the projects' own accounts. The
-// Gemini one is listed only while a model setting uses it.
+// Gemini one is listed only while GeminiAvailable.
 func (c *Config) QuotaAccounts() []QuotaAccountInfo {
 	out := []QuotaAccountInfo{
 		{Key: grokrun.AgentGrok.String(), Agent: grokrun.AgentGrok},
@@ -648,9 +649,10 @@ func (c *Config) QuotaAccounts() []QuotaAccountInfo {
 	if c == nil {
 		return out
 	}
+	gemini := c.GeminiAvailable()
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	if c.usesAgentLocked(grokrun.AgentAntigravity) {
+	if gemini {
 		out = append(out, QuotaAccountInfo{Key: grokrun.AgentAntigravity.String(), Agent: grokrun.AgentAntigravity})
 	}
 	for _, name := range slices.Sorted(maps.Keys(c.Projects)) {
@@ -666,6 +668,28 @@ func (c *Config) QuotaAccounts() []QuotaAccountInfo {
 		}
 	}
 	return out
+}
+
+// GeminiAvailable reports whether a session can run on Gemini: a model setting names
+// a model of it, or people can pick one because a model is enabled and agy is
+// installed.
+func (c *Config) GeminiAvailable() bool {
+	if c == nil {
+		return false
+	}
+	if c.UsesAgent(grokrun.AgentAntigravity) {
+		return true
+	}
+	if !slices.ContainsFunc(grokrun.ModelOptions(), func(m grokrun.ModelOption) bool {
+		return m.Agent == grokrun.AgentAntigravity && c.ModelAllowed(m.Value)
+	}) {
+		return false
+	}
+	c.mu.RLock()
+	bin := binOrDefault(c.AgyBin, grokrun.AgentAntigravity)
+	c.mu.RUnlock()
+	_, err := exec.LookPath(bin)
+	return err == nil
 }
 
 // UsesAgent reports whether a model setting names a model of a.

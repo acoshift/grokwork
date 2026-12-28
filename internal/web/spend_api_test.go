@@ -172,7 +172,7 @@ func TestConfigAPIModelRates(t *testing.T) {
 	down := httptest.NewServer(http.NotFoundHandler())
 	t.Cleanup(down.Close)
 	srv.officialRateHTTP = down.Client()
-	srv.officialRateURLs = config.OfficialRateURLs{XAI: down.URL, Anthropic: down.URL}
+	srv.officialRateURLs = config.OfficialRateURLs{XAI: down.URL, Anthropic: down.URL, Google: down.URL}
 	c.post("/config/model-rates/official", nil).want(400)
 	if _, ok := cfg.ModelRateFor("claude-opus-5"); !ok {
 		t.Fatal("a failed fetch cleared the rates")

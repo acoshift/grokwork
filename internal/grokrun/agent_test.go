@@ -286,7 +286,6 @@ func TestAgentForModel(t *testing.T) {
 		{"cursor-grok-4.6-high", "", false},
 		{"gpt-5", "", false},
 		{"gemini-3-pro", AgentAntigravity, true},
-		{"gemini-3.8-flash-high", AgentAntigravity, true},
 		{"gemini-4-neon-xhigh", AgentAntigravity, true},
 		{"cursor-gemini-3-pro", "", false},
 		{"glm-5.2-high", "", false},

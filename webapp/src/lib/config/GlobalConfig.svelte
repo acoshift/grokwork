@@ -106,7 +106,7 @@
 <SettingsFrame title="Config" base="/config" back="/more" panes={GLOBAL} of={conf} {models}>
 	{#snippet extra(pane, c)}
 		{#if pane === 'models'}
-			<Section title="Plan limits" foot="Claude reports its limits as it runs. Grok and Gemini are asked every 5 minutes while a model setting uses them. Gemini has no limits to show when it is paid by use.">
+			<Section title="Plan limits" foot="Claude reports its limits as it runs. Grok is asked every 5 minutes while a model setting uses it, and Gemini while its CLI is installed and one of its models is on. Gemini has no limits to show when it is paid by use.">
 				{#each quotas(c) as q (q.account)}
 					<Row title={q.projects.length ? `${q.agent} account of ${q.projects.join(', ')}` : q.agent}>
 						{#each limits(q) as line (line)}<span class="limit">{line}</span>{/each}
@@ -139,9 +139,10 @@
 						confirm={{ title: 'Fetch published prices?', message: 'Replaces the prices of every model that the providers’ price pages list.', ok: 'Fetch prices' }}
 						done="Prices updated."
 						onclick={async () => {
-							await post('/config/model-rates/official');
+							const r = await post<{ errors?: string[] }>('/config/model-rates/official');
 							edits = {};
 							await reload();
+							if (r.errors?.length) throw new Error(`Some prices were not updated. ${r.errors.join('. ')}`);
 						}}>Fetch published prices…</Btn
 					>
 				{/snippet}

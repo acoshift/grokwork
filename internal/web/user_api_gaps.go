@@ -1074,7 +1074,7 @@ func (s *Server) userAPIApplyConfig(p userMCPPrincipal, action string, args map[
 		}
 		return map[string]any{
 			"ok": true, "updated": res.Updated, "unmatched": res.Unmatched,
-			"sources": res.Sources, "modelRates": s.cfg.ModelRatesCopy(),
+			"sources": res.Sources, "errors": res.Errors, "modelRates": s.cfg.ModelRatesCopy(),
 		}, nil
 	default:
 		return nil, fmt.Errorf("unknown config action %q", action)

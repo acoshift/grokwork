@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -824,8 +825,10 @@ func TestUserAPIModelRatesOfficial(t *testing.T) {
 | --- | --- | --- | --- | --- |
 | Claude Opus 5 | $5 / MTok | $6.25 / MTok | $0.50 / MTok | $25 / MTok |
 `)
+	google := httptest.NewServer(http.NotFoundHandler())
+	t.Cleanup(google.Close)
 	f.srv.officialRateHTTP = xai.Client()
-	f.srv.officialRateURLs = config.OfficialRateURLs{XAI: xai.URL, Anthropic: anth.URL}
+	f.srv.officialRateURLs = config.OfficialRateURLs{XAI: xai.URL, Anthropic: anth.URL, Google: google.URL}
 
 	member := mintMemberLoginToken(t, f.srv)
 	denied := userAPIReq(t, f.srv, http.MethodPost, "/api/user/v1/config/model-rates/official", member, "", "")
@@ -841,6 +844,11 @@ func TestUserAPIModelRatesOfficial(t *testing.T) {
 	got, ok := rates["grok-4.6"]
 	if !ok || got.InputPerMTok == nil || *got.InputPerMTok != 2 {
 		t.Fatalf("grok-4.6 rate=%v ok=%v", got, ok)
+	}
+	// A page that could not be read is named, or its old prices would pass for new ones.
+	var res struct{ Errors []string }
+	if err := json.Unmarshal(w.Body.Bytes(), &res); err != nil || !slices.Equal(res.Errors, []string{"Google: HTTP 404"}) {
+		t.Fatalf("errors=%v err=%v", res.Errors, err)
 	}
 }
 

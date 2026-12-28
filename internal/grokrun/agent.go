@@ -225,12 +225,6 @@ func ModelOptions() []ModelOption {
 		{Value: "gemini-4-hydrogen-low", Label: "gemini-4-hydrogen-low", Agent: AgentAntigravity},
 		{Value: "gemini-pro-orchestrator-neon", Label: "gemini-pro-orchestrator-neon", Agent: AgentAntigravity},
 		{Value: "gemini-pro-orchestrator", Label: "gemini-pro-orchestrator", Agent: AgentAntigravity},
-		{Value: "gemini-4-argon-high", Label: "gemini-4-argon-high", Agent: AgentAntigravity},
-		{Value: "gemini-4-argon-medium", Label: "gemini-4-argon-medium", Agent: AgentAntigravity},
-		{Value: "gemini-4-argon-low", Label: "gemini-4-argon-low", Agent: AgentAntigravity},
-		{Value: "gemini-3.8-flash-high", Label: "gemini-3.8-flash-high", Agent: AgentAntigravity},
-		{Value: "gemini-3.8-flash-medium", Label: "gemini-3.8-flash-medium", Agent: AgentAntigravity},
-		{Value: "gemini-3.8-flash-low", Label: "gemini-3.8-flash-low", Agent: AgentAntigravity},
 	}
 }
 
