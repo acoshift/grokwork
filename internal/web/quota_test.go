@@ -94,3 +94,42 @@ func TestConfigAgentAuto(t *testing.T) {
 		t.Errorf("defaults: task=%+v review=%+v", p.Task, p.Review)
 	}
 }
+
+func TestConfigAgentBackups(t *testing.T) {
+	f := newAuthFixture(t, nil)
+	enableUserAPI(t, f.cfg)
+	admin := mintUserAPIAdminToken(t, f.srv)
+	get := func() (out struct {
+		ReviewBackupModels, SummarizeBackupModels, AskBackupModels []string
+		Quotas                                                     []struct {
+			Agent string
+			Down  bool
+		}
+	}) {
+		t.Helper()
+		w := userAPIReq(t, f.srv, http.MethodGet, "/api/user/v1/config", admin, "", "")
+		if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	if code, out := configAPI(t, f, admin, "agent", `{"reviewBackupModels":["grok-4.7-high","gemini-helium-low"],"summarizeBackupModels":["claude-haiku-5-5-high"]}`); code != http.StatusOK {
+		t.Fatalf("code=%d out=%v", code, out)
+	}
+	// An omitted list stays, and an empty one is cleared.
+	if code, out := configAPI(t, f, admin, "agent", `{"summarizeBackupModels":[]}`); code != http.StatusOK {
+		t.Fatalf("code=%d out=%v", code, out)
+	}
+	if c := get(); len(c.ReviewBackupModels) != 2 || c.SummarizeBackupModels == nil || len(c.SummarizeBackupModels) != 0 || c.AskBackupModels == nil {
+		t.Errorf("config=%+v", c)
+	}
+	if code, _ := configAPI(t, f, admin, "agent", `{"askBackupModels":["nope"]}`); code < 400 {
+		t.Errorf("an unknown model was saved: %d", code)
+	}
+	bot.MarkDownForTest(f.srv.bot, "claude")
+	for _, q := range get().Quotas {
+		if q.Down != (q.Agent == "Claude") {
+			t.Errorf("%s down=%v", q.Agent, q.Down)
+		}
+	}
+}

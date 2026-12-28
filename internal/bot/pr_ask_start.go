@@ -97,7 +97,11 @@ func (b *Bot) resolveAskCLI(project string, actor Actor, model string) (config.A
 			return config.AgentCLI{}, err
 		}
 	}
-	return b.cfg.AskAgentCLI(model)
+	cli, err := b.cfg.AskAgentCLI(model)
+	if err != nil {
+		return config.AgentCLI{}, err
+	}
+	return b.withBackup(project, cli), nil
 }
 
 // userFacingPrompt is what history and the live user bubble should show.

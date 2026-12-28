@@ -22,6 +22,9 @@ type AgentCLI struct {
 	Bin       string
 	Model     string
 	ExtraArgs []string
+	// Backups are the models to use, best first, when this one is not available. Only
+	// a job that has not begun can move to one. A model a person named has none.
+	Backups []string
 }
 
 // CLI is the grokrun view of this invocation.
@@ -70,7 +73,9 @@ func (c *Config) TaskAgentCLI() (AgentCLI, error) {
 	if !ok {
 		return AgentCLI{}, fmt.Errorf("%w: %q is not a Grok, Claude, or Gemini model, so %s", ErrNoTaskModel, model, fix)
 	}
-	return c.cliLocked(a, model), nil
+	cli := c.cliLocked(a, model)
+	cli.Backups = c.backupsLocked(model, c.taskModelsLocked())
+	return cli, nil
 }
 
 // DefaultAgent is the agent that owns the task model, for labels. It answers grok
@@ -209,8 +214,14 @@ func (c *Config) ReviewAgentCLI(model string) (AgentCLI, error) {
 	// uncurated, which is legal there and reaches the CLI via TaskAgentCLI.
 	cli, err := c.RequestedAgentCLI(c.EffectiveReviewModel())
 	if err != nil {
-		return c.TaskAgentCLI()
+		cli, err = c.TaskAgentCLI()
 	}
+	if err != nil {
+		return AgentCLI{}, err
+	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	cli.Backups = c.backupsLocked(cli.Model, c.ReviewBackupModels, c.taskModelsLocked())
 	return cli, nil
 }
 
@@ -227,8 +238,14 @@ func (c *Config) AskAgentCLI(model string) (AgentCLI, error) {
 	}
 	cli, err := c.RequestedAgentCLI(c.EffectiveAskModel())
 	if err != nil {
-		return c.TaskAgentCLI()
+		cli, err = c.TaskAgentCLI()
 	}
+	if err != nil {
+		return AgentCLI{}, err
+	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	cli.Backups = c.backupsLocked(cli.Model, c.AskBackupModels, []string{c.ReviewModel}, c.ReviewBackupModels, c.taskModelsLocked())
 	return cli, nil
 }
 
@@ -326,6 +343,16 @@ func (c *Config) projectAgentCLILocked() AgentCLI {
 // that agent, which does require its binary to be installed. Empty falls back to
 // the task model.
 func (c *Config) ResolveSummarizeCLI(agent string) AgentCLI {
+	cli := c.resolveSummarizeCLI(agent)
+	if c != nil {
+		c.mu.RLock()
+		defer c.mu.RUnlock()
+		cli.Backups = c.backupsLocked(cli.Model, c.SummarizeBackupModels, c.taskModelsLocked())
+	}
+	return cli
+}
+
+func (c *Config) resolveSummarizeCLI(agent string) AgentCLI {
 	if c == nil {
 		return AgentCLI{Agent: grokrun.AgentGrok, Bin: grokrun.AgentGrok.DefaultBin()}
 	}
@@ -500,6 +527,10 @@ type AgentSettings struct {
 	// AskModel is the default for in-page PR Ask. Empty falls back to ReviewModel
 	// (then Model).
 	AskModel string
+	// The backups of the three settings above, best first. See AgentCLI.Backups.
+	SummarizeBackups []string
+	ReviewBackups    []string
+	AskBackups       []string
 	// ProjectAgentModel is for project-agent chats. Empty falls back to Model.
 	ProjectAgentModel string
 	GrokBin           string
@@ -539,6 +570,21 @@ func (c *Config) SetAgentSettings(in AgentSettings) error {
 			return err
 		}
 	}
+	var backups [3][]string
+	for i, f := range []struct {
+		label             string
+		submitted, stored []string
+	}{
+		{"thread-title backup", in.SummarizeBackups, c.SummarizeBackupModels},
+		{"review backup", in.ReviewBackups, c.ReviewBackupModels},
+		{"ask backup", in.AskBackups, c.AskBackupModels},
+	} {
+		var err error
+		if backups[i], err = cleanModelList(f.label, f.submitted, f.stored); err != nil {
+			return err
+		}
+	}
+	c.SummarizeBackupModels, c.ReviewBackupModels, c.AskBackupModels = backups[0], backups[1], backups[2]
 	c.Model = strings.TrimSpace(in.Model)
 	c.AutoModel = auto
 	c.SummarizeModel = strings.TrimSpace(in.SummarizeModel)
@@ -703,7 +749,8 @@ func (c *Config) UsesAgent(a grokrun.Agent) bool {
 }
 
 func (c *Config) usesAgentLocked(a grokrun.Agent) bool {
-	models := []string{c.Model, c.SummarizeModel, c.ReviewModel, c.AskModel, c.ProjectAgentModel}
+	models := slices.Concat([]string{c.Model, c.SummarizeModel, c.ReviewModel, c.AskModel, c.ProjectAgentModel},
+		c.SummarizeBackupModels, c.ReviewBackupModels, c.AskBackupModels)
 	if isAuto(c.Model) && c.AutoModel != nil {
 		models = slices.Concat(models, []string{c.AutoModel.ClassifierModel}, c.AutoModel.Light, c.AutoModel.Standard, c.AutoModel.Hard)
 	}

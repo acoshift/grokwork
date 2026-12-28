@@ -56,7 +56,7 @@ func ClassifyTask(ctx context.Context, cli CLI, kind, task string, onRateLimit f
 		OnTextDelta: func(string) {}, OnRateLimit: onRateLimit,
 	})
 	if res.Cancelled || res.Code != 0 || res.Error != "" {
-		return "", fmt.Errorf("classify task: exit %d: %s", res.Code, truncate(firstNonEmpty(res.Error, res.Stderr, res.Text), 200))
+		return "", res.failure(fmt.Errorf("classify task: exit %d: %s", res.Code, truncate(firstNonEmpty(res.Error, res.Stderr, res.Text), 200)))
 	}
 	switch d := Difficulty(strings.ToLower(strings.Trim(strings.TrimSpace(res.Text), ".\"'`*"))); d {
 	case TaskLight, TaskStandard, TaskHard:

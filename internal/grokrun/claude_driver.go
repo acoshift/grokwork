@@ -224,6 +224,7 @@ type claudeEvent struct {
 	Result         string                 `json:"result"`
 	Errors         []string               `json:"errors"`
 	TerminalReason string                 `json:"terminal_reason"`
+	APIErrorStatus *int                   `json:"api_error_status"`
 	IsError        bool                   `json:"is_error"`
 	NumTurns       int                    `json:"num_turns"`
 	Usage          *claudeUsage           `json:"usage"`
@@ -370,7 +371,7 @@ func (claudeDriver) decodeLine(line []byte, acc *streamAccum) {
 	switch ev.Type {
 	case "system":
 		if ev.Subtype == "status" {
-			acc.activity(claudeStatusActivity(ev.Status))
+			acc.status(claudeStatusActivity(ev.Status))
 		}
 	case "rate_limit_event":
 		if ev.RateLimit != nil && acc.cb.onRateLimit != nil {
@@ -424,6 +425,7 @@ func (claudeDriver) decodeLine(line []byte, acc *streamAccum) {
 		case ev.Subtype == "error_max_turns":
 			acc.maxTurns()
 		case ev.IsError:
+			acc.out.Outage = claudeOutage(ev)
 			acc.errorText(ev.failureText())
 		default:
 			// Only a fallback: a normal streaming run already has the full text.
@@ -526,7 +528,7 @@ func (claudeDriver) decodeFinal(stdout []byte) (finalOut, bool) {
 	if ev.Subtype == "error_max_turns" {
 		out.MaxTurnsReached = true
 	} else if ev.IsError {
-		out.Error = ev.failureText()
+		out.Error, out.Outage = ev.failureText(), claudeOutage(ev)
 		out.Text = out.Error
 	}
 	return out, true

@@ -495,7 +495,11 @@ func (s *Server) suggestCherryPick(ctx context.Context, p userMCPPrincipal, proj
 	if err != nil {
 		return "", err
 	}
-	text, err := suggest(ctx, s.cfg.ProjectCLI(j.Project, cli), j.Checkout, 3*time.Minute, j.Files, j.Target, j.Current, nil)
+	var text string
+	err = s.bot.TryModels(ctx, j.Project, cli, false, func(cli config.AgentCLI) (err error) {
+		text, err = suggest(ctx, s.cfg.ProjectCLI(j.Project, cli), j.Checkout, 3*time.Minute, j.Files, j.Target, j.Current, nil)
+		return err
+	})
 	s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionGitCherryPickSuggest, err, map[string]any{
 		"project": j.Project, "job": j.ID, "source": p.auditSource(),
 	}, p.TokenID)
@@ -1026,6 +1030,9 @@ func (s *Server) userAPIApplyConfig(p userMCPPrincipal, action string, args map[
 			SummarizeModel:    argStringOrStored(args, "summarizeModel", snap.SummarizeModel),
 			ReviewModel:       argStringOrStored(args, "reviewModel", snap.ReviewModel),
 			AskModel:          argStringOrStored(args, "askModel", snap.AskModel),
+			SummarizeBackups:  argStringsOrStored(args, "summarizeBackupModels", snap.SummarizeBackupModels),
+			ReviewBackups:     argStringsOrStored(args, "reviewBackupModels", snap.ReviewBackupModels),
+			AskBackups:        argStringsOrStored(args, "askBackupModels", snap.AskBackupModels),
 			ProjectAgentModel: argStringOrStored(args, "projectAgentModel", snap.ProjectAgentModel),
 			GrokBin:           argStringOrStored(args, "grokBin", snap.GrokBin),
 			ClaudeBin:         argStringOrStored(args, "claudeBin", snap.ClaudeBin),
@@ -1237,6 +1244,13 @@ func argStringOrStored(args map[string]any, key, stored string) string {
 	return argString(args, key)
 }
 
+func argStringsOrStored(args map[string]any, key string, stored []string) []string {
+	if _, ok := args[key]; !ok {
+		return stored
+	}
+	return opsArgStringSlice(args, key)
+}
+
 func argIntOrStored(args map[string]any, key string, stored int) int {
 	if n, ok := opsArgInt(args, key); ok {
 		return n
@@ -1311,7 +1325,11 @@ func (s *Server) userAPIGenerateProjectVerify(p userMCPPrincipal, project string
 	if err != nil {
 		return nil, err
 	}
-	raw, err := suggest(ctx, s.cfg.ProjectCLI(project, cli), path, 3*time.Minute, nil)
+	var raw string
+	err = s.bot.TryModels(ctx, project, cli, false, func(cli config.AgentCLI) (err error) {
+		raw, err = suggest(ctx, s.cfg.ProjectCLI(project, cli), path, 3*time.Minute, nil)
+		return err
+	})
 	s.auditUserP(p, "config.generate_project_verify", err, map[string]any{"name": project})
 	if err != nil {
 		return nil, err

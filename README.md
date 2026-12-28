@@ -50,6 +50,7 @@ cp config.example.json config.json
 | `projects` | Name → **absolute** path string, or object `{ "path", "github", "linear", "discordChannelId", "discordGuildId", "repoFetchIntervalMinutes", "preferGrokOrigin", "grokOriginRepo", "caseKey", "sla" }` |
 | `channels` | Discord channel ID → project name (**required**; only way to select a project) |
 | `agyBin` · `agyExtraArgs` | The Antigravity CLI that runs Gemini models (default `agy` on PATH), and extra flags for it |
+| `reviewBackupModels` · `askBackupModels` · `summarizeBackupModels` | Models to use, in order, when the one for reviews, questions on a pull request, or session titles is over its plan limit or its provider is down. The Tasks models come after them (with Auto, its standard list). A review or question that fails before the agent has done anything moves on by itself; after that it stays on its model. A model that did not answer is passed over for 10 minutes. A model that a person picked has no backup |
 | `yolo` | Auto-approve Grok tools (needed for unattended fix/investigate) |
 | `summarizeThreadTitle` | Call Grok once to name the Discord thread before work (default true) |
 | `summarizeTimeoutMs` | Timeout for the title summary call (default 45000) |

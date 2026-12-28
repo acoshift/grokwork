@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/acoshift/grokwork/internal/quota"
@@ -138,7 +139,12 @@ type Result struct {
 	// Error is the reason the CLI itself gave for a failure (usage limit, API
 	// error), or the timeout notice. It is also folded into Text, after whatever
 	// the agent had already said, so it cannot be recovered from there.
-	Error               string
+	Error string
+	// Outage is set when the provider made the run fail.
+	Outage Outage
+	// Worked means the agent answered, thought, or used a tool, so running the task
+	// again could do something twice.
+	Worked              bool
 	SessionID           string
 	Code                int
 	Stderr              string
@@ -245,6 +251,7 @@ type streamEvent struct {
 func Run(ctx context.Context, opt Options) Result {
 	res := runWithRetry(ctx, opt)
 	res.Agent = opt.Agent
+	res.Outage = outageOf(res)
 	return res
 }
 
@@ -391,6 +398,7 @@ func runOnce(ctx context.Context, opt Options) Result {
 				Text:      fmt.Sprintf("Failed to start %s: %v", opt.Agent, err),
 				SessionID: runSessionID,
 				Code:      1,
+				Outage:    OutageAccount,
 				Stderr:    stderr.String(),
 			}
 		}
@@ -429,6 +437,7 @@ func runOnce(ctx context.Context, opt Options) Result {
 			Text:      fmt.Sprintf("Failed to start %s: %v", opt.Agent, err),
 			SessionID: runSessionID,
 			Code:      1,
+			Outage:    OutageAccount,
 			Stderr:    stderr.String(),
 		}
 	}
@@ -436,13 +445,22 @@ func runOnce(ctx context.Context, opt Options) Result {
 		opt.OnStartPID(cmd.Process.Pid)
 	}
 
+	// Some CLIs report tools outside of the stream.
+	var watched atomic.Bool
 	watchCtx, stopWatch := context.WithCancel(ctx)
 	var watchWG sync.WaitGroup
 	if d.prebindSession(opt) && runSessionID != "" {
 		watchWG.Add(1)
 		go func() {
 			defer watchWG.Done()
-			d.watchActivity(watchCtx, opt.Cwd, runSessionID, opt.OnActivity)
+			var show func(string)
+			if opt.OnActivity != nil {
+				show = func(line string) {
+					watched.Store(true)
+					opt.OnActivity(line)
+				}
+			}
+			d.watchActivity(watchCtx, opt.Cwd, runSessionID, show)
 		}()
 	}
 
@@ -472,6 +490,8 @@ func runOnce(ctx context.Context, opt Options) Result {
 	watchWG.Wait()
 
 	text := streamed.Text
+	worked := streamed.Worked || watched.Load() || (streamed.Usage != nil && streamed.Usage.OutputTokens > 0) ||
+		strings.TrimSpace(strings.Replace(text, streamed.Error, "", 1)) != ""
 	sessionID := streamed.SessionID
 	if sessionID == "" {
 		sessionID = runSessionID
@@ -490,6 +510,7 @@ func runOnce(ctx context.Context, opt Options) Result {
 		res.Usage = streamed.Usage
 		res.NumTurns = streamed.NumTurns
 		res.MaxTurnsReached = streamed.MaxTurnsReached
+		res.Worked = worked
 		applyStreamContext(&res, streamed)
 		d.enrich(&res, opt.Cwd)
 		return res
@@ -510,6 +531,7 @@ func runOnce(ctx context.Context, opt Options) Result {
 				Stderr:    stderr.String(),
 				Usage:     streamed.Usage,
 				NumTurns:  streamed.NumTurns,
+				Worked:    worked,
 			}
 			applyStreamContext(&res, streamed)
 			d.enrich(&res, opt.Cwd)
@@ -537,6 +559,8 @@ func runOnce(ctx context.Context, opt Options) Result {
 	res := Result{
 		Text:            text,
 		Error:           streamed.Error,
+		Outage:          streamed.Outage,
+		Worked:          worked,
 		SessionID:       sessionID,
 		Code:            code,
 		Stderr:          stderr.String(),
@@ -592,6 +616,7 @@ func finishResult(ctx context.Context, opt Options, d driver, err error, stdout 
 	var numTurns int
 	maxTurns := false
 	errMsg := ""
+	outage := OutageNone
 
 	if parsed, ok := d.decodeFinal(stdout); ok {
 		if parsed.Text != "" {
@@ -604,6 +629,7 @@ func finishResult(ctx context.Context, opt Options, d driver, err error, stdout 
 		numTurns = parsed.NumTurns
 		maxTurns = parsed.MaxTurnsReached
 		errMsg = parsed.Error
+		outage = parsed.Outage
 	} else if out == "" {
 		text = strings.TrimSpace(stderr)
 		if text == "" {
@@ -618,6 +644,7 @@ func finishResult(ctx context.Context, opt Options, d driver, err error, stdout 
 	res := Result{
 		Text:            text,
 		Error:           errMsg,
+		Outage:          outage,
 		SessionID:       sessionID,
 		Code:            code,
 		Stderr:          stderr,
@@ -687,6 +714,8 @@ func contextResult(ctx context.Context, opt Options, stderr string, timeout time
 type streamOut struct {
 	Text            string
 	Error           string
+	Outage          Outage
+	Worked          bool
 	SessionID       string
 	Usage           *Usage
 	NumTurns        int
@@ -837,9 +866,9 @@ func encodeSessionDir(abs string) string {
 	return b.String()
 }
 
-func SummarizeTitle(ctx context.Context, cli CLI, taskPrompt, cwd string, timeout time.Duration) (title string, ok bool) {
+func SummarizeTitle(ctx context.Context, cli CLI, taskPrompt, cwd string, timeout time.Duration) (string, error) {
 	if strings.TrimSpace(taskPrompt) == "" {
-		return "", false
+		return "", errors.New("there is no text to make a title from")
 	}
 	if cwd == "" {
 		cwd = os.TempDir()
@@ -889,15 +918,15 @@ func SummarizeTitle(ctx context.Context, cli CLI, taskPrompt, cwd string, timeou
 	if result.Code != 0 {
 		log.Printf("grokrun: summarize failed code=%d text=%q stderr=%q",
 			result.Code, truncate(result.Text, 200), truncate(result.Stderr, 400))
-		return "", false
+		return "", result.failure(fmt.Errorf("%s exited with code %d", cli.Agent, result.Code))
 	}
 
-	title = cleanTitle(result.Text)
+	title := cleanTitle(result.Text)
 	if title == "" {
-		return "", false
+		return "", fmt.Errorf("%s gave no title", cli.Agent)
 	}
 	log.Printf("grokrun: summarize title=%q", title)
-	return title, true
+	return title, nil
 }
 
 func cleanTitle(raw string) string {

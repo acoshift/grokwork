@@ -40,7 +40,11 @@ func (b *Bot) chooseAutoModel(ctx context.Context, project string, item taskItem
 			log.Printf("warn: auto model thread=%s: %v", item.threadID, err)
 		} else {
 			kind := cmp.Or(item.snapRunKind, item.snapMode, "task")
-			got, err := grokrun.ClassifyTask(ctx, b.cfg.ProjectCLI(project, judge), kind, task, b.recordQuota(project, judge))
+			var got grokrun.Difficulty
+			err := b.TryModels(ctx, project, judge, true, func(cli config.AgentCLI) (err error) {
+				got, err = grokrun.ClassifyTask(ctx, b.cfg.ProjectCLI(project, cli), kind, task, b.recordQuota(project, cli))
+				return err
+			})
 			if ctx.Err() != nil {
 				return errors.New("stopped while choosing a model")
 			}
@@ -58,9 +62,18 @@ func (b *Bot) chooseAutoModel(ctx context.Context, project string, item taskItem
 	if err != nil {
 		return err
 	}
+	for _, l := range autoFallback[level] {
+		for _, c := range candidates[l] {
+			if c.Model != cli.Model && !slices.Contains(cli.Backups, c.Model) &&
+				(c.Agent != grokrun.AgentAntigravity || b.quotas.Get(b.cfg.QuotaAccount(project, c.Agent), now).Known()) {
+				cli.Backups = append(cli.Backups, c.Model)
+			}
+		}
+	}
 	_, ok, err := b.sessions.Patch(item.threadID, func(e *sessionstore.Entry) {
 		e.Agent, e.Model = cli.Agent.String(), cli.Model
 		e.AutoTier, e.AutoReason = string(level), reason
+		e.BackupModels = cli.Backups
 	})
 	if err != nil {
 		return fmt.Errorf("save the chosen model: %w", err)
@@ -92,6 +105,7 @@ func pickAutoModel(candidates map[grokrun.Difficulty][]config.AgentCLI, level gr
 		}
 	}
 	var reset time.Time
+	var down *config.AgentCLI
 	found, unknown := false, false
 	for i, l := range autoFallback[level] {
 		if len(candidates[l]) == 0 {
@@ -116,6 +130,13 @@ func pickAutoModel(candidates map[grokrun.Difficulty][]config.AgentCLI, level gr
 				skip(cli, "its plan limits are not known, so it may be paid by use")
 				continue
 			}
+			if r.Down(grokrun.RateModel(cli.Model)) {
+				if down == nil {
+					down = &cli
+				}
+				skip(cli, "it could not be reached")
+				continue
+			}
 			full := r.Fullest()
 			if full.UsedPercent < float64(maxUsed) {
 				if i > 0 && len(candidates[level]) > 0 {
@@ -132,6 +153,10 @@ func pickAutoModel(candidates map[grokrun.Difficulty][]config.AgentCLI, level gr
 			reasons = append(reasons[:before], fmt.Sprintf("Every account is over %d%%, and %s has the most left (%.0f%% used).", maxUsed, best.Agent.Label(), bestUsed))
 			return best, strings.Join(reasons, " "), nil
 		}
+	}
+	if down != nil {
+		// Nothing else is left, and it may be back.
+		return *down, strings.Join(append(reasons, "No other model is available, so "+down.Agent.Label()+" is tried again."), " "), nil
 	}
 	if !found {
 		return config.AgentCLI{}, "", fmt.Errorf("%w: Auto has no enabled model", config.ErrNoTaskModel)

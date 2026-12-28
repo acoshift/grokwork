@@ -100,7 +100,11 @@ func (b *Bot) resolveDispatchCLI(project string, actor Actor, model string) (con
 			return config.AgentCLI{}, err
 		}
 	}
-	return b.cfg.ReviewAgentCLI(model)
+	cli, err := b.cfg.ReviewAgentCLI(model)
+	if err != nil {
+		return config.AgentCLI{}, err
+	}
+	return b.withBackup(project, cli), nil
 }
 
 // continueExistingPRNote is appended to a web follow-up when the session

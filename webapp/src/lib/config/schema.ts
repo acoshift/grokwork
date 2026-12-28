@@ -58,6 +58,7 @@ const get = (path: string) => (c: Conf) => path.split('.').reduce<unknown>((o, k
 const set = (key: string) => (c: Conf) => !!get(key)(c);
 const opts = (...pairs: [string, string][]) => pairs.map(([value, label]) => ({ value, label }));
 
+const BACKUP = 'Used in this order for new work while the model above is over its limit or its provider is down. The Tasks models come last.';
 const isAuto = (v: Record<string, string | boolean>) => v.model === 'auto';
 
 export const TEMPLATES = opts(['investigator', 'Investigator'], ['operator', 'Operator'], ['builder', 'Builder'], ['approver', 'Approver'], ['admin', 'Project admin']);
@@ -122,12 +123,15 @@ export const GLOBAL: Pane[] = [
 					{ key: 'autoStandard', label: 'Auto: standard tasks', type: 'models', from: get('autoModel.standard'), when: isAuto, help: 'Required. The first model whose plan has room is used. Work that Auto doesn’t judge, such as reviews with no model of their own, uses the first one.' },
 					{ key: 'autoLight', label: 'Auto: light tasks', type: 'models', from: get('autoModel.light'), when: isAuto, help: 'Questions and small, obvious changes. Empty uses the standard models.' },
 					{ key: 'autoHard', label: 'Auto: hard tasks', type: 'models', from: get('autoModel.hard'), when: isAuto, help: 'Unclear causes, design, security, wide changes. Empty uses the standard models.' },
-					{ key: 'autoClassifierModel', label: 'Auto: model that judges the task', type: 'model', from: get('autoModel.classifierModel'), when: isAuto, help: 'A small, fast one is enough. Default is the session titles model, then the first standard model. If it fails, the task counts as standard.' },
+					{ key: 'autoClassifierModel', label: 'Auto: model that judges the task', type: 'model', from: get('autoModel.classifierModel'), when: isAuto, help: 'A small, fast one is enough. Default is the session titles model, then the first standard model, which are also its backups. If none answers, the task counts as standard.' },
 					{ key: 'autoMaxUsedPercent', label: 'Auto: pass over a plan that is this full (%)', type: 'number', from: get('autoModel.maxUsedPercent'), when: isAuto, help: 'If every plan is fuller, the one with the most left is used. Auto never goes past 100%, even if the plan can go on for extra money. It uses a Gemini model only while the Antigravity CLI reports plan limits.' },
 					{ key: 'reviewModel', label: 'Reviews', type: 'model' },
+					{ key: 'reviewBackupModels', label: 'Reviews: backup', type: 'models', help: BACKUP },
 					{ key: 'askModel', label: 'Questions on a pull request', type: 'model' },
+					{ key: 'askBackupModels', label: 'Questions on a pull request: backup', type: 'models', help: `${BACKUP} The review models come before those.` },
 					{ key: 'projectAgentModel', label: 'Project agent', type: 'model', hint: (c) => (String(c.projectAgentRuns ?? '').startsWith('grok') ? 'Chats run on Grok now. Grok can’t attach one tool server alone, so a chat also reaches every server in the host’s Grok login. A Claude model keeps chats to Grok Work’s own tools.' : undefined) },
 					{ key: 'summarizeModel', label: 'Session titles', type: 'model' },
+					{ key: 'summarizeBackupModels', label: 'Session titles: backup', type: 'models', help: BACKUP },
 					{ key: 'grokBin', label: 'Grok program', mono: true },
 					{ key: 'claudeBin', label: 'Claude program', mono: true },
 					{ key: 'agyBin', label: 'Gemini program', mono: true, help: 'The Antigravity CLI, agy. It uses the account and plan it is signed in to on this server, and everyone here shares them.' }

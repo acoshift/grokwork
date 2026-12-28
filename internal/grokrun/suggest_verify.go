@@ -126,7 +126,7 @@ func SuggestVerifyCommands(ctx context.Context, cli CLI, cwd string, timeout tim
 		if msg == "" {
 			msg = fmt.Sprintf("it exited with code %d", result.Code)
 		}
-		return "", fmt.Errorf("%s failed: %s", cli.Agent, truncate(msg, 240))
+		return "", result.failure(fmt.Errorf("%s failed: %s", cli.Agent, truncate(msg, 240)))
 	}
 
 	text := ExtractVerifyCommandsText(result.Text)

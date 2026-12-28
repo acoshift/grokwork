@@ -70,7 +70,7 @@ func (s *Server) quotasJSON() []map[string]any {
 		out = append(out, map[string]any{
 			"account": a.Key, "agent": a.Agent.Label(), "projects": userMCPStringList(a.Projects),
 			"windows": windows, "observedAt": stamp(r.ObservedAt),
-			"blocked": blocked, "blockedUntil": stamp(until),
+			"blocked": blocked, "blockedUntil": stamp(until), "down": r.Down(""),
 			"signedOut": a.Agent == grokrun.AgentAntigravity && s.bot.AntigravitySignedOut(),
 		})
 	}

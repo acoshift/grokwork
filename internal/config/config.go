@@ -93,6 +93,12 @@ type Config struct {
 	// Empty → ReviewModel (then Model), so adding the field is a no-op until set.
 	// An explicit pick on first create still wins; reuse keeps the stamped session.
 	AskModel string `json:"askModel,omitempty"`
+	// The backups of SummarizeModel, ReviewModel, and AskModel, best first: a new job
+	// uses the first one whose provider works while the model itself is not
+	// available. After them come the models of the settings it falls back to.
+	SummarizeBackupModels []string `json:"summarizeBackupModels,omitempty"`
+	ReviewBackupModels    []string `json:"reviewBackupModels,omitempty"`
+	AskBackupModels       []string `json:"askBackupModels,omitempty"`
 	// ProjectAgentModel is the model every project-agent chat runs on. Empty →
 	// Model, else the claude CLI's default. See ProjectAgentCLI. A change reaches
 	// existing chats on their next message, except that a chat already on claude
@@ -380,6 +386,10 @@ type Snapshot struct {
 	SummarizeModel string
 	ReviewModel    string
 	AskModel       string
+	// Their backup lists, as configured.
+	SummarizeBackupModels []string
+	ReviewBackupModels    []string
+	AskBackupModels       []string
 	// ProjectAgentModel is the raw configured value. ProjectAgentRuns is the model
 	// a new project-agent chat gets, empty when the claude CLI picks.
 	ProjectAgentModel string
@@ -975,6 +985,9 @@ func (c *Config) saveLocked() error {
 		SummarizeModel         string                `json:"summarizeModel,omitempty"`
 		ReviewModel            string                `json:"reviewModel,omitempty"`
 		AskModel               string                `json:"askModel,omitempty"`
+		SummarizeBackupModels  []string              `json:"summarizeBackupModels,omitempty"`
+		ReviewBackupModels     []string              `json:"reviewBackupModels,omitempty"`
+		AskBackupModels        []string              `json:"askBackupModels,omitempty"`
 		ProjectAgentModel      string                `json:"projectAgentModel,omitempty"`
 		AutoModel              *AutoModel            `json:"autoModel,omitempty"`
 		ModelRates             map[string]ModelRate  `json:"modelRates,omitempty"`
@@ -1033,6 +1046,9 @@ func (c *Config) saveLocked() error {
 		SummarizeModel:         c.SummarizeModel,
 		ReviewModel:            c.ReviewModel,
 		AskModel:               c.AskModel,
+		SummarizeBackupModels:  slices.Clone(c.SummarizeBackupModels),
+		ReviewBackupModels:     slices.Clone(c.ReviewBackupModels),
+		AskBackupModels:        slices.Clone(c.AskBackupModels),
 		ProjectAgentModel:      c.ProjectAgentModel,
 		AutoModel:              c.AutoModel.clone(),
 		ModelRates:             cloneModelRates(c.ModelRates),
@@ -1740,6 +1756,9 @@ func (c *Config) Snapshot() Snapshot {
 		SummarizeModel:         strings.TrimSpace(c.SummarizeModel),
 		ReviewModel:            strings.TrimSpace(c.ReviewModel),
 		AskModel:               strings.TrimSpace(c.AskModel),
+		SummarizeBackupModels:  slices.Clone(c.SummarizeBackupModels),
+		ReviewBackupModels:     slices.Clone(c.ReviewBackupModels),
+		AskBackupModels:        slices.Clone(c.AskBackupModels),
 		ProjectAgentModel:      strings.TrimSpace(c.ProjectAgentModel),
 		ProjectAgentRuns:       c.projectAgentCLILocked().Model,
 		ModelRates:             c.modelRateItemsLocked(),

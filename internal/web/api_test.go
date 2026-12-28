@@ -188,6 +188,7 @@ func TestAPIStartGetRoundTripTwice(t *testing.T) {
 
 	// Other token cannot see it.
 	wire2, rec2 := mintAPIToken(t, srv, apitoken.CapsMask{StartSessions: true})
+	bot.WaitIdleForTest(srv.bot, 10*time.Second) // the first run reads the config
 	putTokenOnTeam(cfg, rec2.ActorID, "automation-runner", config.Capabilities{StartSessions: true})
 	g := apiJSON(t, srv, http.MethodGet, "/api/v1/sessions/"+firstID, wire2, nil, "")
 	if g.Code != http.StatusNotFound {

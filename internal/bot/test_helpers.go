@@ -211,3 +211,6 @@ func WaitIdleForTest(b *Bot, timeout time.Duration) {
 func RecordQuotaForTest(b *Bot, account, model string, u quota.Update) {
 	b.quotas.Record(account, model, u, time.Now())
 }
+
+// MarkDownForTest records that no model of an account answers.
+func MarkDownForTest(b *Bot, account string) { b.quotas.MarkDown(account, "", time.Now()) }

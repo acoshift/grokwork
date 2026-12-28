@@ -262,8 +262,8 @@ func TestAntigravityLiveOneOffCalls(t *testing.T) {
 	t.Parallel()
 	f, opt := antigravityLive(t, 0)
 	cli := CLI{Agent: opt.Agent, Bin: opt.Bin, Model: opt.Model, Env: opt.Env}
-	if title, ok := SummarizeTitle(t.Context(), cli, "Fix login", opt.Cwd, time.Minute); !ok || title != "mock done" {
-		t.Errorf("title=%q ok=%v", title, ok)
+	if title, err := SummarizeTitle(t.Context(), cli, "Fix login", opt.Cwd, time.Minute); err != nil || title != "mock done" {
+		t.Errorf("title=%q err=%v", title, err)
 	}
 	for _, tool := range f.last(t).tools {
 		if tool != "manage_task" {

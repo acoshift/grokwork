@@ -67,9 +67,8 @@ func (b *Bot) ThreadAgent(threadID string) grokrun.Agent {
 // not part of the session and follows the configured title model even on a pinned
 // thread — including when that model belongs to the *other* CLI. Crossing CLIs is
 // the whole point of the setting: it is what lets an expensive thread get a cheap
-// title. If that CLI is missing or unauthenticated the call just fails and
-// improveThreadTitle keeps the locally derived title, so the downside is one
-// wasted call rather than a broken thread.
+// title. If that CLI and its backups all fail, improveThreadTitle keeps the locally
+// derived title, so the downside is a few wasted calls rather than a broken thread.
 func (b *Bot) threadSummarizeCLI(threadID string) config.AgentCLI {
 	run := b.threadCLI(threadID)
 	return b.cfg.ResolveSummarizeCLI(run.Agent.String())
@@ -118,6 +117,7 @@ func (b *Bot) stampSessionCLI(threadID string, cli config.AgentCLI) error {
 	_, ok, err := b.sessions.Patch(threadID, func(e *sessionstore.Entry) {
 		e.Agent = cli.Agent.String()
 		e.Model = cli.Model
+		e.BackupModels = cli.Backups
 	})
 	if err != nil {
 		return err

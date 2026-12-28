@@ -95,6 +95,7 @@ func cloneFixture() Entry {
 		Checkpoints:      []CheckpointMeta{{ID: "c1", Ref: "refs/x", SHA: "abc", Repos: map[string]string{"api": "abc"}}},
 		WatcherIDs:       []string{"w1"},
 		AgentUnits:       []string{"w_chat"},
+		BackupModels:     []string{"grok-4.7-high"},
 		AgentReportUnits: []string{"w_chat"},
 		OpenQuestions:    []OpenQuestion{{ID: "q1", Text: "t", Options: []string{"yes", "no"}}},
 		Discord:          &DiscordRef{ThreadID: "th", URL: "u"},

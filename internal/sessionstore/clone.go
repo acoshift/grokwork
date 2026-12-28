@@ -50,6 +50,7 @@ func (e Entry) clone() Entry {
 	}
 	out.WatcherIDs = slices.Clone(e.WatcherIDs)
 	out.AgentUnits = slices.Clone(e.AgentUnits)
+	out.BackupModels = slices.Clone(e.BackupModels)
 	out.AgentReportUnits = slices.Clone(e.AgentReportUnits)
 
 	// OpenQuestion carries its own Options slice, so a shallow element copy

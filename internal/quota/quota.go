@@ -17,6 +17,10 @@ import (
 // defaultBlock is how long a refusal with no reset time counts.
 const defaultBlock = 15 * time.Minute
 
+// downFor is how long an account or model that did not answer is passed over. After
+// that it is tried again.
+const downFor = 10 * time.Minute
+
 // Window is one limit of a plan, such as the weekly one.
 type Window struct {
 	Name        string
@@ -44,6 +48,9 @@ type Reading struct {
 
 	refusedUntil time.Time
 	models       map[string]time.Time
+	// down holds until when a model counts as not answering. The empty name is the
+	// whole account.
+	down map[string]time.Time
 }
 
 // Known reports whether any limit has a current value.
@@ -79,6 +86,14 @@ func (r Reading) Blocked(model string) (until time.Time, blocked bool) {
 		}
 	}
 	return until, blocked
+}
+
+// Down reports whether model, or the whole account, did not answer a short while ago.
+// An empty model asks about the account alone.
+func (r Reading) Down(model string) bool {
+	_, account := r.down[""]
+	_, one := r.down[model]
+	return account || one
 }
 
 // Store holds the latest reading of each account. The zero value is ready to use.
@@ -133,6 +148,38 @@ func (s *Store) Record(account, model string, u Update, now time.Time) {
 	s.accounts[account] = r
 }
 
+// MarkDown records that model did not answer. An empty model means that no model of
+// the account can.
+func (s *Store) MarkDown(account, model string, now time.Time) {
+	s.setDown(account, func(down map[string]time.Time) { down[model] = now.Add(downFor) }, now)
+}
+
+// MarkUp records that model answered, and so that the account works.
+func (s *Store) MarkUp(account, model string, now time.Time) {
+	s.setDown(account, func(down map[string]time.Time) {
+		delete(down, "")
+		delete(down, model)
+	}, now)
+}
+
+func (s *Store) setDown(account string, change func(map[string]time.Time), now time.Time) {
+	account = strings.TrimSpace(account)
+	if s == nil || account == "" {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r := s.accounts[account].at(now)
+	if r.down == nil {
+		r.down = map[string]time.Time{}
+	}
+	change(r.down)
+	if s.accounts == nil {
+		s.accounts = map[string]Reading{}
+	}
+	s.accounts[account] = r
+}
+
 // Get returns what is known about an account at now. Limits that have been reset
 // since they were read are left out: their use is unknown, not zero.
 func (s *Store) Get(account string, now time.Time) Reading {
@@ -153,6 +200,9 @@ func (r Reading) at(now time.Time) Reading {
 		r.refusedUntil = time.Time{}
 	}
 	r.models = maps.Clone(r.models)
-	maps.DeleteFunc(r.models, func(_ string, until time.Time) bool { return !until.After(now) })
+	expired := func(_ string, until time.Time) bool { return !until.After(now) }
+	maps.DeleteFunc(r.models, expired)
+	r.down = maps.Clone(r.down)
+	maps.DeleteFunc(r.down, expired)
 	return r
 }

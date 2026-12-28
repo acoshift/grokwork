@@ -148,6 +148,9 @@ type Entry struct {
 	// AutoTier and AutoReason say why Auto chose Model. Empty when it did not.
 	AutoTier   string `json:"autoTier,omitempty"`
 	AutoReason string `json:"autoReason,omitempty"`
+	// BackupModels are what a session that has not begun can still move to, best
+	// first, if its provider fails. The first run that is saved drops them.
+	BackupModels []string `json:"backupModels,omitempty"`
 
 	// Wave 3 case lifecycle (Mode=case). Phase drives RunPolicy ship gates.
 	// intake | investigate | answered | fixing | shipping | closed

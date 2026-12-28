@@ -47,11 +47,16 @@ func (s *Server) modelPickerFor(project, actorID string) modelPicker {
 		// the run will not use is worse than no label.
 		task = ""
 	}
+	// A backup model takes over while the configured one is not available.
+	review, ask := s.cfg.EffectiveReviewModel(), s.cfg.EffectiveAskModel()
+	if s.bot != nil {
+		review, ask = s.bot.DefaultReviewModel(project), s.bot.DefaultAskModel(project)
+	}
 	p := modelPicker{
 		Groups: s.cfg.PickerModelGroups(""),
 		Task:   def(task),
-		Review: def(s.cfg.EffectiveReviewModel()),
-		Ask:    def(s.cfg.EffectiveAskModel()),
+		Review: def(review),
+		Ask:    def(ask),
 	}
 	if auto {
 		p.Task = modelDefault{Label: "Auto"}

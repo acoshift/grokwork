@@ -63,6 +63,7 @@ func (b *Bot) StartCommitReview(opts CommitReviewOpts) (FixStartResult, error) {
 	if err != nil {
 		return FixStartResult{}, err
 	}
+	cli = b.withBackup(project, cli)
 
 	// Always a web-native unit, never a Discord thread. A review is read work that
 	// ends in GitHub issues, so the running commentary belongs on the session page

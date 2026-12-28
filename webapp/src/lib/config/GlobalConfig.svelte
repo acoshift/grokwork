@@ -54,6 +54,7 @@
 		blocked: boolean;
 		blockedUntil?: string;
 		signedOut?: boolean;
+		down?: boolean;
 	}
 	const LIMITS: Record<string, string> = { five_hour: '5 hours', seven_day: '7 days', weekly: 'Week', monthly: 'Month' };
 	const quotas = (c: Conf) => (c.quotas as Quota[] | null) ?? [];
@@ -110,7 +111,7 @@
 				{#each quotas(c) as q (q.account)}
 					<Row title={q.projects.length ? `${q.agent} account of ${q.projects.join(', ')}` : q.agent}>
 						{#each limits(q) as line (line)}<span class="limit">{line}</span>{/each}
-						{#snippet end()}{#if q.signedOut}<Status text="not signed in" as="bad" />{:else if q.blocked}<Status text="limit reached" as="bad" />{/if}{/snippet}
+						{#snippet end()}{#if q.signedOut}<Status text="not signed in" as="bad" />{:else if q.blocked}<Status text="limit reached" as="bad" />{:else if q.down}<Status text="not reachable" as="bad" />{/if}{/snippet}
 					</Row>
 				{/each}
 			</Section>

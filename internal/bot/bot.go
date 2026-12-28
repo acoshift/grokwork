@@ -2192,15 +2192,17 @@ func (b *Bot) summarizeTitleOnce(project, threadID, titlePrompt, cwd string) (st
 	if timeout <= 0 {
 		timeout = 45 * time.Second
 	}
-	sumCtx, cancel := context.WithTimeout(context.Background(), timeout)
-	defer cancel()
-	cli := b.cfg.ProjectCLI(project, b.threadSummarizeCLI(threadID))
-	log.Printf("task: summarize agent=%s model=%q thread=%s", cli.Agent, cli.Model, threadID)
-	t, ok := grokrun.SummarizeTitle(sumCtx, cli, titlePrompt, cwd, timeout)
-	if !ok || b.stopping.Load() {
+	ctx := b.bgContext()
+	var title string
+	err := b.TryModels(ctx, project, b.threadSummarizeCLI(threadID), true, func(cli config.AgentCLI) (err error) {
+		log.Printf("task: summarize agent=%s model=%q thread=%s", cli.Agent, cli.Model, threadID)
+		title, err = grokrun.SummarizeTitle(ctx, b.cfg.ProjectCLI(project, cli), titlePrompt, cwd, timeout)
+		return err
+	})
+	if err != nil || b.stopping.Load() {
 		return "", false
 	}
-	return t, true
+	return title, true
 }
 
 // improveThreadTitle runs SummarizeTitle off the critical path and renames the thread if useful.
@@ -2798,6 +2800,17 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 	}
 	if result.Code != 0 && !result.Cancelled {
 		log.Printf("error: grok exit code=%d", result.Code)
+	}
+
+	b.recordOutage(proj.Name, agentCLI, result.Outage, result.Code == 0)
+	if note, moved := b.moveToBackup(ctx, threadID, proj.Name, agentCLI, result); moved {
+		streamer.Stop()
+		b.publishRunLiveText(threadID, "")
+		if present {
+			sendChunks(s, threadID, note)
+		}
+		item.statusMsgID = statusID
+		return b.executeTask(ctx, item, job)
 	}
 
 	// Keep session/worktree on failure so follow-ups can resume.

@@ -137,6 +137,9 @@
   "summarizeModel": "",
   "reviewModel": "",
   "askModel": "",
+  "summarizeBackupModels": [],
+  "reviewBackupModels": [],
+  "askBackupModels": [],
   "projectAgentModel": "",
   "modelRates": {
     "claude-opus-5": {

@@ -71,6 +71,7 @@ type argInput struct {
 type finalOut struct {
 	Text            string
 	Error           string
+	Outage          Outage
 	SessionID       string
 	Usage           *Usage
 	NumTurns        int
@@ -147,12 +148,23 @@ func (a *streamAccum) currentMessage() string {
 }
 
 func (a *streamAccum) thought(delta string) {
-	if delta != "" && a.cb.onThought != nil {
+	if delta == "" {
+		return
+	}
+	a.out.Worked = true
+	if a.cb.onThought != nil {
 		a.cb.onThought(delta)
 	}
 }
 
+// activity shows a tool the agent uses.
 func (a *streamAccum) activity(line string) {
+	a.out.Worked = true
+	a.status(line)
+}
+
+// status shows what the CLI is doing, which the agent has no part in.
+func (a *streamAccum) status(line string) {
 	if line != "" && a.cb.onActivity != nil {
 		a.cb.onActivity(line)
 	}
