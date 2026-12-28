@@ -19,6 +19,7 @@ func TestPickAutoModel(t *testing.T) {
 	claude := func(m string) config.AgentCLI { return config.AgentCLI{Agent: grokrun.AgentClaude, Model: m} }
 	grok := config.AgentCLI{Agent: grokrun.AgentGrok, Model: "grok-4.7-high"}
 	opus, haiku := claude("claude-opus-5-6-high"), claude("claude-haiku-5-5-high")
+	gemini := config.AgentCLI{Agent: grokrun.AgentAntigravity, Model: "gemini-4-neon-high"}
 	type lists = map[grokrun.Difficulty][]config.AgentCLI
 	both := lists{grokrun.TaskStandard: {opus, grok}}
 	window := func(used float64) quota.Update {
@@ -43,6 +44,9 @@ func TestPickAutoModel(t *testing.T) {
 		{"level is used up", lists{grokrun.TaskLight: {haiku}, grokrun.TaskStandard: {grok}}, grokrun.TaskLight, new(window(100)), nil, grok.Model, "No light model has any limit left."},
 		{"one model refused", lists{grokrun.TaskStandard: {opus, haiku}}, grokrun.TaskStandard, &quota.Update{Refused: true, ModelOnly: true, RefusedUntil: now.Add(time.Hour)}, nil, haiku.Model, "Claude skipped: its plan limit is reached."},
 		{"all used up", both, grokrun.TaskStandard, new(window(100)), new(window(100)), "", "every model Auto can choose has reached its plan limit: the first limit resets at "},
+		// Gemini says nothing about its limits when it is paid by use.
+		{"gemini unknown", lists{grokrun.TaskStandard: {gemini, opus}}, grokrun.TaskStandard, nil, nil, opus.Model, "Gemini skipped: its plan limits are not known"},
+		{"only gemini, unknown", lists{grokrun.TaskStandard: {gemini}}, grokrun.TaskStandard, nil, nil, "", "Gemini is left out because its plan limits are not known"},
 		{"no candidates", nil, grokrun.TaskStandard, nil, nil, "", "no enabled model"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -61,6 +65,18 @@ func TestPickAutoModel(t *testing.T) {
 				t.Fatalf("model=%q reason=%q err=%v", got.Model, reason, err)
 			}
 		})
+	}
+}
+
+func TestPickAutoModelUsesGeminiWithRoom(t *testing.T) {
+	now := time.Now()
+	var s quota.Store
+	s.Record("antigravity", "", quota.Update{Windows: []quota.Window{{Name: "seven_day", UsedPercent: 20, ResetsAt: now.Add(time.Hour)}}}, now)
+	gemini := config.AgentCLI{Agent: grokrun.AgentAntigravity, Model: "gemini-4-neon-high"}
+	got, _, err := pickAutoModel(map[grokrun.Difficulty][]config.AgentCLI{grokrun.TaskStandard: {gemini}}, grokrun.TaskStandard, 85,
+		func(cli config.AgentCLI) quota.Reading { return s.Get(cli.Agent.String(), now) })
+	if err != nil || got.Model != gemini.Model {
+		t.Fatalf("got=%+v err=%v", got, err)
 	}
 }
 

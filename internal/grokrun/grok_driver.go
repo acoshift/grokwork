@@ -11,7 +11,12 @@ import (
 type grokDriver struct{}
 
 func (grokDriver) streamFormat() string { return "streaming-json" }
+func (grokDriver) streamOnly() bool     { return false }
 func (grokDriver) promptOnStdin() bool  { return false }
+
+func (grokDriver) stdin(string) string { return "" }
+
+func (grokDriver) prepare(Options) (string, func(), error) { return "", func() {}, nil }
 
 // prebindSession is true when activity is wanted: streaming-json carries no tool
 // events, so the session id must be known up front to tail updates.jsonl.
@@ -195,8 +200,8 @@ func grokCLIModel(name string) (model, effort string) {
 	return strings.ToLower(base), effort
 }
 
-// RateModel is the name rates are stored and looked up under. Grok and Claude
-// picker aliases share the unsuffixed catalog id (grok-4.6-xhigh → grok-4.6).
+// RateModel is the name rates are stored and looked up under. The picker aliases
+// of every CLI share the unsuffixed catalog id (grok-4.6-xhigh → grok-4.6).
 // Retired cursor-agent ids are left alone so an existing rate row still matches
 // the name a past turn recorded.
 func RateModel(name string) string {
@@ -204,8 +209,7 @@ func RateModel(name string) string {
 	if name == "" {
 		return ""
 	}
-	a, ok := AgentForModel(name)
-	if !ok || (a != AgentGrok && a != AgentClaude) {
+	if _, ok := AgentForModel(name); !ok {
 		return name
 	}
 	base, effort := splitEffortSuffix(name)

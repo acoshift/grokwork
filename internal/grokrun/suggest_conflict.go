@@ -13,6 +13,9 @@ func suggestConflictTools(a Agent) string {
 	switch a.Resolve() {
 	case AgentClaude:
 		return "Read,Glob,Grep,Edit,Write"
+	case AgentAntigravity:
+		// The prompt names every file it may change, so it needs no search.
+		return antigravityReadTool + ",edit_file,write_file"
 	default:
 		return "read_file,list_dir,grep,write_file"
 	}
@@ -87,9 +90,9 @@ func SuggestConflictResolution(ctx context.Context, cli CLI, cwd string, timeout
 			msg = strings.TrimSpace(result.Stderr)
 		}
 		if msg == "" {
-			msg = fmt.Sprintf("grok exited with code %d", result.Code)
+			msg = fmt.Sprintf("it exited with code %d", result.Code)
 		}
-		return "", fmt.Errorf("grok failed: %s", truncate(msg, 240))
+		return "", fmt.Errorf("%s failed: %s", cli.Agent, truncate(msg, 240))
 	}
 	return strings.TrimSpace(result.Text), nil
 }

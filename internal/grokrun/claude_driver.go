@@ -24,7 +24,12 @@ import (
 type claudeDriver struct{}
 
 func (claudeDriver) streamFormat() string { return "stream-json" }
+func (claudeDriver) streamOnly() bool     { return false }
 func (claudeDriver) promptOnStdin() bool  { return true }
+
+func (claudeDriver) stdin(prompt string) string { return prompt }
+
+func (claudeDriver) prepare(Options) (string, func(), error) { return "", func() {}, nil }
 
 // prebindSession is false: the CLI echoes session_id on its init event, and
 // activity comes from the stream rather than a file keyed by session id.
@@ -33,13 +38,7 @@ func (claudeDriver) prebindSession(Options) bool { return false }
 // childEnv disables the self-updater, which is the env-var equivalent of grok's
 // --no-auto-update flag.
 func (claudeDriver) childEnv(env []string) []string {
-	const disableUpdater = "DISABLE_AUTOUPDATER=1"
-	for _, kv := range env {
-		if name, _, ok := strings.Cut(kv, "="); ok && name == "DISABLE_AUTOUPDATER" {
-			return env
-		}
-	}
-	return append(env, disableUpdater)
+	return setDefaultEnv(env, "DISABLE_AUTOUPDATER", "1")
 }
 
 func (claudeDriver) args(in argInput) []string {

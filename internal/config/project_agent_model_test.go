@@ -93,7 +93,7 @@ func TestProjectAgentModelByHand(t *testing.T) {
 	}
 	groups := cfg.PickerModelGroups(cfg.Snapshot().ProjectAgentModel)
 	i := slices.IndexFunc(groups, func(g ModelGroup) bool { return g.Agent == "claude" })
-	if i < 0 || len(groups) != 2 {
+	if i < 0 || len(groups) != len(grokrun.Agents()) {
 		t.Fatalf("groups=%+v", groups)
 	}
 	if !slices.ContainsFunc(groups[i].Choices, func(c ModelChoice) bool { return c.Value == "sonnet" && c.Selected }) {

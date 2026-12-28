@@ -118,18 +118,19 @@ export const GLOBAL: Pane[] = [
 				title: 'Models',
 				foot: 'A session keeps the agent and model it began with. The project agent’s chat is the exception: it moves on its next message.',
 				fields: [
-					{ key: 'model', label: 'Tasks', type: 'model', unset: 'Not set', auto: true, help: 'Required. New sessions run on this model unless a person picks another, and it decides whether they use Grok or Claude. Auto picks a model for each session, by how hard the task is and how much of each plan is left.' },
+					{ key: 'model', label: 'Tasks', type: 'model', unset: 'Not set', auto: true, help: 'Required. New sessions run on this model unless a person picks another, and it decides whether they use Grok, Claude, or Gemini. Auto picks a model for each session, by how hard the task is and how much of each plan is left.' },
 					{ key: 'autoStandard', label: 'Auto: standard tasks', type: 'models', from: get('autoModel.standard'), when: isAuto, help: 'Required. The first model whose plan has room is used. Work that Auto doesn’t judge, such as reviews with no model of their own, uses the first one.' },
 					{ key: 'autoLight', label: 'Auto: light tasks', type: 'models', from: get('autoModel.light'), when: isAuto, help: 'Questions and small, obvious changes. Empty uses the standard models.' },
 					{ key: 'autoHard', label: 'Auto: hard tasks', type: 'models', from: get('autoModel.hard'), when: isAuto, help: 'Unclear causes, design, security, wide changes. Empty uses the standard models.' },
 					{ key: 'autoClassifierModel', label: 'Auto: model that judges the task', type: 'model', from: get('autoModel.classifierModel'), when: isAuto, help: 'A small, fast one is enough. Default is the session titles model, then the first standard model. If it fails, the task counts as standard.' },
-					{ key: 'autoMaxUsedPercent', label: 'Auto: pass over a plan that is this full (%)', type: 'number', from: get('autoModel.maxUsedPercent'), when: isAuto, help: 'If every plan is fuller, the one with the most left is used. Auto never goes past 100%, even if the plan can go on for extra money.' },
+					{ key: 'autoMaxUsedPercent', label: 'Auto: pass over a plan that is this full (%)', type: 'number', from: get('autoModel.maxUsedPercent'), when: isAuto, help: 'If every plan is fuller, the one with the most left is used. Auto never goes past 100%, even if the plan can go on for extra money. It uses a Gemini model only while the Antigravity CLI reports plan limits.' },
 					{ key: 'reviewModel', label: 'Reviews', type: 'model' },
 					{ key: 'askModel', label: 'Questions on a pull request', type: 'model' },
 					{ key: 'projectAgentModel', label: 'Project agent', type: 'model', hint: (c) => (String(c.projectAgentRuns ?? '').startsWith('grok') ? 'Chats run on Grok now. Grok can’t attach one tool server alone, so a chat also reaches every server in the host’s Grok login. A Claude model keeps chats to Grok Work’s own tools.' : undefined) },
 					{ key: 'summarizeModel', label: 'Session titles', type: 'model' },
 					{ key: 'grokBin', label: 'Grok program', mono: true },
-					{ key: 'claudeBin', label: 'Claude program', mono: true }
+					{ key: 'claudeBin', label: 'Claude program', mono: true },
+					{ key: 'agyBin', label: 'Gemini program', mono: true, help: 'The Antigravity CLI, agy. It uses the account and plan it is signed in to on this server, and everyone here shares them.' }
 				]
 			}
 		]

@@ -251,6 +251,8 @@ func isAgentMetaPath(p string) bool {
 		return true
 	case p == ".claude" || strings.HasPrefix(p, ".claude/"):
 		return true
+	case p == ".agents" || strings.HasPrefix(p, ".agents/"):
+		return true
 	case p == ".cursor" || strings.HasPrefix(p, ".cursor/"):
 		return true
 	default:

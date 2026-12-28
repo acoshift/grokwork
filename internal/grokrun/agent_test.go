@@ -1,6 +1,7 @@
 package grokrun
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -22,6 +23,9 @@ func TestParseAgent(t *testing.T) {
 		{"cursor-agent", AgentGrok, false},
 		{"Cursor-Agent", AgentGrok, false},
 		{"gpt", AgentGrok, false},
+		{"antigravity", AgentAntigravity, true},
+		{"agy", AgentAntigravity, true},
+		{"Gemini", AgentAntigravity, true},
 	}
 	for _, c := range cases {
 		got, ok := ParseAgent(c.in)
@@ -49,6 +53,38 @@ func TestAgentZeroValueIsGrok(t *testing.T) {
 		}
 	} else {
 		t.Fatal("cursor and cursor-agent must be recognized as retired")
+	}
+}
+
+// A switch on Agent that misses one falls through to grok without an error, so each
+// answer must differ from grok's.
+func TestEveryAgentIsHandled(t *testing.T) {
+	drivers := map[string]bool{}
+	for _, a := range Agents() {
+		drivers[fmt.Sprintf("%T", a.driver())] = true
+		if got, ok := ParseAgent(a.String()); !ok || got != a {
+			t.Errorf("ParseAgent(%q)=%q,%v", a, got, ok)
+		}
+		if a == AgentGrok {
+			continue
+		}
+		for name, get := range map[string]func(Agent) string{
+			"Label":                   Agent.Label,
+			"DefaultBin":              Agent.DefaultBin,
+			"DefaultInvestigateTools": Agent.DefaultInvestigateTools,
+			"ShellInvestigateTool":    Agent.ShellInvestigateTool,
+			"ExplainTools":            Agent.ExplainTools,
+			"Limitations":             Agent.Limitations,
+			"suggestVerifyTools":      suggestVerifyTools,
+			"suggestConflictTools":    suggestConflictTools,
+		} {
+			if get(a) == get(AgentGrok) {
+				t.Errorf("%s has no answer of its own for %s: %q", a, name, get(a))
+			}
+		}
+	}
+	if len(drivers) != len(Agents()) {
+		t.Errorf("drivers=%v", drivers)
 	}
 }
 
@@ -113,20 +149,18 @@ func TestModelOptionsMatchInference(t *testing.T) {
 	if !IsKnownModel("claude-opus-5-high") || IsKnownModel("claude-opus-5") || IsKnownModel("not-a-model") || IsKnownModel("opus") {
 		t.Error("IsKnownModel disagrees with the option list")
 	}
-	// Both agents must be represented, or one CLI becomes unselectable in the UI.
-	var grok, claude int
+	// Every agent must be represented, or its CLI becomes unselectable in the UI.
+	count := map[Agent]int{}
 	for _, opt := range opts {
-		switch opt.Agent {
-		case AgentGrok:
-			grok++
-		case AgentClaude:
-			claude++
-		default:
-			t.Errorf("%q agent %q is not grok or claude", opt.Value, opt.Agent)
+		if !slices.Contains(Agents(), opt.Agent) {
+			t.Errorf("%q has unknown agent %q", opt.Value, opt.Agent)
 		}
+		count[opt.Agent]++
 	}
-	if grok == 0 || claude == 0 {
-		t.Fatalf("options cover grok=%d claude=%d; both must be offered", grok, claude)
+	for _, a := range Agents() {
+		if count[a] == 0 {
+			t.Errorf("no model is offered for %s", a)
+		}
 	}
 	if opts[0].Value != "grok-4.7-xhigh" || opts[0].Agent != AgentGrok {
 		t.Fatalf("first option is %q/%q; newest grok model must lead", opts[0].Value, opts[0].Agent)
@@ -251,8 +285,10 @@ func TestAgentForModel(t *testing.T) {
 		{"cursor-grok-4.7-xhigh", "", false},
 		{"cursor-grok-4.6-high", "", false},
 		{"gpt-5", "", false},
-		{"gemini-3-pro", "", false},
-		{"gemini-3.8-flash-high", "", false},
+		{"gemini-3-pro", AgentAntigravity, true},
+		{"gemini-3.8-flash-high", AgentAntigravity, true},
+		{"gemini-4-neon-xhigh", AgentAntigravity, true},
+		{"cursor-gemini-3-pro", "", false},
 		{"glm-5.2-high", "", false},
 		{"kimi-k3-max", "", false},
 		{"kimi-k2.7-code", "", false},

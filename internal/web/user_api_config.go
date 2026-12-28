@@ -11,6 +11,7 @@ import (
 
 	"github.com/acoshift/grokwork/internal/audit"
 	"github.com/acoshift/grokwork/internal/config"
+	"github.com/acoshift/grokwork/internal/grokrun"
 )
 
 // userAPIConfigGet is config_get plus what the settings pages need to explain a
@@ -70,6 +71,7 @@ func (s *Server) quotasJSON() []map[string]any {
 			"account": a.Key, "agent": a.Agent.Label(), "projects": userMCPStringList(a.Projects),
 			"windows": windows, "observedAt": stamp(r.ObservedAt),
 			"blocked": blocked, "blockedUntil": stamp(until),
+			"signedOut": a.Agent == grokrun.AgentAntigravity && s.bot.AntigravitySignedOut(),
 		})
 	}
 	return out

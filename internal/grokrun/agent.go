@@ -12,7 +12,14 @@ type Agent string
 const (
 	AgentGrok   Agent = "grok"
 	AgentClaude Agent = "claude"
+	// AgentAntigravity is Google's agy CLI, which runs the Gemini models.
+	AgentAntigravity Agent = "antigravity"
 )
+
+// Agents lists every coding CLI. A new one needs a case in each switch on an Agent:
+// the default is grok, so a missing case runs it as grok without an error.
+// TestEveryAgentIsHandled covers the ones in this package.
+func Agents() []Agent { return []Agent{AgentGrok, AgentClaude, AgentAntigravity} }
 
 // ParseAgent normalizes user/config input. Empty means "unset" and resolves to
 // AgentGrok; ok is false for anything unrecognized so callers can reject typos
@@ -24,6 +31,8 @@ func ParseAgent(s string) (Agent, bool) {
 		return AgentGrok, true
 	case "claude", "cc", "claude-code":
 		return AgentClaude, true
+	case "antigravity", "agy", "gemini":
+		return AgentAntigravity, true
 	default:
 		return AgentGrok, false
 	}
@@ -46,12 +55,15 @@ func RetiredCursorAgent(s string) bool {
 // vendor-prefixed ids ("us.anthropic.claude-sonnet-4-5-…"), so both shapes match.
 var claudeModelMarkers = []string{"claude", "anthropic", "opus", "sonnet", "haiku", "fable"}
 
+// antigravityModelMarker identifies a Gemini model.
+const antigravityModelMarker = "gemini"
+
 // retiredCursorModelMarkers are substrings of catalog ids that belonged only to
 // cursor-agent. Checked before grok/claude because those ids reuse vendor
 // spellings (cursor-grok-*, claude-*-thinking-*). An unrecognized name is not
 // guessed onto either remaining CLI. "gpt-" is deliberately absent: a
 // hand-edited custom id such as gpt-9 must stay a pass-through, not a wipe.
-var retiredCursorModelMarkers = []string{"cursor", "thinking", "composer", "gemini", "glm", "kimi"}
+var retiredCursorModelMarkers = []string{"cursor", "thinking", "composer", "glm", "kimi"}
 
 // AgentForModel infers which CLI owns a model name.
 //
@@ -83,6 +95,9 @@ func AgentForModel(model string) (Agent, bool) {
 		if strings.Contains(m, marker) {
 			return AgentClaude, true
 		}
+	}
+	if strings.Contains(m, antigravityModelMarker) {
+		return AgentAntigravity, true
 	}
 	return "", false
 }
@@ -189,6 +204,27 @@ func ModelOptions() []ModelOption {
 		{Value: "claude-haiku-4-5-high", Label: "claude-haiku-4-5-high", Agent: AgentClaude},
 		{Value: "claude-fable-5-xhigh", Label: "claude-fable-5-xhigh", Agent: AgentClaude},
 		{Value: "claude-fable-5-high", Label: "claude-fable-5-high", Agent: AgentClaude},
+
+		// antigravity (agy CLI). `agy models` lists these names with the effort in
+		// them, and the whole name is passed to --model. Which ones an account can use
+		// depends on its plan; agy refuses the others by name.
+		{Value: "gemini-4-neon-xhigh", Label: "gemini-4-neon-xhigh", Agent: AgentAntigravity},
+		{Value: "gemini-4-neon-high", Label: "gemini-4-neon-high", Agent: AgentAntigravity},
+		{Value: "gemini-4-neon-medium", Label: "gemini-4-neon-medium", Agent: AgentAntigravity},
+		{Value: "gemini-4-neon-low", Label: "gemini-4-neon-low", Agent: AgentAntigravity},
+		{Value: "gemini-4-carbon-high", Label: "gemini-4-carbon-high", Agent: AgentAntigravity},
+		{Value: "gemini-4-carbon-medium", Label: "gemini-4-carbon-medium", Agent: AgentAntigravity},
+		{Value: "gemini-4-carbon-low", Label: "gemini-4-carbon-low", Agent: AgentAntigravity},
+		{Value: "gemini-4-hydrogen-xhigh", Label: "gemini-4-hydrogen-xhigh", Agent: AgentAntigravity},
+		{Value: "gemini-4-hydrogen-high", Label: "gemini-4-hydrogen-high", Agent: AgentAntigravity},
+		{Value: "gemini-4-hydrogen-medium", Label: "gemini-4-hydrogen-medium", Agent: AgentAntigravity},
+		{Value: "gemini-4-hydrogen-low", Label: "gemini-4-hydrogen-low", Agent: AgentAntigravity},
+		{Value: "gemini-4-argon-high", Label: "gemini-4-argon-high", Agent: AgentAntigravity},
+		{Value: "gemini-4-argon-medium", Label: "gemini-4-argon-medium", Agent: AgentAntigravity},
+		{Value: "gemini-4-argon-low", Label: "gemini-4-argon-low", Agent: AgentAntigravity},
+		{Value: "gemini-3.8-flash-high", Label: "gemini-3.8-flash-high", Agent: AgentAntigravity},
+		{Value: "gemini-3.8-flash-medium", Label: "gemini-3.8-flash-medium", Agent: AgentAntigravity},
+		{Value: "gemini-3.8-flash-low", Label: "gemini-3.8-flash-low", Agent: AgentAntigravity},
 	}
 }
 
@@ -218,6 +254,8 @@ func (a Agent) Label() string {
 	switch a.Resolve() {
 	case AgentClaude:
 		return "Claude"
+	case AgentAntigravity:
+		return "Gemini"
 	default:
 		return "Grok"
 	}
@@ -232,13 +270,15 @@ func (a Agent) Limitations() string {
 	switch a.Resolve() {
 	case AgentGrok:
 		return "Investigate cannot use grokwork MCP (the CLI cannot allow one named server). Ship and Fix still attach MCP."
+	case AgentAntigravity:
+		return "Uses this server's Antigravity sign-in. Investigate, plan, and other read-only runs are refused in repositories that have Antigravity hooks, plugins, agents, or MCP servers."
 	default:
 		return ""
 	}
 }
 
 // LimitationsForModel is Limitations of the CLI that owns model, or of
-// fallback when the name identifies neither CLI.
+// fallback when the name identifies no CLI.
 func LimitationsForModel(model string, fallback Agent) string {
 	if a, ok := AgentForModel(model); ok {
 		return a.Limitations()
@@ -259,6 +299,10 @@ func (a Agent) DefaultInvestigateTools() string {
 	switch a.Resolve() {
 	case AgentClaude:
 		return "Read,Grep,Glob,Write"
+	case AgentAntigravity:
+		// It has no tool that lists or searches files. See SearchesFiles. Files for
+		// people go through the grokwork MCP server.
+		return antigravityReadTool
 	default:
 		return "read_file,grep,write_file"
 	}
@@ -269,6 +313,8 @@ func (a Agent) ShellInvestigateTool() string {
 	switch a.Resolve() {
 	case AgentClaude:
 		return "Bash"
+	case AgentAntigravity:
+		return antigravityShellTool
 	default:
 		return "run_terminal_command"
 	}
@@ -297,16 +343,32 @@ func (a Agent) ExplainTools() string {
 	switch a.Resolve() {
 	case AgentClaude:
 		return "Read,Grep,Glob"
+	case AgentAntigravity:
+		return antigravityReadTool
 	default:
 		return "read_file,list_dir,grep"
 	}
 }
+
+// SearchesFiles reports whether the CLI can list and search files without a shell.
+// One that cannot needs the repo_list and repo_search MCP tools for that.
+func (a Agent) SearchesFiles() bool { return a.Resolve() != AgentAntigravity }
+
+// AttachesOnlyOurMCP reports whether a run with limited tools can use the grokwork
+// MCP server without also getting the servers in the operator's own settings.
+func (a Agent) AttachesOnlyOurMCP() bool { return a.Resolve() != AgentGrok }
+
+// MakesSessionIDs reports whether the CLI names a new session itself, so that the
+// caller learns the id from Options.OnSessionID instead of choosing it.
+func (a Agent) MakesSessionIDs() bool { return a.Resolve() == AgentAntigravity }
 
 // DefaultBin is the binary name looked up on PATH when config leaves it unset.
 func (a Agent) DefaultBin() string {
 	switch a.Resolve() {
 	case AgentClaude:
 		return "claude"
+	case AgentAntigravity:
+		return "agy"
 	default:
 		return "grok"
 	}
@@ -336,6 +398,8 @@ func (a Agent) driver() driver {
 	switch a.Resolve() {
 	case AgentClaude:
 		return claudeDriver{}
+	case AgentAntigravity:
+		return antigravityDriver{}
 	default:
 		return grokDriver{}
 	}

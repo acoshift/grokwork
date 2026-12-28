@@ -53,10 +53,12 @@
 		observedAt?: string;
 		blocked: boolean;
 		blockedUntil?: string;
+		signedOut?: boolean;
 	}
 	const LIMITS: Record<string, string> = { five_hour: '5 hours', seven_day: '7 days', weekly: 'Week', monthly: 'Month' };
 	const quotas = (c: Conf) => (c.quotas as Quota[] | null) ?? [];
 	const limits = (q: Quota) => [
+		...(q.signedOut ? ['Run “agy login” on the server, as the user that runs Grok Work.'] : []),
 		...(q.windows.length ? q.windows.map((w) => `${LIMITS[w.name] ?? w.name}: ${w.usedPercent}% used${w.resetsAt ? `, resets ${exact(w.resetsAt)}` : ''}`) : ['Use not known yet']),
 		// A full window says when it resets. A refusal without one has only this.
 		...(q.blockedUntil && !q.windows.some((w) => w.resetsAt === q.blockedUntil) ? [`Refused until ${exact(q.blockedUntil)}`] : []),
@@ -104,11 +106,11 @@
 <SettingsFrame title="Config" base="/config" back="/more" panes={GLOBAL} of={conf} {models}>
 	{#snippet extra(pane, c)}
 		{#if pane === 'models'}
-			<Section title="Plan limits" foot="Claude reports its limits as it runs. Grok is asked every 5 minutes while a model setting uses it.">
+			<Section title="Plan limits" foot="Claude reports its limits as it runs. Grok and Gemini are asked every 5 minutes while a model setting uses them. Gemini has no limits to show when it is paid by use.">
 				{#each quotas(c) as q (q.account)}
 					<Row title={q.projects.length ? `${q.agent} account of ${q.projects.join(', ')}` : q.agent}>
 						{#each limits(q) as line (line)}<span class="limit">{line}</span>{/each}
-						{#snippet end()}{#if q.blocked}<Status text="limit reached" as="bad" />{/if}{/snippet}
+						{#snippet end()}{#if q.signedOut}<Status text="not signed in" as="bad" />{:else if q.blocked}<Status text="limit reached" as="bad" />{/if}{/snippet}
 					</Row>
 				{/each}
 			</Section>

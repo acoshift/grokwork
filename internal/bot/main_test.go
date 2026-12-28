@@ -11,7 +11,7 @@ import (
 	"github.com/acoshift/grokwork/internal/config"
 )
 
-// TestMain poisons `grok` and `claude` on PATH for the whole package.
+// TestMain poisons `grok`, `claude`, and `agy` on PATH for the whole package.
 //
 // A test that forgets to point GrokBin/ClaudeBin at a fake does not fail — an
 // unset binary normalizes to the bare name and the driver execs the *operator's*
@@ -21,13 +21,16 @@ import (
 // remembered. The poison scripts fail instantly and name themselves in the run
 // output. git/gh stay on the real PATH, which some tests genuinely need.
 func TestMain(m *testing.M) {
+	if runMCPForTest() {
+		return
+	}
 	setTestGitConfig()
 	dir, err := os.MkdirTemp("", "gw-poison-bin-")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "poison bin:", err)
 		os.Exit(1)
 	}
-	for _, name := range []string{"grok", "claude"} {
+	for _, name := range []string{"grok", "claude", "agy"} {
 		script := "#!/bin/sh\n" +
 			"echo 'TEST BUG: execed the real " + name + " CLI. Point GrokBin/ClaudeBin at a fake" +
 			" (writeFakeGrok / writeFakeClaude); note SetAgentSettings rewrites bins.' >&2\n" +
@@ -81,7 +84,7 @@ func setTestGitConfig() {
 func setAgentSettingsKeepBins(t *testing.T, cfg *config.Config, in config.AgentSettings) {
 	t.Helper()
 	snap := cfg.Snapshot()
-	in.GrokBin, in.ClaudeBin = snap.GrokBin, snap.ClaudeBin
+	in.GrokBin, in.ClaudeBin, in.AgyBin = snap.GrokBin, snap.ClaudeBin, snap.AgyBin
 	if err := cfg.SetAgentSettings(in); err != nil {
 		t.Fatal(err)
 	}

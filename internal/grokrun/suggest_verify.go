@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"os/exec"
 	"strings"
 	"time"
 )
@@ -15,9 +16,32 @@ func suggestVerifyTools(a Agent) string {
 	switch a.Resolve() {
 	case AgentClaude:
 		return "Read,Glob,Grep"
+	case AgentAntigravity:
+		return antigravityReadTool
 	default:
 		return "read_file,list_dir,grep"
 	}
+}
+
+// filesForPrompt names the tracked files at the top of cwd and its CI workflows, for
+// a CLI that cannot list files itself.
+func filesForPrompt(ctx context.Context, a Agent, cwd string) string {
+	if a.SearchesFiles() {
+		return ""
+	}
+	cmd := exec.CommandContext(ctx, "git", "ls-files", "--", ":(glob)*", ":(glob)*/*", ":(glob).github/workflows/*")
+	cmd.Dir = cwd
+	out, err := cmd.Output()
+	if err != nil {
+		return ""
+	}
+	const maxFiles = 400
+	names := strings.Split(strings.TrimSpace(string(out)), "\n")
+	more := ""
+	if len(names) > maxFiles {
+		names, more = names[:maxFiles], "\n(more files are left out)"
+	}
+	return "\n\nYou cannot list files. These are the ones at the top of the repository:\n" + strings.Join(names, "\n") + more
 }
 
 // SuggestStreamHooks receive live output while SuggestVerifyCommands runs.
@@ -28,7 +52,7 @@ type SuggestStreamHooks struct {
 	OnActivity  func(line string)
 }
 
-// SuggestVerifyCommands asks Grok to inspect cwd and propose project verify
+// SuggestVerifyCommands asks the coding CLI to inspect cwd and propose project verify
 // harness lines (name | command [| timeoutMs]). Does not persist config.
 // Returns cleaned multi-line text ready for config.ParseVerifyCommandsText.
 // When hooks is non-nil, streaming-json is enabled so the UI can show progress.
@@ -64,7 +88,7 @@ func SuggestVerifyCommands(ctx context.Context, cli CLI, cwd string, timeout tim
 		"  pyproject.toml, Taskfile, justfile, .github/workflows, and README first",
 		"- Prefer project-standard targets (make test, npm test, go test ./…) over one-off ad-hoc commands",
 		"- If you are unsure, prefer fewer, high-confidence commands over speculative ones",
-	}, "\n")
+	}, "\n") + filesForPrompt(ctx, cli.Agent, cwd)
 
 	opt := Options{
 		Agent:            cli.Agent,
@@ -100,15 +124,15 @@ func SuggestVerifyCommands(ctx context.Context, cli CLI, cwd string, timeout tim
 			msg = strings.TrimSpace(result.Stderr)
 		}
 		if msg == "" {
-			msg = fmt.Sprintf("grok exited with code %d", result.Code)
+			msg = fmt.Sprintf("it exited with code %d", result.Code)
 		}
-		return "", fmt.Errorf("grok failed: %s", truncate(msg, 240))
+		return "", fmt.Errorf("%s failed: %s", cli.Agent, truncate(msg, 240))
 	}
 
 	text := ExtractVerifyCommandsText(result.Text)
 	if text == "" {
 		log.Printf("grokrun: suggest verify empty after clean text=%q", truncate(result.Text, 400))
-		return "", fmt.Errorf("grok returned no parseable verify commands")
+		return "", fmt.Errorf("%s returned no parseable verify commands", cli.Agent)
 	}
 	log.Printf("grokrun: suggest verify lines=%d", strings.Count(text, "\n")+1)
 	return text, nil

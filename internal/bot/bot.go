@@ -200,7 +200,8 @@ type Bot struct {
 	gatewayWatchOnce  sync.Once
 	logTrimOnce       sync.Once
 	slaNotifyOnce     sync.Once
-	grokQuotaOnce     sync.Once
+	quotaPollOnce     sync.Once
+	agySignedOut      atomic.Bool
 
 	// quotas is how much of each agent account's plan is used.
 	quotas quota.Store
@@ -350,7 +351,7 @@ func New(cfg *config.Config, sessions *sessionstore.Store, hist *history.Store) 
 		b.startPRStatusPoller()
 		b.startLogTrim()
 		b.startSLAInboxSweep()
-		b.startGrokQuotaPoll()
+		b.startQuotaPoll()
 	}
 	b.resumeMergeJobs()
 	return b
@@ -2334,6 +2335,14 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 		b.recordFailedStart(ctx, item, actor, pol, "the case is closed: reopen it first", time.Since(job.start))
 		return outcomeError
 	}
+	if needsRepoTools(agentCLI.Agent, pol) && !b.cfg.AgentMCPEnabled() {
+		msg := agentCLI.Agent.Label() + " cannot find files in this kind of run while agentMCP is off on this server: choose another model"
+		if present {
+			b.postOrEditThreadStatus(s, threadID, item.statusMsgID, "Could not start: "+msg+".", actionBarDone(threadID, b.sessionWebURL(threadID)))
+		}
+		b.recordFailedStart(ctx, item, actor, pol, msg, time.Since(job.start))
+		return outcomeError
+	}
 	// A project-agent chat dispatches work and ships nothing itself, so the
 	// steps below that bind issues, read markers, and collect output skip it.
 	chat := pol.PrefixKind == "chat"
@@ -2707,13 +2716,24 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 	log.Printf("task: running agent=%s bin=%s yolo=%v mode=%s allowPR=%v allowDirect=%v tools=%v mcp=%v maxTurns=%d timeout=%s cwd=%s stream=true",
 		agentCLI.Agent, agentCLI.Bin, pol.Yolo, pol.Mode, pol.AllowPR, pol.AllowDirectShip, pol.Tools != nil, mcpOK, maxTurns, timeout, runCwd)
 
+	addDirs := append(files.dirs(), repoDirs...)
+	if agentCLI.Agent == grokrun.AgentAntigravity {
+		// agy refuses to read files outside its folders.
+		for _, f := range runFiles {
+			if dir := filepath.Dir(f.Path); !slices.Contains(addDirs, dir) {
+				addDirs = append(addDirs, dir)
+			}
+		}
+	}
+
 	files = b.projectFilesRunStart(threadID, files)
 	result := grokrun.Run(ctx, grokrun.Options{
 		Agent:           agentCLI.Agent,
 		Bin:             agentCLI.Bin,
 		Prompt:          prompt,
 		Cwd:             runCwd,
-		AddDirs:         append(files.dirs(), repoDirs...),
+		AddDirs:         addDirs,
+		ScratchDir:      b.agentScratchDir(threadID, agentCLI.Agent),
 		SessionID:       sessionID,
 		ForceNewSession: forceNew,
 		Yolo:            pol.Yolo,
@@ -2742,6 +2762,7 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 			thoughts.OnActivity(line)
 		},
 		OnRateLimit: b.recordQuota(proj.Name, agentCLI),
+		OnSessionID: b.recordSessionID(threadID, agentCLI.Agent),
 		OnStartPID: func(pid int) {
 			b.patchJournal(threadID, func(j *runjournal.Journal) {
 				j.GrokPID = pid

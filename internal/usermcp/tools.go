@@ -185,6 +185,9 @@ type Gates struct {
 // ToolDefs returns the full first-cut grokwork-user catalog.
 func ToolDefs() []ToolDef {
 	obj := func(props map[string]any, required ...string) map[string]any {
+		if props == nil {
+			props = map[string]any{} // agy leaves out a tool whose properties are null
+		}
 		s := map[string]any{"type": "object", "properties": props}
 		if len(required) > 0 {
 			s["required"] = required

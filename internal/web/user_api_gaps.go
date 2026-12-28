@@ -1029,6 +1029,7 @@ func (s *Server) userAPIApplyConfig(p userMCPPrincipal, action string, args map[
 			ProjectAgentModel: argStringOrStored(args, "projectAgentModel", snap.ProjectAgentModel),
 			GrokBin:           argStringOrStored(args, "grokBin", snap.GrokBin),
 			ClaudeBin:         argStringOrStored(args, "claudeBin", snap.ClaudeBin),
+			AgyBin:            argStringOrStored(args, "agyBin", snap.AgyBin),
 		})
 		return map[string]any{"ok": err == nil}, err
 	case "models":

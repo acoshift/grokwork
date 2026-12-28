@@ -1577,6 +1577,7 @@ func (s *Server) userMCPConfigGet(p userMCPPrincipal, args map[string]any) (map[
 		"autoModel":              autoModelJSON(s.cfg),
 		"grokBin":                snap.GrokBin,
 		"claudeBin":              snap.ClaudeBin,
+		"agyBin":                 snap.AgyBin,
 		"summarizeModel":         snap.SummarizeModel,
 		"reviewModel":            snap.ReviewModel,
 		"askModel":               snap.AskModel,

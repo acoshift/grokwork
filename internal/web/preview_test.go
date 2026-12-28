@@ -449,7 +449,7 @@ func TestPreviewServer(t *testing.T) {
 	}
 
 	if err := cfg.SetAgentSettings(config.AgentSettings{Model: config.ModelAuto, GrokBin: cfg.GrokBin, ClaudeBin: cfg.ClaudeBin, Auto: &config.AutoModel{
-		Light: []string{"claude-haiku-5-5-high"}, Standard: []string{"claude-opus-5-6-medium", "grok-4.7-high"},
+		Light: []string{"claude-haiku-5-5-high"}, Standard: []string{"claude-opus-5-6-medium", "grok-4.7-high", "gemini-4-neon-high"},
 	}}); err != nil {
 		t.Fatal(err)
 	}
@@ -459,6 +459,7 @@ func TestPreviewServer(t *testing.T) {
 		{Name: "five_hour", UsedPercent: 4, ResetsAt: time.Now().Add(3 * time.Hour)},
 		{Name: "seven_day", UsedPercent: 61.5, ResetsAt: time.Now().Add(90 * time.Hour)},
 	}})
+	bot.RecordQuotaForTest(b, "antigravity", "", quota.Update{Windows: []quota.Window{{Name: "seven_day", UsedPercent: 38, ResetsAt: time.Now().Add(50 * time.Hour)}}})
 	links, err := identity.New(cfg.DataDir)
 	if err != nil {
 		t.Fatal(err)

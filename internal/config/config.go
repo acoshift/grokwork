@@ -75,6 +75,9 @@ type Config struct {
 	GrokBin             string            `json:"grokBin"`
 	// ClaudeBin is the claude CLI binary. Empty → "claude" on PATH.
 	ClaudeBin string `json:"claudeBin,omitempty"`
+	// AgyBin is Google's Antigravity CLI, which runs the Gemini models. Empty → "agy"
+	// on PATH. Its account and plan are whatever it is signed in to on this host.
+	AgyBin string `json:"agyBin,omitempty"`
 	// SummarizeModel overrides Model for thread-title summarization only. That
 	// call is one turn with tools off and returns a few words, so it is worth
 	// pointing at a cheap model. Like Model it takes a name from either vendor
@@ -107,7 +110,9 @@ type Config struct {
 	// ClaudeExtraArgs are extra claude CLI flags. ExtraArgs below is grok
 	// vocabulary and is never passed to claude.
 	ClaudeExtraArgs []string `json:"claudeExtraArgs,omitempty"`
-	Yolo            *bool    `json:"yolo"`
+	// AgyExtraArgs are extra agy CLI flags.
+	AgyExtraArgs []string `json:"agyExtraArgs,omitempty"`
+	Yolo         *bool    `json:"yolo"`
 	// Model is the task model for either agent. The agent that owns the name is
 	// inferred (grokrun.AgentForModel); an unrecognized name falls back to Agent.
 	Model string `json:"model"`
@@ -368,6 +373,7 @@ type Snapshot struct {
 	GrokBin    string
 	Model      string
 	ClaudeBin  string
+	AgyBin     string
 	// SummarizeModel / ReviewModel / AskModel are the raw configured values
 	// (empty = "use the next fallback"), not the effective ones, so the config
 	// form shows a placeholder rather than a fabricated value.
@@ -881,6 +887,9 @@ func Load() (*Config, error) {
 	if c.ClaudeBin == "" {
 		c.ClaudeBin = grokrun.AgentClaude.DefaultBin()
 	}
+	if c.AgyBin == "" {
+		c.AgyBin = grokrun.AgentAntigravity.DefaultBin()
+	}
 	retireCursorSettings(&c)
 	c.DisabledModels = normalizeDisabledModels(c.DisabledModels)
 	if _, err := c.TaskAgentCLI(); err != nil {
@@ -929,7 +938,7 @@ func retireCursorSettings(c *Config) {
 		}
 		was := strings.TrimSpace(*field)
 		if next == "" {
-			fmt.Fprintf(os.Stderr, "[warn] %s %q belonged to cursor-agent and is not a grok or Claude model; clearing it\n", label, was)
+			fmt.Fprintf(os.Stderr, "[warn] %s %q belonged to cursor-agent and is not a model of any CLI here; clearing it\n", label, was)
 		} else {
 			fmt.Fprintf(os.Stderr, "[warn] %s %q was a cursor-agent alias; using %s\n", label, was, next)
 		}
@@ -962,6 +971,7 @@ func (c *Config) saveLocked() error {
 		Channels               map[string]string     `json:"channels"`
 		GrokBin                string                `json:"grokBin"`
 		ClaudeBin              string                `json:"claudeBin,omitempty"`
+		AgyBin                 string                `json:"agyBin,omitempty"`
 		SummarizeModel         string                `json:"summarizeModel,omitempty"`
 		ReviewModel            string                `json:"reviewModel,omitempty"`
 		AskModel               string                `json:"askModel,omitempty"`
@@ -970,6 +980,7 @@ func (c *Config) saveLocked() error {
 		ModelRates             map[string]ModelRate  `json:"modelRates,omitempty"`
 		DisabledModels         []string              `json:"disabledModels,omitempty"`
 		ClaudeExtraArgs        []string              `json:"claudeExtraArgs,omitempty"`
+		AgyExtraArgs           []string              `json:"agyExtraArgs,omitempty"`
 		Yolo                   *bool                 `json:"yolo"`
 		Model                  string                `json:"model"`
 		MaxTurns               int                   `json:"maxTurns"`
@@ -1018,6 +1029,7 @@ func (c *Config) saveLocked() error {
 		Channels:               cloneStringMap(c.Channels),
 		GrokBin:                c.GrokBin,
 		ClaudeBin:              c.ClaudeBin,
+		AgyBin:                 c.AgyBin,
 		SummarizeModel:         c.SummarizeModel,
 		ReviewModel:            c.ReviewModel,
 		AskModel:               c.AskModel,
@@ -1026,6 +1038,7 @@ func (c *Config) saveLocked() error {
 		ModelRates:             cloneModelRates(c.ModelRates),
 		DisabledModels:         slices.Clone(c.DisabledModels),
 		ClaudeExtraArgs:        slices.Clone(c.ClaudeExtraArgs),
+		AgyExtraArgs:           slices.Clone(c.AgyExtraArgs),
 		Yolo:                   c.Yolo,
 		Model:                  c.Model,
 		MaxTurns:               c.MaxTurns,
@@ -1716,17 +1729,14 @@ func (c *Config) Snapshot() Snapshot {
 	if timeoutMs <= 0 {
 		timeoutMs = DefaultTimeoutMs
 	}
-	claudeBin := strings.TrimSpace(c.ClaudeBin)
-	if claudeBin == "" {
-		claudeBin = grokrun.AgentClaude.DefaultBin()
-	}
 	snap := Snapshot{
 		Projects:               projects,
 		Channels:               channels,
 		HTTPListen:             c.HTTPListen,
 		GrokBin:                c.GrokBin,
 		Model:                  c.Model,
-		ClaudeBin:              claudeBin,
+		ClaudeBin:              binOrDefault(c.ClaudeBin, grokrun.AgentClaude),
+		AgyBin:                 binOrDefault(c.AgyBin, grokrun.AgentAntigravity),
 		SummarizeModel:         strings.TrimSpace(c.SummarizeModel),
 		ReviewModel:            strings.TrimSpace(c.ReviewModel),
 		AskModel:               strings.TrimSpace(c.AskModel),

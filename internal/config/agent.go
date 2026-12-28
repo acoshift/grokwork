@@ -67,7 +67,7 @@ func (c *Config) TaskAgentCLI() (AgentCLI, error) {
 	}
 	a, ok := grokrun.AgentForModel(model)
 	if !ok {
-		return AgentCLI{}, fmt.Errorf("%w: %q is neither a Grok nor a Claude model, so %s", ErrNoTaskModel, model, fix)
+		return AgentCLI{}, fmt.Errorf("%w: %q is not a Grok, Claude, or Gemini model, so %s", ErrNoTaskModel, model, fix)
 	}
 	return c.cliLocked(a, model), nil
 }
@@ -263,6 +263,9 @@ func (c *Config) cliLocked(a grokrun.Agent, model string) AgentCLI {
 	case grokrun.AgentClaude:
 		out.Bin = strings.TrimSpace(c.ClaudeBin)
 		out.ExtraArgs = slices.Clone(c.ClaudeExtraArgs)
+	case grokrun.AgentAntigravity:
+		out.Bin = strings.TrimSpace(c.AgyBin)
+		out.ExtraArgs = slices.Clone(c.AgyExtraArgs)
 	default:
 		out.Bin = strings.TrimSpace(c.GrokBin)
 		out.ExtraArgs = slices.Clone(c.ExtraArgs)
@@ -416,9 +419,9 @@ func (c *Config) PickerModelGroups(current string) []ModelGroup {
 // left out: runs treat it as unset, so the blank option is what is in effect.
 func modelGroups(current string, deny []string) []ModelGroup {
 	current = strings.TrimSpace(current)
-	groups := []ModelGroup{
-		{Agent: grokrun.AgentGrok.String(), Label: grokrun.AgentGrok.Label()},
-		{Agent: grokrun.AgentClaude.String(), Label: grokrun.AgentClaude.Label()},
+	var groups []ModelGroup
+	for _, a := range grokrun.Agents() {
+		groups = append(groups, ModelGroup{Agent: a.String(), Label: a.Label()})
 	}
 	add := func(agent grokrun.Agent, choice ModelChoice) {
 		name := agent.String()
@@ -500,6 +503,7 @@ type AgentSettings struct {
 	ProjectAgentModel string
 	GrokBin           string
 	ClaudeBin         string
+	AgyBin            string
 	// Auto is what ModelAuto chooses from. Nil keeps the stored settings.
 	Auto *AutoModel
 }
@@ -542,6 +546,7 @@ func (c *Config) SetAgentSettings(in AgentSettings) error {
 	c.ProjectAgentModel = strings.TrimSpace(in.ProjectAgentModel)
 	c.GrokBin = binOrDefault(in.GrokBin, grokrun.AgentGrok)
 	c.ClaudeBin = binOrDefault(in.ClaudeBin, grokrun.AgentClaude)
+	c.AgyBin = binOrDefault(in.AgyBin, grokrun.AgentAntigravity)
 	return c.saveLocked()
 }
 
@@ -588,9 +593,13 @@ func (c *Config) SetProjectClaudeToken(name, token string, clearToken bool) erro
 
 // ChildEnvPolicy is the environment gate for one of a project's agent children.
 // Every call that starts a CLI for a project must use it: one that does not runs
-// on the host's Claude account. Only claude gets the project's token.
+// on the host's Claude account. Only claude gets the project's token, and only agy
+// gets a Gemini sign-in from the host's environment.
 func (c *Config) ChildEnvPolicy(project string, agent grokrun.Agent) grokrun.ChildEnvPolicy {
-	pol := grokrun.ChildEnvPolicy{ExtraDenylist: c.GrokEnvDenylistPrefixes()}
+	pol := grokrun.ChildEnvPolicy{
+		ExtraDenylist:          c.GrokEnvDenylistPrefixes(),
+		IncludeAntigravityAuth: agent.Resolve() == grokrun.AgentAntigravity,
+	}
 	if agent.Resolve() == grokrun.AgentClaude {
 		c.mu.RLock()
 		defer c.mu.RUnlock()
@@ -629,7 +638,8 @@ type QuotaAccountInfo struct {
 	Projects []string
 }
 
-// QuotaAccounts lists the host's logins first, then the projects' own accounts.
+// QuotaAccounts lists the host's logins first, then the projects' own accounts. The
+// Gemini one is listed only while a model setting uses it.
 func (c *Config) QuotaAccounts() []QuotaAccountInfo {
 	out := []QuotaAccountInfo{
 		{Key: grokrun.AgentGrok.String(), Agent: grokrun.AgentGrok},
@@ -640,6 +650,9 @@ func (c *Config) QuotaAccounts() []QuotaAccountInfo {
 	}
 	c.mu.RLock()
 	defer c.mu.RUnlock()
+	if c.usesAgentLocked(grokrun.AgentAntigravity) {
+		out = append(out, QuotaAccountInfo{Key: grokrun.AgentAntigravity.String(), Agent: grokrun.AgentAntigravity})
+	}
 	for _, name := range slices.Sorted(maps.Keys(c.Projects)) {
 		token := c.Projects[name].ClaudeToken
 		if strings.TrimSpace(token) == "" {
@@ -655,20 +668,24 @@ func (c *Config) QuotaAccounts() []QuotaAccountInfo {
 	return out
 }
 
-// UsesGrok reports whether a model setting names a grok model.
-func (c *Config) UsesGrok() bool {
+// UsesAgent reports whether a model setting names a model of a.
+func (c *Config) UsesAgent(a grokrun.Agent) bool {
 	if c == nil {
 		return false
 	}
 	c.mu.RLock()
 	defer c.mu.RUnlock()
+	return c.usesAgentLocked(a)
+}
+
+func (c *Config) usesAgentLocked(a grokrun.Agent) bool {
 	models := []string{c.Model, c.SummarizeModel, c.ReviewModel, c.AskModel, c.ProjectAgentModel}
 	if isAuto(c.Model) && c.AutoModel != nil {
 		models = slices.Concat(models, []string{c.AutoModel.ClassifierModel}, c.AutoModel.Light, c.AutoModel.Standard, c.AutoModel.Hard)
 	}
 	return slices.ContainsFunc(models, func(m string) bool {
-		a, ok := grokrun.AgentForModel(m)
-		return ok && a == grokrun.AgentGrok
+		owner, ok := grokrun.AgentForModel(m)
+		return ok && owner == a
 	})
 }
 

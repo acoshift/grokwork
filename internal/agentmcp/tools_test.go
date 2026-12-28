@@ -423,13 +423,16 @@ func TestOpsDeployLogStepIsOptional(t *testing.T) {
 // Every tool needs a cap rule and a dispatch case, or it is listed and fails.
 func TestEveryToolIsAllowedAndDispatched(t *testing.T) {
 	all := agentauth.DefaultShipCaps()
-	all.Operate = true
+	all.Operate, all.RepoRead = true, true
 	listed := map[string]bool{}
 	for _, d := range ToolDefsFor(all) {
 		listed[d.Name] = true
 	}
 	svc := &agentapi.Service{Auth: agentauth.NewStore()}
 	for _, d := range ToolDefs() {
+		if props, ok := d.InputSchema["properties"].(map[string]any); !ok || props == nil {
+			t.Errorf("%s: agy drops a tool whose schema has no properties object", d.Name)
+		}
 		if !listed[d.Name] {
 			t.Errorf("%s has no cap rule", d.Name)
 		}

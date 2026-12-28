@@ -82,7 +82,8 @@ var autoFallback = map[grokrun.Difficulty][]grokrun.Difficulty{
 // pickAutoModel takes the first model of the level whose account is under
 // maxUsed percent, else the one with the most left. An account with nothing left
 // is never used, even when its plan would go on for extra money. An account with
-// no reading counts as having room: not knowing must not stop work.
+// no reading counts as having room: not knowing must not stop work. Gemini is the
+// exception, because agy says nothing exactly when it is paid by use.
 func pickAutoModel(candidates map[grokrun.Difficulty][]config.AgentCLI, level grokrun.Difficulty, maxUsed int, reading func(config.AgentCLI) quota.Reading) (config.AgentCLI, string, error) {
 	reasons := []string{strings.ToUpper(string(level[:1])) + string(level[1:]) + " task."}
 	skip := func(cli config.AgentCLI, why string) {
@@ -91,7 +92,7 @@ func pickAutoModel(candidates map[grokrun.Difficulty][]config.AgentCLI, level gr
 		}
 	}
 	var reset time.Time
-	found := false
+	found, unknown := false, false
 	for i, l := range autoFallback[level] {
 		if len(candidates[l]) == 0 {
 			continue
@@ -108,6 +109,11 @@ func pickAutoModel(candidates map[grokrun.Difficulty][]config.AgentCLI, level gr
 					reset = until
 				}
 				skip(cli, "its plan limit is reached")
+				continue
+			}
+			if cli.Agent == grokrun.AgentAntigravity && !r.Known() {
+				unknown = true
+				skip(cli, "its plan limits are not known, so it may be paid by use")
 				continue
 			}
 			full := r.Fullest()
@@ -133,6 +139,9 @@ func pickAutoModel(candidates map[grokrun.Difficulty][]config.AgentCLI, level gr
 	msg := "every model Auto can choose has reached its plan limit"
 	if !reset.IsZero() {
 		msg += ": the first limit resets at " + reset.UTC().Format("15:04 UTC on 2 January")
+	}
+	if unknown {
+		msg += "; Gemini is left out because its plan limits are not known"
 	}
 	return config.AgentCLI{}, "", errors.New(msg)
 }

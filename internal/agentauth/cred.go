@@ -29,6 +29,9 @@ type Caps struct {
 	// RepoOpen is getting a worktree in another repository of the project. The
 	// bot clears it where the project has nothing to open.
 	RepoOpen bool
+	// RepoRead is listing and searching the run's own checkout. It is only for a CLI
+	// that cannot do that itself, so it is in no default set.
+	RepoRead bool
 	// SessionFiles is sending a file to the bound session (not project storage).
 	SessionFiles      bool
 	ClickUpRead       bool

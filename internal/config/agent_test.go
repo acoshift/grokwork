@@ -169,7 +169,7 @@ func TestNoUsableTaskModelRefusesDefaults(t *testing.T) {
 	for name, tc := range map[string]struct{ extra, want string }{
 		"unset":        {`, "agent": "claude"`, "must choose one"},
 		"disabled":     {`, "model": "claude-opus-5-high", "disabledModels": ["claude-opus-5-high"]`, "is disabled"},
-		"unidentified": {`, "model": "some-self-hosted-42"`, "neither a Grok nor a Claude model"},
+		"unidentified": {`, "model": "some-self-hosted-42"`, "not a Grok, Claude, or Gemini model"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			cfg, err := loadAgentConfig(t, tc.extra)

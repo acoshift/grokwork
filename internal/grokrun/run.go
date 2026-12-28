@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -66,6 +67,9 @@ type Options struct {
 	// --strict-mcp-config so only that file's servers attach). The file must
 	// name its server MCPServerName: that is the one whose tools are approved.
 	MCPConfigPath string
+	// ScratchDir is a folder outside the worktree for files the CLI reads, if it needs
+	// any. It must be the same for every run of a session. Empty means a temporary one.
+	ScratchDir string
 	// AgentToken is re-admitted into the child env as GROKWORK_AGENT_TOKEN when
 	// IncludeAgentToken is set on ChildEnvPolicy (or appended by the caller).
 	AgentToken string
@@ -79,6 +83,9 @@ type Options struct {
 	// it. Only claude does, and only on a streaming run; this callback does not make
 	// the run a streaming one.
 	OnRateLimit func(quota.Update)
+	// OnSessionID is called when the CLI names the run's session, which a CLI that
+	// makes its own ids does before any work.
+	OnSessionID func(id string)
 	// OnStartPID is called with the child process id after Start succeeds.
 	OnStartPID func(pid int)
 }
@@ -298,8 +305,9 @@ func shortenAddedDirs(line string, dirs []string) string {
 }
 
 func runOnce(ctx context.Context, opt Options) Result {
-	if show := opt.OnActivity; show != nil && len(opt.AddDirs) > 0 {
-		opt.OnActivity = func(line string) { show(shortenAddedDirs(line, opt.AddDirs)) }
+	if show := opt.OnActivity; show != nil && (len(opt.AddDirs) > 0 || opt.ScratchDir != "") {
+		dirs := append(slices.Clone(opt.AddDirs), opt.ScratchDir)
+		opt.OnActivity = func(line string) { show(shortenAddedDirs(line, dirs)) }
 	}
 	if opt.Timeout > 0 {
 		var cancel context.CancelFunc
@@ -309,7 +317,7 @@ func runOnce(ctx context.Context, opt Options) Result {
 
 	d := opt.Agent.driver()
 
-	stream := opt.OnTextDelta != nil || opt.OnThought != nil || opt.OnActivity != nil
+	stream := d.streamOnly() || opt.OnTextDelta != nil || opt.OnThought != nil || opt.OnActivity != nil
 	format := "json"
 	if stream {
 		format = d.streamFormat()
@@ -332,6 +340,12 @@ func runOnce(ctx context.Context, opt Options) Result {
 		promptPath = path
 	}
 
+	scratch, cleanupScratch, err := d.prepare(opt)
+	if err != nil {
+		return Result{Text: err.Error(), Error: err.Error(), SessionID: opt.SessionID, Code: 1}
+	}
+	defer cleanupScratch()
+
 	// Some drivers must know the session id before the process starts (grok tails
 	// updates.jsonl for tool activity, keyed by that id).
 	runSessionID := strings.TrimSpace(opt.SessionID)
@@ -343,6 +357,7 @@ func runOnce(ctx context.Context, opt Options) Result {
 
 	args := d.args(argInput{
 		opt:          opt,
+		scratch:      scratch,
 		promptPath:   promptPath,
 		format:       format,
 		runSessionID: runSessionID,
@@ -361,7 +376,7 @@ func runOnce(ctx context.Context, opt Options) Result {
 	}
 	cmd.Env = d.childEnv(cmd.Env)
 	if d.promptOnStdin() {
-		cmd.Stdin = strings.NewReader(sanitizePrompt(opt.Prompt))
+		cmd.Stdin = strings.NewReader(d.stdin(sanitizePrompt(opt.Prompt)))
 	}
 	setProcessGroup(cmd)
 
@@ -448,6 +463,7 @@ func runOnce(ctx context.Context, opt Options) Result {
 		onThought:   opt.OnThought,
 		onActivity:  opt.OnActivity,
 		onRateLimit: opt.OnRateLimit,
+		onSession:   opt.OnSessionID,
 		cwd:         opt.Cwd,
 	})
 	waitErr := cmd.Wait()

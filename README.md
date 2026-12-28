@@ -15,9 +15,10 @@ Discord  @Grok fix payment timeout
 
 - Go 1.27.5+
 - `grok` installed and signed in (`grok login` or `XAI_API_KEY`)
+- Optional: `claude` (Claude models), and `agy`, Google's [Antigravity CLI](https://antigravity.google/docs/cli/headless) (Gemini models). See [Gemini models](#gemini-models)
 - A Discord server you can add bots to
 - This process running while the team uses it
-- **Pre-ship review skill:** this repo vendors `.grok/skills/scrutinize/` (full procedure) and `.grok/skills/scrutinize-before-ship/` (gate). Shipping runs also inject a pre-ship scrutinize contract into the agent prompt for **every** mapped project. For non-grokwork projects, either install a host user skill (`~/.grok/skills/scrutinize/`, Claude: `~/.claude/skills/scrutinize/`) or copy the vendored skill into that project’s `.grok/skills/`. Extra skill dirs: `~/.grok/config.toml` → `[skills] paths = ["~/team-skills"]`.
+- **Pre-ship review skill:** this repo vendors `.grok/skills/scrutinize/` (full procedure) and `.grok/skills/scrutinize-before-ship/` (gate). Shipping runs also inject a pre-ship scrutinize contract into the agent prompt for **every** mapped project. For non-grokwork projects, either install a host user skill (`~/.grok/skills/scrutinize/`, Claude: `~/.claude/skills/scrutinize/`, Gemini: `~/.agents/skills/scrutinize/`) or copy the vendored skill into that project’s `.grok/skills/`. Extra skill dirs: `~/.grok/config.toml` → `[skills] paths = ["~/team-skills"]`.
 
 ## 1. Create the Discord bot
 
@@ -48,6 +49,7 @@ cp config.example.json config.json
 | `projects.<name>.sla` | Per-severity case deadlines: `{ "<severity>": { "firstResponseMinutes", "resolutionMinutes" } }`. Both are tri-state — omit one and that clock simply does not run, so a project with no SLA reads as nothing being late rather than everything. An unknown severity key is a **load error**, not an inert row. Editable on project settings → Workflow |
 | `projects` | Name → **absolute** path string, or object `{ "path", "github", "linear", "discordChannelId", "discordGuildId", "repoFetchIntervalMinutes", "preferGrokOrigin", "grokOriginRepo", "caseKey", "sla" }` |
 | `channels` | Discord channel ID → project name (**required**; only way to select a project) |
+| `agyBin` · `agyExtraArgs` | The Antigravity CLI that runs Gemini models (default `agy` on PATH), and extra flags for it |
 | `yolo` | Auto-approve Grok tools (needed for unattended fix/investigate) |
 | `summarizeThreadTitle` | Call Grok once to name the Discord thread before work (default true) |
 | `summarizeTimeoutMs` | Timeout for the title summary call (default 45000) |
@@ -354,6 +356,25 @@ While a task is running, the bot updates the status message every few seconds wi
 
 **Replies:** if you **reply** to another Discord message when tagging Grok (e.g. someone posts a screenshot, then you reply `@Grok what's wrong?`), the bot includes that referenced message’s text and downloads its attachments as well. A bare `@Grok` reply (no extra text) still starts a review task.
 
+## Gemini models
+
+Models named `gemini-…` run on Google's Antigravity CLI, `agy`. Grok Work keeps no Gemini key and has no plan setting: it runs the CLI with whatever account and billing you set up for it on the host.
+
+1. Install `agy`, then sign in as the OS user that runs Grok Work: `agy login` (`agy login --no-browser` over SSH). `agy login --status` shows the result. Settings → Agent and models says so too when nobody is signed in, once a model setting names a Gemini model.
+2. To pay by use instead, set up the CLI with a Gemini API key (`"modelProvider": "gemini"` in `~/.gemini/antigravity-cli/settings.json`) or Google Cloud (`AGY_ADC_AUTH=true`), and give Grok Work the variables they need. `GEMINI_API_KEY` and `AGY_ADC_AUTH` reach `agy` only, and with `AGY_ADC_AUTH` so do `GOOGLE_APPLICATION_CREDENTIALS` and `GOOGLE_CLOUD_PROJECT`, `_LOCATION`, and `_QUOTA_PROJECT`.
+3. Choose a Gemini model in Settings, or for one session in the start form.
+
+What to know:
+
+- **One account for everyone.** Google's [terms](https://antigravity.google/terms) do not allow sharing one person's plan among several users. For a team, use a plan or a key that covers it.
+- **An API key can be read by the agent.** A run that has a shell also has the key in its environment.
+- **Repositories with their own Antigravity setup.** `agy` starts hooks, plugins, agents, and MCP servers from a repository's `.agents` folder without asking. Runs that must not change anything (investigate, plan, explain, operate) are therefore refused there. Fix runs are not.
+- **No turn limit.** `agy` has none, so `maxTurns` does not apply. `timeoutMs` does.
+- **Auto** uses a Gemini model only while `agy usage --json` reports plan limits.
+- **Prices** for Gemini models are entered by hand: the button that fetches prices reads only xAI's and Anthropic's pages.
+
+After an `agy` update, `GROKWORK_TEST_AGY=1 go test ./internal/grokrun -run TestAntigravityLive` checks the installed CLI against a fake Gemini API. It needs no account and costs nothing.
+
 ## Security
 
 - Per-project members (users/roles). Empty both lists on a project → nobody can `@Grok` there.
@@ -491,7 +512,7 @@ internal/config/       # config.json loader + runtime add/persist
 internal/bot/          # Discord handlers, prompt parsing, status snapshot
 internal/web/          # web app host, JSON API, login, MCP endpoints, SSE
 webapp/                # the web UI (SvelteKit), embedded into the binary
-internal/grokrun/      # exec grok -p
+internal/grokrun/      # exec grok, claude, or agy
 internal/gitworktree/  # per-thread git worktree isolation
 internal/projfiles/    # project files that are in no repository, and their history (data/project-files)
 internal/sessionstore/ # thread → session persistence

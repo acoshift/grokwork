@@ -123,6 +123,8 @@
   "grokBin": "grok",
   "claudeBin": "claude",
   "claudeExtraArgs": [],
+  "agyBin": "agy",
+  "agyExtraArgs": [],
   "yolo": true,
   "model": "grok-4.6-high",
   "autoModel": {

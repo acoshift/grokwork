@@ -192,3 +192,36 @@ func TestFilterChildEnvDropsClickUpAndLinear(t *testing.T) {
 		t.Fatalf("dropped=%v", dropped)
 	}
 }
+
+// agy's sign-in belongs to agy alone, and the host's Google credentials pass only
+// when the operator chose them for it.
+func TestFilterChildEnvAntigravityAuth(t *testing.T) {
+	base := []string{
+		"GEMINI_API_KEY=k", "GOOGLE_GEMINI_BASE_URL=u", "GEMINI_OTHER=x",
+		"GOOGLE_APPLICATION_CREDENTIALS=/sa.json", "GOOGLE_CLOUD_PROJECT=p", "GOOGLE_CLIENT_SECRET=s", "PATH=/bin",
+	}
+	get := func(base []string, pol ChildEnvPolicy) string {
+		env, _ := FilterChildEnv(base, pol)
+		return strings.Join(env, " ")
+	}
+	if got := get(base, ChildEnvPolicy{}); got != "PATH=/bin" {
+		t.Errorf("other CLIs got %s", got)
+	}
+	agy := ChildEnvPolicy{IncludeAntigravityAuth: true}
+	if got := get(base, agy); got != "GEMINI_API_KEY=k GOOGLE_GEMINI_BASE_URL=u PATH=/bin" {
+		t.Errorf("agy got %s", got)
+	}
+	adc := get(append(base, "AGY_ADC_AUTH=true"), agy)
+	for _, want := range []string{"AGY_ADC_AUTH=true", "GOOGLE_APPLICATION_CREDENTIALS=/sa.json", "GOOGLE_CLOUD_PROJECT=p"} {
+		if !strings.Contains(adc, want) {
+			t.Errorf("missing %s in %s", want, adc)
+		}
+	}
+	if strings.Contains(adc, "GOOGLE_CLIENT_SECRET") {
+		t.Error("the web login's secret reached agy")
+	}
+	agy.ExtraDenylist = []string{"GEMINI_"}
+	if got := get(base, agy); strings.Contains(got, "GEMINI_API_KEY") {
+		t.Errorf("the operator's denylist must win: %s", got)
+	}
+}

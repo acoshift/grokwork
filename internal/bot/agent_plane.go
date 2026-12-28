@@ -62,6 +62,7 @@ func (b *Bot) initAgentPlane() {
 		MemoryEnabled: b.cfg.ProjectMemoryEnabled,
 		Bot:           b,
 		OpenRepo:      b.openRepoForAgent,
+		RunFolder:     b.runFolder,
 		Files:         b,
 		Audit:         b.audit,
 		EligibleReviewer: func(project, reviewerID string) bool {
@@ -298,18 +299,50 @@ func (b *Bot) AgentAPI() *agentapi.Service {
 	return b.agent.API
 }
 
-// mcpCapsForRun decides whether this run attaches grokwork MCP and which
+// runFolder is the working directory of the thread's current run.
+func (b *Bot) runFolder(threadID string) string {
+	v, ok := b.states.Load(threadID)
+	if !ok {
+		return ""
+	}
+	st := v.(*threadState)
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if st.job == nil {
+		return ""
+	}
+	st.job.mu.Lock()
+	defer st.job.mu.Unlock()
+	return st.job.cwd
+}
+
+// needsRepoTools reports whether the run can read files but has no way to find them
+// without repo_list and repo_search.
+func needsRepoTools(agent grokrun.Agent, pol RunPolicy) bool {
+	return !agent.SearchesFiles() && pol.Tools != nil && strings.TrimSpace(*pol.Tools) != "" && !toolsListHasShell(agent, *pol.Tools)
+}
+
+// mcpCapsForRun is mcpBaseCaps, plus finding files for a CLI that cannot.
+func mcpCapsForRun(agent grokrun.Agent, pol RunPolicy, always bool) (agentauth.Caps, bool) {
+	caps, attach := mcpBaseCaps(agent, pol, always)
+	if needsRepoTools(agent, pol) {
+		caps.RepoRead, attach = true, true
+	}
+	return caps, attach
+}
+
+// mcpBaseCaps decides whether this run attaches grokwork MCP and which
 // caps to mint. Grok investigate stays off unless always is set: --deny
 // MCPTool is what blocks ambient user-scope MCP, and dropping it would
 // attach every configured server. Claude can attach only our server via
-// --mcp-config + --strict-mcp-config. always is the per-project
+// --mcp-config + --strict-mcp-config, and agy may call only ours. always is the per-project
 // AgentMCPAlways opt-in (trusted teams); tools-off and explain still never
 // attach. Operate attaches even for grok: the ops tools are the only
 // mutation path, and grok cannot allow one named server. Dropping --deny
 // MCPTool also attaches every ambient server in the operator's user config
 // — the same side effect ship already accepts, and so does a project-agent
 // chat, which has no other tools and gets only its own cap.
-func mcpCapsForRun(agent grokrun.Agent, pol RunPolicy, always bool) (agentauth.Caps, bool) {
+func mcpBaseCaps(agent grokrun.Agent, pol RunPolicy, always bool) (agentauth.Caps, bool) {
 	// Explain is file-read, not ticket-digging. A non-empty allowlist would
 	// otherwise attach Claude (and grok when always) the same as investigate.
 	if pol.Mode == ModeExplain || pol.PrefixKind == "explain" {
@@ -329,16 +362,17 @@ func mcpCapsForRun(agent grokrun.Agent, pol RunPolicy, always bool) (agentauth.C
 	if strings.TrimSpace(*pol.Tools) == "" {
 		return agentauth.Caps{}, false
 	}
-	if agent == grokrun.AgentClaude || always {
+	if agent.AttachesOnlyOurMCP() || always {
 		return agentauth.DefaultInvestigateCaps(), true
 	}
 	return agentauth.Caps{}, false
 }
 
 // prepareAgentMCP mints a session-bound token and writes MCP config outside
-// the worktree. Ship/fix (any agent) and Claude investigate attach; Grok
-// investigate attaches only when the project has AgentMCPAlways. Tools-off
-// and explain never attach. Claude uses --mcp-config; grok uses the same server from
+// the worktree. Ship/fix (any agent) and Claude or Gemini investigate attach; Grok
+// investigate attaches only when the project has AgentMCPAlways. Tools-off never
+// attaches, and explain only for the repository tools a Gemini run needs. Claude uses
+// --mcp-config, agy gets a copy of the same file; grok uses the same server from
 // user scope plus TOKEN/SOCK in the child env (and drops --deny MCPTool
 // when this mint succeeds on an allowlisted run).
 func (b *Bot) prepareAgentMCP(threadID, project, actorID string, agent grokrun.Agent, pol RunPolicy) (mcpPath, token string, ok bool) {
@@ -405,18 +439,30 @@ func (b *Bot) prepareAgentMCP(threadID, project, actorID string, agent grokrun.A
 	// Claude spawns the stdio server with this env map (parent env alone is not
 	// enough for the child). Token is also in the agent child's env for any
 	// direct use; same-UID residual is accepted (identity, not secrecy).
-	doc := map[string]any{
-		"mcpServers": map[string]any{
-			grokrun.MCPServerName: map[string]any{
-				"command": exe,
-				"args":    []string{"agent-mcp-stdio"},
-				"env": map[string]string{
-					grokrun.AgentTokenEnv: raw,
-					grokrun.AgentSockEnv:  b.agent.Sock,
-				},
-			},
+	server := map[string]any{
+		"command": exe,
+		"args":    []string{"agent-mcp-stdio"},
+		"env": map[string]string{
+			grokrun.AgentTokenEnv: raw,
+			grokrun.AgentSockEnv:  b.agent.Sock,
 		},
 	}
+	if agent.Resolve() == grokrun.AgentAntigravity {
+		// agy offers a tool to the model by name only when it is eager. The others go
+		// through a built-in that a run with limited tools does not have.
+		names, err := b.agent.Bridge.ToolNames(raw)
+		if err != nil {
+			log.Printf("warn: agent mcp tools: %v", err)
+			b.agent.Auth.Revoke(cred.ID)
+			return "", "", false
+		}
+		tools := map[string]any{}
+		for _, name := range names {
+			tools[name] = map[string]any{"eager": true}
+		}
+		server["tools"] = tools
+	}
+	doc := map[string]any{"mcpServers": map[string]any{grokrun.MCPServerName: server}}
 	rawJSON, err := json.MarshalIndent(doc, "", "  ")
 	if err != nil {
 		b.agent.Auth.Revoke(cred.ID)
@@ -427,6 +473,19 @@ func (b *Bot) prepareAgentMCP(threadID, project, actorID string, agent grokrun.A
 		return "", "", false
 	}
 	return cfgPath, raw, true
+}
+
+// agentScratchDir is where a CLI's own files for this session go. The path must stay
+// the same: see grokrun.Options.ScratchDir.
+func (b *Bot) agentScratchDir(threadID string, agent grokrun.Agent) string {
+	if agent.Resolve() != grokrun.AgentAntigravity || b.cfg.DataDir == "" {
+		return ""
+	}
+	dir, err := filepath.Abs(filepath.Join(b.cfg.DataDir, "agent-mcp", filepath.Base(threadID), "agy"))
+	if err != nil {
+		return ""
+	}
+	return dir
 }
 
 func (b *Bot) revokeAgentThread(threadID string) {
@@ -530,6 +589,14 @@ func agentMCPPromptContract(caps agentauth.Caps, figmaAccount string) string {
 		lines = append(lines,
 			"This run is read-only on grokwork workflow state: do not mark the session done or abandon it.",
 		)
+	}
+	if caps.RepoRead {
+		lines = append(lines,
+			"You can read files but not write them. Find files with repo_list and repo_search. Their paths are relative to your working directory, and read_file takes absolute ones, so put your working directory in front.",
+		)
+		if caps.SessionFiles {
+			lines = append(lines, "To give people a file, call session_send_file with name and content.")
+		}
 	}
 	if caps.SessionFiles {
 		lines = append(lines,

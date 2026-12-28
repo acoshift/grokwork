@@ -16,9 +16,17 @@ import (
 type driver interface {
 	// streamFormat is the --output-format value for streaming runs.
 	streamFormat() string
+	// streamOnly reports whether the CLI must stream even when nobody listens.
+	streamOnly() bool
 	// promptOnStdin reports whether the prompt is piped to the child rather than
 	// handed over as a file path.
 	promptOnStdin() bool
+	// stdin is what the child reads for prompt, when promptOnStdin.
+	stdin(prompt string) string
+	// prepare writes files the run needs and returns their folder, which may be
+	// empty. An error refuses the run, and its text is shown to people. cleanup is
+	// never nil.
+	prepare(opt Options) (scratch string, cleanup func(), err error)
 	// args builds the child argv (binary excluded).
 	args(in argInput) []string
 	// childEnv applies agent-specific environment adjustments.
@@ -48,6 +56,7 @@ type driver interface {
 // argInput is the pure input for building a child argv.
 type argInput struct {
 	opt        Options
+	scratch    string // from driver.prepare
 	promptPath string
 	format     string
 	// runSessionID is opt.SessionID when resuming, or a Run-generated id when
@@ -73,6 +82,7 @@ type streamCallbacks struct {
 	onThought   func(string)
 	onActivity  func(string)
 	onRateLimit func(quota.Update)
+	onSession   func(string)
 	// cwd is the run's working directory. Activity lines are shown in Discord and
 	// must never carry a local path (see AGENTS.md), so drivers whose tool payloads
 	// are absolute report them relative to this.
@@ -100,6 +110,8 @@ type streamAccum struct {
 	// any paragraph break inserted by separate. Used to recognize an assembled
 	// copy of that message even when the model text itself contains blank lines.
 	msgStart int
+
+	antigravity antigravityState
 }
 
 func (a *streamAccum) text(delta string) {
@@ -172,8 +184,12 @@ func (a *streamAccum) maxTurns() {
 }
 
 func (a *streamAccum) session(id string) {
-	if id != "" {
-		a.out.SessionID = id
+	if id == "" || id == a.out.SessionID {
+		return
+	}
+	a.out.SessionID = id
+	if a.cb.onSession != nil {
+		a.cb.onSession(id)
 	}
 }
 

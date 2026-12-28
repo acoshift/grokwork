@@ -817,7 +817,7 @@ func parseActivityLine(line string) (name, detailL, combined string) {
 
 func isShellActivity(name string) bool {
 	switch name {
-	case "run_terminal_command", "run_terminal_cmd", "bash", "shell":
+	case "run_terminal_command", "run_terminal_cmd", "run_command", "bash", "shell":
 		return true
 	}
 	return false
@@ -884,7 +884,7 @@ func isReadActivity(name, detail string) bool {
 		return true
 	}
 	// Shell inspection without mutation.
-	if name == "run_terminal_command" || name == "run_terminal_cmd" || name == "bash" || name == "shell" {
+	if name == "run_terminal_command" || name == "run_terminal_cmd" || name == "run_command" || name == "bash" || name == "shell" {
 		readCmds := []string{"cat ", "head ", "tail ", "less ", "rg ", "grep ", "find ", "ls ", "git log", "git show", "git diff", "git status"}
 		for _, c := range readCmds {
 			if strings.Contains(detail, c) || strings.HasPrefix(detail, strings.TrimSpace(c)) {

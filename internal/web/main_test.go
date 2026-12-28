@@ -13,7 +13,7 @@ import (
 	"github.com/acoshift/grokwork/internal/config"
 )
 
-// TestMain poisons `grok` and `claude` on PATH for the whole package — see the
+// TestMain poisons `grok`, `claude`, and `agy` on PATH for the whole package — see the
 // same guard in internal/bot. A web test that starts a session and forgets to fake
 // a binary would otherwise exec the operator's real CLI with permissions bypassed,
 // and (on the default 30-minute timeout) orphan it when the test binary exits.
@@ -27,7 +27,7 @@ func TestMain(m *testing.M) {
 		fmt.Fprintln(os.Stderr, "poison bin:", err)
 		os.Exit(1)
 	}
-	for _, name := range []string{"grok", "claude"} {
+	for _, name := range []string{"grok", "claude", "agy"} {
 		script := "#!/bin/sh\n" +
 			"echo 'TEST BUG: execed the real " + name + " CLI. Point GrokBin/ClaudeBin at a fake" +
 			" (writeWebFakeGrok / writeWebFakeClaude); note SetAgentSettings rewrites bins.' >&2\n" +
@@ -81,7 +81,7 @@ func setTestGitConfig() {
 func setAgentSettingsKeepBins(t *testing.T, cfg *config.Config, in config.AgentSettings) {
 	t.Helper()
 	snap := cfg.Snapshot()
-	in.GrokBin, in.ClaudeBin = snap.GrokBin, snap.ClaudeBin
+	in.GrokBin, in.ClaudeBin, in.AgyBin = snap.GrokBin, snap.ClaudeBin, snap.AgyBin
 	if err := cfg.SetAgentSettings(in); err != nil {
 		t.Fatal(err)
 	}

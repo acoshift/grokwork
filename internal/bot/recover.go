@@ -357,7 +357,9 @@ func (b *Bot) notifyResumeFail(threadID, text string) {
 // Returns sessionID and forceNew (-s vs --resume).
 //
 // agent is the CLI about to run. A session id belongs to the CLI that issued it,
-// so ids recorded under a different agent are discarded rather than resumed.
+// so ids recorded under a different agent are discarded rather than resumed. A CLI
+// that names its own sessions gets no id for a new one: recordSessionID writes the
+// one it chose to the journal.
 func (b *Bot) prebindSessionID(threadID, project string, agent grokrun.Agent) (sessionID string, forceNew bool) {
 	_ = project
 	var journalSID string
@@ -377,6 +379,9 @@ func (b *Bot) prebindSessionID(threadID, project string, agent grokrun.Agent) (s
 	if sid == "" {
 		sid = sessionsSID
 	}
+	if agent.MakesSessionIDs() {
+		return sid, false
+	}
 	if sid == "" {
 		sid = grokrun.NewSessionID()
 		forceNew = true
@@ -389,4 +394,19 @@ func (b *Bot) prebindSessionID(threadID, project string, agent grokrun.Agent) (s
 		j.SessionID = sid
 	})
 	return sid, forceNew
+}
+
+// recordSessionID is the OnSessionID callback of a run. It is only for a CLI that
+// names its own sessions: without the journal, a restart in a session's first run
+// would lose the conversation.
+func (b *Bot) recordSessionID(threadID string, agent grokrun.Agent) func(string) {
+	if !agent.MakesSessionIDs() {
+		return nil
+	}
+	return func(id string) {
+		b.patchJournal(threadID, func(j *runjournal.Journal) {
+			j.SessionID = id
+			j.Agent = agent.String()
+		})
+	}
 }

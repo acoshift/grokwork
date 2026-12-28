@@ -63,7 +63,7 @@ func TestAutoNeverReachesACLI(t *testing.T) {
 		if got := c.PinnedAgentCLI("grok", "auto"); got.Model != "" {
 			t.Errorf("stamped auto: %+v", got)
 		}
-		if c.EffectiveReviewModel() != first || c.EffectiveAskModel() != first || c.DefaultAgent() != grokrun.AgentClaude || !c.UsesGrok() {
+		if c.EffectiveReviewModel() != first || c.EffectiveAskModel() != first || c.DefaultAgent() != grokrun.AgentClaude || !c.UsesAgent(grokrun.AgentGrok) {
 			t.Error("labels do not name the first standard model")
 		}
 		for _, r := range c.Snapshot().ModelRates {

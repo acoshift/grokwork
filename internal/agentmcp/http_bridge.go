@@ -73,6 +73,19 @@ func (b *Bridge) tools(token string) ([]ToolDef, error) {
 	return b.ProjectAgent.ProjectAgentTools(cred)
 }
 
+// ToolNames lists the tools token may use.
+func (b *Bridge) ToolNames(token string) ([]string, error) {
+	defs, err := b.tools(token)
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, 0, len(defs))
+	for _, d := range defs {
+		names = append(names, d.Name)
+	}
+	return names, nil
+}
+
 // ListenAndServeUnix serves POST /v1/tool on a Unix socket path.
 func (b *Bridge) ListenAndServeUnix(socketPath string) error {
 	srv, ln, err := b.listenUnix(socketPath)

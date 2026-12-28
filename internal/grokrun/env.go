@@ -8,6 +8,7 @@ import (
 // except credentials a ChildEnvPolicy explicitly re-admits.
 var DefaultEnvDenylistPrefixes = []string{
 	"AWS_", "AZURE_", "GOOGLE_", "GCP_", "OPENAI_", "ANTHROPIC_", "XAI_",
+	"GEMINI_", "AGY_",
 	"DISCORD_", "GROK_WORK_", "CLICKUP_", "LINEAR_",
 	"NPM_TOKEN", "NODE_AUTH_TOKEN", "DOCKER_AUTH", "KUBECONFIG",
 }
@@ -20,6 +21,9 @@ type ChildEnvPolicy struct {
 	// ClaudeToken signs the claude CLI in to a project's own account, in place of
 	// the host's stored login. The host's own ANTHROPIC_* never pass.
 	ClaudeToken string
+	// IncludeAntigravityAuth keeps what the agy CLI needs when its sign-in is set up
+	// in the environment instead of in its own login. No other CLI may get it.
+	IncludeAntigravityAuth bool
 	// IncludeAgentToken keeps GROKWORK_AGENT_TOKEN for the in-session MCP bridge.
 	// The name is intentionally not under GROK_WORK_* (that prefix is denylisted).
 	IncludeAgentToken bool
@@ -45,6 +49,10 @@ func FilterChildEnv(base []string, pol ChildEnvPolicy) (env []string, dropped []
 	prefixes := make([]string, 0, len(DefaultEnvDenylistPrefixes)+len(pol.ExtraDenylist))
 	prefixes = append(prefixes, DefaultEnvDenylistPrefixes...)
 	prefixes = append(prefixes, pol.ExtraDenylist...)
+	keepAntigravity := map[string]bool{}
+	if pol.IncludeAntigravityAuth {
+		keepAntigravity = antigravityAuthNames(base)
+	}
 
 	for _, kv := range base {
 		name, _, ok := strings.Cut(kv, "=")
@@ -79,6 +87,10 @@ func FilterChildEnv(base []string, pol ChildEnvPolicy) (env []string, dropped []
 			dropped = append(dropped, name)
 			continue
 		}
+		if keepAntigravity[name] && !matchesDenylist(name, pol.ExtraDenylist) {
+			env = append(env, kv)
+			continue
+		}
 		if matchesDenylist(name, prefixes) {
 			dropped = append(dropped, name)
 			continue
@@ -89,6 +101,34 @@ func FilterChildEnv(base []string, pol ChildEnvPolicy) (env []string, dropped []
 		env = append(env, claudeTokenEnv+"="+pol.ClaudeToken)
 	}
 	return env, dropped
+}
+
+// antigravityAuthNames are the variables in base that sign agy in. An API key counts
+// only when agy's own settings choose it. The Google Cloud ones also belong to other
+// parts of the host, so they pass only when the operator turned on that sign-in.
+func antigravityAuthNames(base []string) map[string]bool {
+	names := map[string]bool{"GEMINI_API_KEY": true, "GOOGLE_GEMINI_BASE_URL": true, "AGY_ADC_AUTH": true}
+	for _, kv := range base {
+		if v, ok := strings.CutPrefix(kv, "AGY_ADC_AUTH="); ok && (v == "1" || strings.EqualFold(v, "true")) {
+			for _, name := range []string{
+				"GOOGLE_APPLICATION_CREDENTIALS", "GOOGLE_CLOUD_PROJECT",
+				"GOOGLE_CLOUD_LOCATION", "GOOGLE_CLOUD_QUOTA_PROJECT",
+			} {
+				names[name] = true
+			}
+		}
+	}
+	return names
+}
+
+// setDefaultEnv adds name to env unless the operator set it.
+func setDefaultEnv(env []string, name, value string) []string {
+	for _, kv := range env {
+		if n, _, ok := strings.Cut(kv, "="); ok && n == name {
+			return env
+		}
+	}
+	return append(env, name+"="+value)
 }
 
 // isClaudeCredentialName reports whether name carries Anthropic credentials.

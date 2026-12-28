@@ -40,6 +40,8 @@ const (
 	ToolMemoryWrite       = "memory_write"
 	ToolMemoryDelete      = "memory_delete"
 	ToolRepoOpen          = "repo_open"
+	ToolRepoList          = "repo_list"
+	ToolRepoSearch        = "repo_search"
 	ToolClickUpGetTask    = "clickup_get_task"
 	ToolClickUpList       = "clickup_list_tasks"
 	ToolLinearGetIssue    = "linear_get_issue"
@@ -81,6 +83,9 @@ const repoArg = " In a project with several repositories, pass repo (a name, or 
 // ToolDefs returns the grokwork MCP tool catalog.
 func ToolDefs() []ToolDef {
 	obj := func(props map[string]any, required ...string) map[string]any {
+		if props == nil {
+			props = map[string]any{} // agy leaves out a tool whose properties are null
+		}
 		s := map[string]any{"type": "object", "properties": props}
 		if len(required) > 0 {
 			s["required"] = required
@@ -121,6 +126,8 @@ func ToolDefs() []ToolDef {
 		}, "name", "description", "body")},
 		{Name: ToolMemoryDelete, Description: "Delete a project note that is wrong or no longer needed. Send the revision from memory_read or memory_list. A person can restore it.", InputSchema: obj(map[string]any{"name": str, "revision": num}, "name", "revision")},
 		{Name: ToolRepoOpen, Description: "Get your own worktree in one of this project's repositories, on this session's branch, started from the latest primary branch. Call it before changing a repository you do not have open, in any turn. repo is the repository's folder name in the project. Opening one again returns the same worktree. Never run git worktree add yourself.", InputSchema: obj(map[string]any{"repo": str}, "repo")},
+		{Name: ToolRepoList, Description: "List one folder of your working directory. path is relative to it; leave it out for the top. A folder's name ends with a slash.", InputSchema: obj(map[string]any{"path": str})},
+		{Name: ToolRepoSearch, Description: "Search your working directory for a text, ignoring case. Files git ignores are left out. path narrows it to a folder or file. regex true reads query as an extended regular expression. At most 200 lines come back.", InputSchema: obj(map[string]any{"query": str, "path": str, "regex": map[string]any{"type": "boolean"}}, "query")},
 		{Name: ToolClickUpGetTask, Description: "Get a ClickUp task and its newest comments by custom id, native id, or ClickUp URL. Uses the grokwork project key; do not call ClickUp HTTP.", InputSchema: obj(map[string]any{"ref": str}, "ref")},
 		{Name: ToolClickUpList, Description: "List recent ClickUp tasks on this project's configured list.", InputSchema: obj(map[string]any{"limit": num})},
 		{Name: ToolLinearGetIssue, Description: "Get one Linear issue and its newest comments by TEAM-N or a Linear issue URL. Uses this project's Linear key; do not call Linear HTTP.", InputSchema: obj(map[string]any{"ref": str}, "ref")},
@@ -187,6 +194,8 @@ func toolAllowed(name string, c agentauth.Caps) bool {
 		return c.MemoryWrite
 	case ToolRepoOpen:
 		return c.RepoOpen
+	case ToolRepoList, ToolRepoSearch:
+		return c.RepoRead
 	case ToolClickUpGetTask, ToolClickUpList:
 		return c.ClickUpRead
 	case ToolLinearGetIssue, ToolLinearList:
@@ -292,6 +301,10 @@ func Call(ctx context.Context, svc *agentapi.Service, token, name string, args m
 		return map[string]string{"status": "ok"}, svc.MemoryDelete(token, strArg(args, "name"), int64(intArg(args, "revision")))
 	case ToolRepoOpen:
 		return svc.RepoOpen(ctx, token, strArg(args, "repo"))
+	case ToolRepoList:
+		return svc.RepoList(token, strArg(args, "path"))
+	case ToolRepoSearch:
+		return svc.RepoSearch(ctx, token, strArg(args, "query"), strArg(args, "path"), boolArg(args, "regex"))
 	case ToolClickUpGetTask:
 		return svc.GetClickUpTask(ctx, token, strArg(args, "ref"))
 	case ToolClickUpList:
