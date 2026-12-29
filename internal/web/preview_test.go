@@ -30,6 +30,7 @@ import (
 	"github.com/acoshift/grokwork/internal/quickreview"
 	"github.com/acoshift/grokwork/internal/quota"
 	"github.com/acoshift/grokwork/internal/reviewstore"
+	"github.com/acoshift/grokwork/internal/schedule"
 	"github.com/acoshift/grokwork/internal/sessionstore"
 )
 
@@ -538,6 +539,7 @@ func TestPreviewServer(t *testing.T) {
 	seedPreviewFiles(t, srv, cfg)
 	seedPreviewMemory(t, srv)
 	seedPreviewReady(t, srv)
+	seedPreviewSchedules(t, srv)
 	// Synthetic git/gh so the diff review UI can be exercised with a large
 	// changeset: /projects/webapp/commits → commit detail (lazy per-file
 	// hunks), /prs/acme/webapp/128/diff for the PR surface.
@@ -571,6 +573,39 @@ func TestPreviewServer(t *testing.T) {
 	}
 	if err := srv.App().Serve(ln); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func seedPreviewSchedules(t *testing.T, srv *Server) {
+	t.Helper()
+	now := time.Now()
+	for _, x := range []struct {
+		schedule.Draft
+		edit func(*schedule.Schedule)
+	}{
+		{schedule.Draft{Name: "Weekly dependency update", Mode: "fix", LimitUSD: 20, Prompt: "Update the dependencies.\n\nRun the tests, and open one pull request with all of them.", When: schedule.Cadence{Every: schedule.Weekly, Days: []int{1}, Time: "09:00", Zone: "Asia/Bangkok"}}, func(s *schedule.Schedule) {
+			s.Runs = []schedule.Run{
+				{At: now.Add(-21 * 24 * time.Hour), SessionID: "1390000000000000001"},
+				{At: now.Add(-14 * 24 * time.Hour), Skipped: "the last run is still going"},
+				{At: now.Add(-7 * 24 * time.Hour), SessionID: "w_preview_ready_155"},
+				{At: now.Add(-3 * time.Hour), SessionID: "1390000000000000022", By: "111111111111111111"},
+			}
+		}},
+		{schedule.Draft{Name: "Monthly security review", Mode: "investigate", Prompt: "Look for security problems in what changed this month.", When: schedule.Cadence{Every: schedule.Monthly, Day: 1, Time: "02:00", Zone: "Asia/Bangkok"}}, nil},
+		{schedule.Draft{Name: "Morning error report", Mode: "investigate", Prompt: "Summarize the new errors since yesterday.", When: schedule.Cadence{Every: schedule.Weekly, Days: []int{1, 2, 3, 4, 5}, Time: "08:30", Zone: "Asia/Bangkok"}}, func(s *schedule.Schedule) {
+			s.Paused, s.Stopped, s.OwnerID, s.OwnerName = true, "its owner no longer has access to the project", "999999999999999999", "kai"
+		}},
+	} {
+		s, err := srv.bot.Schedules().Save("webapp", "", x.Draft, "111111111111111111", "mint", now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if x.edit == nil {
+			continue
+		}
+		if _, err := srv.bot.Schedules().Update("webapp", s.ID, func(s *schedule.Schedule) error { x.edit(s); return nil }); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 

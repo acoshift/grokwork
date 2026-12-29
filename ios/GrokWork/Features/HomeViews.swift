@@ -278,6 +278,9 @@ struct ProjectHomeView: View {
                     RouteRow("Actions", "play.circle", .actions(project))
                     RouteRow("Worktrees", "arrow.triangle.branch", .worktrees(project))
                 }
+                Section("Automation") {
+                    RouteRow("Schedules", "clock", .schedules(project))
+                }
                 Section("Knowledge") {
                     RouteRow("Memory", "brain", .memory(project))
                     if overview.folderEnabled == true { RouteRow("Project files", "doc.on.doc", .folder(project)) }

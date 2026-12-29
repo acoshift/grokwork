@@ -78,6 +78,9 @@ var projectAgentTools = map[string]projectAgentNeed{
 	usermcp.ToolModelsList:    readsOnly,
 	usermcp.ToolMemoryList:    readsOnly,
 	usermcp.ToolMemoryRead:    readsOnly,
+	// Only a person makes or changes a schedule. The chat reads text that others
+	// wrote, and what it did because of that must not repeat for ever.
+	usermcp.ToolSchedulesList: readsOnly,
 
 	// These start or steer work. Their handlers check who may do so.
 	usermcp.ToolSessionStart:       needsNothingMore,

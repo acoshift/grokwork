@@ -15,6 +15,7 @@ export function projectNav(project: string, o: ProjectOverview | undefined): Pro
 		{ suffix: '', icon: 'projects', label: 'Overview' },
 		me.canAgent && { suffix: '/agent', icon: 'agent', label: 'Agent' },
 		{ suffix: '/sessions', icon: 'sessions', label: 'Sessions' },
+		{ suffix: '/schedules', icon: 'clock', label: 'Schedules' },
 		{ suffix: '/cases', icon: 'cases', label: 'Cases' },
 		{ suffix: '/ship', icon: 'ship', label: 'Ship' },
 		{ suffix: '/issues', icon: 'issue', label: 'Issues' },

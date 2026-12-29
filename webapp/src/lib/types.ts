@@ -202,6 +202,8 @@ export interface SessionDetail {
 	/** Auto has still to choose the model. */
 	autoPending?: boolean;
 	autoReason?: string;
+	/** What started it, when nobody did. */
+	schedule?: { id: string; name: string };
 	model?: string;
 	lastVerify?: LastVerify;
 	completion?: SessionCompletion;
@@ -644,6 +646,35 @@ export interface ShipBoard {
 	total?: number;
 	ready?: number;
 	old?: number;
+}
+
+/** A task that a project runs at set times. */
+export interface Schedule {
+	id: string;
+	name: string;
+	prompt: string;
+	mode?: string;
+	model?: string;
+	every: 'hour' | 'day' | 'week' | 'month';
+	/** HH:MM in timezone. */
+	time: string;
+	timezone: string;
+	/** 0 is Sunday. */
+	days?: number[] | null;
+	day?: number;
+	/** The same in words. */
+	when: string;
+	limitUsd?: number;
+	spentUsd?: number;
+	unpriced?: string[] | null;
+	ownerId: string;
+	ownerName?: string;
+	canManage?: boolean;
+	paused?: boolean;
+	/** Why the server paused it. */
+	stopped?: string;
+	nextAt?: string;
+	runs: { at: string; sessionId?: string; running?: boolean; label?: string; by?: string; skipped?: string; error?: string }[];
 }
 
 /** A small model's first look at a pull request. */

@@ -61,6 +61,7 @@ var toolAnnotations = map[string]Annotations{
 	ToolConfigGet:      readsLocal,
 	ToolMemoryList:     readsLocal,
 	ToolMemoryRead:     readsLocal,
+	ToolSchedulesList:  readsLocal,
 	ToolWorktreesList:  readsLocal,
 	ToolAPITokensList:  readsLocal,
 
@@ -188,6 +189,13 @@ var toolAnnotations = map[string]Annotations{
 	ToolMemoryWrite:   destroysLocal,
 	ToolMemoryDelete:  destroysLocal,
 	ToolMemoryRestore: addsLocal,
+
+	// Schedules. Saving replaces what was there, and each run is an agent.
+	ToolScheduleSave:   destroysOutside,
+	ToolScheduleRun:    addsOutside,
+	ToolSchedulePause:  setsLocal,
+	ToolScheduleResume: setsOutside,
+	ToolScheduleDelete: destroysLocal,
 }
 
 func annotated(defs []ToolDef) []ToolDef {

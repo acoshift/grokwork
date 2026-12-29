@@ -53,6 +53,11 @@ const (
 	ActionIssueChecklistCheck   = "issue.checklist.check" // bot flipped a tasklist box after all session PRs merged
 	ActionPRComment             = "pr.comment"
 	ActionPRClose               = "pr.close"
+	ActionScheduleSave          = "schedule.save"
+	ActionSchedulePause         = "schedule.pause"
+	ActionScheduleResume        = "schedule.resume"
+	ActionScheduleRun           = "schedule.run" // each start, by the clock or by hand
+	ActionScheduleDelete        = "schedule.delete"
 	ActionPRMerge               = "pr.merge"
 	ActionPRMergeCancel         = "pr.merge.cancel"  // taken out of the merge queue
 	ActionPRUpdateBranch        = "pr.update_branch" // GitHub merge or rebase of the base into the PR head; not a PR merge

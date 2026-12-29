@@ -17,6 +17,7 @@ import (
 	"github.com/acoshift/grokwork/internal/iosdevice"
 	"github.com/acoshift/grokwork/internal/logintoken"
 	"github.com/acoshift/grokwork/internal/projmemory"
+	"github.com/acoshift/grokwork/internal/schedule"
 	"github.com/acoshift/grokwork/internal/usermcp"
 )
 
@@ -261,6 +262,13 @@ func (s *Server) registerUserAPIRoutes(h func(string, userAPIHandler)) {
 	h("GET /projects/{project}/actions/runs/{runId}", s.userAPIActionsRun)
 	h("GET /projects/{project}/actions/runs/{runId}/job", s.userAPIActionsJobLog)
 	h("POST /projects/{project}/actions/dispatch", s.userAPIActionsDispatch)
+	h("GET /projects/{project}/schedules", s.userAPISchedule(usermcp.ToolSchedulesList))
+	h("POST /projects/{project}/schedules", s.userAPISchedule(usermcp.ToolScheduleSave))
+	h("POST /projects/{project}/schedules/{id}", s.userAPISchedule(usermcp.ToolScheduleSave))
+	h("POST /projects/{project}/schedules/{id}/pause", s.userAPISchedule(usermcp.ToolSchedulePause))
+	h("POST /projects/{project}/schedules/{id}/resume", s.userAPISchedule(usermcp.ToolScheduleResume))
+	h("POST /projects/{project}/schedules/{id}/run", s.userAPISchedule(usermcp.ToolScheduleRun))
+	h("POST /projects/{project}/schedules/{id}/delete", s.userAPISchedule(usermcp.ToolScheduleDelete))
 	h("GET /projects/{project}/memory", s.userAPIMemoryList)
 	h("GET /projects/{project}/memory/{name}", s.userAPIMemoryRead)
 	h("POST /projects/{project}/memory/{name}", s.userAPIMemoryChange(usermcp.ToolMemoryWrite))
@@ -430,7 +438,7 @@ func (s *Server) writeUserAPIResult(w http.ResponseWriter, err error, out any) {
 		return
 	}
 	switch {
-	case errors.Is(err, errUserMCPNotFound), errors.Is(err, projmemory.ErrNoNote):
+	case errors.Is(err, errUserMCPNotFound), errors.Is(err, projmemory.ErrNoNote), errors.Is(err, schedule.ErrNotFound):
 		writeUserAPIError(w, http.StatusNotFound, "not_found", "not found")
 	case errors.Is(err, errUserMCPForbidden), errors.Is(err, errControlForbidden):
 		writeUserAPIError(w, http.StatusForbidden, "forbidden", "forbidden")

@@ -26,6 +26,7 @@ const (
 	sseEventDeploy    = "deploy"
 	sseEventInbox     = "inbox"
 	sseEventMemory    = "memory"
+	sseEventSchedules = "schedules"
 )
 
 // liveRevs are content fingerprints for each live domain.
@@ -40,6 +41,7 @@ type liveRevs struct {
 	Deploy    string `json:"deploy"`
 	Inbox     string `json:"inbox,omitempty"`
 	Memory    string `json:"memory"`
+	Schedules string `json:"schedules"`
 }
 
 // fpInbox is this connection's inbox fingerprint. computeLiveRevs stays
@@ -137,6 +139,7 @@ func (s *Server) computeLiveRevs() liveRevs {
 		Config:    s.fpConfig(),
 		Deploy:    s.fpDeploys(),
 		Memory:    s.fpMemory(),
+		Schedules: hashFingerprint(strconv.FormatUint(s.bot.Schedules().Rev(), 10)),
 	}
 	if s.liveCache.have &&
 		s.liveCache.sessionRev == sessionRev &&
@@ -489,6 +492,7 @@ func (s *Server) sse(w http.ResponseWriter, r *http.Request) {
 				{sseEventDeploy, curr.Deploy, prev.Deploy},
 				{sseEventInbox, curr.Inbox, prev.Inbox},
 				{sseEventMemory, curr.Memory, prev.Memory},
+				{sseEventSchedules, curr.Schedules, prev.Schedules},
 			} {
 				if p.rev == p.prev {
 					continue

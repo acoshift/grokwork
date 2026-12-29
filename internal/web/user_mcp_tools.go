@@ -97,6 +97,9 @@ func (s *Server) callUserMCPTool(ctx context.Context, p userMCPPrincipal, name s
 		if out, err, ok := s.callUserMCPPRs(p, name, args); ok {
 			return out, err
 		}
+		if out, err, ok := s.callUserMCPSchedules(p, name, args); ok {
+			return out, err
+		}
 		if out, err, ok := s.callUserMCPOps(ctx, p, name, args); ok {
 			return out, err
 		}
@@ -142,7 +145,8 @@ func userMCPFeatureOff(name string, g usermcp.Gates) bool {
 		usermcp.ToolCaseCreate, usermcp.ToolCaseEscalate, usermcp.ToolCaseAnswer, usermcp.ToolCaseClose, usermcp.ToolCaseReopen, usermcp.ToolCaseCustomerUpdate, usermcp.ToolCaseLink, usermcp.ToolCaseUnlink,
 		usermcp.ToolIssueFix, usermcp.ToolIssueImplement, usermcp.ToolIssuePlan, usermcp.ToolIssueItemStart, usermcp.ToolLinearFix, usermcp.ToolClickUpFix, usermcp.ToolErrorInvestigate, usermcp.ToolErrorFix, usermcp.ToolErrorResolve,
 		usermcp.ToolPRAddressCI, usermcp.ToolPRAddressReview, usermcp.ToolPRAgentReview, usermcp.ToolPRQuickReview, usermcp.ToolPRFixFindings, usermcp.ToolPRAsk, usermcp.ToolPRResolveConflicts, usermcp.ToolCommitReview, usermcp.ToolDeployGenerate,
-		usermcp.ToolSessionAnswer, usermcp.ToolIssuesBulkFix:
+		usermcp.ToolSessionAnswer, usermcp.ToolIssuesBulkFix,
+		usermcp.ToolScheduleSave, usermcp.ToolSchedulePause, usermcp.ToolScheduleResume, usermcp.ToolScheduleRun, usermcp.ToolScheduleDelete:
 		return !g.StartSessions
 	case usermcp.ToolIssueCreate, usermcp.ToolIssueComment, usermcp.ToolIssueClose, usermcp.ToolPRComment, usermcp.ToolPRClose, usermcp.ToolPRGitHubReview, usermcp.ToolPRUpdateBranch, usermcp.ToolActionsDispatch:
 		return !g.GitHubWrites
@@ -729,6 +733,9 @@ func (s *Server) userMCPSessionJSON(id, project string, ent sessionstore.Entry) 
 	live["autoPending"] = s.bot.AutoPending(id)
 	live["autoTier"] = ent.AutoTier
 	live["autoReason"] = ent.AutoReason
+	if x, err := s.bot.Schedules().Get(project, ent.ScheduleID); err == nil {
+		live["schedule"] = map[string]any{"id": x.ID, "name": x.Name}
+	}
 	checkpoints := []map[string]any{}
 	for _, cp := range ent.Checkpoints {
 		checkpoints = append(checkpoints, checkpointJSON(cp))

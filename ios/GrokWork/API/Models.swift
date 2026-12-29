@@ -1089,6 +1089,48 @@ struct ShipRow: Decodable, Hashable, Identifiable {
     }
 }
 
+struct ScheduleList: Decodable {
+    var schedules: [Schedule]
+}
+
+/// A task that a project runs at set times.
+struct Schedule: Decodable, Hashable, Identifiable {
+    struct Run: Decodable, Hashable {
+        var at: String?
+        var sessionId: String?
+        var running: Bool?
+        var label: String?
+        var by: String?
+        var skipped: String?
+        var error: String?
+    }
+
+    var id: String
+    var name: String
+    var prompt: String?
+    /// When it runs, in words.
+    var when: String?
+    var timezone: String?
+    var limitUsd: Double?
+    var spentUsd: Double?
+    var ownerId: String?
+    var ownerName: String?
+    var canManage: Bool?
+    var paused: Bool?
+    /// Why the server paused it.
+    var stopped: String?
+    var nextAt: String?
+    var runs: [Run]?
+
+    var whenText: String { (when ?? "").prefix(1).uppercased() + (when ?? "").dropFirst() }
+
+    var stateText: String {
+        if stopped?.isEmpty == false { return "stopped" }
+        if paused == true { return "paused" }
+        return (runs ?? []).contains { $0.running == true } ? "running" : "on"
+    }
+}
+
 /// A small model's first look at a pull request.
 struct QuickReview: Decodable, Hashable {
     struct Finding: Decodable, Hashable {

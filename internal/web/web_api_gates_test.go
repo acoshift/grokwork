@@ -43,6 +43,12 @@ func webAPIWrites(project, session, pr string) []webAPIWrite {
 		{p + "/commits/force-push", "", in("target", "staging", "sha", sha)},
 		{p + "/commits/" + sha + "/revert", "", in("target", "staging")},
 		{p + "/code/fetch", "", in()},
+		{p + "/schedules", "startSessions", in("name", "n")},
+		{p + "/schedules/sch_1", "startSessions", in("name", "n")},
+		{p + "/schedules/sch_1/pause", "startSessions", in()},
+		{p + "/schedules/sch_1/resume", "startSessions", in()},
+		{p + "/schedules/sch_1/run", "startSessions", in()},
+		{p + "/schedules/sch_1/delete", "startSessions", in()},
 
 		{s + "/continue", "startSessions", in("prompt", "go on")},
 		{s + "/cancel", "startSessions", in()},

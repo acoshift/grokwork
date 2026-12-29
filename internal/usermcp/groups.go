@@ -21,6 +21,7 @@ var toolGroups = []struct {
 	{"deploys", []string{"deploy", "actions_"}},
 	{"files", []string{"files_"}},
 	{"notes", []string{"memory_"}},
+	{"schedules", []string{"schedule"}},
 	{"admin", []string{"config_", "api_tokens_", "worktrees_", "spend_"}},
 }
 

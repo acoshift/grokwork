@@ -125,6 +125,8 @@ type Entry struct {
 	// goes idle, and WakeActorID the account that asked for it.
 	WakeAgentID string `json:"wakeAgentId,omitempty"`
 	WakeActorID string `json:"wakeActorId,omitempty"`
+	// ScheduleID is the schedule that started the session (internal/schedule).
+	ScheduleID string `json:"scheduleId,omitempty"`
 
 	// WebhookURL gets a POST each time this session goes idle, signed with
 	// WebhookSecret. WebhookActorID is the account that asked for it. The URL can

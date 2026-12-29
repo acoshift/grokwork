@@ -32,6 +32,7 @@ const (
 	KindSLABreached     = "sla.breached"
 	KindPRReady         = "pr.ready"
 	KindMergeFailed     = "pr.merge.failed"
+	KindScheduleStopped = "schedule.stopped"
 )
 
 // Item is one delivered notification.

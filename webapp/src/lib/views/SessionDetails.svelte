@@ -77,6 +77,7 @@
 		{:else}<KV label="Label" value={label(s.label)} />{/if}
 		<KV label="Mode" value={label(s.mode)} />
 		<KV label="Model" value={s.autoPending ? 'Auto' : s.model || s.agent} />
+		{#if s.schedule}<KV label="Schedule"><a href={to(path('projects', s.project ?? '', 'schedules'), { sel: s.schedule.id })}>{s.schedule.name}</a></KV>{/if}
 		{#if s.autoReason}<KV label="Auto" value={s.autoReason} />{/if}
 		{#if s.startedAt}<KV label="Started"><span title={exact(s.startedAt)}>{ago(s.startedAt)}</span></KV>{/if}
 		{#if s.spend?.turns}<KV label="Spend" value={`${cost(s.spend)} · ${tokens(s.spend.tokens)} tokens`} />{/if}

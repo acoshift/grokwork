@@ -35,6 +35,7 @@ import (
 	"github.com/acoshift/grokwork/internal/quota"
 	"github.com/acoshift/grokwork/internal/reviewstore"
 	"github.com/acoshift/grokwork/internal/runjournal"
+	"github.com/acoshift/grokwork/internal/schedule"
 	"github.com/acoshift/grokwork/internal/sessionstore"
 	"github.com/acoshift/grokwork/internal/timeline"
 )
@@ -280,6 +281,10 @@ type Bot struct {
 	quickSlots    chan struct{}
 	quickAnswer   quickAnswerFunc // nil is grokrun.AnswerOnce
 	readyNotifyMu sync.Mutex
+	// schedules is nil when its file could not be read (schedules.go).
+	schedules     *schedule.Store
+	scheduleMu    sync.Mutex
+	schedulesOnce sync.Once
 	// cursorKeys holds each account's own Cursor API key. Nil when the file
 	// could not be read.
 	cursorKeys *cursorkey.Store
@@ -326,6 +331,11 @@ func New(cfg *config.Config, sessions *sessionstore.Store, hist *history.Store) 
 		} else {
 			b.quickReviews = quick
 		}
+		if sch, err := schedule.New(cfg.DataDir); err != nil {
+			log.Printf("error: schedules are unavailable: %v", err)
+		} else {
+			b.schedules = sch
+		}
 		b.projectFiles = projfiles.New(cfg.DataDir)
 		if mem, err := projmemory.New(cfg.DataDir); err != nil {
 			log.Printf("error: project memory is unavailable: %v", err)
@@ -367,6 +377,7 @@ func New(cfg *config.Config, sessions *sessionstore.Store, hist *history.Store) 
 		b.startPRStatusPoller()
 		b.startLogTrim()
 		b.startSLAInboxSweep()
+		b.startSchedules()
 		b.startQuotaPoll()
 	}
 	b.resumeMergeJobs()
@@ -626,15 +637,8 @@ func (b *Bot) claimOrEnqueueInternal(threadID string, job *runJob, item taskItem
 	// one, the chat's own turn would block every session it tries to start. One
 	// person has one chat per project, and it runs one turn at a time.
 	if b.cfg != nil && !b.threadBusy(threadID) && !b.isProjectAgentUnit(threadID) {
-		if max := b.cfg.MaxConcurrentRunsValue(); max > 0 && b.countActiveRuns() >= max {
-			return false, 0, fmt.Errorf("host concurrent run limit reached (%d)", max)
-		}
-		if maxU := b.cfg.MaxConcurrentRunsUserValue(); maxU > 0 {
-			if uid := runActorID(item); uid != "" {
-				if b.countActiveRunsByUser(uid) >= maxU {
-					return false, 0, fmt.Errorf("per-user concurrent run limit reached (%d)", maxU)
-				}
-			}
+		if err := b.runCapError(runActorID(item)); err != nil {
+			return false, 0, err
 		}
 	}
 
@@ -834,6 +838,18 @@ func (b *Bot) countActiveRuns() int {
 		return true
 	})
 	return n
+}
+
+// runCapError is why a new run of actorID would be over a concurrency cap, or nil.
+// Do not hold a thread's lock: it takes every other one's.
+func (b *Bot) runCapError(actorID string) error {
+	if max := b.cfg.MaxConcurrentRunsValue(); max > 0 && b.countActiveRuns() >= max {
+		return fmt.Errorf("host concurrent run limit reached (%d)", max)
+	}
+	if max := b.cfg.MaxConcurrentRunsUserValue(); max > 0 && actorID != "" && b.countActiveRunsByUser(actorID) >= max {
+		return fmt.Errorf("per-user concurrent run limit reached (%d)", max)
+	}
+	return nil
 }
 
 // countActiveRunsByUser counts active runs started by userID. The id is

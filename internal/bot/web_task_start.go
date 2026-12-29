@@ -76,38 +76,9 @@ func (b *Bot) StartWebTask(opts StartWebTaskOpts) (FixStartResult, error) {
 		goal = clampGoal(threadNameFromPrompt(prompt, opts.Actor.DisplayName))
 	}
 	kind := webTaskKind(opts.Mode)
-	// Hard-block Fix & ship / Plan without builder-class caps (no silent coerce).
-	if wantsFixStartMode(opts.Mode, b.cfg.ProjectDefaultMode(project)) {
-		if err := b.requireCanStartFix(project, opts.Actor.ID); err != nil {
-			return FixStartResult{}, err
-		}
-	}
-	if WantsPlanStartMode(opts.Mode) {
-		if err := b.requireCanStartPlan(project, opts.Actor.ID); err != nil {
-			return FixStartResult{}, err
-		}
-	}
-	if WantsOperateStartMode(opts.Mode) {
-		if err := b.requireCanStartOperate(project, opts.Actor.ID); err != nil {
-			return FixStartResult{}, err
-		}
-	}
-	if err := b.requireProjectRepo(project); err != nil {
-		return FixStartResult{}, err
-	}
-	// Same stance for a named model: reject rather than silently downgrade to the
-	// default, so a forged form value is visible instead of ignored.
 	model := strings.TrimSpace(opts.Model)
-	var cli config.AgentCLI
-	if model != "" {
-		if err := b.requireCanSelectModel(project, opts.Actor.ID); err != nil {
-			return FixStartResult{}, err
-		}
-		var err error
-		if cli, err = b.cfg.RequestedAgentCLI(model); err != nil {
-			return FixStartResult{}, err
-		}
-	} else if err := b.requireTaskModel(""); err != nil {
+	cli, err := b.checkWebTask(project, opts.Actor.ID, opts.Mode, model)
+	if err != nil {
 		return FixStartResult{}, err
 	}
 
@@ -181,6 +152,39 @@ func (b *Bot) StartWebTask(opts StartWebTaskOpts) (FixStartResult, error) {
 	return finish(b.startWebNativeUnit(project, cwd, prompt, kind, opts.Actor, opts.AttachmentPaths, func(unitID string) error {
 		return bind(unitID, "")
 	}))
+}
+
+// checkWebTask reports why actorID may not start such a task, or how a named model
+// runs.
+func (b *Bot) checkWebTask(project, actorID, mode, model string) (cli config.AgentCLI, err error) {
+	// Hard-block Fix & ship / Plan without builder-class caps (no silent coerce).
+	if wantsFixStartMode(mode, b.cfg.ProjectDefaultMode(project)) {
+		if err := b.requireCanStartFix(project, actorID); err != nil {
+			return cli, err
+		}
+	}
+	if WantsPlanStartMode(mode) {
+		if err := b.requireCanStartPlan(project, actorID); err != nil {
+			return cli, err
+		}
+	}
+	if WantsOperateStartMode(mode) {
+		if err := b.requireCanStartOperate(project, actorID); err != nil {
+			return cli, err
+		}
+	}
+	if err := b.requireProjectRepo(project); err != nil {
+		return cli, err
+	}
+	// Same stance for a named model: reject rather than silently downgrade to the
+	// default, so a forged form value is visible instead of ignored.
+	if model == "" {
+		return cli, b.requireTaskModel("")
+	}
+	if err := b.requireCanSelectModel(project, actorID); err != nil {
+		return cli, err
+	}
+	return b.cfg.RequestedAgentCLI(model)
 }
 
 // scheduleImproveWebTaskGoal kicks off SummarizeTitle when the start form left

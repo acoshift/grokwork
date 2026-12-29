@@ -112,14 +112,15 @@ Two reviews with separate models. The **deep review** is the agent review: a per
 - [x] Two tries per commit and 15 automatic looks per PR
 - [x] **Fix findings**: one button sends them to the session that worked on the PR
 
-### N3. Scheduled sessions
+### N3. Scheduled sessions — **shipped 2026-12-29**
 
-- [ ] A schedule per project: prompt, mode, model, time and time zone, and whose access it runs with. Today work starts from a person or an event (CI auto-fix), never at a set time
-- [ ] A run missed while the bot was down starts as soon as it is back. Several missed runs of one schedule start only one
-- [ ] Record the start before the run starts, so a restart does not run it twice
-- [ ] Skip a run while the last one is still going
-- [ ] Spending limit per schedule, Run now, Pause, and an audit event for each start
-- [ ] Check the owner's role and project access again at every run
+- [x] A schedule per project: task, mode, model, hour, day, week, or month in a time zone. It runs with the access of whoever saved it last
+- [x] A run missed while the bot was down starts as soon as it is back. Several missed runs start only one
+- [x] The start is written down first, so a restart does not run it twice
+- [x] Skip a run while the last one is still going
+- [x] Spending limit per month, Run now, Pause, and an audit event for each start
+- [x] The owner's role, project access, and capability are read again at every run
+- [ ] Make and edit schedules in the iOS app. It lists, pauses, and runs them
 - First uses: dependency updates, a weekly security review, a regular data report
 
 ### N4. Fewer conflicts
