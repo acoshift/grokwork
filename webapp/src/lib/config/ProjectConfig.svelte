@@ -8,6 +8,7 @@
 	import { Btn, Empty, KV, Row, Section, Status } from '#lib/ui/index.ts';
 	import { act, dialogs } from '#lib/ui/dialogs.svelte.ts';
 	import ChecksFile from './ChecksFile.svelte';
+	import GitHubApp from './GitHubApp.svelte';
 	import ItemSheet from './ItemSheet.svelte';
 	import Remove from './Remove.svelte';
 	import { DEPLOY_CAPS, PROJECT, roles, TEMPLATES, type Conf } from './schema';
@@ -258,6 +259,7 @@
 			{#if Object.keys(sla).length}<div class="hrow end"><Btn onclick={() => (sla = {})}>Undo changes</Btn><Btn primary busy={busy === 'sla'} onclick={() => saveSla(rows)}>Save</Btn></div>{/if}
 		{:else if pane === 'checks'}
 			<ChecksFile {project} of={checks} />
+			<GitHubApp {project} app={(c.githubApp ?? {}) as Record<string, never>} owners={list<{ owner?: string }>(c.githubRepos).map((r) => r.owner ?? '').filter(Boolean)} {reload} />
 		{:else if pane === 'deploys'}
 			{#if !(c.features as { deploy?: boolean } | undefined)?.deploy}<p class="sec small">Deploys are off on this server. Turn them on with webAuth.features.deploy in config.json.</p>{/if}
 			<p class="sec small">The steps are in {c.deployManifestPath || '.grokwork/deploy.yaml'} in the repository, read from the commit being deployed. An environment works once it is added here.</p>

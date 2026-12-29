@@ -1207,6 +1207,9 @@ func seedPreviewChecks(t *testing.T, srv *Server) {
 	if err := srv.cfg.SetProjectChecks("webapp", true, true); err != nil {
 		t.Fatal(err)
 	}
+	if err := srv.cfg.SetGlobalGitHubApp(config.GitHubAppConfig{AppID: "1234567", PrivateKey: "not a key", Name: "Grok Work Acme", URL: "https://github.com/apps/grok-work-acme"}); err != nil {
+		t.Fatal(err)
+	}
 	now := time.Now().UTC().Truncate(time.Second)
 	at := func(ago time.Duration) time.Time { return now.Add(-ago) }
 	c := func(name, run string, s checks.Status, from, to time.Duration) checks.Check {

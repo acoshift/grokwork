@@ -106,6 +106,9 @@ type ProjectConfig struct {
 	// its account in place of the one signed in on the host. Secret: never log it
 	// or send it to a client.
 	ClaudeToken string `json:"claudeToken,omitempty"`
+	// GitHubApp says which app sends the project's check results to GitHub. Nil is that
+	// of all projects.
+	GitHubApp *ProjectGitHubApp `json:"githubApp,omitempty"`
 	// SafeTeamMode enables capability templates (K16). nil/false → legacy builder default.
 	SafeTeamMode            *bool  `json:"safeTeamMode,omitempty"`
 	SafeTeamDefaultTemplate string `json:"safeTeamDefaultTemplate,omitempty"` // default investigator
@@ -304,6 +307,7 @@ func (m ProjectsMap) MarshalJSON() ([]byte, error) {
 		RepoWorktrees            *bool                   `json:"repoWorktrees,omitempty"`
 		Memory                   *bool                   `json:"memory,omitempty"`
 		ClaudeToken              string                  `json:"claudeToken,omitempty"`
+		GitHubApp                *ProjectGitHubApp       `json:"githubApp,omitempty"`
 		SafeTeamMode             *bool                   `json:"safeTeamMode,omitempty"`
 		SafeTeamDefaultTemplate  string                  `json:"safeTeamDefaultTemplate,omitempty"`
 		DefaultMode              string                  `json:"defaultMode,omitempty"`
@@ -346,6 +350,7 @@ func (m ProjectsMap) MarshalJSON() ([]byte, error) {
 			RepoWorktrees:            cloneBoolPtr(pc.RepoWorktrees),
 			Memory:                   cloneBoolPtr(pc.Memory),
 			ClaudeToken:              pc.ClaudeToken,
+			GitHubApp:                cloneProjectGitHubApp(pc.GitHubApp),
 			SafeTeamMode:             cloneBoolPtr(pc.SafeTeamMode),
 			SafeTeamDefaultTemplate:  pc.SafeTeamDefaultTemplate,
 			DefaultMode:              pc.DefaultMode,
@@ -420,6 +425,7 @@ func cloneProjectsMap(m ProjectsMap) ProjectsMap {
 			RepoWorktrees:            cloneBoolPtr(v.RepoWorktrees),
 			Memory:                   cloneBoolPtr(v.Memory),
 			ClaudeToken:              v.ClaudeToken,
+			GitHubApp:                cloneProjectGitHubApp(v.GitHubApp),
 			SafeTeamMode:             cloneBoolPtr(v.SafeTeamMode),
 			SafeTeamDefaultTemplate:  v.SafeTeamDefaultTemplate,
 			DefaultMode:              v.DefaultMode,

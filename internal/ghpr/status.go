@@ -24,21 +24,40 @@ const maxStatusDescription = 140
 
 var commitSHARe = regexp.MustCompile(`^[0-9a-fA-F]{40}([0-9a-fA-F]{24})?$`)
 
+// check refuses what GitHub would, and cuts a text that is too long for it.
+func (st CommitStatus) check(owner, repo, sha string) (CommitStatus, error) {
+	switch {
+	case !validRepoSegment(owner) || !validRepoSegment(repo):
+		return st, errors.New("invalid repository")
+	case !commitSHARe.MatchString(sha):
+		return st, errors.New("invalid commit")
+	case st.Context == "" || st.State == "":
+		return st, errors.New("a status needs a context and a state")
+	}
+	if r := []rune(st.Description); len(r) > maxStatusDescription {
+		st.Description = string(r[:maxStatusDescription-1]) + "…"
+	}
+	return st, nil
+}
+
+// SetCommitStatusAs posts a status through send, which speaks for somebody other than the
+// gh login.
+func SetCommitStatusAs(owner, repo, sha string, st CommitStatus, send func(CommitStatus) error) error {
+	st, err := st.check(owner, repo, sha)
+	if err != nil {
+		return err
+	}
+	return send(st)
+}
+
 // SetCommitStatusWith posts a status. The newest one of a context replaces those before.
 func SetCommitStatusWith(ctx context.Context, run Runner, repoDir, owner, repo, sha string, st CommitStatus) error {
 	if run == nil {
 		run = defaultRunner
 	}
-	switch {
-	case !validRepoSegment(owner) || !validRepoSegment(repo):
-		return errors.New("invalid repository")
-	case !commitSHARe.MatchString(sha):
-		return errors.New("invalid commit")
-	case st.Context == "" || st.State == "":
-		return errors.New("a status needs a context and a state")
-	}
-	if r := []rune(st.Description); len(r) > maxStatusDescription {
-		st.Description = string(r[:maxStatusDescription-1]) + "…"
+	st, err := st.check(owner, repo, sha)
+	if err != nil {
+		return err
 	}
 	args := []string{
 		"api", "--method", "POST", fmt.Sprintf("repos/%s/%s/statuses/%s", owner, repo, sha),

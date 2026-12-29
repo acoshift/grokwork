@@ -25,6 +25,7 @@ import (
 	"github.com/acoshift/grokwork/internal/cursorkey"
 	"github.com/acoshift/grokwork/internal/deploy"
 	"github.com/acoshift/grokwork/internal/errwatch"
+	"github.com/acoshift/grokwork/internal/ghapp"
 	"github.com/acoshift/grokwork/internal/ghpr"
 	"github.com/acoshift/grokwork/internal/gitworktree"
 	"github.com/acoshift/grokwork/internal/grokrun"
@@ -323,6 +324,12 @@ type Bot struct {
 	webhookTransport     http.RoundTripper // nil is the default
 	prEventsMu           sync.Mutex        // held while followers are told about pull requests
 	verifying            sync.Map          // threadID → run id, or "", while StartVerify or an agent's checks run
+	// ghApps sends check results as a GitHub App, and ghAppProblem is why it could not, by
+	// project.
+	ghApps       ghapp.Client
+	ghAppMu      sync.Mutex
+	ghAppProblem map[string]string
+
 	// agentChecks is what the agent of each running session did with its checks in this
 	// turn.
 	agentChecksMu sync.Mutex

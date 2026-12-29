@@ -101,6 +101,9 @@ type Config struct {
 	AskBackupModels       []string `json:"askBackupModels,omitempty"`
 	// Checks limits what the checks of pull requests may use of this machine.
 	Checks ChecksConfig `json:"checks,omitzero"`
+	// GitHubApp sends the results of checks to GitHub, for projects that have no app of
+	// their own. Without one the gh login does.
+	GitHubApp *GitHubAppConfig `json:"githubApp,omitempty"`
 	// QuickReviewModel reads every pull request of a project with quickReview on.
 	// Without a model there are no quick reviews: it never falls back to the task
 	// or review model, which would put a costly one on every commit.
@@ -1026,7 +1029,8 @@ func (c *Config) saveLocked() error {
 		QuickReviewModel        string   `json:"quickReviewModel,omitempty"`
 		QuickReviewBackupModels []string `json:"quickReviewBackupModels,omitempty"`
 
-		Checks ChecksConfig `json:"checks,omitzero"`
+		Checks    ChecksConfig     `json:"checks,omitzero"`
+		GitHubApp *GitHubAppConfig `json:"githubApp,omitempty"`
 
 		DiscordToken           string                `json:"discordToken"`
 		DiscordClientID        string                `json:"discordClientId,omitempty"`
@@ -1092,7 +1096,8 @@ func (c *Config) saveLocked() error {
 		QuickReviewModel:        c.QuickReviewModel,
 		QuickReviewBackupModels: slices.Clone(c.QuickReviewBackupModels),
 
-		Checks: c.Checks,
+		Checks:    c.Checks,
+		GitHubApp: cloneGitHubApp(c.GitHubApp),
 
 		DiscordToken:           c.DiscordToken,
 		DiscordClientID:        c.DiscordClientID,

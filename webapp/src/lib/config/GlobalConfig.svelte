@@ -7,6 +7,7 @@
 	import { shell } from '#lib/ui/shell.svelte.ts';
 	import { Btn, Empty, KV, Row, Section, State, Status, Toggle } from '#lib/ui/index.ts';
 	import { act } from '#lib/ui/dialogs.svelte.ts';
+	import GitHubApp from './GitHubApp.svelte';
 	import ItemSheet from './ItemSheet.svelte';
 	import NewProject from './NewProject.svelte';
 	import Remove from './Remove.svelte';
@@ -101,6 +102,7 @@
 		await shell.projects?.reload();
 		await open(`/projects/${encodeURIComponent(String(r.project))}/settings`);
 	}
+	const owners = (c: Conf) => [...new Set(((c.projects ?? []) as { githubRepos?: { owner?: string }[] }[]).flatMap((p) => p.githubRepos ?? []).map((r) => r.owner ?? '').filter(Boolean))];
 	const inherits = (c: Conf) => Number(c.storageInheritCount ?? 0);
 </script>
 
@@ -216,6 +218,8 @@
 					</Row>
 				{:else}{#if c.webAuthEnabled && !tokens.error}<Empty title="No tokens" />{/if}{/each}
 			</Section>
+		{:else if pane === 'ci'}
+			<GitHubApp app={(c.githubApp ?? {}) as Record<string, never>} owners={owners(c)} {reload} />
 		{:else if pane === 'storage'}
 			{#if (c.storage as { configured?: boolean } | undefined)?.configured}
 				<Section title="Now" foot="{plural(inherits(c), 'project')} {inherits(c) === 1 ? 'uses' : 'use'} it." padded>

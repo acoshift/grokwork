@@ -62,6 +62,9 @@ const (
 	ActionConfigSetErrorWatch = "config.set_project_error_watch"
 
 	ActionConfigSetProjectChecks = "config.set_project_checks"
+	// The GitHub App that sends check results. Rows never hold its key.
+	ActionConfigSetGitHubApp        = "config.set_github_app"
+	ActionConfigSetProjectGitHubApp = "config.set_project_github_app"
 	// Checks of a pull request that a person started or stopped.
 	ActionPRChecksRun           = "pr.checks.run"
 	ActionPRChecksStop          = "pr.checks.stop"

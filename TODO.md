@@ -149,6 +149,7 @@ In place of GitHub Actions for projects with many checks, and of self-hosted run
 - [x] Step 3 (2026-12-29): a second switch reports to GitHub as commit statuses. The ready list and the merge queue wait for them, and an auto fix gets the logs. A pull request may change its own checks file, and is marked when it does
 - [x] Test the merge with the base branch (2026-12-29), as GitHub Actions does, and again in the merge queue when that branch moved
 - [x] Projects without pull requests (2026-12-29): the checks run before each push and hold it back when one fails, and the pushed commit gets the results on GitHub
+- [x] Results come from a GitHub App with its own name and logo (2026-12-30): one for all projects, or a project's own
 - [ ] Check commits that people push to the main branch themselves
 - [x] The Checks page of a project (2026-12-29) has everything: the switches, what each repository checks, and a button that has an agent write the file. Run checks on a session's page uses the same file
 - [x] Step 4 (2026-12-29): agents run the same checks before they push (`checks_run`, `checks_get`), and fix what fails, at most 3 tries in one turn. The pull request takes over what passed on the same files

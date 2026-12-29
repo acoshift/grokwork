@@ -140,10 +140,7 @@ func (b *Bot) reportRun(ctx context.Context, r checks.Run) {
 		if r.Reported[st.Context] == now {
 			continue
 		}
-		dir := b.checksRepoDir(ctx, r)
-		cctx, cancel := context.WithTimeout(ctx, checksReportTimeout)
-		err := ghpr.SetCommitStatusWith(cctx, b.ghRun(), dir, r.Owner, r.Repo, r.SHA, st)
-		cancel()
+		err := b.sendStatus(ctx, r, st)
 		if err != nil {
 			why = truncateRunes(audit.ScrubPaths(err.Error()), 300)
 			log.Printf("warn: checks: tell GitHub about %s of %s/%s@%.7s: %v", st.Context, r.Owner, r.Repo, r.SHA, err)

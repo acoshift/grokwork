@@ -853,6 +853,12 @@ func (s *Server) userAPIApplyConfig(p userMCPPrincipal, action string, args map[
 			MinFreeGB:   argIntOrStored(args, "minFreeGB", now.MinFreeGB),
 		})
 		return map[string]any{"ok": err == nil}, err
+	case "github-app":
+		return s.setGlobalGitHubApp(args)
+	case "project-github-app":
+		return s.setProjectGitHubApp(project, args)
+	case "github-app-check":
+		return s.checkGitHubApp(project)
 	case "project-merge":
 		on := argBoolOrStored(args, "retestBeforeMerge", s.cfg.ProjectRetestBeforeMerge(project))
 		err := s.cfg.SetProjectRetestBeforeMerge(project, on)

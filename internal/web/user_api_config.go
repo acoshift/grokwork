@@ -29,6 +29,7 @@ func (s *Server) userAPIConfigGet(w http.ResponseWriter, r *http.Request, p user
 	out["projectAgentRuns"] = snap.ProjectAgentRuns
 	out["storageInheritCount"] = s.cfg.CountInheritingStorageProjects()
 	out["quotas"] = s.quotasJSON()
+	out["githubApp"] = s.globalGitHubAppJSON()
 	// Names come from Discord when nothing here knows them, so they are looked up
 	// for the one project a page shows and never for all of them.
 	one := strings.TrimSpace(argString(args, "project")) != ""
@@ -95,6 +96,7 @@ func (s *Server) addProjectSettingsJSON(row map[string]any, item *config.Project
 		"isolation": item.StorageEffectiveIsolation,
 	}
 	row["storageWarning"] = s.projectStorageWarning(item.Name)
+	row["githubApp"] = s.projectGitHubAppJSON(item.Name)
 
 	names := s.projectMemberNames(item)
 	members := []map[string]any{}
@@ -270,6 +272,15 @@ func userAPIConfigAudit(action, project string, args map[string]any) (string, ma
 		flag("enabled")
 		flag("report")
 		return audit.ActionConfigSetProjectChecks, detail
+	case "github-app":
+		delete(detail, "name")
+		clear, _ := opsArgBool(args, "clear")
+		detail["cleared"], detail["keySet"] = clear, strings.TrimSpace(argString(args, "privateKey")) != ""
+		return audit.ActionConfigSetGitHubApp, detail
+	case "project-github-app":
+		text("mode", "mode")
+		detail["keySet"] = strings.TrimSpace(argString(args, "privateKey")) != ""
+		return audit.ActionConfigSetProjectGitHubApp, detail
 	case "project-errors-watch":
 		flag("enabled")
 		if n, ok := browseArgInt(args, "dailyLimit"); ok {
