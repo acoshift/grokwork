@@ -534,7 +534,7 @@ GROKWORK_WEB_PREVIEW=1 GROKWORK_WEB_PREVIEW_DELAY_MS=800 \
 
 | Alternative | Why not |
 |---|---|
-| Steps in `config.json`, edited in the web UI | The pipeline would not be versioned with the code it deploys, and every change would bypass review. `verifyCommands` gets away with it because a verify command is a local check, not a production mutation. |
+| Steps in `config.json`, edited in the web UI | The pipeline would not be versioned with the code it deploys, and every change would bypass review. The checks of pull requests are in the repository for the same reason (`.grokwork/checks.yaml`). |
 | A third `grokrun` driver | 7 of 11 interface methods are meaningless for a shell step; the interface is unexported and its switch closed (`internal/grokrun/agent.go:164`). |
 | Reuse `grokrun.Run` for steps | No argv field, mandatory prompt-file/stdin dance, newline-delimited-JSON stream decoding, token/session-shaped `Result`, and a session-retry wrapper (`run.go:187`) that would re-run a deploy step on the wrong stderr match. |
 | Model a deploy as a web-native unit (`startWebNativeUnit`) | Allocates a managed branch, a session entry, and an agent session — none of which a deploy has. Contradicts the "one thread = one worktree = one branch = one agent session" invariant. |

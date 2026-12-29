@@ -136,8 +136,6 @@ type Server struct {
 	actionsRuns        map[string]actionsRunsCacheEntry
 	actionsWorkflowsMu sync.Mutex
 	actionsWorkflows   map[string]actionsWorkflowsCacheEntry
-	// Test injectable; nil → grokrun.SuggestVerifyCommands (SSE stream hooks optional).
-	suggestVerify func(ctx context.Context, cli grokrun.CLI, cwd string, timeout time.Duration, hooks *grokrun.SuggestStreamHooks) (string, error)
 	// Test injectable; nil → grokrun.SuggestConflictResolution.
 	suggestConflict func(ctx context.Context, cli grokrun.CLI, cwd string, timeout time.Duration, files []string, target, sha string, hooks *grokrun.SuggestStreamHooks) (string, error)
 	// deploysCLI, when set, replaces exec of the deploys binary (errors token mint).

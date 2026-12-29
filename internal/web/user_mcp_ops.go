@@ -1719,7 +1719,6 @@ func userMCPProjectConfigJSON(item config.ProjectItem) map[string]any {
 		"repoFolder":               item.RepoFolder,
 		"memoryEnabled":            item.MemoryEnabled,
 		"safeTeamDefaultTemplate":  item.SafeTeamDefaultTemplate,
-		"verifyCommands":           item.VerifyCommandsText,
 		"slaConfigured":            item.SLAConfigured,
 		"sla":                      userMCPSlaJSON(item.SLA),
 		"teams":                    userMCPTeamsJSON(item.Teams),

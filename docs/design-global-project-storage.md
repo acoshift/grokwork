@@ -397,7 +397,7 @@ Keep `mutateProjectStorage` as the write chokepoint for project blocks.
 | Snapshot | global fields + full `ProjectItem` inheritance flags (PR 1) |
 | `config.example.json` | top-level `storage` example + note that project block overrides |
 
-No full `Config.clone` exists today; global only needs `saveLocked` outObj + `cloneStorage`. Test: `SetGlobalStorageGCS` then unrelated `SetProjectVerifyCommands` → reload → global still present (mirror `TestProjectStorageRoundTrip`).
+No full `Config.clone` exists today; global only needs `saveLocked` outObj + `cloneStorage`. Test: `SetGlobalStorageGCS` then unrelated `SetProjectMemory` → reload → global still present (mirror `TestProjectStorageRoundTrip`).
 
 ### Call-site migration
 
@@ -659,7 +659,7 @@ Object-name validation in `internal/gcs` remains the containment boundary for us
 
 | Test | Asserts |
 |------|---------|
-| `TestGlobalStorageRoundTrip` | Set → **unrelated** `SetProjectVerifyCommands` → reload → `GlobalStorage` + Snapshot; `cloneStorage` detaches |
+| `TestGlobalStorageRoundTrip` | Set → **unrelated** `SetProjectMemory` → reload → `GlobalStorage` + Snapshot; `cloneStorage` detaches |
 | `TestEffectiveStorageMatrix` | no global/no project; global only; project override; disabled; disabled+global; unknown project; prefix join `""`/`"pfx"`; join failure → nil |
 | `TestStorageProjectSegment` | path-safe passthrough; `!!!` → `p_`+hash non-empty; unicode; slash names; never `""`; charset post-condition; `foo!bar` and `foo_bar` same segment (pinned collision) |
 | `TestJoinStoragePrefixValidate` | invalid join path returns error; EffectiveStorage never returns unjoined global |

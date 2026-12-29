@@ -5,7 +5,7 @@
 	import type { ChecksFiles, GrokOriginStatus } from '#lib/types.ts';
 	import { Resource } from '#lib/query.svelte.ts';
 	import { shell } from '#lib/ui/shell.svelte.ts';
-	import { Btn, Empty, Field, KV, Row, Section, Status } from '#lib/ui/index.ts';
+	import { Btn, Empty, KV, Row, Section, Status } from '#lib/ui/index.ts';
 	import { act, dialogs } from '#lib/ui/dialogs.svelte.ts';
 	import ChecksFile from './ChecksFile.svelte';
 	import ItemSheet from './ItemSheet.svelte';
@@ -84,7 +84,6 @@
 	};
 
 	let sla = $state<Record<string, string>>({});
-	let verify = $state<string>();
 	let busy = $state('');
 	async function saveSla(rows: { severity: string; firstResponse: string; resolution: string }[]) {
 		busy = 'sla';
@@ -104,28 +103,6 @@
 			await reload();
 		}, 'Saved.');
 		if (ok) sla = {};
-		busy = '';
-	}
-	async function saveVerify() {
-		busy = 'verify';
-		const ok = await act(async () => {
-			const commands = (verify ?? '')
-				.split('\n')
-				.map((l) => l.trim())
-				.filter((l) => l && !l.startsWith('#'))
-				.map((l) => {
-					// The command itself may hold a pipe, so only a final number is the limit.
-					const colon = l.indexOf(':');
-					const [name, ...rest] = l.includes('|') || colon < 1 ? l.split('|') : [l.slice(0, colon), l.slice(colon + 1)];
-					const timeout = rest.length > 1 && /^\s*\d+\s*$/.test(rest.at(-1)!) ? Number(rest.pop()) : 0;
-					const command = rest.join('|').trim();
-					if (!name.trim() || !command) throw new Error(`“${l}” should be written as name|command.`);
-					return { name: name.trim(), command, ...(timeout ? { timeoutMs: timeout } : {}) };
-				});
-			await post('/config/project-verify', { project, commands });
-			await reload();
-		}, 'Saved.');
-		if (ok) verify = undefined;
 		busy = '';
 	}
 	const storage = (action: string) => async () => {
@@ -281,16 +258,6 @@
 			{#if Object.keys(sla).length}<div class="hrow end"><Btn onclick={() => (sla = {})}>Undo changes</Btn><Btn primary busy={busy === 'sla'} onclick={() => saveSla(rows)}>Save</Btn></div>{/if}
 		{:else if pane === 'checks'}
 			<ChecksFile {project} of={checks} />
-			{const set = $derived(String(c.verifyCommands ?? ''))}
-			{#if set || verify !== undefined || checks.data?.repos.some((r) => !r.found)}
-				<Section title="Commands for sessions without that file" foot="Used only when none of the session’s repositories has the file." padded>
-					<Field label="One per line: name | command, then | time limit in milliseconds if needed" help="Name one api/test to run it in the repository api. They run in the session’s own worktree, from the session page or with @Grok /verify. A line that starts with # is a note." rows={6} mono bind:value={() => verify ?? set, (v) => (verify = v)} />
-					<div class="hrow end">
-						<Btn onclick={async () => { verify = (await post<{ text?: string }>('/config/project-verify-generate', { project })).text ?? ''; }}>Suggest from the repository</Btn>
-						{#if verify !== undefined}<Btn onclick={() => (verify = undefined)}>Undo changes</Btn><Btn primary busy={busy === 'verify'} onclick={saveVerify}>Save</Btn>{/if}
-					</div>
-				</Section>
-			{/if}
 		{:else if pane === 'deploys'}
 			{#if !(c.features as { deploy?: boolean } | undefined)?.deploy}<p class="sec small">Deploys are off on this server. Turn them on with webAuth.features.deploy in config.json.</p>{/if}
 			<p class="sec small">The steps are in {c.deployManifestPath || '.grokwork/deploy.yaml'} in the repository, read from the commit being deployed. An environment works once it is added here.</p>

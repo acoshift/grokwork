@@ -47,7 +47,7 @@ func TestProjectStorageRoundTrip(t *testing.T) {
 	}
 
 	// Unrelated save must not drop storage (MarshalJSON outObj + clone trap).
-	if err := cfg.SetProjectVerifyCommands("app", []VerifyCommand{{Name: "t", Command: "true"}}); err != nil {
+	if err := cfg.SetProjectMemory("app", false); err != nil {
 		t.Fatal(err)
 	}
 
@@ -104,7 +104,7 @@ func TestGlobalStorageRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Unrelated mutator must not drop global storage (outObj whitelist trap).
-	if err := cfg.SetProjectVerifyCommands("app", []VerifyCommand{{Name: "t", Command: "true"}}); err != nil {
+	if err := cfg.SetProjectMemory("app", false); err != nil {
 		t.Fatal(err)
 	}
 	again := reloadConfig(t, path)

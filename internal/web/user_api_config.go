@@ -262,10 +262,6 @@ func userAPIConfigAudit(action, project string, args map[string]any) (string, ma
 		raw, _ := args["sla"].(map[string]any)
 		detail["severities"] = len(raw)
 		return "config.set_project_sla", detail
-	case "project-verify":
-		raw, _ := args["commands"].([]any)
-		detail["count"] = len(raw)
-		return "config.set_project_verify", detail
 	case "project-errors-gcp":
 		flag("enabled")
 		text("projectId", "projectId")

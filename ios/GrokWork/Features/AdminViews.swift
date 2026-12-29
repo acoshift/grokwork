@@ -667,7 +667,6 @@ struct ConfigProjectView: View {
     @State private var errorWatchLimit = 5
     @State private var storageSource = ""
     @State private var globalStorageConfigured = false
-    @State private var verifySuggestion = ""
     @State private var generateMessage: String?
     @State private var storageBackend = ""
     @State private var deployEnv = ""
@@ -675,9 +674,6 @@ struct ConfigProjectView: View {
     @State private var deployVarValue = ""
     @State private var actionsRepo = ""
     @State private var actionsWorkflow = ""
-    @State private var verifyName = ""
-    @State private var verifyCommand = ""
-    @State private var verifyText = ""
     @State private var slaRows: [JSONValue] = []
     @State private var teamRows: [JSONValue] = []
     @State private var capabilityRows: [JSONValue] = []
@@ -1010,32 +1006,6 @@ struct ConfigProjectView: View {
                                 .accessibilityLabel("Resolution minutes")
                             Button("Save SLA") {
                                 Task { await saveSLA() }
-                            }
-                            Button("Save verify") {
-                                Task { await saveVerify() }
-                            }
-                            if !verifyText.isEmpty {
-                                Text(verifyText).font(.caption.monospaced())
-                            }
-                            TextField("Verify name", text: $verifyName)
-                                .accessibilityLabel("Verify name")
-                            TextField("Verify command", text: $verifyCommand)
-                                .accessibilityLabel("Verify command")
-                            if model.gates?.canAdminConfig() == true {
-                                Button("Generate verify commands") {
-                                    Task { await generateVerify() }
-                                }
-                                if !verifySuggestion.isEmpty {
-                                    Text(verifySuggestion)
-                                        .font(.caption.monospaced())
-                                        .textSelection(.enabled)
-                                    Text("Suggestion is not saved until you tap Save verify.")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
-                                if let generateMessage {
-                                    Text(generateMessage).font(.caption)
-                                }
                             }
                         }
                         Section("Errors and storage") {
@@ -1402,7 +1372,6 @@ struct ConfigProjectView: View {
                     slaFirst = first["firstResponse"]?.string ?? ""
                     slaResolve = first["resolution"]?.string ?? ""
                 }
-                verifyText = item["verifyCommands"]?.string ?? ""
                 teamRows = item["teams"]?.array ?? []
                 if teamKey.isEmpty, let first = teamRows.first {
                     fillTeam(first)
@@ -1593,43 +1562,6 @@ struct ConfigProjectView: View {
             ($0["workflow"]?.string ?? "") == workflow && (($0["repo"]?.string ?? "").isEmpty || ($0["repo"]?.string ?? "") == actionsRepo)
         }) {
             fillActionsRule(rule)
-        }
-    }
-
-    private func saveVerify() async {
-        let commands = verifyCommands(from: verifySuggestion.isEmpty ? verifyText : verifySuggestion)
-        if commands.isEmpty {
-            await post("project-verify", ["commands": [["name": verifyName, "command": verifyCommand]]])
-        } else {
-            await post("project-verify", ["commands": commands])
-        }
-        verifySuggestion = ""
-    }
-
-    private func verifyCommands(from text: String) -> [[String: Any]] {
-        text.split(whereSeparator: \.isNewline).compactMap { line in
-            let parts = line.split(separator: "|", maxSplits: 2).map { $0.trimmingCharacters(in: .whitespaces) }
-            guard parts.count >= 2, !parts[0].isEmpty, !parts[1].isEmpty else { return nil }
-            var row: [String: Any] = ["name": parts[0], "command": parts[1]]
-            if parts.count == 3, let timeout = Int(parts[2]) { row["timeoutMs"] = timeout }
-            return row
-        }
-    }
-
-    private func generateVerify() async {
-        guard model.gates?.canAdminConfig() == true else { return }
-        do {
-            let result: JSONValue = try await model.post(UserAPI.path("config", "project-verify-generate"), body: [
-                "project": project,
-            ])
-            verifySuggestion = result["text"]?.string ?? ""
-            if verifySuggestion.isEmpty {
-                generateMessage = "No verify commands were suggested."
-            } else {
-                generateMessage = "Suggested verify commands are ready to save."
-            }
-        } catch {
-            generateMessage = error.localizedDescription
         }
     }
 

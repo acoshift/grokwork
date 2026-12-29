@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/acoshift/grokwork/internal/config"
+	"github.com/acoshift/grokwork/internal/checks"
 	"github.com/acoshift/grokwork/internal/sessionstore"
 )
 
@@ -139,17 +139,18 @@ func TestSyncSession(t *testing.T) {
 
 func TestStartVerify(t *testing.T) {
 	b, cwd, _ := gitSessionBot(t)
-	if _, err := b.StartVerify("w_g", "", "1", nil); err == nil {
-		t.Fatal("ran without commands")
+	if e, _ := b.sessions.Get("w_g"); b.CanVerify(e) {
+		t.Fatal("offered without a checks file")
 	}
-	gate := filepath.Join(cwd, "gate")
-	pc := b.cfg.Projects["app"]
-	pc.VerifyCommands = []config.VerifyCommand{
-		{Name: "slow", Command: "while [ ! -f gate ]; do sleep 0.02; done"},
-		{Name: "bad", Command: "echo broken; exit 3"},
+	if _, err := b.StartVerify("w_g", "", "1", nil); !errors.Is(err, errNoChecks) {
+		t.Fatalf("without a checks file: %v", err)
 	}
-	b.cfg.Projects["app"] = pc
-	if _, err := b.StartVerify("w_g", "nope", "1", nil); err == nil || !strings.Contains(err.Error(), "slow, bad") {
+	if err := os.Mkdir(filepath.Join(cwd, ".grokwork"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gate := filepath.Join(t.TempDir(), "gate")
+	writeIn(t, cwd, checks.Path, "version: 1\nchecks:\n  slow: {run: \"while [ ! -f '"+gate+"' ]; do sleep 0.02; done\"}\n  bad: {run: echo broken; exit 3}\n")
+	if _, err := b.StartVerify("w_g", "nope", "1", nil); err == nil || !strings.Contains(err.Error(), "bad, slow") {
 		t.Fatalf("unknown name: %v", err)
 	}
 	ended := make(chan error, 1)

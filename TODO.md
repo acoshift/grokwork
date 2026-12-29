@@ -47,7 +47,7 @@ Order is suggested priority, not a commitment. **Code on `main` wins** if this f
 - [x] Layer A Grok child env (denylist / strip secrets; omit GH when !ship)
 - [x] `/start` presets; freeform inherits mode; half-fix coerce to investigate
 - [x] Checkpoints `/checkpoint` `/undo` `/restore` (local refs, K8 checklist)
-- [x] Project **verifyCommands** + `/verify` + config UI + session last-verify panel
+- [x] `/verify` + session last-verify panel (the project setting **verifyCommands** is removed; checks come from `.grokwork/checks.yaml`)
 - [x] `/sync` (fetch + merge origin primary)
 - [x] Decision cards (`DECISION:` → Discord buttons → OpenQuestions)
 - [x] `/comments` + `/address` (unresolved review threads → address run)

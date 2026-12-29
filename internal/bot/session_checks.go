@@ -21,22 +21,20 @@ import (
 )
 
 // The checks of a session are those of its pull request, on the files that it has now
-// (gitworktree.Snapshot): same file, same clean checkout, same limits. A repository
-// without a checks file falls back to the commands of the project's settings, which run
-// in the session's own worktree.
+// (gitworktree.Snapshot): same file, same clean checkout, same limits.
 
 // preparedVerify is ready to run.
 type preparedVerify struct {
 	names []string
-	// runID is the run with the whole logs, or empty.
+	// runID is the run with the whole logs.
 	runID string
 	run   func() []verifyResult
 }
 
-var errNoChecks = errors.New("there are no checks to run: add " + checks.Path + " to the repository, or commands in the project's settings")
+var errNoChecks = errors.New("there are no checks to run: the repository has no " + checks.Path)
 
 func (b *Bot) prepareVerify(threadID string, e sessionstore.Entry, want, by string) (preparedVerify, error) {
-	if noChecksFor(e) {
+	if noChecksFor(e) || len(sessionRepos(e)) == 0 {
 		return preparedVerify{}, errNoWorktree
 	}
 	ctx, cancel := context.WithTimeout(b.bgContext(), prChecksGitTimeout)
@@ -45,37 +43,7 @@ func (b *Bot) prepareVerify(threadID string, e sessionstore.Entry, want, by stri
 	if err != nil {
 		return preparedVerify{}, err
 	}
-	if len(runs) > 0 {
-		return b.verifyOfRuns(runs), nil
-	}
-	cmds := b.cfg.ProjectVerifyCommands(e.Project)
-	if len(cmds) == 0 {
-		return preparedVerify{}, errNoChecks
-	}
-	all := want == "" || strings.EqualFold(want, "all")
-	run := filterVerifyCmds(cmds, want)
-	if len(run) == 0 {
-		var known []string
-		for _, c := range cmds {
-			known = append(known, c.Name)
-		}
-		return preparedVerify{}, noSuchCheck(want, known)
-	}
-	run, dirs, err := b.verifyDirs(e, run, !all)
-	if err != nil {
-		return preparedVerify{}, err
-	}
-	v := preparedVerify{run: func() []verifyResult {
-		var out []verifyResult
-		for i, c := range run {
-			out = append(out, b.runOneVerify(dirs[i], c))
-		}
-		return out
-	}}
-	for _, c := range run {
-		v.names = append(v.names, c.Name)
-	}
-	return v, nil
+	return b.verifyOfRuns(runs), nil
 }
 
 func noSuchCheck(want string, known []string) error {
@@ -121,20 +89,18 @@ func hasChecksFile(dir string) bool {
 
 // CanVerify reports whether a session has checks to run.
 func (b *Bot) CanVerify(e sessionstore.Entry) bool {
-	repos := sessionRepos(e)
-	return len(repos) > 0 && !noChecksFor(e) &&
-		(len(b.cfg.ProjectVerifyCommands(e.Project)) > 0 || b.prChecks != nil && slices.ContainsFunc(repos, func(r sessionstore.SessionRepo) bool { return hasChecksFile(r.Cwd) }))
+	return b.prChecks != nil && !noChecksFor(e) &&
+		slices.ContainsFunc(sessionRepos(e), func(r sessionstore.SessionRepo) bool { return hasChecksFile(r.Cwd) })
 }
 
-// startSessionChecks gets the checks of every repository with a checks file ready. It
-// returns none when there is no such file.
+// startSessionChecks gets the checks of every repository with a checks file ready.
 func (b *Bot) startSessionChecks(ctx context.Context, threadID string, e sessionstore.Entry, want, by string) ([]sessionRun, error) {
 	if b.prChecks == nil {
-		return nil, nil
+		return nil, errNoChecks
 	}
 	repos := slices.DeleteFunc(sessionRepos(e), func(r sessionstore.SessionRepo) bool { return !hasChecksFile(r.Cwd) })
 	if len(repos) == 0 {
-		return nil, nil
+		return nil, errNoChecks
 	}
 	// They would wait, and the session with them.
 	if b.cfg.ChecksSettings().Paused {
@@ -218,7 +184,7 @@ func (b *Bot) startSessionChecks(ctx context.Context, threadID string, e session
 	return out, nil
 }
 
-// verifyOfRuns runs them, and gives the result in the form of the settings' commands.
+// verifyOfRuns runs them, and gives one result for each check.
 func (b *Bot) verifyOfRuns(runs []sessionRun) preparedVerify {
 	v := preparedVerify{names: []string{}, runID: runs[0].run.ID}
 	name := func(s sessionRun, c checks.Check) string {
@@ -317,15 +283,11 @@ func (b *Bot) StartChecksFile(project, repo, model string, actor Actor) (FixStar
 	if i < 0 {
 		return FixStartResult{}, errors.New("the project has no such repository")
 	}
-	var cmds []string
-	for _, c := range b.cfg.ProjectVerifyCommands(project) {
-		cmds = append(cmds, c.Name+": "+c.Command)
-	}
 	name := ""
 	if len(dirs) > 1 {
 		name = repo
 	}
 	return b.StartWebTask(StartWebTaskOpts{
-		Project: project, Prompt: checks.FilePrompt(name, cmds), Title: "Write " + checks.Path, Mode: ModeFix, Model: model, Actor: actor, WebNative: true,
+		Project: project, Prompt: checks.FilePrompt(name), Title: "Write " + checks.Path, Mode: ModeFix, Model: model, Actor: actor, WebNative: true,
 	})
 }

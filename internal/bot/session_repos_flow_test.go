@@ -263,27 +263,6 @@ func TestShipSeveralRepos(t *testing.T) {
 	}
 }
 
-func TestVerifyDirs(t *testing.T) {
-	b, api, ui := twoRepoSession(t)
-	cmds := []config.VerifyCommand{{Name: "api/test"}, {Name: "ui/test"}}
-	run, dirs, err := b.verifyDirs(entry(t, b, "s1"), cmds, false)
-	if err != nil || len(run) != 2 || dirs[0] != api.Cwd || dirs[1] != ui.Cwd {
-		t.Fatalf("%v %v", dirs, err)
-	}
-	if _, _, err := b.verifyDirs(entry(t, b, "s1"), []config.VerifyCommand{{Name: "test"}}, false); err == nil {
-		t.Fatal("a command must say its repository when there are several")
-	}
-	if _, _, err := b.sessions.Patch("s1", func(e *sessionstore.Entry) { e.Repos = e.Repos[:1] }); err != nil {
-		t.Fatal(err)
-	}
-	if run, _, err := b.verifyDirs(entry(t, b, "s1"), cmds, false); err != nil || len(run) != 1 {
-		t.Fatalf("%v %v", run, err)
-	}
-	if _, _, err := b.verifyDirs(entry(t, b, "s1"), cmds[1:], true); err == nil {
-		t.Fatal("ui is not open")
-	}
-}
-
 func TestSessionDiffSummarySeveralRepos(t *testing.T) {
 	b, api, ui := twoRepoSession(t)
 	commitFile(t, api.Cwd, "new.txt", "a\n")

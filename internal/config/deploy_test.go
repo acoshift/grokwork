@@ -100,7 +100,7 @@ func TestProjectWhitelistPreservesDeploy(t *testing.T) {
 	}
 
 	// An unrelated save must not disturb any of it.
-	if err := cfg.SetProjectVerifyCommands("app", []VerifyCommand{{Name: "t", Command: "go test ./..."}}); err != nil {
+	if err := cfg.SetProjectMemory("app", false); err != nil {
 		t.Fatal(err)
 	}
 

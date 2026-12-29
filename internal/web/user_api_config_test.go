@@ -55,7 +55,6 @@ func TestUserAPIConfigWritesAudit(t *testing.T) {
 		{"project-deploy-var-remove", `{"project":"proj","env":"prod","key":"TOKEN"}`, "config.remove_project_deploy_env_var", map[string]any{"key": "TOKEN"}},
 		{"project-deploy-env-remove", `{"project":"proj","env":"prod"}`, "config.remove_project_deploy_env", map[string]any{"env": "prod"}},
 		{"project-sla", `{"project":"proj","sla":{"high":{"firstResponseMinutes":30}}}`, "config.set_project_sla", map[string]any{"severities": 1.0}},
-		{"project-verify", `{"project":"proj","commands":[{"name":"unit","command":"echo SECRET"}]}`, "config.set_project_verify", map[string]any{"count": 1.0}},
 		{"project-errors-gcp", `{"project":"proj","enabled":true,"projectId":"acme-prod","credentialsFile":"/SECRET/key.json"}`, audit.ActionConfigSetErrorsGCP, map[string]any{"projectId": "acme-prod"}},
 		{"project-errors-sentry", `{"project":"proj","enabled":true,"org":"acme","sentryProject":"app","authToken":"SECRET"}`, audit.ActionConfigSetErrorsSentry, map[string]any{"org": "acme"}},
 		{"project-errors-deploys", `{"project":"proj","enabled":true,"deploysProject":"acme","apiToken":"SECRET"}`, audit.ActionConfigSetErrorsDeploys, map[string]any{"deploysProject": "acme"}},

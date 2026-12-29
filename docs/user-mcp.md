@@ -74,7 +74,7 @@ This is not access control: it only changes what is listed.
 - `pr_quick_review` has a small model look at a pull request. The result is `quickReview` in `pr_get`, and nothing is posted. `pr_fix_findings` sends what it found to the session that worked on the pull request. `pr_agent_review` is the deep review.
 - `pr_merge` puts a pull request in the merge queue. Merges into the same branch go one at a time, so you can ask for several at once. `pr_merge_cancel` takes one out. `today_list` has `ready`, the pull requests that only need a merge.
 - `session_sync` merges the project's primary branch from origin. On a conflict it changes nothing and returns `conflict: true` with the `files`.
-- `session_verify` runs the checks of a session on the files it has now and returns at once: those of `.grokwork/checks.yaml`, or else the project's verify commands. `verifying` in `session_get` is true until they end, then `lastVerify` has the result. A restart of grokwork stops them without a result.
+- `session_verify` runs the checks of a session on the files it has now and returns at once: those of `.grokwork/checks.yaml` in its repositories. `verifying` in `session_get` is true until they end, then `lastVerify` has the result. A restart of grokwork stops them without a result.
 - `session_issue_link` and `session_issue_unlink` bind and drop tickets, as `/link` does. `session_hand_off` changes the owner.
 
 None of them pushes. Restore and sync are refused while the session runs. The owner, co-owners, and admins may use all of them; members who may ship may also use checkpoint, restore, sync, and verify on other people's sessions.

@@ -169,41 +169,6 @@ func TestCheckpointCreateRestoreK8(t *testing.T) {
 	}
 }
 
-func TestFilterVerifyCmds(t *testing.T) {
-	cmds := []config.VerifyCommand{
-		{Name: "unit", Command: "go test ./..."},
-		{Name: "lint", Command: "golangci-lint run"},
-	}
-	if got := filterVerifyCmds(cmds, ""); len(got) != 2 {
-		t.Fatalf("all: %d", len(got))
-	}
-	if got := filterVerifyCmds(cmds, "unit"); len(got) != 1 || got[0].Name != "unit" {
-		t.Fatalf("%+v", got)
-	}
-	if got := filterVerifyCmds(cmds, "missing"); len(got) != 0 {
-		t.Fatalf("%+v", got)
-	}
-}
-
-func TestVerifyCommandsRoundTrip(t *testing.T) {
-	dir := t.TempDir()
-	cfgPath := filepath.Join(dir, "config.json")
-	cfg := &config.Config{
-		Model:      "grok-4.5",
-		Projects:   config.PathProjects(map[string]string{"app": dir}),
-		ConfigPath: cfgPath,
-	}
-	if err := cfg.SetProjectVerifyCommands("app", []config.VerifyCommand{
-		{Name: "unit", Command: "go test ./...", TimeoutMs: 60_000},
-	}); err != nil {
-		t.Fatal(err)
-	}
-	got := cfg.ProjectVerifyCommands("app")
-	if len(got) != 1 || got[0].Name != "unit" {
-		t.Fatalf("%+v", got)
-	}
-}
-
 func TestHelpMentionsWave2(t *testing.T) {
 	h := HelpText()
 	for _, want := range []string{"/checkpoint", "/verify", "/sync", "/comments", "/address", "/undo"} {

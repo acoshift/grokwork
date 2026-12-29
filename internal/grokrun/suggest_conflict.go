@@ -21,6 +21,14 @@ func suggestConflictTools(a Agent) string {
 	}
 }
 
+// SuggestStreamHooks receive live output while SuggestConflictResolution runs.
+// All fields are optional. Callbacks may run on a worker goroutine.
+type SuggestStreamHooks struct {
+	OnTextDelta func(delta string)
+	OnThought   func(delta string)
+	OnActivity  func(line string)
+}
+
 // SuggestConflictResolution asks the coding CLI to resolve conflict markers in
 // cwd (a parked cherry-pick checkout). It does not run git, continue, commit,
 // or push. SessionID is empty — this is not a grokwork session.

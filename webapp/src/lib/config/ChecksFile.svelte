@@ -32,6 +32,6 @@
 	{/snippet}
 </State>
 
-<FormSheet title="Write the checks" ok="Start session" note="An agent reads the repository’s workflows{of.data && of.data.repos.length > 1 ? ` in ${repo}` : ''} and the commands on this page, writes {of.data?.file}, and tries each check. You review the change before it merges." bind:open={writing} submit={() => start(path('projects', project, 'checks-file'), { repo, ...(model ? { model } : {}) })}>
+<FormSheet title="Write the checks" ok="Start session" note="An agent reads the repository’s workflows{of.data && of.data.repos.length > 1 ? ` in ${repo}` : ''}, writes {of.data?.file}, and tries each check. You review the change before it merges." bind:open={writing} submit={() => start(path('projects', project, 'checks-file'), { repo, ...(model ? { model } : {}) })}>
 	<ModelField {project} bind:value={model} />
 </FormSheet>

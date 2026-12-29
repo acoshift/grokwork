@@ -234,7 +234,7 @@ func TestProjectWhitelistPreservesActions(t *testing.T) {
 	cfg.Projects["app"] = pc
 
 	// Unrelated save must not drop actions (MarshalJSON outObj trap).
-	if err := cfg.SetProjectVerifyCommands("app", []VerifyCommand{{Name: "t", Command: "go test"}}); err != nil {
+	if err := cfg.SetProjectMemory("app", false); err != nil {
 		t.Fatal(err)
 	}
 	again := reloadConfig(t, path)

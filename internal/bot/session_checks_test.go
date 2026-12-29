@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/acoshift/grokwork/internal/checks"
-	"github.com/acoshift/grokwork/internal/config"
 	"github.com/acoshift/grokwork/internal/sessionstore"
 )
 
@@ -35,10 +34,6 @@ func verifyNow(t *testing.T, b *Bot, name string) (sessionstore.LastVerify, chec
 func TestSessionRunsTheChecksOfItsFiles(t *testing.T) {
 	t.Setenv("TMPDIR", t.TempDir())
 	b, cwd, _ := gitSessionBot(t)
-	// The settings' commands are for repositories without the file.
-	pc := b.cfg.Projects["app"]
-	pc.VerifyCommands = []config.VerifyCommand{{Name: "old", Command: "exit 9"}}
-	b.cfg.Projects["app"] = pc
 	commitIn(t, cwd, ".gitignore", "secret\n")
 	writeIn(t, cwd, "secret", "x")
 	writeIn(t, cwd, "a.txt", "changed, not committed\n")
@@ -82,7 +77,7 @@ checks:
 	if last, _ = verifyNow(t, b, "other"); last.OK || last.Name != "other" {
 		t.Fatalf("last=%+v", last)
 	}
-	if _, err := b.StartVerify("w_g", "old", "1", nil); err == nil || !strings.Contains(err.Error(), "mine, other") {
+	if _, err := b.StartVerify("w_g", "nope", "1", nil); err == nil || !strings.Contains(err.Error(), "mine, other") {
 		t.Fatalf("unknown name: %v", err)
 	}
 	if _, running := b.Verifying("w_g"); running {
@@ -150,12 +145,7 @@ func TestSessionChecksNeverRunAFork(t *testing.T) {
 	}
 }
 
-func TestVerifyCommandThatLeavesSomethingRunning(t *testing.T) {
-	b, cwd, _ := gitSessionBot(t)
-	res := b.runOneVerify(cwd, config.VerifyCommand{Name: "x", Command: "sleep 20 & echo ok"})
-	if !res.OK || res.Elapsed > 15*time.Second {
-		t.Fatalf("%+v", res)
-	}
+func TestVerifyCardHidesPaths(t *testing.T) {
 	if card := formatVerifyCard(verifyResult{Name: "x", Log: "/Users/someone/data/checks/work/c_1/api/a.go:3: broken"}); strings.Contains(card, "someone") || !strings.Contains(card, "broken") {
 		t.Fatalf("card: %s", card)
 	}

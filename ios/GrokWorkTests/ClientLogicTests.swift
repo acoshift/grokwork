@@ -20,7 +20,6 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertEqual(UserAPI.path("config", "model-rates"), "/api/user/v1/config/model-rates")
         XCTAssertEqual(UserAPI.path("projects", "app", "agent"), "/api/user/v1/projects/app/agent")
         XCTAssertEqual(UserAPI.path("projects", "app", "github-images"), "/api/user/v1/projects/app/github-images")
-        XCTAssertEqual(UserAPI.path("config", "project-verify-generate"), "/api/user/v1/config/project-verify-generate")
         XCTAssertEqual(UserAPI.path("config", "project-errors-deploys-generate-token"), "/api/user/v1/config/project-errors-deploys-generate-token")
         XCTAssertEqual(UserAPI.path("config", "model-rates", "official"), "/api/user/v1/config/model-rates/official")
         XCTAssertEqual(UserAPI.path("config", "projects", "app", "grok-origin"), "/api/user/v1/config/projects/app/grok-origin")

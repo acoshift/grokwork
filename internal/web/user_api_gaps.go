@@ -900,11 +900,6 @@ func (s *Server) userAPIApplyConfig(p userMCPPrincipal, action string, args map[
 			err = s.cfg.SetProjectSLA(project, targets)
 		}
 		return map[string]any{"ok": err == nil}, err
-	case "project-verify":
-		err := s.cfg.SetProjectVerifyCommands(project, verifyCommandsFromArgs(args))
-		return map[string]any{"ok": err == nil}, err
-	case "project-verify-generate":
-		return s.userAPIGenerateProjectVerify(p, project)
 	case "project-errors-deploys-generate-token":
 		return s.userAPIGenerateDeploysErrorsToken(p, project, args)
 	case "project-errors-gcp":
@@ -1184,20 +1179,6 @@ func slaTargetsFromArgs(args map[string]any) (map[string]config.SLATarget, error
 	return out, nil
 }
 
-func verifyCommandsFromArgs(args map[string]any) []config.VerifyCommand {
-	raw, _ := args["commands"].([]any)
-	var out []config.VerifyCommand
-	for _, item := range raw {
-		m, _ := item.(map[string]any)
-		if m == nil {
-			continue
-		}
-		timeout, _ := opsArgInt(m, "timeoutMs")
-		out = append(out, config.VerifyCommand{Name: argString(m, "name"), Command: argString(m, "command"), TimeoutMs: timeout})
-	}
-	return out
-}
-
 // modelRatesFromArgs reads the whole rate table. A figure that is not a price is
 // an error: this replaces the table, so a dropped one would delete the stored
 // rate and turn off its dollars.
@@ -1347,49 +1328,6 @@ func githubReposFromArgs(args map[string]any) []config.GitHubRepoRef {
 		out = append(out, config.GitHubRepoRef{Owner: argString(m, "owner"), Repo: argString(m, "repo")})
 	}
 	return out
-}
-
-func (s *Server) userAPIGenerateProjectVerify(p userMCPPrincipal, project string) (map[string]any, error) {
-	if project == "" {
-		return nil, errors.New("project name is required")
-	}
-	path, ok := s.cfg.ProjectPath(project)
-	if !ok {
-		return nil, errUserMCPNotFound
-	}
-	suggest := s.suggestVerify
-	if suggest == nil {
-		suggest = grokrun.SuggestVerifyCommands
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
-	defer cancel()
-	cli, err := s.cfg.TaskAgentCLI()
-	if err != nil {
-		return nil, err
-	}
-	var raw string
-	err = s.bot.TryModels(ctx, project, cli, false, func(cli config.AgentCLI) (err error) {
-		raw, err = suggest(ctx, s.cfg.ProjectCLI(project, cli), path, 3*time.Minute, nil)
-		return err
-	})
-	s.auditUserP(p, "config.generate_project_verify", err, map[string]any{"name": project})
-	if err != nil {
-		return nil, err
-	}
-	if cleaned := grokrun.ExtractVerifyCommandsText(raw); cleaned != "" {
-		raw = cleaned
-	}
-	cmds, err := config.ParseVerifyCommandsText(raw)
-	if err != nil {
-		return nil, fmt.Errorf("could not parse Grok output: %v", err)
-	}
-	if len(cmds) == 0 {
-		return nil, errors.New("Grok returned no verify commands")
-	}
-	text := config.FormatVerifyCommandsText(cmds)
-	return map[string]any{
-		"ok": true, "project": project, "text": text, "count": len(cmds),
-	}, nil
 }
 
 func (s *Server) userAPIGenerateDeploysErrorsToken(p userMCPPrincipal, project string, args map[string]any) (map[string]any, error) {

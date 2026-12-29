@@ -75,7 +75,6 @@ func TestEveryAgentIsHandled(t *testing.T) {
 			"ShellInvestigateTool":    Agent.ShellInvestigateTool,
 			"ExplainTools":            Agent.ExplainTools,
 			"Limitations":             Agent.Limitations,
-			"suggestVerifyTools":      suggestVerifyTools,
 			"suggestConflictTools":    suggestConflictTools,
 		} {
 			if get(a) == get(AgentGrok) {

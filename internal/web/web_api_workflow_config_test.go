@@ -1,13 +1,9 @@
 package web
 
 import (
-	"context"
 	"slices"
 	"testing"
 	"time"
-
-	"github.com/acoshift/grokwork/internal/config"
-	"github.com/acoshift/grokwork/internal/grokrun"
 )
 
 func TestWebAPISLAConfig(t *testing.T) {
@@ -72,33 +68,5 @@ func TestWebAPIActionsRuleConfig(t *testing.T) {
 	c.post(t, "/config/project-actions-rule-remove", rule).want(t, 200)
 	if _, locked := cfg.ActionsDispatchBranches("proj", "acme", "app", workflow); locked {
 		t.Fatal("still locked")
-	}
-}
-
-func TestWebAPIVerifyDraft(t *testing.T) {
-	srv, cfg, _ := testServer(t)
-	if err := cfg.SetProjectVerifyCommands("proj", []config.VerifyCommand{{Name: "old", Command: "echo old"}}); err != nil {
-		t.Fatal(err)
-	}
-	reply, fail := "Here you go:\n\n```\nunit | go test ./...\nlint | make lint | 120000\n```\n", error(nil)
-	srv.suggestVerify = func(_ context.Context, _ grokrun.CLI, cwd string, _ time.Duration, _ *grokrun.SuggestStreamHooks) (string, error) {
-		if want, _ := cfg.ProjectPath("proj"); cwd != want {
-			t.Errorf("looked in %s", cwd)
-		}
-		return reply, fail
-	}
-	c := webAPIOpen(srv)
-	draft := func() webAPIReply {
-		t.Helper()
-		return c.post(t, "/config/project-verify-generate", map[string]any{"project": "proj"})
-	}
-	if got := draft().want(t, 200); got.str("text") != "unit | go test ./...\nlint | make lint | 120000" || got.body["count"] != float64(2) {
-		t.Fatalf("draft=%s", got.raw)
-	}
-	fail = context.DeadlineExceeded
-	draft().refused(t, 400, "deadline")
-	// A draft is only shown.
-	if got := cfg.ProjectVerifyCommands("proj"); len(got) != 1 || got[0].Name != "old" {
-		t.Fatalf("saved=%v", got)
 	}
 }

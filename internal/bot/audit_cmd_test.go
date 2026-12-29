@@ -12,6 +12,7 @@ import (
 	"github.com/bwmarrin/discordgo"
 
 	"github.com/acoshift/grokwork/internal/audit"
+	"github.com/acoshift/grokwork/internal/checks"
 	"github.com/acoshift/grokwork/internal/config"
 	"github.com/acoshift/grokwork/internal/history"
 	"github.com/acoshift/grokwork/internal/sessionstore"
@@ -293,9 +294,6 @@ func TestDiscordAuditCarriesNoPathsOrPromptText(t *testing.T) {
 		Projects: config.ProjectsMap{"app": {
 			Path:           proj,
 			AllowedUserIDs: []string{"u1"},
-			VerifyCommands: []config.VerifyCommand{{
-				Name: "pwd", Command: "pwd && echo /Users/leaked/from/verify", TimeoutMs: 20_000,
-			}},
 		}},
 		Channels:   map[string]string{"ch1": "app"},
 		DataDir:    filepath.Join(dir, "data"),
@@ -330,6 +328,17 @@ func TestDiscordAuditCarriesNoPathsOrPromptText(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// The checks run in a worktree that works.
+	repo := filepath.Join(dir, "repo")
+	if err := os.MkdirAll(filepath.Join(repo, ".grokwork"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	runGitWave2(t, repo, "init", "-q", "-b", "main")
+	commitIn(t, repo, checks.Path, "version: 1\nchecks:\n  pwd: {run: pwd && echo /Users/leaked/from/verify && exit 1}\n")
+	if err := b.sessions.Set("th-2", sessionstore.Entry{Project: "app", OwnerID: "u1", Cwd: repo, WorktreeBranch: "main"}); err != nil {
+		t.Fatal(err)
+	}
+
 	m := func(content string) *discordgo.MessageCreate {
 		return auditTestMessage("th-1", "u1", content)
 	}
@@ -340,7 +349,7 @@ func TestDiscordAuditCarriesNoPathsOrPromptText(t *testing.T) {
 		Kind: KindCustomerUpdate, Prompt: "/customer-update " + marker + " see /Users/victim/app/log.txt",
 	})
 	b.handleLink(s, m("<@botid> /link #42"), Parsed{Kind: KindLink, Prompt: "/link #42"})
-	b.handleVerify(s, m("<@botid> /verify"), Parsed{Kind: KindVerify, Prompt: "/verify"})
+	b.handleVerify(s, auditTestMessage("th-2", "u1", "<@botid> /verify"), Parsed{Kind: KindVerify, Prompt: "/verify"})
 	b.handleCase(s, m("<@botid> /case high "+marker), Parsed{
 		Kind: KindCase, Prompt: "/case high " + marker,
 	})
@@ -362,11 +371,15 @@ func TestDiscordAuditCarriesNoPathsOrPromptText(t *testing.T) {
 	}
 	// The checkpoint really did fail on that path, so the scrubber (not luck) is
 	// what kept it out.
-	var sawScrubbedCheckpoint bool
+	var sawScrubbedCheckpoint, sawVerify bool
 	for _, ev := range evs {
+		sawVerify = sawVerify || ev.Action == audit.ActionVerifyRun && !ev.OK
 		if ev.Action == audit.ActionGitCheckpoint && !ev.OK && strings.Contains(ev.Error, "[path]") {
 			sawScrubbedCheckpoint = true
 		}
+	}
+	if !sawVerify {
+		t.Fatalf("the checks did not run: %+v", evs)
 	}
 	if !sawScrubbedCheckpoint {
 		t.Fatalf("expected a failed git.checkpoint whose error had a path scrubbed: %+v", evs)

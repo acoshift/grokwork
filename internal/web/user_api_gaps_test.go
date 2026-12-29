@@ -23,7 +23,6 @@ import (
 
 	"github.com/acoshift/grokwork/internal/bot"
 	"github.com/acoshift/grokwork/internal/config"
-	"github.com/acoshift/grokwork/internal/grokrun"
 	"github.com/acoshift/grokwork/internal/history"
 	"github.com/acoshift/grokwork/internal/inbox"
 	"github.com/acoshift/grokwork/internal/iosdevice"
@@ -317,7 +316,7 @@ func TestUserAPIAdminConfigGetIncludesWritableFields(t *testing.T) {
 		t.Fatal("no projects")
 	}
 	proj, _ := projects[0].(map[string]any)
-	for _, key := range []string{"sla", "verifyCommands", "teams", "capabilityByUser"} {
+	for _, key := range []string{"sla", "teams", "capabilityByUser"} {
 		if _, ok := proj[key]; !ok {
 			t.Fatalf("missing project.%s in %v", key, proj)
 		}
@@ -562,41 +561,21 @@ func TestUserAPIAdminConfigGetErrorIntegrationsRoundTrip(t *testing.T) {
 	}
 }
 
-func TestUserAPIAdminVerifyGenerateAndDeploysToken(t *testing.T) {
+func TestUserAPIAdminDeploysToken(t *testing.T) {
 	f := newAuthFixture(t, nil)
 	enableUserAPI(t, f.cfg)
-	f.srv.suggestVerify = func(ctx context.Context, cli grokrun.CLI, cwd string, timeout time.Duration, hooks *grokrun.SuggestStreamHooks) (string, error) {
-		return "unit | go test ./...\n", nil
-	}
 	const minted = "minted-deploys-secret-do-not-leak"
 	f.srv.deploysCLI = func(_ context.Context, name string, args ...string) ([]byte, error) {
 		return []byte(`{"token":"` + minted + `","expiresAt":"2026-08-25T12:00:00Z","project":"acme"}`), nil
 	}
 
 	member := mintMemberLoginToken(t, f.srv)
-	denied := userAPIReq(t, f.srv, http.MethodPost, "/api/user/v1/config/project-verify-generate", member, "", `{"name":"proj"}`)
-	if denied.Code != http.StatusForbidden {
-		t.Fatalf("member verify generate status=%d body=%s", denied.Code, denied.Body.String())
-	}
 	deniedTok := userAPIReq(t, f.srv, http.MethodPost, "/api/user/v1/config/project-errors-deploys-generate-token", member, "", `{"name":"proj","deploysProject":"acme","enabled":true}`)
 	if deniedTok.Code != http.StatusForbidden {
 		t.Fatalf("member generate-token status=%d body=%s", deniedTok.Code, deniedTok.Body.String())
 	}
 
 	admin := mintUserAPIAdminToken(t, f.srv)
-	gen := userAPIReq(t, f.srv, http.MethodPost, "/api/user/v1/config/project-verify-generate", admin, "", `{"name":"proj"}`)
-	if gen.Code != http.StatusOK {
-		t.Fatalf("verify generate status=%d body=%s", gen.Code, gen.Body.String())
-	}
-	if !strings.Contains(gen.Body.String(), "go test") {
-		t.Fatalf("verify generate body=%s", gen.Body.String())
-	}
-	for _, proj := range f.cfg.Snapshot().Projects {
-		if proj.Name == "proj" && strings.Contains(proj.VerifyCommandsText, "go test") {
-			t.Fatal("generate must not persist verify commands")
-		}
-	}
-
 	tok := userAPIReq(t, f.srv, http.MethodPost, "/api/user/v1/config/project-errors-deploys-generate-token", admin, "", `{"name":"proj","deploysProject":"acme","enabled":true,"location":"gke","deployment":"api"}`)
 	if tok.Code != http.StatusOK {
 		t.Fatalf("generate-token status=%d body=%s", tok.Code, tok.Body.String())

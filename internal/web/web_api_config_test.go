@@ -68,12 +68,6 @@ func TestWebAPIConfigWritesApply(t *testing.T) {
 		}},
 		{"project-merge", map[string]any{"project": "proj", "retestBeforeMerge": true}, func() bool { return cfg.ProjectRetestBeforeMerge("proj") }},
 		{"project-memory", map[string]any{"project": "proj", "enabled": false}, func() bool { return !cfg.ProjectMemoryEnabled("proj") }},
-		{"project-verify", map[string]any{"project": "proj", "commands": []map[string]any{
-			{"name": "unit", "command": "go test ./..."}, {"name": "lint", "command": "make lint", "timeoutMs": 300000},
-		}}, func() bool {
-			vc := cfg.ProjectVerifyCommands("proj")
-			return len(vc) == 2 && vc[0].Name == "unit" && vc[1].Command == "make lint" && vc[1].TimeoutMs == 300000
-		}},
 	} {
 		if got := c.post(t, "/config/"+tc.action, tc.body); got.code != http.StatusOK || !tc.ok() {
 			t.Errorf("%s: status=%d applied=%v body=%s", tc.action, got.code, tc.ok(), got.raw)

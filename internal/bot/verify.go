@@ -1,28 +1,19 @@
 package bot
 
 import (
-	"bytes"
-	"context"
 	"errors"
 	"fmt"
 	"log"
-	"os/exec"
-	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
 	"github.com/bwmarrin/discordgo"
 
 	"github.com/acoshift/grokwork/internal/audit"
-	"github.com/acoshift/grokwork/internal/config"
 	"github.com/acoshift/grokwork/internal/sessionstore"
 )
 
-const (
-	defaultVerifyTimeoutMs = 600_000
-	maxVerifyLogBytes      = 8 * 1024
-)
+const maxVerifyLogBytes = 8 * 1024
 
 var errVerifyFailed = errors.New("verify failed")
 
@@ -66,8 +57,8 @@ func (b *Bot) handleVerify(s *discordgo.Session, m *discordgo.MessageCreate, par
 		}
 		log.Printf("verify.run thread=%s name=%s ok=%v exit=%d", m.ChannelID, res.Name, res.OK, res.ExitCode)
 	}
-	// /verify runs admin-configured shell on the host, so it is audited even
-	// though it changes no state of ours. Configured *names* only: the command
+	// /verify runs the repository's shell commands on the host, so it is audited even
+	// though it changes no state of ours. The *names* only: the command
 	// strings and their output routinely contain paths, and the log is not the
 	// place to re-derive a failure — the thread card has it.
 	var verifyErr error
@@ -157,103 +148,6 @@ type verifyResult struct {
 	Err      string
 }
 
-func (b *Bot) runOneVerify(cwd string, cmd config.VerifyCommand) verifyResult {
-	timeoutMs := cmd.TimeoutMs
-	if timeoutMs <= 0 {
-		timeoutMs = defaultVerifyTimeoutMs
-	}
-	ctx, cancel := context.WithTimeout(b.bgContext(), time.Duration(timeoutMs)*time.Millisecond)
-	defer cancel()
-	start := time.Now()
-	// shell -c for project-defined commands (trusted admin config).
-	c := exec.CommandContext(ctx, "sh", "-c", cmd.Command)
-	c.Dir = cwd
-	c.WaitDelay = 5 * time.Second // what it left running holds the output open
-	var buf bytes.Buffer
-	c.Stdout = &buf
-	c.Stderr = &buf
-	err := c.Run()
-	if errors.Is(err, exec.ErrWaitDelay) {
-		err = nil // the command itself went well
-	}
-	elapsed := time.Since(start)
-	res := verifyResult{
-		Name:    cmd.Name,
-		Command: cmd.Command,
-		Elapsed: elapsed,
-		Log:     truncateBytes(buf.String(), maxVerifyLogBytes),
-	}
-	if ctx.Err() == context.DeadlineExceeded {
-		res.OK = false
-		res.ExitCode = -1
-		res.Err = "timeout"
-		return res
-	}
-	if err != nil {
-		res.OK = false
-		if ee, ok := err.(*exec.ExitError); ok {
-			res.ExitCode = ee.ExitCode()
-		} else {
-			res.ExitCode = -1
-			res.Err = err.Error()
-		}
-		return res
-	}
-	res.OK = true
-	res.ExitCode = 0
-	return res
-}
-
-// verifyDirs gives the folder each command runs in. A command named api/test runs
-// in the repository api. One that names none runs where the session works, which
-// must then be a single place. Commands of repositories that are not open are left
-// out, unless the person asked for them by name.
-func (b *Bot) verifyDirs(e sessionstore.Entry, cmds []config.VerifyCommand, asked bool) (run []config.VerifyCommand, dirs []string, err error) {
-	repos := liveRepos(e)
-	known := map[string]bool{}
-	for _, dir := range b.projectRepoDirs(e.Project) {
-		known[strings.ToLower(filepath.Base(dir))] = true
-	}
-	for _, c := range cmds {
-		dir := e.Cwd
-		repo, _, named := strings.Cut(c.Name, "/")
-		if i := slices.IndexFunc(repos, func(r sessionstore.SessionRepo) bool { return strings.EqualFold(r.Name, repo) }); named && i >= 0 {
-			dir = repos[i].Cwd
-		} else if named && known[strings.ToLower(repo)] {
-			if asked {
-				return nil, nil, fmt.Errorf("%s: this session has not opened %s", c.Name, repo)
-			}
-			continue
-		} else if dir == "" && len(repos) == 1 {
-			dir = repos[0].Cwd
-		} else if dir == "" && len(repos) > 1 {
-			return nil, nil, fmt.Errorf("the command %s does not say its repository: an admin can name it %s/%s", c.Name, repos[0].Name, c.Name)
-		}
-		if dir == "" {
-			return nil, nil, errNoWorktree
-		}
-		run, dirs = append(run, c), append(dirs, dir)
-	}
-	if len(run) == 0 {
-		return nil, nil, errors.New("no verify command is for a repository this session has open")
-	}
-	return run, dirs, nil
-}
-
-func filterVerifyCmds(cmds []config.VerifyCommand, want string) []config.VerifyCommand {
-	want = strings.TrimSpace(strings.ToLower(want))
-	if want == "" || want == "all" {
-		return cmds
-	}
-	var out []config.VerifyCommand
-	for _, c := range cmds {
-		if strings.EqualFold(c.Name, want) {
-			out = append(out, c)
-		}
-	}
-	return out
-}
-
 func formatVerifyCard(r verifyResult) string {
 	status := "pass"
 	if !r.OK {
@@ -274,13 +168,6 @@ func formatVerifyCard(r verifyResult) string {
 		fmt.Fprintf(&b, "```\n%s\n```", log)
 	}
 	return b.String()
-}
-
-func truncateBytes(s string, max int) string {
-	if max <= 0 || len(s) <= max {
-		return s
-	}
-	return s[len(s)-max:]
 }
 
 func clampDiscord(s string) string {

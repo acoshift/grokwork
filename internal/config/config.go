@@ -347,8 +347,6 @@ type ProjectItem struct {
 	CapabilityByUser        []CapabilityMapItem
 	UnmappedUserIDs         []string // allowlisted users with no capabilityByUser entry
 	CapabilityTemplateNames []string // builtin + project overlay names for selects
-	// VerifyCommandsText is the config form body: "name | command [| timeoutMs]" per line.
-	VerifyCommandsText string
 	// Deploy settings. DeployEnvs carries variable NAMES and a secret flag only —
 	// never a value, the same rule as LinearAPIKeySet above.
 	DeployEnabled      bool
@@ -765,6 +763,28 @@ func legacyClaudeAnthropicEnv(raw []byte) bool {
 	return json.Unmarshal(raw, &top) == nil && top.On
 }
 
+// legacyVerifyProjects returns the projects in raw config JSON that still have the
+// removed verifyCommands, sorted. The next save drops them.
+func legacyVerifyProjects(raw []byte) []string {
+	var top struct {
+		Projects map[string]json.RawMessage `json:"projects"`
+	}
+	if err := json.Unmarshal(raw, &top); err != nil {
+		return nil // the real parse already reported this
+	}
+	var out []string
+	for name, rb := range top.Projects {
+		var legacy struct {
+			VerifyCommands []json.RawMessage `json:"verifyCommands"`
+		}
+		if json.Unmarshal(rb, &legacy) == nil && len(legacy.VerifyCommands) > 0 {
+			out = append(out, name)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
 func Load() (*Config, error) {
 	path := EnvWork("CONFIG")
 	if path == "" {
@@ -828,6 +848,14 @@ func Load() (*Config, error) {
 			"[warn] claudeIncludeAnthropicEnv is no longer supported and was IGNORED. "+
 				"ANTHROPIC_* and CLAUDE_CODE_OAUTH_TOKEN from the server never reach claude. "+
 				"Sign in with `claude auth login` on this host, or set a Claude token in the project's settings.\n")
+	}
+
+	if names := legacyVerifyProjects(raw); len(names) > 0 {
+		fmt.Fprintf(os.Stderr,
+			"[warn] verifyCommands is no longer supported and was IGNORED for: %s. "+
+				"Checks come from .grokwork/checks.yaml in the repository. "+
+				"An agent can write that file: project settings, Checks, Write it.\n",
+			strings.Join(names, ", "))
 	}
 
 	if token := os.Getenv("DISCORD_BOT_TOKEN"); token != "" {
@@ -1631,7 +1659,6 @@ func (c *Config) Snapshot() Snapshot {
 			CapabilityByUser:         capabilityMapItems(pc.CapabilityByUser),
 			UnmappedUserIDs:          unmappedIDs(pc.AllowedUserIDs, pc.CapabilityByUser),
 			CapabilityTemplateNames:  capabilityTemplateNames(pc.CapabilityTemplates),
-			VerifyCommandsText:       FormatVerifyCommandsText(pc.VerifyCommands),
 		}
 		item.DeployEnabled, item.DeployManifestPath, item.DeployEnvs = deployItems(pc.Deploy)
 		if pc.Actions != nil && len(pc.Actions.DispatchRules) > 0 {

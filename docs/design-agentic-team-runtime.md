@@ -51,7 +51,7 @@ Rev 5 snapshot is **historical**. Trust (Wave 1), IDE-free (Wave 2), Support/CS 
 | **Filtered Grok child env (Layer A / K26)** | **Shipped** | denylist + omit GH_TOKEN when !IncludeGHToken; Layer B allowlist still deferred |
 | **Attribution trailers (PR8)** | **Shipped (Tier A)** | `BuildAttributionBlock` on ship prompts; host remains pusher. The GitHub login now comes from the actor's **linked** login (`internal/identity`, `Store.GitHubFor`) — the admin-maintained `discordUserGitHub` map that shipped first is **removed** |
 | **Checkpoints / `/undo`** | **Shipped** | `refs/grok-cp/…`; `/checkpoint` `/undo` `/restore` |
-| **Verify harness** | **Shipped** | project `verifyCommands`; `/verify`; config UI; session `LastVerify` panel |
+| **Verify harness** | **Shipped** | `/verify`; session `LastVerify` panel. It runs `.grokwork/checks.yaml`; the project setting `verifyCommands` that shipped first is **removed** |
 | **`/sync`** | **Shipped** | fetch + merge origin primary |
 | **Decision cards** | **Shipped** | `DECISION:` blocks → Discord buttons → OpenQuestions |
 | **Case / dossier / customer update** | **Shipped** | Discord case cmds + web board / create / session panel / phase POSTs |

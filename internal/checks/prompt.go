@@ -6,9 +6,8 @@ import (
 )
 
 // FilePrompt asks an agent to write the checks file of a repository. repo names it when
-// the project has several, and commands are the ones people set up for the project
-// before.
-func FilePrompt(repo string, commands []string) string {
+// the project has several.
+func FilePrompt(repo string) string {
 	var b strings.Builder
 	b.WriteString("Write `" + Path + "`")
 	if repo != "" {
@@ -39,11 +38,5 @@ checks:
 
 Run every command yourself before you finish, and say how long each took.
 `)
-	if len(commands) > 0 {
-		b.WriteString("\nThese commands were set up for this project before. They may cover several repositories, and be old:\n")
-		for _, c := range commands {
-			b.WriteString("- " + c + "\n")
-		}
-	}
 	return b.String()
 }

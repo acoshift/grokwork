@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -135,12 +134,10 @@ type ProjectConfig struct {
 	CapabilityTemplates map[string]Capabilities `json:"capabilityTemplates,omitempty"`
 	CapabilityByUser    map[string]string       `json:"capabilityByUser,omitempty"` // actor ID → template
 	InvestigateTools    string                  `json:"investigateTools,omitempty"` // comma tools allowlist
-	// VerifyCommands are project shell checks run by @Grok /verify (no Grok).
-	VerifyCommands []VerifyCommand       `json:"verifyCommands,omitempty"`
-	GitHub         *ProjectGitHubConfig  `json:"github,omitempty"`
-	Linear         *ProjectLinearConfig  `json:"linear,omitempty"`
-	ClickUp        *ProjectClickUpConfig `json:"clickup,omitempty"`
-	Figma          *ProjectFigmaConfig   `json:"figma,omitempty"`
+	GitHub              *ProjectGitHubConfig    `json:"github,omitempty"`
+	Linear              *ProjectLinearConfig    `json:"linear,omitempty"`
+	ClickUp             *ProjectClickUpConfig   `json:"clickup,omitempty"`
+	Figma               *ProjectFigmaConfig     `json:"figma,omitempty"`
 	// Errors is per-provider production error-source opt-in (GCP / Sentry / deploys.app).
 	// nil means none configured. This is not grokwork's own deploy pipeline.
 	Errors *ProjectErrorsConfig `json:"errors,omitempty"`
@@ -170,13 +167,6 @@ type ActionsDispatchRule struct {
 	Repo     string   `json:"repo,omitempty"`
 	Workflow string   `json:"workflow"`
 	Branches []string `json:"branches"`
-}
-
-// VerifyCommand is one named verify harness entry.
-type VerifyCommand struct {
-	Name      string `json:"name"`
-	Command   string `json:"command"`
-	TimeoutMs int    `json:"timeoutMs,omitempty"` // default 600000
 }
 
 // ProjectsMap is project name → config. JSON accepts either a path string or a full object.
@@ -325,7 +315,6 @@ func (m ProjectsMap) MarshalJSON() ([]byte, error) {
 		CapabilityTemplates      map[string]Capabilities `json:"capabilityTemplates,omitempty"`
 		CapabilityByUser         map[string]string       `json:"capabilityByUser,omitempty"`
 		InvestigateTools         string                  `json:"investigateTools,omitempty"`
-		VerifyCommands           []VerifyCommand         `json:"verifyCommands,omitempty"`
 		GitHub                   *ProjectGitHubConfig    `json:"github,omitempty"`
 		Linear                   *ProjectLinearConfig    `json:"linear,omitempty"`
 		ClickUp                  *ProjectClickUpConfig   `json:"clickup,omitempty"`
@@ -368,7 +357,6 @@ func (m ProjectsMap) MarshalJSON() ([]byte, error) {
 			CapabilityTemplates:      cloneCapabilitiesMap(pc.CapabilityTemplates),
 			CapabilityByUser:         cloneStringMap(pc.CapabilityByUser),
 			InvestigateTools:         pc.InvestigateTools,
-			VerifyCommands:           cloneVerifyCommands(pc.VerifyCommands),
 			GitHub:                   cloneProjectGitHub(pc.GitHub),
 			Linear:                   cloneProjectLinear(pc.Linear),
 			ClickUp:                  cloneProjectClickUp(pc.ClickUp),
@@ -380,13 +368,6 @@ func (m ProjectsMap) MarshalJSON() ([]byte, error) {
 		}
 	}
 	return json.Marshal(out)
-}
-
-func cloneVerifyCommands(in []VerifyCommand) []VerifyCommand {
-	if len(in) == 0 {
-		return nil
-	}
-	return slices.Clone(in)
 }
 
 func cloneProjectLinear(l *ProjectLinearConfig) *ProjectLinearConfig {
@@ -450,7 +431,6 @@ func cloneProjectsMap(m ProjectsMap) ProjectsMap {
 			CapabilityTemplates:      cloneCapabilitiesMap(v.CapabilityTemplates),
 			CapabilityByUser:         cloneStringMap(v.CapabilityByUser),
 			InvestigateTools:         v.InvestigateTools,
-			VerifyCommands:           cloneVerifyCommands(v.VerifyCommands),
 			GitHub:                   cloneProjectGitHub(v.GitHub),
 			Linear:                   cloneProjectLinear(v.Linear),
 			ClickUp:                  cloneProjectClickUp(v.ClickUp),
@@ -462,125 +442,6 @@ func cloneProjectsMap(m ProjectsMap) ProjectsMap {
 		}
 	}
 	return out
-}
-
-// ProjectVerifyCommands returns a copy of projects.*.verifyCommands.
-func (c *Config) ProjectVerifyCommands(name string) []VerifyCommand {
-	if c == nil {
-		return nil
-	}
-	c.mu.RLock()
-	defer c.mu.RUnlock()
-	pc, ok := c.Projects[name]
-	if !ok {
-		return nil
-	}
-	return cloneVerifyCommands(pc.VerifyCommands)
-}
-
-// SetProjectVerifyCommands replaces verify commands and persists.
-// Each entry needs non-empty name and command. Empty list clears.
-func (c *Config) SetProjectVerifyCommands(name string, cmds []VerifyCommand) error {
-	name = strings.TrimSpace(name)
-	if name == "" {
-		return fmt.Errorf("project name is required")
-	}
-	clean := make([]VerifyCommand, 0, len(cmds))
-	for _, cmd := range cmds {
-		n := strings.TrimSpace(cmd.Name)
-		co := strings.TrimSpace(cmd.Command)
-		if n == "" || co == "" {
-			return fmt.Errorf("verify command requires name and command")
-		}
-		to := cmd.TimeoutMs
-		if to < 0 {
-			return fmt.Errorf("timeoutMs must be >= 0")
-		}
-		clean = append(clean, VerifyCommand{Name: n, Command: co, TimeoutMs: to})
-	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	pc, ok := c.Projects[name]
-	if !ok {
-		return fmt.Errorf("project %q not found", name)
-	}
-	if len(clean) == 0 {
-		pc.VerifyCommands = nil
-	} else {
-		pc.VerifyCommands = clean
-	}
-	c.Projects[name] = pc
-	return c.saveLocked()
-}
-
-// FormatVerifyCommandsText renders commands for the project config textarea.
-// Each line: "name | command" or "name | command | timeoutMs".
-func FormatVerifyCommandsText(cmds []VerifyCommand) string {
-	if len(cmds) == 0 {
-		return ""
-	}
-	var b strings.Builder
-	for i, cmd := range cmds {
-		if i > 0 {
-			b.WriteByte('\n')
-		}
-		b.WriteString(cmd.Name)
-		b.WriteString(" | ")
-		b.WriteString(cmd.Command)
-		if cmd.TimeoutMs > 0 {
-			b.WriteString(" | ")
-			b.WriteString(strconv.Itoa(cmd.TimeoutMs))
-		}
-	}
-	return b.String()
-}
-
-// ParseVerifyCommandsText parses the project config textarea format.
-// Lines: "name | command" or "name | command | timeoutMs".
-// Also accepts "name: command" for simple entries (no timeout).
-// Blank lines and lines starting with # are ignored.
-func ParseVerifyCommandsText(text string) ([]VerifyCommand, error) {
-	text = strings.ReplaceAll(text, "\r\n", "\n")
-	text = strings.ReplaceAll(text, "\r", "\n")
-	var out []VerifyCommand
-	i := -1
-	for line := range strings.SplitSeq(text, "\n") {
-		i++
-		line = strings.TrimSpace(line)
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		var name, command, timeoutStr string
-		if strings.Contains(line, "|") {
-			parts := strings.SplitN(line, "|", 3)
-			name = strings.TrimSpace(parts[0])
-			if len(parts) < 2 {
-				return nil, fmt.Errorf("line %d: expected name | command", i+1)
-			}
-			command = strings.TrimSpace(parts[1])
-			if len(parts) == 3 {
-				timeoutStr = strings.TrimSpace(parts[2])
-			}
-		} else if idx := strings.Index(line, ":"); idx > 0 {
-			name = strings.TrimSpace(line[:idx])
-			command = strings.TrimSpace(line[idx+1:])
-		} else {
-			return nil, fmt.Errorf("line %d: use \"name | command\" or \"name: command\"", i+1)
-		}
-		if name == "" || command == "" {
-			return nil, fmt.Errorf("line %d: name and command are required", i+1)
-		}
-		cmd := VerifyCommand{Name: name, Command: command}
-		if timeoutStr != "" {
-			ms, err := strconv.Atoi(timeoutStr)
-			if err != nil || ms < 0 {
-				return nil, fmt.Errorf("line %d: timeoutMs must be a non-negative integer", i+1)
-			}
-			cmd.TimeoutMs = ms
-		}
-		out = append(out, cmd)
-	}
-	return out, nil
 }
 
 // ProjectRepoFetchIntervalMinutes returns the effective idle auto-fetch
