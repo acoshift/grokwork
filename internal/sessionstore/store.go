@@ -93,6 +93,9 @@ type Entry struct {
 	ShippedSHA    string `json:"shippedSha,omitempty"`
 	ShippedAt     string `json:"shippedAt,omitempty"` // RFC3339
 	PrimaryBranch string `json:"primaryBranch,omitempty"`
+	// ShipBlocked is why a direct ship did not push the session's work, such as a
+	// failing check. Empty when nothing waits.
+	ShipBlocked string `json:"shipBlocked,omitempty"`
 
 	// Mode is the session run mode: "" (legacy fix), "investigate", "explain", "fix", "plan", "case".
 	// Orthogonal to ShipMode (K27). Empty = eng fix default for capable actors.

@@ -15,7 +15,9 @@ type ChecksState struct {
 	Passed    bool          `json:"passed"`
 	Checks    []CheckResult `json:"checks"`
 	TriesLeft int           `json:"triesLeft"`
-	Note      string        `json:"note,omitempty"`
+	// MergedWith says that the base branch has moved, so more than the branch was checked.
+	MergedWith string `json:"mergedWith,omitempty"`
+	Note       string `json:"note,omitempty"`
 }
 
 // CheckResult is one check. Log is the end of a failed one's.

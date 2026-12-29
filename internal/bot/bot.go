@@ -2350,6 +2350,9 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 	present := s != nil && b.hasDiscordSurface(threadID)
 
 	proj = b.sessionProject(threadID, proj)
+	if parsed.Kind == KindShip {
+		return b.executeShip(ctx, s, present, item, proj, actor)
+	}
 
 	// Bind owner before the run so /cancel is gated for multi-person threads
 	// even on the first task (session used to be written only after grok exits).
@@ -3141,10 +3144,10 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 			manyRepos = inFolder || len(e.Repos) > 0
 		}
 		if pol.AllowDirectIntegrate && direct && manyRepos && markerKind != sessionMarkerAbandon {
-			shipped = b.shipSessionRepos(s, present, threadID, proj.Name, result)
+			shipped = b.shipSessionRepos(ctx, s, present, threadID, proj.Name, actor, result, false)
 		} else if pol.AllowDirectIntegrate && direct && wtBranch != "" && markerKind != sessionMarkerAbandon {
 			// No-PR path: bot-owned ff push to primary (uploads already ran above).
-			shipped = b.shipDirectAfterTask(s, present, threadID, proj, runCwd, wtBranch, result)
+			shipped = b.shipDirectAfterTask(ctx, s, present, threadID, proj, runCwd, wtBranch, actor, result, false)
 		} else if markerKind == sessionMarkerAbandon && pol.AllowDirectIntegrate && direct {
 			log.Printf("ship: skip after SESSION_ABANDON thread=%s", threadID)
 		} else if pol.RefreshPR {
@@ -3590,6 +3593,9 @@ func (b *Bot) snapshotPolicyOntoItem(item *taskItem, project string) {
 	item.snapRunKind = pol.RunKind
 	if item.parsed.Kind == KindAgentReport {
 		item.snapRunKind = RunKindReport // tells a restart whose turn it cut off
+	}
+	if item.parsed.Kind == KindShip {
+		item.snapRunKind = RunKindShip // tells a restart that no agent is needed
 	}
 	item.snapAllowPR = pol.AllowPR
 	item.snapAllowDirect = pol.AllowDirectShip

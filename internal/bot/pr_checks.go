@@ -29,7 +29,8 @@ const (
 // notes of runs without a result.
 const (
 	noteNoChecksFile = "the commit has no " + checks.Path
-	noteFileMissing  = "the branch has no " + checks.Path + ", and the base branch has one: bring the branch up to date"
+	noteFileMissing  = "the branch has no " + checks.Path + " and conflicts with the base branch, which has one: bring the branch up to date"
+	noteFileRemoved  = "this change removes " + checks.Path
 	noteFork         = "the commit is not on a branch of this repository, so it does not run here"
 )
 
@@ -71,10 +72,12 @@ func (b *Bot) startPRChecks(now time.Time) {
 			continue
 		}
 		pr := checks.PR{Project: r.Project, Owner: r.GHOwner, Repo: r.GHRepo, Number: r.Number}
-		if r.Old || r.HeadSHA == "" || r.HeadRef == "" || r.GHOwner == "" || r.GHRepo == "" || r.Number <= 0 || !b.prChecksDue(pr, r.HeadSHA) {
+		if r.Old || r.HeadSHA == "" || r.HeadRef == "" || r.GHOwner == "" || r.GHRepo == "" || r.Number <= 0 {
 			continue
 		}
-		b.ensurePRChecks(pr, PRCommit{SHA: r.HeadSHA, Branch: r.HeadRef, Base: b.prBaseRef(r), Title: r.Title}, now)
+		if c := (PRCommit{SHA: r.HeadSHA, Branch: r.HeadRef, Base: b.prBaseRef(r), Title: r.Title}); b.prChecksDue(pr, c) {
+			b.ensurePRChecks(pr, c, now)
+		}
 	}
 	b.watchChecksDisk(now)
 	b.queueChecksReport() // what GitHub did not take the last time
@@ -85,7 +88,7 @@ func (b *Bot) startPRChecks(now time.Time) {
 func (b *Bot) ensurePRChecks(pr checks.PR, c PRCommit, now time.Time) {
 	b.prChecksStart.Lock()
 	defer b.prChecksStart.Unlock()
-	if !b.prChecksDue(pr, c.SHA) {
+	if !b.prChecksDue(pr, c) {
 		return
 	}
 	if _, err := b.runPRChecks(pr, c, "", true); err != nil {
@@ -100,15 +103,42 @@ func prChecksKey(pr checks.PR, sha string) string {
 	return strings.ToLower(fmt.Sprintf("%s/%s/%s#%d@%s", pr.Project, pr.Owner, pr.Repo, pr.Number, sha))
 }
 
-func (b *Bot) prChecksDue(pr checks.PR, sha string) bool {
+func (b *Bot) prChecksDue(pr checks.PR, c PRCommit) bool {
 	b.prChecksMu.Lock()
-	_, failed := b.prChecksFailed[prChecksKey(pr, sha)]
+	_, failed := b.prChecksFailed[prChecksKey(pr, c.SHA)]
 	b.prChecksMu.Unlock()
 	if failed {
 		return false
 	}
 	last, ok := b.prChecks.Store().Latest(pr)
-	return !ok || !strings.EqualFold(last.SHA, sha) || last.Status == checks.Interrupted
+	if !ok || !strings.EqualFold(last.SHA, c.SHA) || last.Status == checks.Interrupted {
+		return true
+	}
+	// The base branch may have got its first checks file since.
+	return last.Status == checks.Skipped && last.Note == noteNoChecksFile && b.baseHasChecks(pr, c.Base)
+}
+
+func (b *Bot) baseHasChecks(pr checks.PR, base string) bool {
+	ctx, cancel := context.WithTimeout(b.bgContext(), prChecksGitTimeout)
+	defer cancel()
+	root, ok := b.cfg.ProjectPath(pr.Project)
+	if !ok || base == "" {
+		return false
+	}
+	repo, err := gitworktree.ResolveLocalRepo(ctx, root, pr.Owner, pr.Repo)
+	if err != nil {
+		return false
+	}
+	specs, err := checks.Load(ctx, repo, originRef(base))
+	return specs != nil || err != nil
+}
+
+// originRef is the full name of a branch of origin, which no local branch can hide.
+func originRef(branch string) string {
+	if branch == "" {
+		return ""
+	}
+	return "refs/remotes/origin/" + branch
 }
 
 // prBaseRef is the base branch that a session has on record for the pull request.
@@ -173,27 +203,21 @@ func (b *Bot) runPRChecks(pr checks.PR, c PRCommit, by string, reuse bool) (chec
 	if !gitworktree.OnOriginBranch(ctx, repo, c.Branch, c.SHA) {
 		return leave(checks.Skipped, noteFork)
 	}
-	specs, err := checks.Load(ctx, repo, c.SHA)
-	if err != nil {
+	t, err := loadCheckTarget(ctx, repo, originRef(c.Base), c.SHA)
+	t.onto(ctx, repo, &r)
+	switch {
+	case err != nil:
 		return leave(checks.Failed, truncateRunes(err.Error(), 500))
-	}
-	if specs == nil {
+	case t.missing && t.conflict:
+		return leave(checks.Failed, noteFileMissing)
+	case t.missing:
 		// Without the file there would be nothing to pass, so a pull request could get
 		// rid of its checks by deleting it.
-		if base, err := checks.Load(ctx, repo, "refs/remotes/origin/"+c.Base); c.Base != "" && (base != nil || err != nil) {
-			return leave(checks.Failed, noteFileMissing)
-		}
+		return leave(checks.Failed, noteFileRemoved)
+	case t.specs == nil:
 		return leave(checks.Skipped, noteNoChecksFile)
 	}
-	changed, err := gitworktree.FilesSince(ctx, repo, c.Base, c.SHA)
-	r.OwnFile = slices.Contains(changed, checks.Path)
-	if err != nil {
-		// Better all of them than one too few.
-		log.Printf("warn: checks: changed files of %s/%s#%d: %v", pr.Owner, pr.Repo, pr.Number, err)
-		changed = []string{checks.Path}
-	}
-	r.Tree = gitworktree.TreeHash(ctx, repo, c.SHA)
-	r, work, err := b.prChecks.Start(b.bgContext(), r, repo, specs, changed)
+	r, work, err := b.prChecks.Start(b.bgContext(), r, repo, t.specs, t.wants())
 	if err != nil {
 		return checks.Run{}, err
 	}

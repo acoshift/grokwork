@@ -130,6 +130,64 @@ func FilesSince(ctx context.Context, repo, base, sha string) ([]string, error) {
 	return gitNames(ctx, repo, "diff", "--name-only", "--no-renames", "-z", "refs/remotes/origin/"+base+"..."+sha, "--")
 }
 
+// ownIdentity is for commits that are on no branch and that nobody sees.
+var ownIdentity = []string{"GIT_AUTHOR_NAME=Grok Work", "GIT_AUTHOR_EMAIL=grokwork@localhost", "GIT_COMMITTER_NAME=Grok Work", "GIT_COMMITTER_EMAIL=grokwork@localhost"}
+
+// MergedCommit gives the commit that a merge of sha into base would make. It is on no
+// branch. When one of the two has all of the other, that one is the answer. conflict
+// says that they do not merge.
+func MergedCommit(ctx context.Context, repo, base, sha string) (commit string, conflict bool, err error) {
+	if !validCommitSHA(base) || !validCommitSHA(sha) {
+		return "", false, errors.New("merged commit: bad commit")
+	}
+	if in, err := IsAncestor(ctx, repo, base, sha); err != nil {
+		return "", false, err
+	} else if in {
+		return sha, false, nil
+	}
+	if in, err := IsAncestor(ctx, repo, sha, base); err != nil {
+		return "", false, err
+	} else if in {
+		return base, false, nil
+	}
+	cmd := exec.CommandContext(ctx, "git", "-C", repo, "merge-tree", "--write-tree", "--no-messages", base, sha)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := cmd.Run(); err != nil {
+		if ee, ok := errors.AsType[*exec.ExitError](err); ok && ee.ExitCode() == 1 && ctx.Err() == nil {
+			return "", true, nil
+		}
+		return "", false, fmt.Errorf("git merge-tree: %w: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	cmd = exec.CommandContext(ctx, "git", "-C", repo, "commit-tree", strings.TrimSpace(stdout.String()), "-p", base, "-p", sha, "-m", "The change merged, for its checks")
+	cmd.Env = append(os.Environ(), ownIdentity...)
+	out, err := cmd.Output()
+	if err != nil {
+		return "", false, fmt.Errorf("git commit-tree: %w", err)
+	}
+	return strings.TrimSpace(string(out)), false, nil
+}
+
+// CommitOf resolves a ref to its commit, or gives nothing.
+func CommitOf(ctx context.Context, repo, ref string) string {
+	if ref = strings.TrimSpace(ref); ref == "" || strings.HasPrefix(ref, "-") {
+		return ""
+	}
+	sha, err := gitOutput(ctx, repo, "rev-parse", "--verify", "--quiet", ref+"^{commit}")
+	if err != nil {
+		return ""
+	}
+	return sha
+}
+
+// FilesDiffering lists the files that differ between two commits or trees.
+func FilesDiffering(ctx context.Context, repo, a, b string) ([]string, error) {
+	if !validCommitSHA(a) || !validCommitSHA(b) {
+		return nil, errors.New("differing files: bad commit")
+	}
+	return gitNames(ctx, repo, "diff-tree", "-r", "--name-only", "--no-renames", "-z", a, b, "--")
+}
+
 // Snapshot makes a commit of a worktree as it is now, with changes that are not
 // committed and new files that git does not ignore. It is on no branch, and the
 // worktree, its index, and its HEAD stay as they are, so an agent can go on working.
@@ -165,8 +223,7 @@ func Snapshot(ctx context.Context, dir string) (string, error) {
 	}
 	run := func(args ...string) (string, error) {
 		cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
-		cmd.Env = append(os.Environ(), "GIT_INDEX_FILE="+mine,
-			"GIT_AUTHOR_NAME=Grok Work", "GIT_AUTHOR_EMAIL=grokwork@localhost", "GIT_COMMITTER_NAME=Grok Work", "GIT_COMMITTER_EMAIL=grokwork@localhost")
+		cmd.Env = append(append(os.Environ(), ownIdentity...), "GIT_INDEX_FILE="+mine)
 		var stdout, stderr bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &stdout, &stderr
 		if err := cmd.Run(); err != nil {

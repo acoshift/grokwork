@@ -21,8 +21,10 @@ import (
 // repositories cannot be one step, so each is checked before the first push, and
 // a push that fails leaves the session open and says which ones went out. The
 // next try skips those.
-func (b *Bot) shipSessionRepos(s *discordgo.Session, present bool, threadID, project string, result grokrun.Result) bool {
-	e, ok := b.sessions.Get(threadID)
+//
+// The checks of all of them run first, unless anyway is set.
+func (b *Bot) shipSessionRepos(ctx context.Context, s *discordgo.Session, present bool, threadID, project string, by Actor, result grokrun.Result, anyway bool) bool {
+	_, ok := b.sessions.Get(threadID)
 	if !ok || result.Cancelled || result.Code != 0 || result.MaxTurnsReached {
 		log.Printf("ship: skip thread=%s cancelled=%v code=%d maxTurns=%v", threadID, result.Cancelled, result.Code, result.MaxTurnsReached)
 		if ok && result.MaxTurnsReached {
@@ -30,14 +32,27 @@ func (b *Bot) shipSessionRepos(s *discordgo.Session, present bool, threadID, pro
 		}
 		return false
 	}
+	for range shipTries {
+		if shipped, moved := b.shipSessionReposOnce(ctx, s, present, threadID, project, by, anyway); !moved {
+			return shipped
+		}
+		log.Printf("ship: a primary branch moved during the checks thread=%s", threadID)
+	}
+	b.blockShip(s, present, threadID, by, "The primary branch keeps moving while the checks run.")
+	return false
+}
+
+// shipSessionReposOnce is one try. moved says that a primary branch moved while the
+// checks ran. What was pushed by then has nothing left to ship in the next try.
+func (b *Bot) shipSessionReposOnce(run context.Context, s *discordgo.Session, present bool, threadID, project string, by Actor, anyway bool) (shipped, moved bool) {
+	e, ok := b.sessions.Get(threadID)
+	if !ok {
+		return false, false
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 
-	type ship struct {
-		sessionstore.SessionRepo
-		primary string
-	}
-	var ships []ship
+	var ships []shipRepo
 	var problems []string
 	repos := liveRepos(e)
 	for _, r := range repos {
@@ -47,16 +62,29 @@ func (b *Bot) shipSessionRepos(s *discordgo.Session, present bool, threadID, pro
 			continue
 		}
 		if changed {
-			ships = append(ships, ship{r, primary})
+			ships = append(ships, shipRepo{r, primary})
 		}
 	}
 	if len(problems) > 0 {
-		b.shipNotice(s, present, threadID, "warn", "Could not ship. Nothing was pushed:\n"+strings.Join(problems, "\n")+
+		b.failShip(s, present, threadID, "Could not ship. Nothing was pushed:\n"+strings.Join(problems, "\n")+
 			"\nContinue in this session to fix it, and it ships again after that run.")
-		return false
+		return false, false
 	}
 	if len(ships) == 0 {
-		return false // a question, or only project files: nothing ends the session
+		if e.ShipBlocked != "" { // the work that was held back is gone
+			_, _, _ = b.sessions.Patch(threadID, func(e *sessionstore.Entry) { e.ShipBlocked = "" })
+		}
+		return false, false // a question, or only project files: nothing ends the session
+	}
+	var tested []shipTested
+	if !anyway {
+		if tested, ok = b.passShipChecks(run, s, present, threadID, project, by, ships); !ok {
+			return false, false
+		}
+		// They can take longer than the time for git.
+		cancel()
+		ctx, cancel = context.WithTimeout(context.Background(), 5*time.Minute)
+		defer cancel()
 	}
 
 	var done []string
@@ -64,6 +92,10 @@ func (b *Bot) shipSessionRepos(s *discordgo.Session, present bool, threadID, pro
 	for i, r := range ships {
 		mu := b.shipLockFor(r.MainCwd)
 		mu.Lock()
+		if b.shipMoved(ctx, tested, r.MainCwd) {
+			mu.Unlock()
+			return false, true
+		}
 		res, err := gitworktree.DirectShipFFCatchUp(ctx, r.MainCwd, r.Cwd, r.Branch, r.primary)
 		mu.Unlock()
 		if err != nil {
@@ -79,17 +111,19 @@ func (b *Bot) shipSessionRepos(s *discordgo.Session, present bool, threadID, pro
 			if len(rest) > 0 {
 				msg += "\nNot tried: " + strings.Join(rest, ", ") + "."
 			}
-			b.shipNotice(s, present, threadID, "warn", msg+"\nContinue in this session to fix it. The next run ships only what is left.")
-			return false
+			b.failShip(s, present, threadID, msg+"\nContinue in this session to fix it. The next run ships only what is left.")
+			return false, false
 		}
 		last = res
 		done = append(done, fmt.Sprintf("**%s** to %s (`%s`)", r.Name, res.PrimaryBranch, shortSHA(res.ToSHA)))
 		b.recordRepoShip(threadID, r.Name, res)
+		b.reportShipped(ctx, project, r.MainCwd, res.ToSHA, res.PrimaryBranch)
 	}
 
 	_, _, err := b.sessions.Patch(threadID, func(e *sessionstore.Entry) {
 		e.ShipMode = sessionstore.ShipModeDirect
 		e.ShippedSHA = last.ToSHA
+		e.ShipBlocked = ""
 		e.ShippedAt = time.Now().UTC().Format(time.RFC3339)
 		e.Label = sessionstore.LabelDone
 		e.LabelManual = false
@@ -99,7 +133,7 @@ func (b *Bot) shipSessionRepos(s *discordgo.Session, present bool, threadID, pro
 		log.Printf("ship: session patch thread=%s: %v", threadID, err)
 	}
 	b.shipNotice(s, present, threadID, "info", "Shipped with no pull request: "+strings.Join(done, ", ")+".")
-	return true
+	return true, false
 }
 
 // checkShip reports whether r has commits to ship, and any reason it cannot.

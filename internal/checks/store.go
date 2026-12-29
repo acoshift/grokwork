@@ -61,14 +61,21 @@ func (p PR) Same(q PR) bool {
 type Run struct {
 	ID string `json:"id"`
 	// PR has no number when Session is set: the checks are of the files that a session
-	// has now, and GitHub knows nothing of that commit.
+	// has now, and GitHub knows nothing of that commit. With neither, the commit went
+	// to Branch without a pull request.
 	PR
 	Session string `json:"session,omitempty"`
 	Title   string `json:"title,omitempty"`
 	Branch  string `json:"branch"`
 	Base    string `json:"base,omitempty"`
 	SHA     string `json:"sha"`
-	// Tree is git's hash of all files of the commit.
+	// Commit is what was checked when it is not SHA itself: SHA merged into the base.
+	// BaseSHA is where the base branch was then. Conflict says that the two do not
+	// merge, so SHA was checked alone.
+	Commit   string `json:"commit,omitempty"`
+	BaseSHA  string `json:"baseSha,omitempty"`
+	Conflict bool   `json:"conflict,omitzero"`
+	// Tree is git's hash of all files that were checked.
 	Tree   string `json:"tree,omitempty"`
 	Status Status `json:"status"`
 	// Note is why there is no result, or why the checks could not start.
@@ -85,6 +92,9 @@ type Run struct {
 	By string `json:"by,omitempty"`
 	// Agent is set when the agent of Session asked for it.
 	Agent bool `json:"agent,omitzero"`
+	// Ship is set for the checks before a push to the primary branch without a pull
+	// request.
+	Ship bool `json:"ship,omitzero"`
 	// Reuse takes over checks that passed on the same files before.
 	Reuse     bool      `json:"-"`
 	QueuedAt  time.Time `json:"queuedAt"`

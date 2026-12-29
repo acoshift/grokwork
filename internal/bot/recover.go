@@ -301,6 +301,9 @@ func (b *Bot) rehydrateTaskItem(rec runjournal.TaskRecord, proj projectRef, thre
 		snapAllowPR:      rec.SnapAllowPR,
 		snapAllowDirect:  rec.SnapAllowDirect,
 	}
+	if rec.SnapRunKind == RunKindShip {
+		item.parsed.Kind = KindShip
+	}
 	if item.authorID == "" {
 		item.authorID = rec.Actor.ID
 		item.authorName = rec.Actor.DisplayName

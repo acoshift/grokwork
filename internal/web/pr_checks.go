@@ -60,7 +60,7 @@ func (s *Server) checksRunJSON(r checks.Run) map[string]any {
 		"id": r.ID, "project": r.Project, "owner": r.Owner, "repo": r.Repo, "number": r.Number, "session": r.Session, "title": r.Title,
 		"branch": r.Branch, "base": r.Base, "sha": r.SHA, "status": r.Status, "note": r.Note, "checks": rows,
 		"queuedAt": userMCPTimeJSON(r.QueuedAt), "startedAt": userMCPTimeJSON(r.StartedAt), "endedAt": userMCPTimeJSON(r.EndedAt),
-		"seconds": checkSeconds(r.StartedAt, r.EndedAt), "by": r.By, "agent": r.Agent, "ownFile": r.OwnFile, "reportError": r.ReportError,
+		"seconds": checkSeconds(r.StartedAt, r.EndedAt), "by": r.By, "agent": r.Agent, "ship": r.Ship, "baseSha": r.BaseSHA, "merged": r.Commit != "", "conflict": r.Conflict, "ownFile": r.OwnFile, "reportError": r.ReportError,
 	}
 	if r.By != "" {
 		out["byName"], _ = s.loginTokenProfile(r.By)

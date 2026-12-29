@@ -211,7 +211,7 @@ func TestSyncSeveralRepos(t *testing.T) {
 func TestShipSeveralRepos(t *testing.T) {
 	b, api, ui := twoRepoSession(t)
 	ok := grokrun.Result{}
-	if b.shipSessionRepos(nil, false, "s1", "shop", ok) || entry(t, b, "s1").Label == sessionstore.LabelDone {
+	if b.shipSessionRepos(t.Context(), nil, false, "s1", "shop", Actor{}, ok, false) || entry(t, b, "s1").Label == sessionstore.LabelDone {
 		t.Fatal("nothing changed, so nothing ends")
 	}
 	a := commitFile(t, api.Cwd, "a.txt", "a")
@@ -221,7 +221,7 @@ func TestShipSeveralRepos(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(ui.Cwd, "u.txt"), []byte("half"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if b.shipSessionRepos(nil, false, "s1", "shop", ok) || gitRev(t, api.MainCwd, "refs/remotes/origin/main") == a {
+	if b.shipSessionRepos(t.Context(), nil, false, "s1", "shop", Actor{}, ok, false) || gitRev(t, api.MainCwd, "refs/remotes/origin/main") == a {
 		t.Fatal("shipped one of two")
 	}
 	gitIn(t, ui.Cwd, "checkout", "--", "u.txt")
@@ -238,7 +238,7 @@ func TestShipSeveralRepos(t *testing.T) {
 	if err := os.WriteFile(hook, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if b.shipSessionRepos(nil, false, "s1", "shop", ok) {
+	if b.shipSessionRepos(t.Context(), nil, false, "s1", "shop", Actor{}, ok, false) {
 		t.Fatal("ui was refused")
 	}
 	e := entry(t, b, "s1")
@@ -250,7 +250,7 @@ func TestShipSeveralRepos(t *testing.T) {
 	if err := os.Remove(hook); err != nil {
 		t.Fatal(err)
 	}
-	if !b.shipSessionRepos(nil, false, "s1", "shop", ok) {
+	if !b.shipSessionRepos(t.Context(), nil, false, "s1", "shop", Actor{}, ok, false) {
 		t.Fatal("the second try failed")
 	}
 	e = entry(t, b, "s1")

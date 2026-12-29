@@ -747,6 +747,7 @@ func (s *Server) userMCPSessionJSON(id, project string, ent sessionstore.Entry) 
 	if s.bot != nil {
 		live["verifyRunId"], live["verifying"] = s.bot.Verifying(id)
 		live["canVerify"] = s.bot.CanVerify(ent)
+		live["shipBlocked"] = ent.ShipBlocked
 	}
 	if ent.LastVerify != nil {
 		live["lastVerify"] = map[string]any{

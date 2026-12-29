@@ -171,7 +171,7 @@ func (e *Engine) Start(ctx context.Context, r Run, repo string, specs []Spec, ch
 		r.Checks = append(r.Checks, c)
 	}
 	if r.Reuse {
-		e.reuse(&r)
+		e.reuse(ctx, &r, repo, specs)
 	}
 	e.stopOlder(r)
 	if err := e.store.add(r); err != nil {
@@ -200,16 +200,39 @@ const reuseFor = 24 * time.Hour
 // files.
 var usesCommitRe = regexp.MustCompile(`GW_(SHA|BRANCH|BASE|PR)\b|\bgit\b`)
 
-// reuse takes over what passed on the same files with the same script. A failure runs
-// again, since it may have been bad luck.
-func (e *Engine) reuse(r *Run) {
+// reuseLook is how many earlier runs are compared.
+const reuseLook = 30
+
+// reuse takes over what passed with the same script when no file has changed since that
+// the check depends on: none at all, or none that its paths name. A failure runs again,
+// since it may have been bad luck.
+func (e *Engine) reuse(ctx context.Context, r *Run, repo string, specs []Spec) {
 	if r.Tree == "" {
 		return
 	}
 	earlier := e.store.List(func(x Run) bool {
-		return x.Tree == r.Tree && x.Project == r.Project && strings.EqualFold(x.Owner, r.Owner) && strings.EqualFold(x.Repo, r.Repo) &&
+		return x.Tree != "" && x.Project == r.Project && strings.EqualFold(x.Owner, r.Owner) && strings.EqualFold(x.Repo, r.Repo) &&
 			r.QueuedAt.Sub(x.QueuedAt) < reuseFor
 	})
+	earlier = earlier[:min(len(earlier), reuseLook)]
+	differ := map[string][]string{}
+	same := func(x Run, s Spec) bool {
+		if x.Tree == r.Tree {
+			return true
+		}
+		if len(s.globs) == 0 {
+			return false
+		}
+		files, ok := differ[x.Tree]
+		if !ok {
+			var err error
+			if files, err = gitworktree.FilesDiffering(ctx, repo, x.Tree, r.Tree); err != nil {
+				files = []string{Path} // git has removed that tree, so nothing is known
+			}
+			differ[x.Tree] = files
+		}
+		return !s.Wants(files)
+	}
 	for i := range r.Checks {
 		c := &r.Checks[i]
 		if c.Status != Queued || usesCommitRe.MatchString(c.Run) {
@@ -219,7 +242,7 @@ func (e *Engine) reuse(r *Run) {
 			j := slices.IndexFunc(x.Checks, func(old Check) bool {
 				return old.Status == Passed && old.Name == c.Name && old.Dir == c.Dir && old.Run == c.Run && r.QueuedAt.Sub(old.EndedAt) < reuseFor
 			})
-			if j >= 0 {
+			if j >= 0 && same(x, specs[i]) {
 				*c = x.Checks[j]
 				c.From = cmp.Or(c.From, x.ID)
 				break
@@ -350,7 +373,7 @@ func (e *Engine) exec(ctx context.Context, r Run, c Check, repo string) (deploy.
 		}
 	}()
 	e.gitMu.Lock()
-	err = gitworktree.AddDetached(ctx, repo, src, r.SHA)
+	err = gitworktree.AddDetached(ctx, repo, src, cmp.Or(r.Commit, r.SHA))
 	e.gitMu.Unlock()
 	if err != nil {
 		log.Printf("warn: checks: checkout for %s: %v", r.ID, err)

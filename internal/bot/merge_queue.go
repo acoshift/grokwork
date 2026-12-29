@@ -9,7 +9,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/acoshift/grokwork/internal/checks"
 	"github.com/acoshift/grokwork/internal/ghpr"
+	"github.com/acoshift/grokwork/internal/gitworktree"
 	"github.com/acoshift/grokwork/internal/inbox"
 )
 
@@ -239,6 +241,64 @@ func (b *Bot) retestMergeJob(ctx context.Context, key string, job MergeJob, run 
 	job.KeepTurn = true
 	job.Status = MergeJobWaitingChecks
 	job.Phase = "Testing on the latest " + snap.BaseName
+	job.Error = ""
+	b.storeMergeJob(key, job)
+	return false, false
+}
+
+// retestServerChecks makes sure that the checks on this machine saw the latest base
+// branch. When it moved since, they run again for the same commit, merged into it, and
+// the job keeps its turn meanwhile. Only the checks that the new changes concern really
+// run. done is stepMergeJob's result when ready is false.
+func (b *Bot) retestServerChecks(ctx context.Context, key string, job MergeJob, detail ghpr.PRDetail) (ready, done bool) {
+	if b.prChecks == nil || !b.cfg.ProjectChecksReport(job.Project) || detail.HeadSHA == "" || detail.BaseRef == "" {
+		return true, false
+	}
+	last, ok := b.reportedRun(job.Owner, job.Repo, detail.HeadSHA)
+	if !ok || last.Note == noteFork {
+		return true, false
+	}
+	retry := func(err error) (bool, bool) {
+		if b.retryMergeJob(key, job) {
+			log.Printf("merge-job: retest %s: %v", key, err)
+			return false, false
+		}
+		job.Error = "could not test it on the latest " + detail.BaseRef
+		b.failMergeJob(key, job)
+		return false, true
+	}
+	root, _ := b.cfg.ProjectPath(job.Project)
+	gctx, cancel := context.WithTimeout(ctx, prChecksGitTimeout)
+	defer cancel()
+	repo, err := gitworktree.ResolveLocalRepo(gctx, root, job.Owner, job.Repo)
+	if err == nil {
+		err = gitworktree.FetchOriginOpts(gctx, repo, gitworktree.FetchOpts{})
+	}
+	if err != nil {
+		return retry(err)
+	}
+	if tip := gitworktree.CommitOf(gctx, repo, originRef(detail.BaseRef)); tip == "" || tip == last.BaseSHA {
+		return true, false
+	}
+	if job.BranchUpdates >= mergeMaxBranchUpdate {
+		job.Error = "the base branch keeps moving"
+		b.failMergeJob(key, job)
+		return false, true
+	}
+	pr := checks.PR{Project: job.Project, Owner: job.Owner, Repo: job.Repo, Number: job.Number}
+	b.prChecksStart.Lock()
+	r, err := b.runPRChecks(pr, PRCommit{SHA: detail.HeadSHA, Branch: detail.HeadRef, Base: detail.BaseRef, Title: detail.Title}, "", true)
+	b.prChecksStart.Unlock()
+	if err != nil {
+		return retry(err)
+	}
+	if r.Status == checks.Skipped {
+		return true, false // there are no checks
+	}
+	job.BranchUpdates++
+	job.KeepTurn = true
+	job.Status = MergeJobWaitingChecks
+	job.Phase = "Testing on the latest " + detail.BaseRef
 	job.Error = ""
 	b.storeMergeJob(key, job)
 	return false, false

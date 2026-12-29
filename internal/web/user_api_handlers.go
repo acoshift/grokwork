@@ -5,6 +5,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/acoshift/grokwork/internal/audit"
+	"github.com/acoshift/grokwork/internal/bot"
 	"github.com/acoshift/grokwork/internal/usermcp"
 )
 
@@ -83,6 +85,32 @@ func (s *Server) userAPISessionClaim(w http.ResponseWriter, r *http.Request, p u
 }
 func (s *Server) userAPISessionVerify(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
 	s.userAPICall(w, r, p, usermcp.ToolSessionVerify, map[string]any{"sessionId": r.PathValue("sessionId")})
+}
+
+// userAPISessionShip ships a session that was held back, after its checks or, with
+// anyway, without them.
+func (s *Server) userAPISessionShip(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
+	args, ok := s.userAPIBody(w, r)
+	if !ok {
+		return
+	}
+	id := r.PathValue("sessionId")
+	_, project, err := s.userMCPLoadVisibleSession(p, id)
+	if err != nil {
+		s.writeUserAPIResult(w, err, nil)
+		return
+	}
+	if !s.checksWrite(w, p, project) {
+		return
+	}
+	anyway, _ := opsArgBool(args, "anyway")
+	if !s.cfg.ResolveCapabilities(project, p.ActorID).CanShip() {
+		err = errUserMCPForbidden
+	} else {
+		err = s.bot.ShipAgain(id, anyway, bot.Actor{ID: p.ActorID, DisplayName: p.DisplayName})
+	}
+	s.auditUserP(p, audit.ActionSessionShip, err, map[string]any{"threadId": id, "project": project, "anyway": anyway})
+	s.writeUserAPIResult(w, err, map[string]any{"ok": err == nil, "sessionId": id})
 }
 func (s *Server) userAPISessionLabel(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
 	args, ok := s.userAPIBody(w, r)

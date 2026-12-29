@@ -31,11 +31,11 @@ const (
 
 // agentChecksRules go into the prompt of a run that has the tools.
 var agentChecksRules = []string{
-	"This project has its own checks. When your code change is complete and reviewed, and before you push (or before you finish, when the host ships for you), call checks_run. It checks a clean copy of your files as they are now, also what is not committed. Skip it when you changed nothing.",
+	"This project has its own checks. When your code change is complete and reviewed, and before you push (or before you finish, when the host ships for you), call checks_run. It checks a clean copy of your files as they are now, also what is not committed, merged with the latest base branch that this machine knows. Skip it when you changed nothing.",
 	"Then call checks_get with waitSeconds until done is true. That can take many minutes, and waiting is fine. Do not run the same commands yourself.",
 	"Fix what your change broke, and call checks_run again: at most 3 times in one turn. When one fails while others still run, you may fix it and call checks_run at once.",
 	"When all pass, commit and push exactly those files. The pull request then takes over the results.",
-	"When some still fail, fail for a reason that is not in your change, or cannot run, go on with your work as told above. Say in the pull request and in your final reply which ones, and why. Never say that a check passed when it did not.",
+	"When some still fail, fail for a reason that is not in your change, or cannot run, go on with your work as told above. Say in the pull request and in your final reply which ones, and why. Never say that a check passed when it did not. When the host ships for you, it pushes nothing while a check fails.",
 }
 
 // agentChecks is what the agent of a session did in this turn.
@@ -173,6 +173,14 @@ func (b *Bot) cancelRuns(runs []sessionRun) {
 	}
 }
 
+// dropRuns ends runs whose work never began, or they would be queued for ever.
+func (b *Bot) dropRuns(runs []sessionRun) {
+	b.cancelRuns(runs)
+	for _, s := range runs {
+		s.work()
+	}
+}
+
 // currentRuns reads the runs again. One that is gone keeps its last state.
 func (b *Bot) currentRuns(runs []sessionRun) []checks.Run {
 	out := make([]checks.Run, len(runs))
@@ -206,6 +214,7 @@ func (b *Bot) waitAgentChecks(ctx context.Context, project string, a *agentCheck
 
 func (b *Bot) agentChecksState(project string, a *agentChecks, done bool) (st agentapi.ChecksState, news bool) {
 	st = agentapi.ChecksState{Done: done, Passed: done, TriesLeft: agentChecksMax - a.tries, Checks: []agentapi.CheckResult{}}
+	var with []string
 	type failure struct {
 		i int
 		r checks.Run
@@ -216,6 +225,9 @@ func (b *Bot) agentChecksState(project string, a *agentChecks, done bool) (st ag
 	for i, r := range b.currentRuns(a.runs) {
 		if r.Status != checks.Passed {
 			st.Passed = false
+		}
+		if r.Commit != "" {
+			with = append(with, fmt.Sprintf("origin/%s at %.7s", r.Base, r.BaseSHA))
 		}
 		if done && r.Status != checks.Passed && r.Status != checks.Failed {
 			st.Note = "Somebody stopped the checks, or a restart did. That is no result."
@@ -237,6 +249,9 @@ func (b *Bot) agentChecksState(project string, a *agentChecks, done bool) (st ag
 				logs = append(logs, failure{len(st.Checks) - 1, r, c})
 			}
 		}
+	}
+	if len(with) > 0 {
+		st.MergedWith = strings.Join(with, ", ") + " has changes that your branch does not have. Your files were checked merged with them: merge it into your branch if a failure is about code that you do not have."
 	}
 	for _, f := range logs {
 		x := &st.Checks[f.i]

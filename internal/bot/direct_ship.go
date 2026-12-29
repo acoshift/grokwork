@@ -11,6 +11,7 @@ import (
 
 	"github.com/bwmarrin/discordgo"
 
+	"github.com/acoshift/grokwork/internal/audit"
 	"github.com/acoshift/grokwork/internal/gitworktree"
 	"github.com/acoshift/grokwork/internal/grokrun"
 	"github.com/acoshift/grokwork/internal/sessionstore"
@@ -104,7 +105,10 @@ func shipLockKey(repo string) string {
 // shipDirectAfterTask fast-forwards primary when the run gate passes.
 // Returns true when ship succeeded (including noop). Does not remove the worktree
 // (caller does after completion card when queue empty).
-func (b *Bot) shipDirectAfterTask(s *discordgo.Session, present bool, threadID string, proj projectRef, runCwd, wtBranch string, result grokrun.Result) bool {
+//
+// The checks of the repository run first, unless anyway is set. When the primary branch
+// moves while they run, they run again.
+func (b *Bot) shipDirectAfterTask(ctx context.Context, s *discordgo.Session, present bool, threadID string, proj projectRef, runCwd, wtBranch string, by Actor, result grokrun.Result, anyway bool) bool {
 	if b == nil || threadID == "" || wtBranch == "" {
 		return false
 	}
@@ -134,12 +138,41 @@ func (b *Bot) shipDirectAfterTask(s *discordgo.Session, present bool, threadID s
 		return false
 	}
 
+	for range shipTries {
+		var tested []shipTested
+		if !anyway {
+			rctx, cancel := context.WithTimeout(ctx, prChecksGitTimeout)
+			primary, _, err := gitworktree.ResolvePrimaryBranch(rctx, mainRepo, b.cfg.ProjectPrimaryBranch(proj.Name))
+			cancel()
+			if err == nil { // without one the ship fails too, and says why
+				var ok bool
+				if tested, ok = b.passShipChecks(ctx, s, present, threadID, proj.Name, by, []shipRepo{{
+					SessionRepo: sessionstore.SessionRepo{Name: filepath.Base(mainRepo), Cwd: worktree, MainCwd: mainRepo, Branch: wtBranch}, primary: primary,
+				}}); !ok {
+					return false
+				}
+			}
+		}
+		if shipped, moved := b.shipDirectOnce(s, present, threadID, proj, mainRepo, worktree, wtBranch, tested); !moved {
+			return shipped
+		}
+		log.Printf("ship: the primary branch moved during the checks thread=%s", threadID)
+	}
+	b.blockShip(s, present, threadID, by, "The primary branch keeps moving while the checks run.")
+	return false
+}
+
+// shipDirectOnce pushes. moved says that it did not, because tested is out of date.
+func (b *Bot) shipDirectOnce(s *discordgo.Session, present bool, threadID string, proj projectRef, mainRepo, worktree, wtBranch string, tested []shipTested) (shipped, moved bool) {
 	mu := b.shipLockFor(mainRepo)
 	mu.Lock()
 	defer mu.Unlock()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
+	if b.shipMoved(ctx, tested, mainRepo) {
+		return false, true
+	}
 
 	pref := ""
 	if b.cfg != nil {
@@ -160,42 +193,32 @@ func (b *Bot) shipDirectAfterTask(s *discordgo.Session, present bool, threadID s
 		name, _, err := gitworktree.ResolvePrimaryBranch(ctx, mainRepo, pref)
 		if err != nil {
 			log.Printf("ship: resolve primary thread=%s: %v", threadID, err)
-			if present && s != nil {
-				msg := fmt.Sprintf(
-					"Could not ship: configured primary **%s** not found as `origin/%s` after fetch.\n"+
-						"Fetch the main checkout or fix Workflow → Primary branch.\n"+
-						"(%s)",
-					pref, pref, err.Error(),
-				)
-				if _, sendErr := s.ChannelMessageSend(threadID, msg); sendErr != nil {
-					log.Printf("ship: notify resolve fail: %v", sendErr)
-				}
-			}
-			return false
+			b.failShip(s, present, threadID, fmt.Sprintf(
+				"Could not ship: configured primary **%s** not found as `origin/%s` after fetch.\n"+
+					"Fetch the main checkout or fix Workflow → Primary branch.\n"+
+					"(%s)",
+				pref, pref, err.Error(),
+			))
+			return false, false
 		}
 		primaryArg = name
 	}
 	res, err := gitworktree.DirectShipFFCatchUp(ctx, mainRepo, worktree, wtBranch, primaryArg)
 	if err != nil {
 		log.Printf("ship: failed thread=%s: %v", threadID, err)
-		if present && s != nil {
-			primary := res.PrimaryBranch
-			if primary == "" {
-				primary = "primary"
-			}
-			msg := fmt.Sprintf(
-				"Could not ship to **%s** (%s).\n"+
-					"Commits remain on `%s` in this thread's worktree.\n"+
-					"Primary may have advanced and a catch-up merge could not land cleanly.\n"+
-					"Continue in this session to merge `origin/%s` and resolve conflicts, then re-run.\n"+
-					"Or `@Grok /sync` then re-run. `/reset` only if you want to discard this branch.",
-				primary, err.Error(), wtBranch, primary,
-			)
-			if _, sendErr := s.ChannelMessageSend(threadID, msg); sendErr != nil {
-				log.Printf("ship: notify fail: %v", sendErr)
-			}
+		primary := res.PrimaryBranch
+		if primary == "" {
+			primary = "primary"
 		}
-		return false
+		b.failShip(s, present, threadID, fmt.Sprintf(
+			"Could not ship to **%s** (%s).\n"+
+				"Commits remain on `%s` in this thread's worktree.\n"+
+				"Primary may have advanced and a catch-up merge could not land cleanly.\n"+
+				"Continue in this session to merge `origin/%s` and resolve conflicts, then re-run.\n"+
+				"Or `@Grok /sync` then re-run. `/reset` only if you want to discard this branch.",
+			primary, err.Error(), wtBranch, primary,
+		))
+		return false, false
 	}
 
 	now := time.Now().UTC().Format(time.RFC3339)
@@ -207,6 +230,7 @@ func (b *Bot) shipDirectAfterTask(s *discordgo.Session, present bool, threadID s
 		e.ShipMode = sessionstore.ShipModeDirect
 		e.ShippedSHA = res.ToSHA
 		e.ShippedAt = now
+		e.ShipBlocked = ""
 		if res.PrimaryBranch != "" {
 			e.PrimaryBranch = res.PrimaryBranch
 		}
@@ -220,19 +244,22 @@ func (b *Bot) shipDirectAfterTask(s *discordgo.Session, present bool, threadID s
 		log.Printf("ship: session patch thread=%s: %v", threadID, patchErr)
 	}
 
-	if present && s != nil {
-		var msg string
-		if res.Noop {
-			msg = fmt.Sprintf("Already on **%s** (`%s`) — nothing new to ship.", res.PrimaryBranch, short)
-		} else {
-			msg = fmt.Sprintf("Shipped to **%s** (`%s`) — no PR (direct-to-primary).", res.PrimaryBranch, short)
-		}
-		if _, sendErr := s.ChannelMessageSend(threadID, msg); sendErr != nil {
-			log.Printf("ship: notify ok: %v", sendErr)
+	if !res.Noop {
+		b.shipNotice(s, present, threadID, "info", fmt.Sprintf("Shipped to **%s** (`%s`) — no PR (direct-to-primary).", res.PrimaryBranch, short))
+		b.reportShipped(ctx, proj.Name, mainRepo, res.ToSHA, res.PrimaryBranch)
+	} else if present && s != nil {
+		if _, err := s.ChannelMessageSend(threadID, fmt.Sprintf("Already on **%s** (`%s`) — nothing new to ship.", res.PrimaryBranch, short)); err != nil {
+			log.Printf("ship: notify ok: %v", err)
 		}
 	}
 	log.Printf("ship: ok thread=%s primary=%s sha=%s noop=%v", threadID, res.PrimaryBranch, short, res.Noop)
-	return true
+	return true, false
+}
+
+// failShip says why a push did not work, also on the session's page.
+func (b *Bot) failShip(s *discordgo.Session, present bool, threadID, text string) {
+	b.setShipBlocked(threadID, truncateRunes(audit.ScrubPaths(strings.ReplaceAll(text, "**", "")), 500))
+	b.shipNotice(s, present, threadID, "warn", text)
 }
 
 // maybeRemoveDirectWorktree removes the managed worktree after a successful

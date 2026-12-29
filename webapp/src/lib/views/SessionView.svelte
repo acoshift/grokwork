@@ -64,6 +64,10 @@
 		await post(at('questions', q.id, 'answer'), body);
 		await changed();
 	};
+	const ship = (anyway: boolean) => async () => {
+		await post(at('ship'), { anyway });
+		await changed();
+	};
 	let replies = $state<Record<string, string>>({});
 
 	let fixing = $state(false);
@@ -178,6 +182,19 @@
 						{#if !details || device.phone}<Btn onclick={toggleDetails}>Show</Btn>{/if}
 					</div>
 				{/if}
+				{#if s.shipBlocked && !running}
+					<section class="question">
+						<div class="who"><Icon name="warn" size={17} /><strong>Not shipped</strong></div>
+						<p class="lines">{s.shipBlocked}</p>
+						<p class="small sec">The work is still in this session. Send a message to have it fixed, and it ships after that.</p>
+						{#if me.canStartFix(s.project)}
+							<div class="hrow">
+								<Btn onclick={ship(false)}>Check again and ship</Btn>
+								<Btn danger confirm={{ title: 'Ship without passing checks?', message: 'This goes straight to the main branch.', ok: 'Ship anyway', danger: true }} onclick={ship(true)}>Ship anyway…</Btn>
+							</div>
+						{/if}
+					</section>
+				{/if}
 				{#if first > 1 && !earlier}<div class="hrow center"><Btn onclick={() => (earlier = true)}>Show {first - 1} earlier turns</Btn></div>{/if}
 				{#if history.error}<p class="bad">{history.error}</p>{/if}
 				{#each turns as t, i (t.n ?? i)}
@@ -255,6 +272,9 @@
 		display: flex;
 		align-items: center;
 		gap: 10px;
+	}
+	.lines {
+		white-space: pre-line;
 	}
 	.center {
 		justify-content: center;

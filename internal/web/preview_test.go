@@ -1246,6 +1246,16 @@ func seedPreviewChecks(t *testing.T, srv *Server) {
 		Checks: []checks.Check{api, c("web", "bun run build", checks.Passed, 2*time.Minute, time.Minute)}}); err != nil {
 		t.Fatal(err)
 	}
+	// A session without a pull request that was held back.
+	if _, ok, err := srv.sessions.Patch("w_preview_ready_151", func(e *sessionstore.Entry) {
+		e.ShipMode, e.ShipBlocked, e.Label = sessionstore.ShipModeDirect, "These checks fail: api.", sessionstore.LabelBlocked
+	}); err != nil || !ok {
+		t.Fatalf("held back session: %v %v", ok, err)
+	}
+	if err := srv.bot.PRChecks().Record(checks.Run{PR: checks.PR{Project: "webapp", Owner: "acme", Repo: "webapp"}, Ship: true, Title: "feat: gift cards at checkout", Branch: "main", SHA: "pushed", BaseSHA: "1234567890", Status: checks.Passed, StartedAt: at(9 * time.Minute), EndedAt: at(5 * time.Minute),
+		Checks: []checks.Check{c("api", "go build ./...", checks.Passed, 9*time.Minute, 5*time.Minute)}}); err != nil {
+		t.Fatal(err)
+	}
 	r := srv.bot.PRChecks().Store().List(func(r checks.Run) bool { return r.Number == 128 })[0]
 	dir := filepath.Join(srv.cfg.DataDir, "checks", "runs", r.ID)
 	if err := os.MkdirAll(dir, 0o700); err != nil {

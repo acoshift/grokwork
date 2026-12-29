@@ -37,6 +37,9 @@ const (
 	// KindAgentReport is a project-agent turn that grokwork starts itself, to
 	// report on sessions the chat started. ParseMessage never returns it.
 	KindAgentReport
+	// KindShip ships a session that was held back (ship_checks.go), without an agent.
+	// ParseMessage never returns it.
+	KindShip
 	KindCase
 	KindEscalate
 	KindCloseCase

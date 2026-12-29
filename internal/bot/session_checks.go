@@ -137,34 +137,28 @@ func (b *Bot) startSessionChecks(ctx context.Context, threadID string, e session
 			log.Printf("warn: checks: snapshot thread=%s: %v", threadID, err)
 			return nil, errors.New("could not take a copy of the session's files")
 		}
-		specs, err := checks.Load(ctx, r.Cwd, sha)
+		base, err := detectBaseRef(ctx, r.Cwd, b.cfg.ProjectPrimaryBranch(e.Project))
+		if err != nil {
+			base = ""
+		}
+		branch, onOrigin := strings.CutPrefix(base, "origin/")
+		if onOrigin {
+			base = originRef(branch)
+		}
+		t, err := loadCheckTarget(ctx, r.Cwd, base, sha)
 		if err != nil {
 			return nil, err
 		}
-		x := ready{repo: r, run: checks.Run{
-			PR: checks.PR{Project: e.Project, Repo: r.Name}, Session: threadID, Title: truncateRunes(strings.TrimSpace(e.Goal), 200),
-			Branch: r.Branch, SHA: sha, Tree: gitworktree.TreeHash(ctx, r.Cwd, sha), By: by, Agent: agent, Reuse: agent,
-		}}
-		if slug, ok := gitworktree.OriginSlug(ctx, r.Cwd); ok {
-			x.run.Owner, x.run.Repo, _ = strings.Cut(slug, "/")
-			if fromFork(ctx, e, r.Cwd, x.run.Owner, x.run.Repo) {
-				return nil, errors.New("this session works on a pull request from a fork, and those never run here")
-			}
+		if agent && t.known && len(t.changed) == 0 {
+			continue // it only looked at this one
 		}
-		// Without a base, or a change, there is nothing to choose by, so all run.
-		x.changed = []string{checks.Path}
-		if base, err := detectBaseRef(ctx, r.Cwd, b.cfg.ProjectPrimaryBranch(e.Project)); err == nil {
-			x.run.Base = strings.TrimPrefix(base, "origin/")
-			files, err := gitworktree.FilesBetween(ctx, r.Cwd, base, sha)
-			if err == nil && len(files) == 0 && agent {
-				continue // it only looked at this one
-			}
-			if err == nil && len(files) > 0 {
-				x.changed = files
-				x.run.OwnFile = slices.Contains(files, checks.Path)
-			}
+		x := ready{repo: r, changed: t.wants(), run: b.sessionRunOf(ctx, threadID, e, r)}
+		x.run.By, x.run.Agent, x.run.Reuse, x.run.Base = by, agent, agent, branch
+		t.onto(ctx, r.Cwd, &x.run)
+		if x.run.Owner != "" && fromFork(ctx, e, r.Cwd, x.run.Owner, x.run.Repo) {
+			return nil, errors.New("this session works on a pull request from a fork, and those never run here")
 		}
-		for _, s := range specs {
+		for _, s := range t.specs {
 			name := s.Name
 			if len(repos) > 1 {
 				name = r.Name + "/" + s.Name
@@ -191,6 +185,7 @@ func (b *Bot) startSessionChecks(ctx context.Context, threadID string, e session
 	for _, x := range list {
 		run, work, err := b.prChecks.Start(b.bgContext(), x.run, cmp.Or(x.repo.MainCwd, x.repo.Cwd), x.specs, x.changed)
 		if err != nil {
+			b.dropRuns(out)
 			return nil, err
 		}
 		s := sessionRun{run: run, work: work}
@@ -200,6 +195,17 @@ func (b *Bot) startSessionChecks(ctx context.Context, threadID string, e session
 		out = append(out, s)
 	}
 	return out, nil
+}
+
+// sessionRunOf is a run for one repository of a session, without what it looks at.
+func (b *Bot) sessionRunOf(ctx context.Context, threadID string, e sessionstore.Entry, r sessionstore.SessionRepo) checks.Run {
+	run := checks.Run{
+		PR: checks.PR{Project: e.Project, Repo: r.Name}, Session: threadID, Title: truncateRunes(strings.TrimSpace(e.Goal), 200), Branch: r.Branch,
+	}
+	if slug, ok := gitworktree.OriginSlug(ctx, r.Cwd); ok {
+		run.Owner, run.Repo, _ = strings.Cut(slug, "/")
+	}
+	return run
 }
 
 // verifyOfRuns runs them, and gives one result for each check.

@@ -158,6 +158,7 @@ func (s *Server) registerUserAPIRoutes(h func(string, userAPIHandler)) {
 	h("POST /sessions/{sessionId}/claim", s.userAPISessionClaim)
 	h("POST /sessions/{sessionId}/label", s.userAPISessionLabel)
 	h("POST /sessions/{sessionId}/verify", s.userAPISessionVerify)
+	h("POST /sessions/{sessionId}/ship", s.userAPISessionShip)
 	h("POST /sessions/{sessionId}/goal", s.userAPISessionGoal)
 	h("POST /sessions/{sessionId}/watch", s.userAPISessionWatch)
 	h("POST /sessions/{sessionId}/unwatch", s.userAPISessionUnwatch)

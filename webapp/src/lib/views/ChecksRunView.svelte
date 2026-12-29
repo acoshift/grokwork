@@ -24,7 +24,7 @@
 			<div class="stack">
 				<RecordHead title={r.title || checksOf(r)} href={pane ? at : undefined}>
 					{#snippet facts()}<Status text={r.status} /><span class={r.session ? undefined : 'mono'}>{checksOf(r)}</span>{#if !r.session}<span class="mono">{sha7(r.sha)}</span>{/if}<span title={exact(r.queuedAt)}>{ago(r.queuedAt)}</span>{/snippet}
-					{#if r.session}<Btn href={to(sessionPath(r.session, project))}>Session</Btn>{:else}<Btn href={to(prPath(r.owner, r.repo, r.number), { project })}>Pull request</Btn>{/if}
+					{#if r.session}<Btn href={to(sessionPath(r.session, project))}>Session</Btn>{:else if r.number}<Btn href={to(prPath(r.owner, r.repo, r.number), { project })}>Pull request</Btn>{/if}
 					{#if !checksEnded(r.status) && me.canStart(project)}<Btn danger icon="stop" onclick={async () => (await post(at + '/stop', {}), run.reload())}>Stop</Btn>{/if}
 				</RecordHead>
 				{#if r.waiting}<p class="sec">{r.waiting}</p>{/if}
@@ -58,7 +58,8 @@
 						<KV label="Branch" value={r.branch} mono />
 						<KV label="Into" value={r.base} mono />
 						{#if !r.session}<KV label="Commit" value={r.sha} mono />{/if}
-						<KV label="Started by" value={r.by ? person(r.byName, r.by) : r.agent ? 'The agent' : 'A new commit'} />
+						<KV label="Started by" value={r.by ? person(r.byName, r.by) : r.agent ? 'The agent' : r.ship ? 'The push to the main branch' : 'A new commit'} />
+						{#if r.baseSha && r.base}<KV label="Checked with" value={r.conflict ? 'The branch alone, because it conflicts' : `${r.base} at ${sha7(r.baseSha)}${r.merged ? ', merged' : ''}`} />{/if}
 						<KV label="Queued" value={exact(r.queuedAt)} />
 						<KV label="Started" value={exact(r.startedAt)} />
 						<KV label="Took" value={took(r.seconds)} />

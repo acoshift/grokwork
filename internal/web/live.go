@@ -346,6 +346,9 @@ func appendSessionLiveChrome(b *strings.Builder, sessions []sessionstore.Listed)
 		for _, iss := range e.Issues {
 			fmt.Fprintf(b, "|i|%s|%s", iss.DisplayRef(), iss.EffectiveKeyword())
 		}
+		if e.ShipBlocked != "" {
+			fmt.Fprintf(b, "|sb|%s", e.ShipBlocked)
+		}
 		if e.LastVerify != nil {
 			fmt.Fprintf(b, "|v|%s|%v|%s", e.LastVerify.At, e.LastVerify.OK, e.LastVerify.Name)
 		}

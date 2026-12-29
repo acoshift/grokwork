@@ -106,6 +106,7 @@ const (
 	ActionGitSync               = "git.sync"               // fetch + merge origin primary into a unit branch
 	ActionGitCheckpoint         = "git.checkpoint"         // bot-owned local checkpoint ref
 	ActionGitCheckpointRestore  = "git.checkpoint_restore" // hard reset a unit worktree to a checkpoint
+	ActionSessionShip           = "session.ship"           // a held back direct ship, started by a person
 	ActionVerifyRun             = "verify.run"             // project verify commands (shell, no model)
 	ActionAccessDeny            = "access.deny"            // refused before any command ran
 	// Identity linking (internal/identity). A link changes which grants, threads

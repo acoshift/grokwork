@@ -32,6 +32,8 @@ const (
 	KindSLABreached     = "sla.breached"
 	KindPRReady         = "pr.ready"
 	KindMergeFailed     = "pr.merge.failed"
+	// KindShipBlocked says that a session without a pull request did not ship.
+	KindShipBlocked     = "ship.blocked"
 	KindScheduleStopped = "schedule.stopped"
 	// KindError is what the error watch has to say: the cause of a new error, or why
 	// it cannot do its work.

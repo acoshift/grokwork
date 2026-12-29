@@ -216,6 +216,9 @@ func (b *Bot) runStatuses(r checks.Run) []ghpr.CommitStatus {
 	if r.OwnFile {
 		own = " This pull request changes its own checks."
 	}
+	if r.Conflict {
+		own += " It conflicts with " + r.Base + ", so only the branch itself was checked."
+	}
 	switch r.Status {
 	case checks.Passed:
 		text := fmt.Sprintf("%d passed", passed)
@@ -266,6 +269,10 @@ func (b *Bot) serverChecksLog(owner, repo, sha string, limit int) (string, []ghp
 		}
 	}
 	var sb strings.Builder
+	if r.Commit != "" {
+		// Otherwise the agent looks for the failure in code that it does not have.
+		fmt.Fprintf(&sb, "These checks ran on the branch merged with origin/%s at %.7s, which has newer changes. Merge that into the branch first.\n\n", r.Base, r.BaseSHA)
+	}
 	for _, name := range names {
 		text, _, err := b.prChecks.Store().ReadLog(r.ID, name, 16<<10)
 		if err != nil {

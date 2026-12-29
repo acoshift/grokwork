@@ -225,6 +225,8 @@ export interface SessionDetail {
 	canVerify?: boolean;
 	verifying?: boolean;
 	verifyRunId?: string;
+	/** Why the work of a session without a pull request was not pushed. */
+	shipBlocked?: string;
 	completion?: SessionCompletion;
 	turnCount?: number;
 	/** What the newest run wrote when it ended without a reply. */
@@ -845,6 +847,14 @@ export interface ChecksRun {
 	byName?: string;
 	/** The session's agent asked for it. */
 	agent?: boolean;
+	/** It ran before a push without a pull request. */
+	ship?: boolean;
+	/** Where the base branch was. */
+	baseSha?: string;
+	/** That had newer changes, so the two were checked merged. */
+	merged?: boolean;
+	/** They do not merge, so the branch was checked alone. */
+	conflict?: boolean;
 	queuedAt: string;
 	startedAt?: string;
 	seconds?: number;

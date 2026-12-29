@@ -134,7 +134,8 @@ func TestDeletingTheChecksFileIsNoWayAround(t *testing.T) {
 	push("main", map[string]string{checks.Path: twoChecks})
 	b.prChecks.Tidy(time.Now().Add(100 * 24 * time.Hour)) // forget the first result
 	b.startPRChecks(time.Now())
-	if text := waitStatus(t, f, old, "grokwork", "failure"); !strings.Contains(text, "up to date") {
+	// The branch does not need the file itself: that of the base branch counts.
+	if text := waitStatus(t, f, old, "grokwork", "failure"); !strings.Contains(text, "api, web") {
 		t.Errorf("text: %s", text)
 	}
 }

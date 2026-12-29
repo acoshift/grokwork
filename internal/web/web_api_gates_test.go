@@ -61,6 +61,7 @@ func webAPIWrites(project, session, pr string) []webAPIWrite {
 		{s + "/dequeue", "startSessions", in("taskId", "task-1")},
 		{s + "/label", "startSessions", in("label", "done")},
 		{s + "/verify", "startSessions", in()},
+		{s + "/ship", "startSessions", in("anyway", "true")},
 		{s + "/goal", "startSessions", in("goal", "new goal")},
 		{s + "/claim", "startSessions", in()},
 		{s + "/watch", "", in()},

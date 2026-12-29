@@ -456,6 +456,10 @@ func (b *Bot) stepMergeJob(ctx context.Context, key string) bool {
 		}
 	}
 
+	if ready, done := b.retestServerChecks(ctx, key, job, detail); !ready {
+		return done
+	}
+
 	job.Status = MergeJobMerging
 	job.Phase = "Merging"
 	job.Error = ""
