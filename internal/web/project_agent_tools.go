@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/url"
 	"slices"
 	"strings"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/acoshift/grokwork/internal/agentmcp"
 	"github.com/acoshift/grokwork/internal/audit"
 	"github.com/acoshift/grokwork/internal/config"
+	"github.com/acoshift/grokwork/internal/deploy"
 	"github.com/acoshift/grokwork/internal/sessionstore"
 	"github.com/acoshift/grokwork/internal/usermcp"
 )
@@ -256,7 +258,11 @@ func (s *Server) ProjectAgentCall(ctx context.Context, cred agentauth.Cred, name
 		return deny("scope", err)
 	}
 	if !projectAgentStarts[name] {
-		return s.callUserMCPToolOnce(ctx, p, name, args)
+		out, err := s.callUserMCPToolOnce(ctx, p, name, args)
+		if err == nil {
+			s.followForChat(cred.ThreadID, name, args, out)
+		}
+		return out, err
 	}
 	var out any
 	s.bot.LinkProjectAgentTask(cred.ThreadID, func() string {
@@ -265,6 +271,35 @@ func (s *Server) ProjectAgentCall(ctx context.Context, cred agentauth.Cred, name
 		return argString(res, "sessionId")
 	})
 	return out, err
+}
+
+// followForChat has the chat hear how the merge or deploy that it started ends.
+func (s *Server) followForChat(chatID, name string, args map[string]any, out any) {
+	switch name {
+	case usermcp.ToolPRMerge:
+		s.bot.FollowMerge(argString(args, "owner"), argString(args, "repo"), userMCPPRInt(args, "number"), chatID)
+	case usermcp.ToolDeployTrigger, usermcp.ToolDeployRedeploy:
+		res, _ := out.(map[string]any)
+		id := argString(res, "id")
+		if id == "" {
+			return
+		}
+		s.deployChats.Store(id, chatID)
+		if run, ok, err := s.deploys.Store().Get(id); err == nil && ok && run.Status.Terminal() {
+			s.tellDeployAsker(run) // it ended before this
+		}
+	}
+}
+
+func (s *Server) tellDeployAsker(run deploy.Run) {
+	v, ok := s.deployChats.LoadAndDelete(run.ID)
+	chatID, _ := v.(string)
+	if !ok || run.Status != deploy.StatusSucceeded && run.Status != deploy.StatusFailed {
+		return // a person stopped it, or a restart did
+	}
+	text := fmt.Sprintf("%s to %s at %s: %s", run.Service, run.Env, run.ShortSHA, run.Status)
+	s.bot.TellAgentChat(chatID, fmt.Sprintf("Deploy %s of %s", run.ID, text),
+		fmt.Sprintf("[Deploy](/projects/%s/deploys/%s) of %s", url.PathEscape(run.Project), url.PathEscape(run.ID), text))
 }
 
 // projectAgentScope keeps references that do not carry a project — session ids

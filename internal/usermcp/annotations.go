@@ -38,6 +38,7 @@ var toolAnnotations = map[string]Annotations{
 	ToolSessionDiff:    readsLocal,
 	ToolSessionStatus:  readsLocal,
 	ToolSessionWait:    readsLocal,
+	ToolPRWait:         readsOutside,
 	ToolSessionFileGet: readsLocal,
 	ToolSearch:         readsLocal,
 	ToolCasesList:      readsLocal,

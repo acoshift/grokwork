@@ -42,8 +42,8 @@ This is not access control: it only changes what is listed.
 
 - The agent sees that chat and your `message`, not the conversation you are sending from, and it cannot open files. Put the whole plan in the message and say what to do with it.
 - There is no confirm step. If the message asks for a merge or a deploy, the agent does it with your permissions.
-- The call returns at once with the chat's `sessionId`. Call `session_wait` until its `reason` is `idle`, then read the reply with `session_get`. A turn whose `kind` is `notice` is a status line from grokwork, not a reply. One whose `kind` is `report` is the agent reporting on sessions that ended, which nobody sent a message for. `project_get` also returns the id, as `agentSessionId`.
-- The agent does not wait for the sessions it starts. Its reply names them, and it writes a report in the chat when they finish or fail. To follow one yourself, see [Follow a session](#follow-a-session).
+- The call returns at once with the chat's `sessionId`. Call `session_wait` until its `reason` is `idle`, then read the reply with `session_get`. A turn whose `kind` is `notice` is a status line from grokwork, not a reply. One whose `kind` is `report` is the agent reporting on such news, which nobody sent a message for. `project_get` also returns the id, as `agentSessionId`.
+- The agent does not wait for the sessions it starts. Its reply names them, and it writes a report in the chat when they finish or fail, when their pull requests pass or fail checks, are reviewed, conflict, merge, or are deployed, and when a merge or deploy that it started ends. To follow one yourself, see [Follow a session](#follow-a-session).
 - `session_cancel` stops the agent and `session_dequeue` drops a waiting message. The other session and case tools refuse a chat.
 - A message sent while the agent works is queued. While it works **on Grok** the message is refused instead: a Grok chat can reach the MCP servers in the host's Grok login, and if this server is one of them, the agent could keep messaging itself.
 
@@ -58,6 +58,8 @@ This is not access control: it only changes what is listed.
 4. Answer a question with `session_answer`: the `questionId` from `openQuestions` in `session_get`, and `answer` or `optionIndex` (from 0). That continues the session. If the run is refused, for example because the queue is full, the question stays open and you can answer again.
 
 **Waiting.** `timeoutSeconds` is 45 by default and 300 at most. Keep it below the tool timeout of your client and any proxy in front of grokwork. Each account can have 20 waits open. A wait ends with an error when you lose access to the session, or when grokwork restarts.
+
+**Pull requests.** After the session is done, `pr_wait` waits for its pull request. `until: "checks"` returns when the checks of the newest commit passed or failed, `until: "merged"` when it is merged or closed or a merge from grokwork failed, and without `until` it returns at the next change of any kind. `reason` says which: `checks_passed`, `checks_failed`, `approved`, `changes_requested`, `conflict`, `merge_failed`, `merged`, `closed`, or `timeout`. It reads what grokwork knows, which can be two minutes behind GitHub, and it makes no request to GitHub.
 
 **`lastRun`** is the newest finished run, in `session_wait`, `session_status`, and `session_get`: `status` (`done`, `error`, or `cancelled`), `error`, `kind`, `at`, `elapsed`, and `turn`. It is absent before the first run ends. While `running` is true it is usually the run before the current one. A run that could not start (no worktree, for example) is a turn too, with an `error` that says so.
 
@@ -91,7 +93,8 @@ Set `webPublicBaseURL` too, or the message carries only the path of the session 
 
 - **Who may use it.** Every member who saved a key. For anyone without one, the tool does not exist. A person's wakes never use another person's key.
 - **When it sends.** Once per idle: the run ended and nothing is queued. A run with a follow-up behind it sends nothing.
-- **What it sends.** Session id, project, result (`completed`, `failed`, or `stopped` when a user stopped it), label, and link. Never the goal, a prompt, or a reply.
+- **News about pull requests.** While the session is idle, the agent also gets a message when a pull request of the session passes or fails its checks, is approved or sent back, conflicts, merges, could not be merged, is closed, or goes live in an environment with a grokwork deploy. Each one is sent once, up to two minutes after it happened. What changes while the session runs is not sent: it is there when the session goes idle. While the merge queue has the pull request, only the end of the merge is news.
+- **What it sends.** Session id, project, result (`completed`, `failed`, or `stopped` when a user stopped it), label, and link, or the pull request and what happened to it. Never the goal, a prompt, or a reply.
 - **Busy agents.** The message is sent as a steer, so a working agent gets it in its current turn.
 - **Already idle.** If the reply to `session_wake` has `idle: true`, no message is coming for the run that ended. Read the session right away.
 - **Which agent.** One per session; a new `agentId` replaces the last, and an empty one stops the messages. Use the id of a top-level chat: Cursor refuses messages to a subagent that only its parent can drive.
@@ -112,6 +115,8 @@ The list keeps members from making this server call internal services, so an emp
 ```json
 {"id":"…","event":"session.idle","at":"2026-12-26T01:02:03Z","sessionId":"w_…","project":"app","result":"completed","label":"open","url":"https://…/sessions/w_…"}
 ```
+
+For news about a pull request of the session, under the same rules as [a wake](#wake-a-grok-build-agent-when-a-session-goes-idle), `event` is `pr.checks_passed`, `pr.checks_failed`, `pr.approved`, `pr.changes_requested`, `pr.conflict`, `pr.merge_failed`, `pr.merged`, `pr.closed`, or `pr.deployed`. There is no `result` then, and `pullRequest` has `owner`, `repo`, `number`, `url`, and for a deploy `environment`. More events can come later, so ignore the ones you do not know.
 
 - **No content.** Read the session with `session_get`. `result` is `completed`, `failed`, or `stopped` when a user stopped it.
 - **Check the signature.** The reply to `session_webhook` holds a `secret`, shown once and new on every call. `X-Grokwork-Signature` is `sha256=` and the hex HMAC-SHA256, with that secret, of the `X-Grokwork-Timestamp` value, a dot, and the raw body. Refuse old timestamps.

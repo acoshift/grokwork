@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -32,7 +33,7 @@ func (s *Server) callUserMCPSessionLoop(ctx context.Context, p userMCPPrincipal,
 	return nil, fmt.Errorf("unknown tool %q", name)
 }
 
-// userMCPWaits counts open session_wait calls per actor. The zero value is ready.
+// userMCPWaits counts open session_wait and pr_wait calls per actor. The zero value is ready.
 type userMCPWaits struct {
 	mu sync.Mutex
 	n  map[string]int
@@ -42,7 +43,7 @@ func (u *userMCPWaits) begin(actor string) error {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	if u.n[actor] >= userMCPWaitMaxOpen {
-		return fmt.Errorf("you already have %d session_wait calls open; wait for one to return", userMCPWaitMaxOpen)
+		return fmt.Errorf("you already have %d waits open; wait for one to return", userMCPWaitMaxOpen)
 	}
 	if u.n == nil {
 		u.n = map[string]int{}
@@ -68,6 +69,90 @@ func userMCPWaitTimeout(args map[string]any) (time.Duration, error) {
 		return 0, errors.New("timeoutSeconds must be 0 or more")
 	}
 	return time.Duration(min(n, int64(userMCPWaitMax/time.Second))) * time.Second, nil
+}
+
+// userMCPPRWait blocks until something happens to a pull request. It reads what the
+// poll of the bot has stored, so any number of waits costs GitHub nothing.
+func (s *Server) userMCPPRWait(ctx context.Context, p userMCPPrincipal, args map[string]any) (map[string]any, error) {
+	until := cmp.Or(strings.TrimSpace(argString(args, "until")), "any")
+	if until != "any" && until != "checks" && until != "merged" {
+		return nil, errors.New("until must be any, checks, or merged")
+	}
+	timeout, err := userMCPWaitTimeout(args)
+	if err != nil {
+		return nil, err
+	}
+	ref, err := s.userMCPResolvePR(p, args)
+	if err != nil {
+		return nil, err
+	}
+	first, ok := s.bot.PRSignalFor(ref.Project, ref.Owner, ref.Repo, ref.Number)
+	if !ok {
+		return nil, errors.New("grokwork does not follow this pull request: it may be closed, or so new that it is seen in a few minutes. Read it with pr_get")
+	}
+	if err := s.mcpWaits.begin(p.ActorID); err != nil {
+		return nil, err
+	}
+	defer s.mcpWaits.end(p.ActorID)
+
+	deadline := time.NewTimer(timeout)
+	defer deadline.Stop()
+	poll := time.NewTicker(userMCPWaitPoll)
+	defer poll.Stop()
+	timedOut := timeout == 0
+	told := first.PRTold
+	for {
+		if p, err = s.userMCPStillAllowed(p); err != nil {
+			return nil, err
+		}
+		if s.stopping.Load() {
+			return nil, errors.New("grokwork is restarting; call pr_wait again in a moment")
+		}
+		if !s.cfg.CanAccessProject(ref.Project, p.ActorID, p.Role) {
+			return nil, errUserMCPNotFound
+		}
+		now, ok := s.bot.PRSignalFor(ref.Project, ref.Owner, ref.Repo, ref.Number)
+		if !ok {
+			// One that no session worked on is forgotten when it ends.
+			return map[string]any{"project": ref.Project, "owner": ref.Owner, "repo": ref.Repo, "number": ref.Number, "reason": "ended",
+				"next": "It is merged or closed. pr_get says which."}, nil
+		}
+		var news []bot.PRNews
+		news, told = now.Since(told)
+		if reason := prWaitReason(until, now, news); reason != "" || timedOut {
+			return map[string]any{
+				"project": ref.Project, "owner": ref.Owner, "repo": ref.Repo, "number": ref.Number, "reason": cmp.Or(reason, "timeout"),
+				"state": now.State, "headSha": now.SHA, "checks": cmp.Or(now.Checks, "unknown or running"), "review": now.Review, "conflict": now.Conflict, "merging": now.Merging,
+			}, nil
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-deadline.C:
+			timedOut = true
+		case <-poll.C:
+		}
+	}
+}
+
+func prWaitReason(until string, now bot.PRSignal, news []bot.PRNews) string {
+	switch {
+	case now.State == "MERGED":
+		return "merged"
+	case now.State != "OPEN":
+		return "closed"
+	case until == "checks":
+		if now.Checks != "" {
+			return "checks_" + now.Checks
+		}
+		return ""
+	}
+	for _, n := range news {
+		if until == "any" || n.Kind == "merge_failed" {
+			return n.Kind
+		}
+	}
+	return ""
 }
 
 // userMCPSessionWait blocks until the session is idle, asks something new, or the

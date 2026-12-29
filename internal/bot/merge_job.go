@@ -72,6 +72,10 @@ type MergeJob struct {
 	HeadSince     time.Time `json:"headSince,omitzero"`
 	BranchUpdates int       `json:"branchUpdates,omitzero"`
 	Retries       int       `json:"retries,omitzero"`
+
+	// AgentUnit is the project-agent chat that asked for the merge. Only FollowMerge
+	// sets it: a step works on a copy that may be older.
+	AgentUnit string `json:"agentUnit,omitempty"`
 }
 
 // Active reports whether the job is still trying to merge.
@@ -652,7 +656,7 @@ func (b *Bot) storeMergeJob(key string, job MergeJob) bool {
 // setMergeJobLocked skips a step that changed nothing: a waiting job is stored on
 // every tick, and each write is an fsync and a refresh of every open page.
 func (b *Bot) setMergeJobLocked(rt *mergeJobRuntime, job MergeJob) bool {
-	job.UpdatedAt = rt.job.UpdatedAt
+	job.UpdatedAt, job.AgentUnit = rt.job.UpdatedAt, rt.job.AgentUnit
 	if job == rt.job {
 		return false
 	}
@@ -666,6 +670,7 @@ func (b *Bot) finishMergeJob(key string, job MergeJob, _ error) {
 	if !b.storeMergeJob(key, job) {
 		return
 	}
+	defer b.mergeEnded(key)
 	threads := b.ApplyPRTerminalState(job.Owner, job.Repo, job.Number, "MERGED")
 	job.Status = MergeJobMerged
 	job.Phase = "Merged"
@@ -699,6 +704,7 @@ func (b *Bot) failMergeJob(key string, job MergeJob) {
 		return
 	}
 	b.notifyMergeFailed(job)
+	defer b.mergeEnded(key)
 	if b.audit != nil {
 		_ = b.audit.Append(audit.Event{
 			Action: audit.ActionPRMerge,

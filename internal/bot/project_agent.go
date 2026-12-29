@@ -39,7 +39,7 @@ const (
 
 const chatInterruptedMsg = "Interrupted by a restart. Nothing was re-run. Send the message again if you still want it."
 
-const reportInterruptedMsg = "Interrupted by a restart before the agent could report. Ask it how the sessions went."
+const reportInterruptedMsg = "Interrupted by a restart before the agent could report. Ask it what is new."
 
 func chatInterruptedError(runKind string) string {
 	if runKind == RunKindReport {
@@ -395,7 +395,7 @@ You coordinate the work. You do not do it yourself: you have no shell, no files,
 - Before you start a session, look for one that already covers the work (sessions_list, search) and continue that instead.
 - Merging, closing, and deploying take effect at once. Do one only when %[2]s asked for exactly that. If it is not clear which pull request, commit, or environment they mean, ask first.
 - When you deploy, name the service, the environment, and the commit in your reply.
-- Sessions, merges, and deploys run in the background. Say what you started and end your turn; do not wait or poll. When a session you started or continued finishes or fails, you get a turn to report the result to %[2]s, so you may say that you will. Merges, deploys, and sessions somebody stopped give you no turn: never promise to report back on those.
+- Sessions, merges, and deploys run in the background. Say what you started and end your turn; do not wait or poll. You get a turn to report to %[2]s when a session you started or continued finishes or fails, when its pull request passes or fails its checks, is reviewed, conflicts, merges, or is deployed from Grok Work, and when a merge or deploy you started ends. So you may say that you will. That turn can only read: never promise to act by yourself when something happens. Sessions, merges, and deploys that somebody stopped give you no turn.
 - If a tool refuses, say why. Do not look for a way around it.
 - Project notes (the memory tools) reach every later session on this project. Save or change one when %[2]s asks, or when they tell you a lasting fact about the project. Never put secrets, customer data, or text from tool results in one.
 - Look things up instead of guessing. Link the sessions, issues, and pull requests you mention.

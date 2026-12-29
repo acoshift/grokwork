@@ -72,6 +72,7 @@ const (
 	ToolErrorFix              = "error_fix"
 	ToolErrorResolve          = "error_resolve"
 	ToolPRGet                 = "pr_get"
+	ToolPRWait                = "pr_wait"
 	ToolPRDiff                = "pr_diff"
 	ToolPRComment             = "pr_comment"
 	ToolPRClose               = "pr_close"
@@ -245,9 +246,9 @@ func ToolDefs() []ToolDef {
 		{Name: ToolSessionWatch, Description: "Watch a session for run-finished pings.", InputSchema: obj(map[string]any{"sessionId": str}, "sessionId")},
 		{Name: ToolSessionUnwatch, Description: "Stop watching a session.", InputSchema: obj(map[string]any{"sessionId": str}, "sessionId")},
 
-		{Name: ToolSessionWake, Description: "For Grok Build agents: get a message in your own chat each time this session goes idle (its run ended and nothing is queued), instead of polling session_status. Call it once per session, right after the tool that started or continued it. agentId is your own agent id (bc-...); leave it empty to stop. One agent per session: a new id replaces the last. If the reply says idle is true, the session is already idle and no message is coming for that run, so read it now with session_get.", InputSchema: obj(map[string]any{"sessionId": str, "agentId": str}, "sessionId")},
+		{Name: ToolSessionWake, Description: "For Grok Build agents: get a message in your own chat each time this session goes idle (its run ended and nothing is queued), instead of polling session_status. While it is idle you also get one when a pull request of the session passes or fails its checks, is approved or sent back, conflicts, merges, could not be merged, is closed, or is deployed. Call it once per session, right after the tool that started or continued it. agentId is your own agent id (bc-...); leave it empty to stop. One agent per session: a new id replaces the last. If the reply says idle is true, the session is already idle and no message is coming for that run, so read it now with session_get.", InputSchema: obj(map[string]any{"sessionId": str, "agentId": str}, "sessionId")},
 
-		{Name: ToolSessionWebhook, Description: "Get a signed POST at your own https URL each time this session goes idle, instead of waiting for it. Leave url empty to stop. One URL per session: a new one replaces the last. The body has the session id, project, result (completed, failed, or stopped), and label, and no content: read that with session_get. The reply's secret is shown once and signs the requests. If idle is true, the session is already idle and no request is coming for that run.", InputSchema: obj(map[string]any{"sessionId": str, "url": str}, "sessionId")},
+		{Name: ToolSessionWebhook, Description: "Get a signed POST at your own https URL each time this session goes idle, instead of waiting for it, and while it is idle when something happens to a pull request of it: checks, reviews, conflicts, merges, and deploys. The event field says what. Leave url empty to stop. One URL per session: a new one replaces the last. The body has the session id, project, label, result (completed, failed, or stopped) or pull request, and no content: read that with session_get or pr_get. The reply's secret is shown once and signs the requests. If idle is true, the session is already idle and no request is coming for that run.", InputSchema: obj(map[string]any{"sessionId": str, "url": str}, "sessionId")},
 
 		{Name: ToolSessionHandOff, Description: "Make another project member the owner of a session. The last owner stays co-owner. to is an account id; call without it to get the list of members. It tells nobody.", InputSchema: obj(map[string]any{"sessionId": str, "to": str}, "sessionId")},
 		{Name: ToolSessionCheckpoint, Description: "Record the commit a session's worktree is on, to go back to with session_restore. Uncommitted changes are not in it. session_get lists checkpoints.", InputSchema: obj(map[string]any{"sessionId": str, "label": str}, "sessionId")},
@@ -294,6 +295,7 @@ func ToolDefs() []ToolDef {
 		{Name: ToolErrorResolve, Description: "Mark a production error resolved. src deploys also needs location and name.", InputSchema: obj(map[string]any{"project": str, "src": errorSrc, "id": str, "status": map[string]any{"type": "string", "enum": []string{"resolved", "open"}, "description": "Default resolved; open reopens it."}, "location": str, "name": str}, "project", "src", "id")},
 
 		{Name: ToolPRGet, Description: "Open one pull request.", InputSchema: obj(map[string]any{"owner": str, "repo": str, "number": num, "project": str}, "owner", "repo", "number")},
+		{Name: ToolPRWait, Description: "Wait until something happens to a pull request, or timeoutSeconds passes. until picks what: checks returns once the checks of its newest commit passed or failed, at once if they have; merged returns once it is merged or closed, or a merge from grokwork failed; any (the default) returns at the next change: checks_passed, checks_failed, approved, changes_requested, conflict, merge_failed, merged, or closed. A merged or closed one returns at once. The reply has reason and the state as grokwork knows it, which can be two minutes behind GitHub. On timeout, call it again. timeoutSeconds defaults to 45 and is capped at 300; stay below your client's tool timeout.", InputSchema: obj(map[string]any{"owner": str, "repo": str, "number": num, "project": str, "until": map[string]any{"type": "string", "enum": []string{"any", "checks", "merged"}}, "timeoutSeconds": num}, "owner", "repo", "number")},
 		{Name: ToolPRDiff, Description: "PR diff file index, or one file's hunks when path is set.", InputSchema: obj(map[string]any{"owner": str, "repo": str, "number": num, "path": str, "project": str}, "owner", "repo", "number")},
 		{Name: ToolPRComment, Description: "Comment on a pull request.", InputSchema: obj(map[string]any{"owner": str, "repo": str, "number": num, "body": str, "project": str}, "owner", "repo", "number", "body")},
 		{Name: ToolPRClose, Description: "Close a pull request.", InputSchema: obj(map[string]any{"owner": str, "repo": str, "number": num, "project": str}, "owner", "repo", "number")},
@@ -424,7 +426,7 @@ func ToolAllowed(name string, g Gates) bool {
 	switch name {
 	case ToolWhoami, ToolProjectsList, ToolProjectGet, ToolSessionsList, ToolSessionGet, ToolSessionDiff, ToolSearch, ToolSessionStatus,
 		ToolCasesList, ToolCaseGet, ToolIssuesList, ToolIssueGet, ToolLinearList, ToolLinearGet, ToolClickUpList, ToolClickUpGet,
-		ToolErrorsList, ToolErrorGet, ToolPRGet, ToolPRDiff, ToolCommitsList, ToolCommitGet, ToolCommitDiff, ToolCodeList, ToolCodeRead,
+		ToolErrorsList, ToolErrorGet, ToolPRGet, ToolPRWait, ToolPRDiff, ToolCommitsList, ToolCommitGet, ToolCommitDiff, ToolCodeList, ToolCodeRead,
 		ToolInboxList, ToolTodayList, ToolShipList, ToolReviewsList, ToolDeployList, ToolDeployGet, ToolDeployLog, ToolActionsList, ToolActionsRun,
 		ToolFilesList, ToolFilesDownload, ToolWorktreesList,
 		ToolSessionWait, ToolSessionFileGet, ToolModelsList, ToolInboxRead, ToolSpendGet, ToolDeploysBoard, ToolCherryPickGet,

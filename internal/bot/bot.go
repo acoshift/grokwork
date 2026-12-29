@@ -321,6 +321,7 @@ type Bot struct {
 	wakeEndpoint         string
 	wakeBackoff          time.Duration
 	webhookTransport     http.RoundTripper // nil is the default
+	prEventsMu           sync.Mutex        // held while followers are told about pull requests
 	verifying            sync.Map          // threadID → run id, or "", while StartVerify runs
 }
 

@@ -98,6 +98,7 @@ func (b *Bot) runPRStatusPollCycle(reason string) {
 	b.startQuickReviews()
 	b.notifyReadyPRs()
 	b.startPRChecks(time.Now())
+	b.tellPREvents()
 }
 
 func (b *Bot) shouldImportOpenPRs(reason string, now time.Time) bool {
@@ -320,6 +321,15 @@ func (b *Bot) viewFresh(owner, repo string, number int) bool {
 	return ok && time.Since(at) < prViewInterval
 }
 
+// carriedChecks is what is known of a commit whose checks were not read. The result of
+// another commit says nothing about it.
+func carriedChecks(stored sessionstore.TrackedPR, head string) string {
+	if head != "" && stored.HeadSHA != "" && !strings.EqualFold(head, stored.HeadSHA) && !checksPending(stored.Checks) {
+		return ""
+	}
+	return stored.Checks
+}
+
 func checksPending(checks string) bool {
 	return strings.Contains(checks, "…")
 }
@@ -408,7 +418,7 @@ func (b *Bot) fillPollChecks(ctx context.Context, repoDir string, info *ghpr.Inf
 		return nil, false
 	}
 	if b.checksPollPaused() || (budget != nil && budget.checksStopped.Load()) {
-		info.Checks = stored.Checks
+		info.Checks = carriedChecks(stored, info.HeadSHA)
 		return nil, false
 	}
 	owner, repo, number := info.Owner, info.Repo, info.Number
@@ -436,7 +446,7 @@ func (b *Bot) fillPollChecks(ctx context.Context, repoDir string, info *ghpr.Inf
 	if err != nil {
 		b.noteChecksFetched(owner, repo, number, head)
 		b.noteGitHubRateLimit(budget, err)
-		info.Checks = stored.Checks
+		info.Checks = carriedChecks(stored, head)
 		return nil, false
 	}
 	info.Checks = ghpr.SummarizeChecks(list)
@@ -603,7 +613,6 @@ func (b *Bot) pollPRStatuses(s *discordgo.Session) prPollStats {
 // that tracks it so the cycle reads it once.
 type pollShared struct {
 	info       ghpr.Info
-	baseChecks string
 	stored     sessionstore.TrackedPR
 	pending    bool
 	triedAt    time.Time
@@ -690,7 +699,6 @@ func (b *Bot) resolvePollPR(ctx context.Context, repoDir, sel string, pr session
 	}
 	sh := &pollShared{
 		info:       info,
-		baseChecks: pr.Checks,
 		stored:     pr,
 		pending:    pending,
 		viewed:     viewed,
@@ -763,7 +771,7 @@ func (b *Bot) finishPollWork(s *discordgo.Session, ctx context.Context, work []p
 			continue
 		}
 		if !sh.fetched {
-			sh.info.Checks = sh.baseChecks
+			sh.info.Checks = carriedChecks(sh.stored, sh.info.HeadSHA)
 		}
 		b.alignMergeBase(ctx, w.project, w.repoDir, &sh.info)
 		if err := b.applyPRInfo(s, w.threadID, sh.info); err != nil {

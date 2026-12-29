@@ -37,6 +37,23 @@ func ParseAskPRKey(key string) (owner, repo string, number int, ok bool) {
 	return owner, repo, n, true
 }
 
+// PRTold is what was said last about a pull request to those who follow its session
+// (internal/bot/pr_events.go).
+type PRTold struct {
+	// Seen is false until somebody follows the session. What was there before is no news.
+	Seen  bool   `json:"seen,omitzero"`
+	State string `json:"state,omitzero"`
+	SHA   string `json:"sha,omitzero"`
+	// Checks is the last result for SHA: passed, failed, or empty.
+	Checks   string `json:"checks,omitzero"`
+	Review   string `json:"review,omitzero"`
+	Conflict bool   `json:"conflict,omitzero"`
+	// MergeFailed is the start of the newest merge that failed.
+	MergeFailed string `json:"mergeFailed,omitzero"`
+	// Deployed are the environments that have it, with spaces between.
+	Deployed string `json:"deployed,omitzero"`
+}
+
 // TrackedPR is one GitHub pull request linked to a Discord thread.
 type TrackedPR struct {
 	URL     string `json:"url,omitempty"`
@@ -67,6 +84,8 @@ type TrackedPR struct {
 	HeadAt time.Time `json:"headAt,omitzero"`
 	// ReadyNotifiedSHA is the head commit whose "ready to merge" notice was sent.
 	ReadyNotifiedSHA string `json:"readyNotifiedSha,omitempty"`
+	// Told is what the followers of the session know of this pull request.
+	Told PRTold `json:"told,omitzero"`
 	// Discord status card message for this PR.
 	StatusMsgID string `json:"statusMsgId,omitempty"`
 
@@ -211,6 +230,9 @@ func (e *Entry) UpsertPR(pr TrackedPR) {
 				if prev.HeadSHA != "" && pr.HeadSHA != "" && !strings.EqualFold(prev.HeadSHA, pr.HeadSHA) {
 					pr.HeadAt = time.Now().UTC()
 				}
+			}
+			if !pr.Told.Seen {
+				pr.Told = prev.Told
 			}
 			if pr.ReadyNotifiedSHA == "" {
 				pr.ReadyNotifiedSHA = prev.ReadyNotifiedSHA

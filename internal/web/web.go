@@ -67,6 +67,9 @@ type Server struct {
 	// mcpStarts makes a repeated start with the same idempotencyKey return the first result.
 	mcpStarts *startKeys
 	mcpWaits  userMCPWaits
+	// deployChats has the project-agent chat that asked for a deploy, by run id. A
+	// restart ends the deploys too, so it is not stored.
+	deployChats sync.Map
 	// stopping ends open session_wait calls: once the bot stops too, a run that
 	// goes on after the restart looks idle.
 	stopping  atomic.Bool

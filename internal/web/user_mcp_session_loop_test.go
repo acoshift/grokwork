@@ -191,7 +191,7 @@ func TestSessionWaitCapPerActor(t *testing.T) {
 			open = append(open, waitAsync(t.Context(), f.srv, args))
 		}
 		synctest.Wait()
-		if r := <-waitAsync(t.Context(), f.srv, args); r.err == nil || !strings.Contains(r.err.Error(), "20 session_wait calls open") {
+		if r := <-waitAsync(t.Context(), f.srv, args); r.err == nil || !strings.Contains(r.err.Error(), "20 waits open") {
 			t.Errorf("over the cap: %+v", r)
 		}
 		other := userMCPPrincipal{ActorID: "allow-user", Role: config.WebRoleMember}

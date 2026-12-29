@@ -10,14 +10,14 @@ Start with whoami and projects_list. project_get lists a project's repositories;
 Work happens in sessions, one branch each:
 - Start: session_start for free-form work, or the start tool of the issue, error, case, or pull request it is about. The call returns a sessionId at once.
 - Follow: session_wait until the session is idle, then session_get for the reply, pull requests, and files.
-- If you are a Grok Build agent and have session_wake, use it in place of session_wait: call it once per session, right after the call that started or continued it, with the agent id (bc-...) of your top-level chat. Unless the reply says idle is true, you can end your turn: a message in that chat tells you each time the session goes idle.
+- If you are a Grok Build agent and have session_wake, use it in place of session_wait: call it once per session, right after the call that started or continued it, with the agent id (bc-...) of your top-level chat. Unless the reply says idle is true, you can end your turn: a message in that chat tells you each time the session goes idle, and then when its pull request passes or fails checks, is reviewed, conflicts, merges, or is deployed.
 - Follow up on the same work with session_continue, not a new session. An investigate session changes code only once you pass intent fix.
 - Open questions in session_get stop the work until someone answers: session_answer. Ask the user when the answer is theirs to give.
 - When a start tool says several sessions work on the same thing, pass threadId to continue one or forceNew to start another.
 - When a start, a follow-up, or a GitHub comment or new issue may not have gone through, repeat it with the same idempotencyKey, so set one up front: the same call with the same key does not run twice.
 - Files: send with upload_create, get with session_file_get. Do not paste file content into a prompt.
 
-pr_merge returns before the merge is done. It waits for checks and may start a session to fix them; follow mergeJob in pr_get until it ends.
+pr_merge returns before the merge is done. It waits for checks and may start a session to fix them; follow it with pr_wait and until merged. pr_wait with until checks is the way to wait for checks.
 
 There is no confirm step anywhere: a call acts at once. Get the user's OK before you merge, push or force-push, deploy, dispatch a workflow, delete, or close or abandon something, unless they already asked for exactly that.
 

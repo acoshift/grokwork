@@ -51,7 +51,9 @@ func (b *Bot) SetGrokBuildWake(threadID, agentID, actorID string) (idle bool, er
 	} else if !grokbuild.ValidAgentID(agentID) {
 		return false, errors.New("agentId must be a Grok Build agent id (bc-<uuid>)")
 	}
+	known := false
 	_, ok, err := b.sessions.Patch(threadID, func(e *sessionstore.Entry) {
+		known = followed(*e)
 		e.WakeAgentID, e.WakeActorID = agentID, actorID
 	})
 	if err != nil {
@@ -60,11 +62,15 @@ func (b *Bot) SetGrokBuildWake(threadID, agentID, actorID string) (idle bool, er
 	if !ok {
 		return false, errors.New("no session")
 	}
+	if !known {
+		b.notePRsSeen(threadID) // or the others would never hear of what is about to be sent
+	}
 	return !b.threadBusy(threadID), nil
 }
 
 // sessionIdle runs once a session has no run and an empty queue.
 func (b *Bot) sessionIdle(threadID string, outcome runOutcome) {
+	b.notePRsSeen(threadID) // whoever hears of it reads the session, pull requests included
 	b.notifyAgentChats(threadID, outcome)
 	b.reportWatchedError(threadID, outcome)
 	b.wakeGrokBuild(threadID, outcome)

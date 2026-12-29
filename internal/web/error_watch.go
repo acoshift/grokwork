@@ -17,6 +17,7 @@ import (
 	"github.com/acoshift/grokwork/internal/errwatch"
 	"github.com/acoshift/grokwork/internal/ghpr"
 	"github.com/acoshift/grokwork/internal/gitworktree"
+	"github.com/acoshift/grokwork/internal/sessionstore"
 )
 
 // startErrorWatch gives the bot's error watch its sources, and the deploys to put new
@@ -27,7 +28,7 @@ func (s *Server) startErrorWatch() {
 	}
 	s.bot.SetErrorSource(watchedSource{s})
 	if s.deploys != nil {
-		s.deploys.SetOnFinished(s.noteDeploy)
+		s.deploys.SetOnFinished(s.deployFinished)
 	}
 	if !testing.Testing() {
 		s.bot.StartErrorWatch()
@@ -82,10 +83,16 @@ func (s *Server) listErrors(ctx context.Context, project, src string, q errsrc.L
 	}
 }
 
+func (s *Server) deployFinished(run deploy.Run) {
+	s.tellDeployAsker(run)
+	s.noteDeploy(run)
+}
+
 // noteDeploy tells the error watch about a deploy that ended well, and which pull
-// requests are new in it.
+// requests are new in it. The people and agents who follow those hear of it too.
 func (s *Server) noteDeploy(run deploy.Run) {
-	if run.Status != deploy.StatusSucceeded || !s.cfg.ProjectErrorWatch(run.Project).Enabled {
+	watch := s.cfg.ProjectErrorWatch(run.Project).Enabled
+	if run.Status != deploy.StatusSucceeded || !watch && !s.bot.FollowsPRs(run.Project) {
 		return
 	}
 	d := errwatch.Deploy{RunID: run.ID, Service: run.Service, Env: run.Env, ShortSHA: run.ShortSHA}
@@ -98,10 +105,17 @@ func (s *Server) noteDeploy(run deploy.Run) {
 	defer cancel()
 	prs, err := s.deployedPRs(ctx, run)
 	if err != nil {
-		log.Printf("warn: error watch deploy=%s: pull requests: %v", run.ID, err)
+		log.Printf("warn: deploy=%s: pull requests: %v", run.ID, err)
 	}
 	d.PRs = prs
-	s.bot.NoteDeploy(run.Project, d)
+	if watch {
+		s.bot.NoteDeploy(run.Project, d)
+	}
+	live := make([]sessionstore.TrackedPR, len(prs))
+	for i, pr := range prs {
+		live[i] = sessionstore.TrackedPR{Owner: pr.Owner, Repo: pr.Repo, Number: pr.Number}
+	}
+	s.bot.TellDeployed(run.Project, run.Env, live)
 }
 
 const maxDeployedPRs = 20

@@ -152,6 +152,11 @@ In place of GitHub Actions for projects with many checks, and of self-hosted run
 - [ ] Step 4: agents run the same checks before they push, and fix what fails, with a limit on tries
 - [ ] Step 5: try Apple's `container` with real checks: speed of a cold and a warm build, disk use, and whether two containers can share a cache
 
+### N7. Agents wake up on events — **shipped 2026-12-29**
+
+- [x] The project agent, Grok Build agents, and webhooks hear when a pull request passes or fails checks, is reviewed, conflicts, merges, or is deployed, and the project agent also how its own merges and deploys end. `pr_wait` is for agents that nobody can wake
+- [ ] Let a person give the project agent a next step in advance ("when it is merged, start the next one"). Its report turns only read now, because they read text that others wrote
+
 ### Small ones
 
 - [x] **Fill project memory from past sessions** (2026-12-29): a model suggests notes, and a person keeps, edits, or rejects each one. The rule that made agents save nothing is changed too

@@ -76,6 +76,8 @@ func (s *Server) callUserMCPTool(ctx context.Context, p userMCPPrincipal, name s
 		return s.userMCPSessionStatus(p, argString(args, "sessionId"))
 	case usermcp.ToolProjectAgentSend:
 		return s.userMCPProjectAgentSend(p, args)
+	case usermcp.ToolPRWait:
+		return s.userMCPPRWait(ctx, p, args)
 	case usermcp.ToolSessionWait, usermcp.ToolSessionAnswer:
 		return s.callUserMCPSessionLoop(ctx, p, name, args)
 	case usermcp.ToolSessionFileGet:

@@ -108,6 +108,7 @@ func (b *Bot) queueChecksReport() {
 		defer b.prReportMu.Unlock()
 		b.prReportQueued.Store(false)
 		b.reportPRChecks(b.bgContext(), time.Now())
+		b.tellPREvents()
 	})
 }
 

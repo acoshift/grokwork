@@ -89,7 +89,7 @@ cp config.example.json config.json
 | `userAPI.enabled` | Signed-in JSON API (`/api/user/v1`) for the iOS app. Default off. Requires `webAuth`. Independent of `userMCP`. See `docs/user-api.md` |
 | `apns` | Token-auth Apple push for inbox alerts and Live Activities. Default off. Operator holds the `.p8` at `apns.keyFile`. |
 | `grokBuildHook` | Message a Grok Build agent each time a session it follows goes idle with the Cursor API key that each person saves at `/account`. On by default; `enabled: false` turns it off. Requires `userMCP`. See `docs/user-mcp.md` |
-| `sessionWebhook` | Let people have grokwork POST to their own URL each time a session goes idle (`enabled`, and `allowedHosts`, the only hosts it sends to). Default off. Requires `userMCP`. See `docs/user-mcp.md` |
+| `sessionWebhook` | Let people have grokwork POST to their own URL each time a session goes idle or something happens to its pull requests (`enabled`, and `allowedHosts`, the only hosts it sends to). Default off. Requires `userMCP`. See `docs/user-mcp.md` |
 | `httpListen` | Private-network web UI bind address (default `:8787`; override with `GROK_WORK_HTTP_LISTEN`) |
 | `webPublicBaseURL` | Absolute origin for OAuth redirect URIs (e.g. `http://100.x.y.z:8787`). Required when `webAuth.enabled` |
 | `discordClientSecret` | Discord OAuth2 client secret for web login (or env `DISCORD_CLIENT_SECRET` / `GROK_WORK_DISCORD_CLIENT_SECRET`) |
@@ -381,6 +381,8 @@ Results show only in grokwork and block nothing until you turn on **Report resul
 **Project memory:** agents keep short notes about a project, and every later session starts with the list. To fill it for a project that has history, press **Suggest notes** on its Memory page: a model reads past sessions and suggests notes, and you choose which ones to keep. Agents see only what you kept.
 
 **Fewer conflicts:** once a minute the bot compares the files that active sessions of a project change. A session's page warns when another one changes the same files, and says whether the two would conflict. Agents that change code get the list in their prompt, so they can keep out of each other's way. Nobody is stopped. Today lists every pull request that conflicts with its base branch, with a Resolve button.
+
+**The project agent hears what happens next:** after a session that it started, its chat gets a line and a short report when the pull request passes or fails its checks, is reviewed, conflicts, merges, or is deployed by grokwork, and when a merge or deploy that it started ends. Such a turn can only read, so it tells you and suggests a next step, and you decide. Agents outside get the same news through the [user MCP](docs/user-mcp.md).
 
 **Error watch:** with an error source on (Google Cloud Error Reporting, Sentry, or deploys.app), a web admin can turn on the error watch in the project's settings, under Error sources. The bot then looks for new errors every 10 minutes, and every 2 minutes for an hour after a deploy that it ran. Each new error gets one investigation that only reads, up to a daily limit (5 unless changed). The cause goes to the inbox of the person who turned it on, and of the people whose pull requests were in the deploy just before the error. The error's page shows the cause with a Fix button. Errors that were there when the watch was turned on are not new, and neither is an old one that comes back.
 

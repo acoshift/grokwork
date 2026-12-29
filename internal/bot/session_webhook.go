@@ -35,9 +35,19 @@ type webhookEvent struct {
 	At        string `json:"at"`
 	SessionID string `json:"sessionId"`
 	Project   string `json:"project"`
-	Result    string `json:"result"` // completed, failed, or stopped
+	Result    string `json:"result,omitempty"` // of session.idle: completed, failed, or stopped
 	Label     string `json:"label"`
 	URL       string `json:"url,omitempty"`
+
+	PullRequest *webhookPR `json:"pullRequest,omitempty"` // of the pr. events
+}
+
+type webhookPR struct {
+	Owner       string `json:"owner"`
+	Repo        string `json:"repo"`
+	Number      int    `json:"number"`
+	URL         string `json:"url"`
+	Environment string `json:"environment,omitempty"` // of pr.deployed
 }
 
 // SetSessionWebhook has grokwork POST to target each time the session goes idle,
@@ -53,7 +63,9 @@ func (b *Bot) SetSessionWebhook(threadID, target, actorID string) (secret string
 		}
 		secret = rand.Text()
 	}
+	known := false
 	_, ok, err := b.sessions.Patch(threadID, func(e *sessionstore.Entry) {
+		known = followed(*e)
 		e.WebhookURL, e.WebhookSecret, e.WebhookActorID = target, secret, actorID
 	})
 	if err != nil {
@@ -61,6 +73,9 @@ func (b *Bot) SetSessionWebhook(threadID, target, actorID string) (secret string
 	}
 	if !ok {
 		return "", false, errors.New("no session")
+	}
+	if !known {
+		b.notePRsSeen(threadID)
 	}
 	return secret, !b.threadBusy(threadID), nil
 }
@@ -74,24 +89,46 @@ func (b *Bot) sendSessionWebhook(threadID string, outcome runOutcome) {
 		return // the run goes on after the restart
 	}
 	e, ok := b.sessions.Get(threadID)
-	if !ok || e.WebhookURL == "" {
+	if !ok || !b.webhookAllowed(threadID, e) {
 		return
+	}
+	b.queueWebhook(threadID, e, webhookEvent{Event: "session.idle", Result: idleResult(outcome)})
+}
+
+// sendPRWebhooks reports news about pull requests, one request for each.
+func (b *Bot) sendPRWebhooks(threadID string, e sessionstore.Entry, all []prNews) {
+	if !b.webhookAllowed(threadID, e) {
+		return
+	}
+	for _, n := range all {
+		for _, x := range n.news {
+			b.queueWebhook(threadID, e, webhookEvent{Event: "pr." + x.Kind, PullRequest: &webhookPR{
+				Owner: n.pr.Owner, Repo: n.pr.Repo, Number: n.pr.Number, URL: n.pr.PRKey(), Environment: x.Env,
+			}})
+		}
+	}
+}
+
+func (b *Bot) webhookAllowed(threadID string, e sessionstore.Entry) bool {
+	if e.WebhookURL == "" {
+		return false
 	}
 	// The allowlist and the person's access can both change after it was set.
 	if err := b.cfg.CheckSessionWebhookURL(e.WebhookURL); err != nil {
 		log.Printf("webhook: skip thread=%s: %v", threadID, err)
-		return
+		return false
 	}
 	if !b.mayFollowSession(e, e.WebhookActorID) {
 		log.Printf("webhook: skip thread=%s: its user lost access", threadID)
-		return
+		return false
 	}
-	now := time.Now()
-	body, err := json.Marshal(webhookEvent{
-		ID: rand.Text(), Event: "session.idle", At: now.UTC().Format(time.RFC3339),
-		SessionID: threadID, Project: e.Project, Result: idleResult(outcome),
-		Label: e.EffectiveLabel(), URL: b.sessionWebURL(threadID),
-	})
+	return true
+}
+
+func (b *Bot) queueWebhook(threadID string, e sessionstore.Entry, ev webhookEvent) {
+	ev.ID, ev.At = rand.Text(), time.Now().UTC().Format(time.RFC3339)
+	ev.SessionID, ev.Project, ev.Label, ev.URL = threadID, e.Project, e.EffectiveLabel(), b.sessionWebURL(threadID)
+	body, err := json.Marshal(ev)
 	if err != nil {
 		log.Printf("error: webhook thread=%s: %v", threadID, err)
 		return
