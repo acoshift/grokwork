@@ -1,8 +1,12 @@
 package web
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
+	"os"
+	"os/exec"
 	"strings"
 	"testing"
 
@@ -184,6 +188,64 @@ func TestUserAPIIOSAdminGapRoutesAnswerBearer(t *testing.T) {
 	}
 	if mode, _ := f.cfg.ProjectGitHubAppMode("proj"); mode != "off" {
 		t.Fatalf("project-github-app mode=%s", mode)
+	}
+}
+
+func TestUserAPIProjectRepoAddRemoveAnswerBearer(t *testing.T) {
+	f := newAuthFixture(t, nil)
+	enableUserAPI(t, f.cfg)
+	fail := true
+	f.srv.cloneRepo = func(_ context.Context, _, dest, _ string) error {
+		if fail {
+			return errors.New("no access")
+		}
+		cmd := exec.Command("git", "init", dest)
+		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t")
+		return cmd.Run()
+	}
+	member := mintMemberLoginToken(t, f.srv)
+	admin := mintUserAPIAdminToken(t, f.srv)
+
+	if w := userAPIReq(t, f.srv, http.MethodPost, "/api/user/v1/config/project-create", admin, "", `{"name":"shop"}`); w.Code != http.StatusOK {
+		t.Fatalf("create status=%d body=%s", w.Code, w.Body.String())
+	}
+	listed := userAPIReq(t, f.srv, http.MethodGet, "/api/user/v1/config?project=shop", admin, "", "")
+	if listed.Code != http.StatusOK || !strings.Contains(listed.Body.String(), `"repositories"`) {
+		t.Fatalf("config repositories status=%d body=%s", listed.Code, listed.Body.String())
+	}
+
+	add := `{"project":"shop","remote":"acoshift/grokwork","branch":"dev"}`
+	if w := userAPIReq(t, f.srv, http.MethodPost, "/api/user/v1/config/project-repo-add", member, "", add); w.Code != http.StatusForbidden {
+		t.Fatalf("member add status=%d body=%s", w.Code, w.Body.String())
+	}
+	if w := userAPIReq(t, f.srv, http.MethodPost, "/api/user/v1/config/project-repo-remove", member, "", `{"project":"shop","repo":"grokwork"}`); w.Code != http.StatusForbidden {
+		t.Fatalf("member remove status=%d body=%s", w.Code, w.Body.String())
+	}
+
+	if w := userAPIReq(t, f.srv, http.MethodPost, "/api/user/v1/config/project-repo-add", admin, "", add); w.Code != http.StatusOK {
+		t.Fatalf("admin add status=%d body=%s", w.Code, w.Body.String())
+	}
+	f.srv.repoJobs.wg.Wait()
+	repos := f.srv.projectReposJSON(t.Context(), "shop")
+	if len(repos) != 1 || repos[0]["state"] != repoStateFailed || repos[0]["spec"] != "acoshift/grokwork" {
+		t.Fatalf("failed clone repos=%v", repos)
+	}
+
+	fail = false
+	if w := userAPIReq(t, f.srv, http.MethodPost, "/api/user/v1/config/project-repo-add", admin, "", add); w.Code != http.StatusOK {
+		t.Fatalf("retry status=%d body=%s", w.Code, w.Body.String())
+	}
+	f.srv.repoJobs.wg.Wait()
+	repos = f.srv.projectReposJSON(t.Context(), "shop")
+	if len(repos) != 1 || repos[0]["state"] != repoStateReady || repos[0]["name"] != "grokwork" {
+		t.Fatalf("ready repos=%v", repos)
+	}
+
+	if w := userAPIReq(t, f.srv, http.MethodPost, "/api/user/v1/config/project-repo-remove", admin, "", `{"project":"shop","repo":"grokwork"}`); w.Code != http.StatusOK {
+		t.Fatalf("admin remove status=%d body=%s", w.Code, w.Body.String())
+	}
+	if repos := f.srv.projectReposJSON(t.Context(), "shop"); len(repos) != 0 {
+		t.Fatalf("after remove repos=%v", repos)
 	}
 }
 

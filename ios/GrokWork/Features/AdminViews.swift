@@ -854,6 +854,9 @@ struct ConfigProjectView: View {
     @State private var claudeTokenSet = false
     @State private var repoFolder = false
     @State private var repoWorktrees = false
+    @State private var folderRepos: [JSONValue] = []
+    @State private var addRepoRemote = ""
+    @State private var addRepoBranch = ""
     @State private var githubAppMode = "default"
     @State private var githubAppUses = ""
     @State private var githubAppProblem = ""
@@ -877,6 +880,57 @@ struct ConfigProjectView: View {
                     Form {
                         Section("Current") {
                             Text(snap.display).font(.footnote.monospaced())
+                        }
+                        if repoFolder {
+                            Section {
+                                if folderRepos.isEmpty {
+                                    Text("No repository yet. Sessions can start once there is one.")
+                                        .foregroundStyle(.secondary)
+                                }
+                                ForEach(Array(folderRepos.enumerated()), id: \.offset) { _, repo in
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(repo["name"]?.string ?? "")
+                                            .font(.body.monospaced())
+                                        Text(repo["error"]?.string ?? repo["remote"]?.string ?? "")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                        if let state = repo["state"]?.string, state != "ready" {
+                                            Text(state == "failed" ? "clone failed" : state)
+                                                .font(.caption)
+                                                .foregroundStyle(.secondary)
+                                        }
+                                        if repo["state"]?.string == "failed" {
+                                            Button("Retry") {
+                                                Task {
+                                                    await post("project-repo-add", [
+                                                        "remote": repo["spec"]?.string ?? "",
+                                                        "branch": repo["branch"]?.string ?? "",
+                                                    ])
+                                                }
+                                            }
+                                        }
+                                        if repo["state"]?.string != "cloning" {
+                                            ConfirmButton(
+                                                title: "Remove repository",
+                                                message: repo["state"]?.string == "failed"
+                                                    ? "Remove this failed clone from the list?"
+                                                    : "Its folder is moved away on the server, and nothing is deleted. Sessions that use it must be finished first."
+                                            ) {
+                                                Task { await post("project-repo-remove", ["repo": repo["name"]?.string ?? ""]) }
+                                            }
+                                        }
+                                    }
+                                }
+                                ConfigLabeledField(title: "Git repository", text: $addRepoRemote)
+                                ConfigLabeledField(title: "Branch (empty uses the default)", text: $addRepoBranch)
+                                Button("Add repository") { Task { await addProjectRepo() } }
+                                    .disabled(addRepoRemote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                                Button("Refresh repositories") { Task { await load() } }
+                            } header: {
+                                Text("Repositories")
+                            } footer: {
+                                Text("One session can change several of them. Cloned with the server’s own Git login.")
+                            }
                         }
                         if !capabilityRows.isEmpty {
                             Section("Capability by user") {
@@ -1576,6 +1630,7 @@ struct ConfigProjectView: View {
                 claudeToken = ""
                 repoFolder = item["repoFolder"]?.bool ?? false
                 repoWorktrees = item["repoWorktrees"]?.bool ?? false
+                folderRepos = item["repositories"]?.array ?? []
                 githubAppMode = item["githubApp"]?["mode"]?.string ?? "default"
                 githubAppUses = item["githubApp"]?["uses"]?.string ?? ""
                 githubAppProblem = item["githubApp"]?["problem"]?.string ?? ""
@@ -1930,6 +1985,21 @@ struct ConfigProjectView: View {
             let got: JSONValue = try await model.post(UserAPI.path("config", "github-app-check"), body: ["project": project])
             githubAppPlaces = got["repos"]?.array ?? []
             githubAppChecked = true
+            await load()
+        } catch {
+            message = error.localizedDescription
+        }
+    }
+
+    private func addProjectRepo() async {
+        do {
+            _ = try await model.post(UserAPI.path("config", "project-repo-add"), body: [
+                "project": project,
+                "remote": addRepoRemote.trimmingCharacters(in: .whitespacesAndNewlines),
+                "branch": addRepoBranch.trimmingCharacters(in: .whitespacesAndNewlines),
+            ]) as OKResponse
+            addRepoRemote = ""
+            addRepoBranch = ""
             await load()
         } catch {
             message = error.localizedDescription
