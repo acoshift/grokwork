@@ -16,6 +16,7 @@ import (
 	"github.com/acoshift/grokwork/internal/checks"
 	"github.com/acoshift/grokwork/internal/config"
 	"github.com/acoshift/grokwork/internal/ghapp/ghapptest"
+	"github.com/acoshift/grokwork/internal/history"
 	"github.com/acoshift/grokwork/internal/projmemory"
 	"github.com/acoshift/grokwork/internal/sessionstore"
 )
@@ -103,6 +104,12 @@ func TestUserAPIIOSGapRoutesAnswerBearer(t *testing.T) {
 	}
 	if w := userAPIReq(t, f.srv, http.MethodPost, "/api/user/v1/projects/proj/memory-suggestions/sg_missing/reject", member, "", `{}`); w.Code != http.StatusNotFound && w.Code != http.StatusForbidden {
 		t.Fatalf("reject missing status=%d body=%s", w.Code, w.Body.String())
+	}
+	if w := userAPIReq(t, f.srv, http.MethodPost, "/api/user/v1/projects/proj/checks-file", viewer, "", `{"repo":"proj"}`); w.Code != http.StatusForbidden {
+		t.Fatalf("viewer checks-file status=%d body=%s", w.Code, w.Body.String())
+	}
+	if w := userAPIReq(t, f.srv, http.MethodPost, "/api/user/v1/projects/proj/memory-suggestions", viewer, "", `{}`); w.Code != http.StatusForbidden {
+		t.Fatalf("viewer memory-suggestions status=%d body=%s", w.Code, w.Body.String())
 	}
 
 	work := t.TempDir()
@@ -193,6 +200,12 @@ func TestUserAPIIOSGapRoutesAnswerBearer(t *testing.T) {
 		t.Fatalf("pr checks success status=%d body=%s", prChecks.Code, prChecks.Body.String())
 	}
 
+	wrote := userAPIReq(t, f.srv, http.MethodPost, "/api/user/v1/projects/proj/checks-file", member, "", `{"repo":"proj"}`)
+	if wrote.Code != http.StatusOK || !strings.Contains(wrote.Body.String(), `"sessionId"`) {
+		t.Fatalf("checks-file write status=%d body=%s", wrote.Code, wrote.Body.String())
+	}
+	bot.WaitIdleForTest(f.srv.bot, 5*time.Second)
+
 	mem := f.srv.bot.Memory()
 	if _, err := mem.Suggest("proj", []projmemory.Suggestion{
 		{Name: "one", Description: "First", Body: "b"},
@@ -211,6 +224,13 @@ func TestUserAPIIOSGapRoutesAnswerBearer(t *testing.T) {
 	rejected := userAPIReq(t, f.srv, http.MethodPost, "/api/user/v1/projects/proj/memory-suggestions/"+waiting.Waiting[1].ID+"/reject", member, "", `{}`)
 	if rejected.Code != http.StatusOK || !strings.Contains(rejected.Body.String(), `"ok":true`) {
 		t.Fatalf("reject status=%d body=%s", rejected.Code, rejected.Body.String())
+	}
+	if err := f.srv.history.Append("w_gap", history.Turn{Prompt: "note this", Response: "done", Status: "done", Project: "proj"}); err != nil {
+		t.Fatal(err)
+	}
+	suggested := userAPIReq(t, f.srv, http.MethodPost, "/api/user/v1/projects/proj/memory-suggestions", member, "", `{}`)
+	if suggested.Code != http.StatusOK || !strings.Contains(suggested.Body.String(), `"ok":true`) {
+		t.Fatalf("suggest status=%d body=%s", suggested.Code, suggested.Body.String())
 	}
 
 	if w := userAPIReq(t, f.srv, http.MethodPost, "/api/user/v1/config/project-checks", member, "", `{"project":"proj","enabled":true}`); w.Code != http.StatusForbidden {
