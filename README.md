@@ -458,8 +458,6 @@ Write `~/Library/LaunchAgents/com.acoshift.grokwork.plist` (adjust absolute path
   <true/>
   <key>KeepAlive</key>
   <true/>
-  <key>ProcessType</key>
-  <string>Background</string>
   <key>StandardOutPath</key>
   <string>/path/to/grokwork/data/stdout.log</string>
   <key>StandardErrorPath</key>
@@ -474,6 +472,8 @@ Write `~/Library/LaunchAgents/com.acoshift.grokwork.plist` (adjust absolute path
 </dict>
 </plist>
 ```
+
+Do not add `ProcessType` with `Background`: macOS then keeps grokwork and everything it starts (agents, checks, deploys) on the efficiency cores, and builds can take 5 times as long. Without it, they still have a lower priority than your desktop apps.
 
 ```bash
 plutil -lint ~/Library/LaunchAgents/com.acoshift.grokwork.plist
