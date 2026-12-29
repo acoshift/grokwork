@@ -1,9 +1,9 @@
 <script lang="ts">
 	import { path, post } from '#lib/api.ts';
-	import { cost, exact, ago, label, person, plural, tokens } from '#lib/format.ts';
+	import { cost, exact, ago, label, person, plural, title, tokens, type Tone } from '#lib/format.ts';
 	import { me } from '#lib/me.svelte.ts';
-	import { fromServer, prPath, to } from '#lib/nav.ts';
-	import type { BoundIssue, SessionDetail } from '#lib/types.ts';
+	import { fromServer, prPath, sessionPath, to } from '#lib/nav.ts';
+	import type { BoundIssue, SessionDetail, SessionOverlap } from '#lib/types.ts';
 	import { Btn, KV, Row, Section, Status } from '#lib/ui/index.ts';
 	import { act } from '#lib/ui/dialogs.svelte.ts';
 	import SessionFiles from './SessionFiles.svelte';
@@ -22,6 +22,11 @@
 		return i.url?.startsWith('https://') ? { href: i.url, external: true } : {};
 	}
 	const c = $derived(s.completion);
+	const OVERLAP: Record<SessionOverlap['state'], { text: string; as: Tone }> = {
+		conflict: { text: 'Conflicts', as: 'bad' },
+		unknown: { text: 'Not committed yet', as: 'warning' },
+		clean: { text: 'Merges cleanly', as: 'good' }
+	};
 	const LABELS = ['open', 'in_progress', 'blocked', 'needs_review', 'done', 'abandoned'];
 </script>
 
@@ -38,6 +43,21 @@
 					<Btn icon="bolt" onclick={async () => (await post(path('prs', s.prs![0].owner!, s.prs![0].repo!, s.prs![0].number!, 'address-ci'), { threadId: s.sessionId }), changed())}>Fix CI</Btn>
 				</div>
 			{/if}
+		</Section>
+	{/if}
+	{#if s.overlaps?.length}
+		<Section title="Same files in other sessions" foot="Checked every minute. The one that merges first is not affected.">
+			{#each s.overlaps as o (o.sessionId)}
+				{const st = $derived(OVERLAP[o.state])}
+				<Row href={to(sessionPath(o.sessionId, s.project))} title={title(o.goal, o.sessionId)} sub={o.files.slice(0, 5).join(', ') + (o.fileCount > 5 ? ` and ${o.fileCount - 5} more` : '')}>
+					{#snippet meta()}
+						<Status text={st.text} as={st.as} />
+						{#if o.running}<Status text="running" />{/if}
+						{#if o.pr}<span class="mono">{o.pr.repo}#{o.pr.number}</span>{/if}
+						<span>{o.ownerName || o.ownerId ? person(o.ownerName, o.ownerId) : ''}</span>
+					{/snippet}
+				</Row>
+			{/each}
 		</Section>
 	{/if}
 	{#if s.queue?.length}

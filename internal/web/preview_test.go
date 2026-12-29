@@ -546,6 +546,11 @@ func TestPreviewServer(t *testing.T) {
 	seedPreviewReady(t, srv)
 	seedPreviewSchedules(t, srv)
 	seedPreviewErrors(t, srv)
+	bot.SetOverlapsForTest(srv.bot, map[string][]bot.Overlap{"1390000000000000001": {
+		{ThreadID: "w_preview_ready_149", State: bot.OverlapConflict, Files: []string{"internal/checkout/total.go", "internal/checkout/discount.go"}},
+		{ThreadID: "1390000000000000022", State: bot.OverlapUnknown, Files: []string{"internal/checkout/total.go"}},
+		{ThreadID: "w_preview_ready_152", State: bot.OverlapClean, Files: []string{"README.md"}},
+	}})
 	// Synthetic git/gh so the diff review UI can be exercised with a large
 	// changeset: /projects/webapp/commits → commit detail (lazy per-file
 	// hunks), /prs/acme/webapp/128/diff for the PR surface.
@@ -704,6 +709,7 @@ func seedPreviewReady(t *testing.T, srv *Server) {
 		151: {"fix: keep the cart when the session expires", "mint", "CLEAN", 40 * time.Minute},
 		152: {"Show the refund reason on the order page, and let support edit it before the customer sees it", "beam", "BEHIND", 26 * time.Hour},
 		155: {"chore: update dependencies", "mint", "CLEAN", 3 * time.Hour},
+		149: {"feat: gift cards at checkout", "kai", "DIRTY", 5 * time.Hour},
 		97:  {"feat: try the new search index", "kai", "CLEAN", 40 * 24 * time.Hour},
 	} {
 		at := now.Add(-pr.opened)

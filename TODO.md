@@ -123,12 +123,13 @@ Two reviews with separate models. The **deep review** is the agent review: a per
 - [ ] Make and edit schedules in the iOS app. It lists, pauses, and runs them
 - First uses: dependency updates, a weekly security review, a regular data report
 
-### N4. Fewer conflicts
+### N4. Fewer conflicts — **shipped 2026-12-29**
 
 The merge queue fixes each conflict once. This is about having fewer of them.
 
-- [ ] Warn when two active sessions of a project change the same files, on the session page and in the agent's prompt
-- [ ] A PR that conflicts becomes a Today reason with a Resolve button
+- [x] Warn when two active sessions of a project change the same files, on the session page and in the agent's prompt. A test merge says whether they conflict
+- [x] Today lists every PR of the project that conflicts, with a Resolve button. The ship board has a filter for them
+- [ ] Tell an agent that is running now. It learns of other sessions only when its run starts
 
 ### N5. Error watch — **shipped 2026-12-29**
 

@@ -11,6 +11,7 @@ struct TodayView: View {
             List {
                 WaitingSection(board: board, showsProject: false)
                 ReadySection(board: board, project: project)
+                ConflictsSection(board: board, project: project)
                 Section {
                     ForEach(board.sessions ?? []) { SessionLink(row: $0, showsProject: false) }
                 } header: {

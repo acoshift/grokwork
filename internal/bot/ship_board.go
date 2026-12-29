@@ -93,6 +93,7 @@ type ShipBoard struct {
 	Total            int
 	Ready            int // rows the "ready" filter shows
 	Old              int // rows the "old" filter shows
+	Conflicts        int // rows the "conflicts" filter shows
 }
 
 // ListShipBoard collects tracked PRs from sessions. projectFilter and stateFilter
@@ -221,6 +222,9 @@ func (b *Bot) ListShipBoardAmong(projectFilter, stateFilter string, among []stri
 		}
 		if r.Old {
 			board.Old++
+		}
+		if shipRowConflicts(r) {
+			board.Conflicts++
 		}
 	}
 
@@ -575,6 +579,8 @@ func shipStateMatch(r ShipPRRow, filter string) bool {
 		return onReadyList(r)
 	case "old":
 		return r.Old
+	case "conflicts":
+		return shipRowConflicts(r)
 	case "team_approved":
 		return !ghpr.IsTerminal(r.RawState) && r.TeamRollup == reviewstore.RollupApproved
 	case "team_changes":

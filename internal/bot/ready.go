@@ -24,18 +24,33 @@ const readyListCap = 40
 type ReadyBoard struct {
 	Rows    []ShipPRRow
 	Matched int
+	// Conflicts are the open ones that conflict with their base branch, and
+	// ConflictsMatched counts them all.
+	Conflicts        []ShipPRRow
+	ConflictsMatched int
 	// Old is how many open pull requests nobody has worked on for a while.
 	Old int
 }
 
 // ListReadyToMerge is the ready part of Today. among is as in ListShipBoardAmong.
 func (b *Bot) ListReadyToMerge(project string, among []string) ReadyBoard {
-	board := b.ListShipBoardAmong(project, "ready", among)
-	return ReadyBoard{
-		Rows:    board.Rows[:min(len(board.Rows), readyListCap)],
-		Matched: board.Ready,
-		Old:     board.Old,
+	board := b.ListShipBoardAmong(project, "open", among)
+	out := ReadyBoard{Matched: board.Ready, ConflictsMatched: board.Conflicts, Old: board.Old}
+	for _, r := range board.Rows {
+		switch {
+		case onReadyList(r) && len(out.Rows) < readyListCap:
+			out.Rows = append(out.Rows, r)
+		case shipRowConflicts(r) && len(out.Conflicts) < readyListCap:
+			out.Conflicts = append(out.Conflicts, r)
+		}
 	}
+	return out
+}
+
+// shipRowConflicts reports whether somebody has to resolve conflicts before r can
+// merge. The merge queue resolves those of its own pull requests.
+func shipRowConflicts(r ShipPRRow) bool {
+	return r.State == "OPEN" && !r.IsDraft && !r.Old && !r.MergeJob.Active() && (r.MergeState == "DIRTY" || r.MergeState == "CONFLICTING")
 }
 
 // shipRowReady reports whether nothing but a person's decision is missing. What is

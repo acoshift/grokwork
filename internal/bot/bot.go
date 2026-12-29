@@ -290,6 +290,13 @@ type Bot struct {
 	errorWatch     *errwatch.Store
 	errorWatchOnce sync.Once
 	errorSource    ErrorSource
+	// What active sessions change (overlap.go). The first two belong to the scan.
+	overlapCache  map[string]cachedWork
+	overlapMerges map[[2]string][]string
+	overlapMu     sync.Mutex
+	overlaps      map[string][]Overlap
+	overlapWork   map[string][]branchWork
+	overlapRev    uint64
 	// cursorKeys holds each account's own Cursor API key. Nil when the file
 	// could not be read.
 	cursorKeys *cursorkey.Store
@@ -388,6 +395,7 @@ func New(cfg *config.Config, sessions *sessionstore.Store, hist *history.Store) 
 		b.startLogTrim()
 		b.startSLAInboxSweep()
 		b.startSchedules()
+		b.startOverlapScan()
 		b.startQuotaPoll()
 	}
 	b.resumeMergeJobs()
@@ -2709,7 +2717,7 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 		prefix = investigatePromptPrefix(wtBranch, pol.InvestigateShell)
 	}
 	if !chat {
-		prefix = b.memoryPromptBlock(proj.Name, pol) + prefix
+		prefix = b.memoryPromptBlock(proj.Name, pol) + b.overlapPromptBlock(threadID, proj.Name, pol) + prefix
 	}
 	files := b.projectFilesForRun(threadID, proj.Name, pol)
 	var repoDirs []string

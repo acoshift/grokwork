@@ -8,6 +8,7 @@
 	import { Btn, Empty, Page, Row, Section, State, Status } from '#lib/ui/index.ts';
 	import ProjectPick from './ProjectPick.svelte';
 	import SessionRows from './SessionRows.svelte';
+	import { start } from './start';
 
 	const project = $derived(param('project'));
 	const today = new Resource<TodayBoard>(() => withQuery('/today', { project }), { live: ['cases', 'ship', 'inbox', 'history', 'dashboard'] });
@@ -32,7 +33,7 @@
 <Page title="Today" subtitle={project} {controls}>
 	<State of={today}>
 		{#snippet children(t)}
-			{#if !t.waiting?.length && !t.sessions?.length && !t.ready?.length && !t.oldPrs}
+			{#if !t.waiting?.length && !t.sessions?.length && !t.ready?.length && !t.conflicts?.length && !t.oldPrs}
 				<Empty icon="check" title="Nothing is waiting for you" text="Cases, reviews, and questions that need you show up here." />
 			{:else}
 				{#if t.waiting?.length}
@@ -72,6 +73,24 @@
 						{#if t.oldPrs}
 							<Row href={to(project ? path('projects', project, 'ship') : '/ship', { state: 'old' })} title={plural(t.oldPrs, 'old pull request')} sub="Open, with no commit or run for two weeks. Merge, update, or close them." />
 						{/if}
+					</Section>
+				{/if}
+				{#if t.conflicts?.length}
+					<Section title="Conflicts" foot={(t.conflictsMatched ?? 0) > t.conflicts.length ? `Showing ${t.conflicts.length} of ${t.conflictsMatched}.` : undefined}>
+						{#each t.conflicts as r (`${r.project}/${r.ghOwner}/${r.ghRepo}/${r.number}`)}
+							{#snippet button()}
+								<Btn confirm={{ title: `Resolve conflicts in ${r.ghRepo}#${r.number}?`, message: 'A new session brings the branch up to date and resolves its conflicts.', ok: 'Resolve' }} onclick={() => start(path('prs', r.ghOwner!, r.ghRepo!, r.number!, 'resolve-conflicts'), { project: r.project })}>Resolve</Btn>
+							{/snippet}
+							<Row href={to(prPath(r.ghOwner!, r.ghRepo!, r.number!), { project: r.project })} title={r.title || r.goal || `#${r.number}`} end={me.canStart(r.project) && !r.running && !r.queue ? button : undefined}>
+								{#snippet meta()}
+									<span class="mono">{r.ghRepo}#{r.number}</span>
+									{#if r.running || r.queue}<Status text="running" />{/if}
+									{#if !project && r.project && r.project !== r.ghRepo}<span>{r.project}</span>{/if}
+									<span>{r.ownerName || r.ownerId ? person(r.ownerName, r.ownerId) : ''}</span>
+									<span>{ago(r.createdAt)}</span>
+								{/snippet}
+							</Row>
+						{/each}
 					</Section>
 				{/if}
 				{#if t.sessions?.length}

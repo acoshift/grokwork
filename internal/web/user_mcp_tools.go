@@ -559,6 +559,7 @@ func (s *Server) userMCPSessionGet(p userMCPPrincipal, sessionID string, args ma
 		_, out["stored"] = s.sessions.Get(sessionID)
 	}
 	out["notice"] = s.sessionErrorNotice(ent, sessionID, p.ActorID)
+	out["overlaps"] = s.overlapsJSON(project, sessionID)
 	out["watching"] = ent.IsWatcher(p.ActorID)
 	if spendJSON := s.userMCPSessionSpendJSON(sessionID); spendJSON != nil {
 		out["spend"] = spendJSON

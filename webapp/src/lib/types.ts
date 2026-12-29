@@ -166,6 +166,19 @@ export interface BoundSession {
 	queueLen?: number;
 }
 
+export interface SessionOverlap {
+	sessionId: string;
+	goal?: string;
+	ownerId?: string;
+	ownerName?: string;
+	running?: boolean;
+	/** unknown is for changes that are not committed yet. */
+	state: 'conflict' | 'clean' | 'unknown';
+	files: string[];
+	fileCount: number;
+	pr?: { owner: string; repo: string; number: number };
+}
+
 export interface SessionDetail {
 	sessionId: string;
 	project?: string;
@@ -202,6 +215,8 @@ export interface SessionDetail {
 	/** Auto has still to choose the model. */
 	autoPending?: boolean;
 	autoReason?: string;
+	/** Other sessions that change the same files, the ones that conflict first. */
+	overlaps?: SessionOverlap[];
 	/** What started it, when nobody did. */
 	schedule?: { id: string; name: string };
 	model?: string;
@@ -329,6 +344,8 @@ export interface TodayBoard {
 	ready?: ShipRow[];
 	readyMatched?: number;
 	oldPrs?: number;
+	conflicts?: ShipRow[];
+	conflictsMatched?: number;
 	sessionMatched?: number;
 	sessionShown?: number;
 }
@@ -680,6 +697,7 @@ export interface ShipBoard {
 	total?: number;
 	ready?: number;
 	old?: number;
+	conflicts?: number;
 }
 
 /** A task that a project runs at set times. */

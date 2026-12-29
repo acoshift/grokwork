@@ -107,6 +107,7 @@ type liveRevCache struct {
 	mergeRev   uint64
 	jobRev     uint64
 	quickRev   uint64
+	overlapRev uint64
 	busyKey    string
 	wtBucket   int64
 	casesUntil time.Time
@@ -130,6 +131,7 @@ func (s *Server) computeLiveRevs() liveRevs {
 		jobRev = s.bot.MergeJobRev()
 	}
 	wtBucket := now.Unix() / 60
+	overlapRev := s.bot.OverlapRev()
 
 	s.liveMu.Lock()
 	defer s.liveMu.Unlock()
@@ -147,6 +149,7 @@ func (s *Server) computeLiveRevs() liveRevs {
 		s.liveCache.mergeRev == mergeRev &&
 		s.liveCache.jobRev == jobRev &&
 		s.liveCache.quickRev == quickRev &&
+		s.liveCache.overlapRev == overlapRev &&
 		s.liveCache.busyKey == busyKey &&
 		s.liveCache.wtBucket == wtBucket &&
 		now.Before(s.liveCache.casesUntil) {
@@ -160,7 +163,7 @@ func (s *Server) computeLiveRevs() liveRevs {
 	cases, casesUntil := s.fpCases()
 	revs.Ship = s.fpShip()
 	revs.Cases = cases
-	revs.History = s.fpHistory()
+	revs.History = hashFingerprint(s.fpHistory(), strconv.FormatUint(overlapRev, 10))
 	revs.Worktrees = s.fpWorktrees()
 	s.liveCache = liveRevCache{
 		have:       true,
@@ -170,6 +173,7 @@ func (s *Server) computeLiveRevs() liveRevs {
 		mergeRev:   mergeRev,
 		jobRev:     jobRev,
 		quickRev:   quickRev,
+		overlapRev: overlapRev,
 		busyKey:    busyKey,
 		wtBucket:   wtBucket,
 		casesUntil: casesUntil,

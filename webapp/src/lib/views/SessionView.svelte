@@ -42,6 +42,9 @@
 	const closedCase = $derived(!!s && (s.closed || (s.phase || s.casePhase) === 'closed'));
 	const ended = $derived(s?.label === 'done' || s?.label === 'abandoned');
 	const canFix = $derived(!!s && canWrite && me.canStartFix(s.project) && !closedCase && (s.mode === 'investigate' || s.phase === 'investigate'));
+	// Files that both changed and that merge cleanly need nobody's attention.
+	const warn = $derived((s?.overlaps ?? []).filter((o) => o.state !== 'clean'));
+	const conflicts = $derived(warn.filter((o) => o.state === 'conflict').length);
 	const questions = $derived((s?.openQuestions ?? []).filter((q) => (q.status || 'open') === 'open'));
 	const heading = $derived(s ? title(s.goal, title(s.turns?.[0]?.prompt, id)) : 'Session');
 
@@ -168,6 +171,13 @@
 					</div>
 				</header>
 				{#if s.notice}<p class="note">{s.notice}</p>{/if}
+				{#if warn.length}
+					<div class="note overlap">
+						<Icon name="warn" size={17} />
+						<span class="grow">{plural(warn.length, 'other session')} {warn.length === 1 ? 'changes' : 'change'} the same files as this one{conflicts ? `, and ${conflicts === warn.length ? (conflicts === 1 ? 'it conflicts' : 'they conflict') : conflicts === 1 ? '1 of them conflicts' : `${conflicts} of them conflict`}` : ''}.</span>
+						{#if !details || device.phone}<Btn onclick={toggleDetails}>Show</Btn>{/if}
+					</div>
+				{/if}
 				{#if first > 1 && !earlier}<div class="hrow center"><Btn onclick={() => (earlier = true)}>Show {first - 1} earlier turns</Btn></div>{/if}
 				{#if history.error}<p class="bad">{history.error}</p>{/if}
 				{#each turns as t, i (t.n ?? i)}
@@ -240,6 +250,11 @@
 		padding: 10px 14px;
 		border-radius: 10px;
 		background: var(--fill);
+	}
+	.overlap {
+		display: flex;
+		align-items: center;
+		gap: 10px;
 	}
 	.center {
 		justify-content: center;

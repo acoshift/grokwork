@@ -17,6 +17,7 @@
 	const states = $derived([
 		{ value: 'open', label: count('Open', b?.open) },
 		{ value: 'ready', label: count('Ready to merge', b?.ready) },
+		{ value: 'conflicts', label: count('Conflicts', b?.conflicts) },
 		{ value: 'draft', label: count('Draft', b?.draft) },
 		{ value: 'failing', label: count('CI failing', b?.checksFailing) },
 		{ value: 'needs_team_review', label: 'Needs team review' },

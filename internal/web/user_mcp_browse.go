@@ -1423,6 +1423,10 @@ func (s *Server) userMCPTodayList(p userMCPPrincipal, project string) (map[strin
 		"ready":          s.userMCPShipRowsJSON(ready.Rows),
 		"readyMatched":   ready.Matched,
 		"oldPrs":         ready.Old,
+
+		"conflicts":        s.userMCPShipRowsJSON(ready.Conflicts),
+		"conflictsMatched": ready.ConflictsMatched,
+
 		"sessions":       sessRows,
 		"sessionMatched": matched,
 		"sessionShown":   len(sessRows),
@@ -1480,6 +1484,7 @@ func (s *Server) userMCPShipList(p userMCPPrincipal, project, state string) (map
 		"total":            board.Total,
 		"ready":            board.Ready,
 		"old":              board.Old,
+		"conflicts":        board.Conflicts,
 	}, nil
 }
 

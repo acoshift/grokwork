@@ -656,6 +656,8 @@ struct TodayBoard: Decodable {
     var ready: [ShipRow]?
     var readyMatched: Int?
     var oldPrs: Int?
+    var conflicts: [ShipRow]?
+    var conflictsMatched: Int?
     var sessionMatched: Int?
     var sessionShown: Int?
 }

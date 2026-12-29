@@ -16,6 +16,7 @@ struct HomeView: View {
             List {
                 WaitingSection(board: content.today)
                 ReadySection(board: content.today, project: nil)
+                ConflictsSection(board: content.today, project: nil)
                 if !content.runs.isEmpty {
                     Section("Running now") {
                         ForEach(content.runs) { ActiveRunRow(run: $0) }
@@ -162,6 +163,37 @@ struct ReadySection: View {
                 Text("Ready to merge")
             } footer: {
                 if let matched = board.readyMatched, rows.count < matched {
+                    Text("Showing \(rows.count) of \(matched)")
+                }
+            }
+        }
+    }
+}
+
+/// Pull requests that conflict with their base branch. Resolve is on their page.
+struct ConflictsSection: View {
+    let board: TodayBoard
+    let project: String?
+
+    var body: some View {
+        let rows = board.conflicts ?? []
+        if !rows.isEmpty {
+            Section {
+                ForEach(rows) { row in
+                    if let owner = row.ghOwner, let repo = row.ghRepo, let number = row.number {
+                        NavigationLink(value: Route.pr(owner, repo, number)) {
+                            RecordRow(
+                                title: row.displayTitle,
+                                states: [row.running == true ? "running" : nil],
+                                facts: ["\(repo)#\(number)", project == nil && row.project != repo ? row.project : nil, row.displayOwner, row.createdAt.map { DisplayDate.text($0) }]
+                            )
+                        }
+                    }
+                }
+            } header: {
+                Text("Conflicts")
+            } footer: {
+                if let matched = board.conflictsMatched, rows.count < matched {
                     Text("Showing \(rows.count) of \(matched)")
                 }
             }
