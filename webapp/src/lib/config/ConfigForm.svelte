@@ -105,7 +105,7 @@
 		{#each form.fields as f (f.key)}
 			{#if !f.when || f.when(now)}
 				{#if f.type === 'toggle'}
-					<Toggle label={f.label} help={f.help} bind:checked={() => now[f.key] as boolean, (v) => (edits[f.key] = v)} onchange={() => single && void save()} />
+					<Toggle label={f.label} help={f.hint?.(conf) ?? f.help} bind:checked={() => now[f.key] as boolean, (v) => (edits[f.key] = v)} onchange={() => single && void save()} />
 				{:else if f.type === 'models'}
 					{const lines = $derived([...(now[f.key] as string).split('\n').filter(Boolean), ''])}
 					{#each lines as line, i (i)}

@@ -2,7 +2,6 @@ package web
 
 import (
 	"context"
-	"path"
 	"strings"
 	"time"
 
@@ -18,37 +17,6 @@ type fileFragData struct {
 	Hunks     []ghpr.RenderedHunk
 	Truncated bool
 	Err       string
-}
-
-var generatedBasenames = map[string]bool{
-	"package-lock.json": true,
-	"yarn.lock":         true,
-	"bun.lock":          true,
-	"pnpm-lock.yaml":    true,
-	"go.sum":            true,
-	"Cargo.lock":        true,
-	"Gemfile.lock":      true,
-	"composer.lock":     true,
-	"poetry.lock":       true,
-	"uv.lock":           true,
-}
-
-func isGeneratedPath(p string) bool {
-	base := path.Base(p)
-	if generatedBasenames[base] {
-		return true
-	}
-	for _, suf := range []string{".pb.go", "_generated.go", ".gen.go", ".min.js", ".min.css"} {
-		if strings.HasSuffix(base, suf) {
-			return true
-		}
-	}
-	for _, dir := range []string{"vendor/", "node_modules/", "dist/"} {
-		if strings.HasPrefix(p, dir) || strings.Contains(p, "/"+dir) {
-			return true
-		}
-	}
-	return false
 }
 
 // cleanDiffPath validates a repo-relative file path from the query string.

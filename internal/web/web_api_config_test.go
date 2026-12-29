@@ -59,6 +59,13 @@ func TestWebAPIConfigWritesApply(t *testing.T) {
 		}},
 		{"project-mode", map[string]any{"project": "proj", "defaultMode": "case"}, func() bool { return cfg.ProjectDefaultMode("proj") == "case" }},
 		{"project-agent-mcp", map[string]any{"project": "proj", "enabled": true}, func() bool { return cfg.ProjectAgentMCPAlways("proj") }},
+		{"agent", map[string]any{"quickReviewModel": "claude-haiku-5-5-high", "quickReviewBackupModels": []string{"grok-4.5-low"}}, func() bool {
+			cli, ok := cfg.QuickReviewCLI()
+			return ok && cli.Model == "claude-haiku-5-5-high" && slices.Equal(cli.Backups, []string{"grok-4.5-low"})
+		}},
+		{"project-quick-review", map[string]any{"project": "proj", "enabled": true, "sensitivePaths": []string{"**/pay/**"}}, func() bool {
+			return cfg.ProjectQuickReview("proj") && slices.Equal(cfg.ProjectSensitivePaths("proj"), []string{"**/pay/**"})
+		}},
 		{"project-merge", map[string]any{"project": "proj", "retestBeforeMerge": true}, func() bool { return cfg.ProjectRetestBeforeMerge("proj") }},
 		{"project-memory", map[string]any{"project": "proj", "enabled": false}, func() bool { return !cfg.ProjectMemoryEnabled("proj") }},
 		{"project-verify", map[string]any{"project": "proj", "commands": []map[string]any{

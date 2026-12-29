@@ -131,6 +131,7 @@ struct PRDetailView: View {
                         ForEach(PRReadiness.rows(pr)) { ReadinessRow(row: $0) }
                     }
                 }
+                quickReview(pr)
                 Section {
                     NavigationLink(value: Route.prDiff(owner, repo, number)) {
                         LabeledContent {
@@ -194,6 +195,49 @@ struct PRDetailView: View {
             }
             if job.isActive, job.status != "merging", let project = pr.project, model.gates?.canMerge(project) == true {
                 Button("Stop merging", systemImage: "xmark") { Task { await perform("merge/cancel") } }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func quickReview(_ pr: PRDetail) -> some View {
+        let canRun = pr.quickReview?.canRun == true && pr.project.map { model.gates?.canStart($0) == true } ?? false
+        if let review = pr.quickReview, review.running == true || review.headSha != nil || review.error != nil || canRun {
+            Section {
+                if let error = review.error, review.running != true {
+                    Label("The last one failed. \(error)", systemImage: "exclamationmark.triangle").font(.subheadline)
+                }
+                if let summary = review.summary {
+                    let count = review.findings?.count ?? 0
+                    RecordRow(
+                        title: summary,
+                        states: [count == 0 ? "no findings" : "\(count) finding\(count == 1 ? "" : "s")", review.old == true ? "older commit" : nil],
+                        facts: [review.at.map { DisplayDate.text($0) }]
+                    )
+                }
+                if review.deep == true {
+                    Label("Consider a deep review", systemImage: "eye.trianglebadge.exclamationmark").font(.subheadline)
+                }
+                ForEach(Array((review.findings ?? []).enumerated()), id: \.offset) { _, finding in
+                    RecordRow(
+                        title: finding.title ?? "",
+                        detail: finding.detail,
+                        states: [finding.severity],
+                        facts: [finding.file.flatMap { $0.isEmpty ? nil : (finding.line ?? 0) > 0 ? "\($0):\(finding.line ?? 0)" : $0 }]
+                    )
+                }
+                ForEach(Array((review.check ?? []).enumerated()), id: \.offset) { _, text in
+                    Label(text, systemImage: "checkmark.circle").font(.subheadline)
+                }
+                if review.running == true {
+                    Label("A small model is reading the changes", systemImage: "hourglass").foregroundStyle(.secondary)
+                } else if canRun {
+                    Button(review.headSha == nil ? "Run quick review" : "Run again", systemImage: "arrow.clockwise") { Task { await perform("quick-review") } }
+                }
+            } header: {
+                Text("Quick review")
+            } footer: {
+                if let by = review.model { Text("By \(by), from the changed lines only. It can be wrong, and it does not block the merge.") }
             }
         }
     }
@@ -304,7 +348,7 @@ struct PRDetailView: View {
                             Button("Fix failing checks", systemImage: "wrench.and.screwdriver") { sheet = .addressCI }
                             Button("Address review comments", systemImage: "bubble.left.and.exclamationmark.bubble.right") { sheet = .addressReview }
                             Button("Resolve conflicts", systemImage: "arrow.triangle.merge") { sheet = .resolveConflicts }
-                            Button("Have an agent review it", systemImage: "eye") { sheet = .agentReview }
+                            Button("Deep review by an agent", systemImage: "eye") { sheet = .agentReview }
                         } label: {
                             BarLabel(title: "Agent", icon: "sparkles")
                         }
@@ -375,7 +419,7 @@ struct PRDetailView: View {
         case .resolveConflicts:
             DispatchSheet("Resolve conflicts", project: project, kind: .review, sessions: reusable) { try await start("resolve-conflicts", $0) }
         case .agentReview:
-            DispatchSheet("Agent review", project: project, kind: .review, note: "The agent reads the changes in a new session and posts its findings as one comment on GitHub.") { try await start("agent-review", $0) }
+            DispatchSheet("Deep review", project: project, kind: .review, note: "The agent reads the changes in a new session and posts its findings as one comment on GitHub.") { try await start("agent-review", $0) }
         }
     }
 

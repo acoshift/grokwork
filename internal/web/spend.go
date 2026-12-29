@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/acoshift/grokwork/internal/config"
+	"github.com/acoshift/grokwork/internal/history"
 	"github.com/acoshift/grokwork/internal/spend"
 )
 
@@ -39,6 +40,7 @@ func spendVisibleFunc(allowed map[string]struct{}) func(string) bool {
 // not bump history.Rev, and a price edit must not keep serving the old dollars.
 type spendCacheKey struct {
 	rev     uint64
+	quick   uint64 // of the quick reviews, which are not in the history
 	project string
 	actor   string
 	visible string
@@ -61,6 +63,7 @@ func (s *Server) spendReport(allowed map[string]struct{}, project, actorID strin
 	actorID = strings.TrimSpace(actorID)
 	key := spendCacheKey{
 		rev:     s.history.Rev(),
+		quick:   s.bot.QuickReviews().UsageRev(),
 		project: project,
 		actor:   actorID,
 		visible: spendVisibilityFingerprint(allowed),
@@ -73,7 +76,7 @@ func (s *Server) spendReport(allowed map[string]struct{}, project, actorID strin
 	}
 	s.spendMu.Unlock()
 
-	rep, err := spend.Build(s.history, s.cfg, spend.Query{
+	rep, err := spend.Build(spendSources{s.history, s.bot.QuickReviews()}, s.cfg, spend.Query{
 		Project: project,
 		ActorID: actorID,
 		Visible: spendVisibleFunc(allowed),
@@ -97,13 +100,25 @@ func (s *Server) spendReport(allowed map[string]struct{}, project, actorID strin
 	// Lookup always uses the current rev, so every other rev is unreachable.
 	// Drop them or a long-lived process keeps one rollup per turn it displayed.
 	for k := range s.spendReports {
-		if k.rev != key.rev {
+		if k.rev != key.rev || k.quick != key.quick {
 			delete(s.spendReports, k)
 		}
 	}
 	s.spendReports[key] = spend.CloneReport(rep)
 	s.spendMu.Unlock()
 	return rep, nil
+}
+
+// spendSources reads several sources as one.
+type spendSources []spend.ThreadSource
+
+func (l spendSources) Walk(fn func(history.Thread) error) error {
+	for _, src := range l {
+		if err := src.Walk(fn); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // hidePrivateSpendLabels blanks the prompt text on rows for other people's

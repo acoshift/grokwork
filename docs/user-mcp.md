@@ -68,6 +68,7 @@ This is not access control: it only changes what is listed.
 ## Work on a session's branch without the agent
 
 - `session_checkpoint` records the worktree's commit, and `session_restore` goes back to one (the latest by default). Uncommitted changes are not in a checkpoint. `session_get` lists `checkpoints`.
+- `pr_quick_review` has a small model look at a pull request. The result is `quickReview` in `pr_get`, and nothing is posted. `pr_agent_review` is the deep review.
 - `pr_merge` puts a pull request in the merge queue. Merges into the same branch go one at a time, so you can ask for several at once. `pr_merge_cancel` takes one out. `today_list` has `ready`, the pull requests that only need a merge.
 - `session_sync` merges the project's primary branch from origin. On a conflict it changes nothing and returns `conflict: true` with the `files`.
 - `session_verify` runs the project's verify commands and returns at once. `verifying` in `session_get` is true until they end, then `lastVerify` has the result. A restart of grokwork stops them without a result.

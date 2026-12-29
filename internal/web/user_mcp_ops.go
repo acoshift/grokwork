@@ -1572,6 +1572,9 @@ func (s *Server) userMCPConfigGet(p userMCPPrincipal, args map[string]any) (map[
 		channels = append(channels, map[string]any{"channelId": ch.ChannelID, "project": ch.Project})
 	}
 	return map[string]any{
+		"quickReviewModel":        snap.QuickReviewModel,
+		"quickReviewBackupModels": userMCPStringList(snap.QuickReviewBackupModels),
+
 		"httpListen":             snap.HTTPListen,
 		"model":                  snap.Model,
 		"autoModel":              autoModelJSON(s.cfg),
@@ -1701,6 +1704,9 @@ func userMCPProjectConfigJSON(item config.ProjectItem) map[string]any {
 		"cherryPickTargets":        item.CherryPickTargets,
 		"forcePushTargets":         item.ForcePushTargets,
 		"agentMCPAlways":           item.AgentMCPAlways,
+		"quickReview":              item.QuickReview,
+		"quickReviewModelSet":      item.QuickReviewModelSet,
+		"sensitivePaths":           userMCPStringList(item.SensitivePaths),
 		"retestBeforeMerge":        item.RetestBeforeMerge,
 		"repoWorktrees":            item.RepoWorktrees,
 		"repoFolder":               item.RepoFolder,

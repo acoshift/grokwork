@@ -646,7 +646,31 @@ export interface ShipBoard {
 	old?: number;
 }
 
+/** A small model's first look at a pull request. */
+export interface QuickReview {
+	running?: boolean;
+	canRun?: boolean;
+	automatic?: boolean;
+	error?: string;
+	failedAt?: string;
+	headSha?: string;
+	/** It is about a commit before the one shown. */
+	old?: boolean;
+	at?: string;
+	model?: string;
+	summary?: string;
+	check?: string[];
+	findings?: { severity: string; file?: string; line?: number; title: string; detail?: string }[];
+	high?: number;
+	deep?: boolean;
+	deepReason?: string;
+	sensitive?: string[];
+	files?: number;
+	unread?: string[];
+}
+
 export interface ShipRow {
+	quickReview?: { running?: boolean; summary?: string; findings?: number; high?: number; deep?: boolean };
 	ready?: boolean;
 	old?: boolean;
 	mergeJob?: MergeJob;
@@ -680,6 +704,7 @@ export interface ShipRow {
 }
 
 export interface PRDetail {
+	quickReview?: QuickReview;
 	project?: string;
 	owner?: string;
 	repo?: string;

@@ -834,6 +834,11 @@ func (s *Server) userAPIApplyConfig(p userMCPPrincipal, action string, args map[
 		on := argBoolOrStored(args, "enabled", s.cfg.ProjectAgentMCPAlways(project))
 		err := s.cfg.SetProjectAgentMCPAlways(project, on)
 		return map[string]any{"ok": err == nil}, err
+	case "project-quick-review":
+		on := argBoolOrStored(args, "enabled", s.cfg.ProjectQuickReview(project))
+		paths := argStringsOrStored(args, "sensitivePaths", s.cfg.ProjectSensitivePaths(project))
+		err := s.cfg.SetProjectQuickReview(project, on, paths)
+		return map[string]any{"ok": err == nil}, err
 	case "project-merge":
 		on := argBoolOrStored(args, "retestBeforeMerge", s.cfg.ProjectRetestBeforeMerge(project))
 		err := s.cfg.SetProjectRetestBeforeMerge(project, on)
@@ -1029,6 +1034,9 @@ func (s *Server) userAPIApplyConfig(p userMCPPrincipal, action string, args map[
 			return nil, err
 		}
 		err = s.cfg.SetAgentSettings(config.AgentSettings{
+			QuickReviewModel:   argStringOrStored(args, "quickReviewModel", snap.QuickReviewModel),
+			QuickReviewBackups: argStringsOrStored(args, "quickReviewBackupModels", snap.QuickReviewBackupModels),
+
 			Auto:              auto,
 			Model:             argStringOrStored(args, "model", snap.Model),
 			SummarizeModel:    argStringOrStored(args, "summarizeModel", snap.SummarizeModel),

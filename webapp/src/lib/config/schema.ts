@@ -125,8 +125,10 @@ export const GLOBAL: Pane[] = [
 					{ key: 'autoHard', label: 'Auto: hard tasks', type: 'models', from: get('autoModel.hard'), when: isAuto, help: 'Unclear causes, design, security, races, data migrations. Empty uses the standard models.' },
 					{ key: 'autoClassifierModel', label: 'Auto: model that judges the task', type: 'model', from: get('autoModel.classifierModel'), when: isAuto, help: 'A small, fast one is enough. Default is the session titles model, then the first standard model, which are also its backups. If none answers, the task counts as standard.' },
 					{ key: 'autoMaxUsedPercent', label: 'Auto: pass over a plan that is this full (%)', type: 'number', from: get('autoModel.maxUsedPercent'), when: isAuto, help: 'If every plan is fuller, the one with the most left is used. Auto never goes past 100%, even if the plan can go on for extra money. It uses a Gemini model only while the Antigravity CLI reports plan limits.' },
-					{ key: 'reviewModel', label: 'Reviews', type: 'model' },
-					{ key: 'reviewBackupModels', label: 'Reviews: backup', type: 'models', help: BACKUP },
+					{ key: 'quickReviewModel', label: 'Quick reviews', type: 'model', unset: 'Off', help: 'Looks at every pull request in projects that turn quick reviews on. Choose a small, fast, cheap one: it runs again on each new commit.' },
+					{ key: 'quickReviewBackupModels', label: 'Quick reviews: backup', type: 'models', help: 'Used in this order while the model above is over its limit or its provider is down. The Tasks models are never used.' },
+					{ key: 'reviewModel', label: 'Deep reviews', type: 'model', help: 'Reviews that a person starts, for code that must not go wrong. Choose a strong model with high effort.' },
+					{ key: 'reviewBackupModels', label: 'Deep reviews: backup', type: 'models', help: BACKUP },
 					{ key: 'askModel', label: 'Questions on a pull request', type: 'model' },
 					{ key: 'askBackupModels', label: 'Questions on a pull request: backup', type: 'models', help: `${BACKUP} The review models come before those.` },
 					{ key: 'projectAgentModel', label: 'Project agent', type: 'model', hint: (c) => (String(c.projectAgentRuns ?? '').startsWith('grok') ? 'Chats run on Grok now. Grok can’t attach one tool server alone, so a chat also reaches every server in the host’s Grok login. A Claude model keeps chats to Grok Work’s own tools.' : undefined) },
@@ -238,6 +240,15 @@ export const PROJECT: Pane[] = [
 				fields: [{ key: 'defaultMode', label: 'Start in', type: 'select', options: opts(['', 'Standard'], ['fix', 'Fix'], ['investigate', 'Investigate'], ['explain', 'Explain'], ['case', 'Case']) }]
 			},
 			{ action: 'project-ship', title: 'Shipping', foot: 'With this on, finished work goes straight to the main branch without a pull request.', fields: [{ key: 'directToPrimary', label: 'Ship without pull requests', type: 'toggle' }] },
+			{
+				action: 'project-quick-review',
+				title: 'Quick review',
+				foot: 'A small model reads the changes of every open pull request, again on each new commit. The result is information in Grok Work only: it is not posted on GitHub and blocks nothing.',
+				fields: [
+					{ key: 'enabled', label: 'Look at every pull request', type: 'toggle', from: get('quickReview'), hint: (c) => (c.quickReviewModelSet ? undefined : 'First choose a model for quick reviews in Settings, under Agent and models.') },
+					{ key: 'sensitivePaths', label: 'Sensitive paths, one per line', type: 'lines', mono: true, from: get('sensitivePaths'), placeholder: '**/payment/**', help: 'Code that must not go wrong, such as money paths. A quick review of a change there suggests a deep one. * and ** work.' }
+				]
+			},
 			{ action: 'project-merge', title: 'Merge queue', foot: 'Merges into the same branch always go one at a time. With this on, each one is first brought up to date with that branch and its checks run again. Safer, but every merge waits for a full run.', fields: [{ key: 'retestBeforeMerge', label: 'Test again before each merge', type: 'toggle' }] },
 			{ action: 'project-primary-branch', title: 'Main branch', foot: 'New worktrees, commits, and deploys start from it. Every repository in the project needs a branch with this name.', fields: [{ key: 'primaryBranch', label: 'Branch', mono: true, placeholder: 'Found from the repository', hint: (c) => (c.primaryBranchInvalid ? 'The stored name is not valid, so it is ignored.' : undefined) }] },
 			{ action: 'project-case-key', title: 'Case keys', foot: 'Cases already filed keep their keys.', fields: [{ key: 'caseKey', label: 'Prefix', mono: true, placeholder: 'From the project’s name', help: 'Up to 10 letters and digits, starting with a letter.' }] },

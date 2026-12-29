@@ -50,6 +50,9 @@ func (s *Server) callUserMCPPRs(p userMCPPrincipal, name string, args map[string
 	case usermcp.ToolPRAddressReview:
 		out, err := s.userMCPPRAddressReview(p, args)
 		return out, err, true
+	case usermcp.ToolPRQuickReview:
+		out, err := s.userMCPPRQuickReview(p, args)
+		return out, err, true
 	case usermcp.ToolPRAgentReview:
 		out, err := s.userMCPPRAgentReview(p, args)
 		return out, err, true
@@ -195,6 +198,7 @@ func (s *Server) userMCPPRGet(p userMCPPrincipal, args map[string]any) (map[stri
 		if job, ok := s.bot.MergeJobFor(ref.Owner, ref.Repo, ref.Number); ok {
 			out["mergeJob"] = s.userMCPMergeJobJSON(job)
 		}
+		out["quickReview"] = s.quickReviewJSON(ref, detail.HeadSHA)
 	}
 	out["mergeMethod"] = string(ghpr.NormalizeMergeMethod(s.cfg.WebMergeMethodValue()))
 	reviewers := []map[string]any{}
@@ -661,6 +665,63 @@ func (s *Server) userMCPPRAgentReview(p userMCPPrincipal, args map[string]any) (
 		return nil, startErr
 	}
 	return s.userMCPFixStartJSON(res), nil
+}
+
+func (s *Server) userMCPPRQuickReview(p userMCPPrincipal, args map[string]any) (map[string]any, error) {
+	ref, err := s.userMCPResolvePR(p, args)
+	if err != nil {
+		return nil, err
+	}
+	detail := userMCPPRDetailMap(ref.Owner, ref.Repo, ref.Number, ref.Project)
+	if err := s.checkStartRateActor(p.ActorID); err != nil {
+		s.userMCPAuditPR(p, audit.ActionPRQuickReviewStart, err, detail)
+		return nil, err
+	}
+	err = s.bot.StartQuickReview(ref.Project, ref.Owner, ref.Repo, ref.Number, s.ghRun())
+	s.userMCPAuditPR(p, audit.ActionPRQuickReviewStart, err, detail)
+	if err != nil {
+		return nil, err
+	}
+	out := s.quickReviewJSON(ref, "")
+	out["ok"] = true
+	return out, nil
+}
+
+// quickReviewJSON is the whole quick review for the pull request's page. head is the
+// commit the page shows.
+func (s *Server) quickReviewJSON(ref userMCPPRRef, head string) map[string]any {
+	q := s.bot.QuickReviewFor(ref.Project, ref.Owner, ref.Repo, ref.Number)
+	_, canRun := s.cfg.QuickReviewCLI()
+	out := map[string]any{
+		"running": q.Running, "canRun": canRun, "automatic": s.cfg.ProjectQuickReview(ref.Project),
+	}
+	if q.FailedSHA != "" || q.Error != "" {
+		out["error"] = q.Error
+		out["failedAt"] = userMCPTimeJSON(q.FailedAt)
+	}
+	if q.HeadSHA == "" {
+		return out
+	}
+	findings := make([]map[string]any, 0, len(q.Review.Findings))
+	for _, f := range q.Review.Findings {
+		findings = append(findings, map[string]any{
+			"severity": f.Severity, "file": f.File, "line": f.Line, "title": f.Title, "detail": f.Detail,
+		})
+	}
+	out["headSha"] = q.HeadSHA
+	out["old"] = head != "" && !strings.EqualFold(head, q.HeadSHA)
+	out["at"] = userMCPTimeJSON(q.At)
+	out["model"] = q.Model
+	out["summary"] = q.Review.Summary
+	out["check"] = userMCPStringList(q.Review.Check)
+	out["findings"] = findings
+	out["high"] = q.High()
+	out["deep"] = q.Deep()
+	out["deepReason"] = q.Review.DeepReason
+	out["sensitive"] = userMCPStringList(q.Sensitive)
+	out["files"] = q.Files
+	out["unread"] = userMCPStringList(q.Unread)
+	return out
 }
 
 func (s *Server) userMCPPRAsk(p userMCPPrincipal, args map[string]any) (map[string]any, error) {

@@ -148,8 +148,8 @@ struct ReadySection: View {
                         NavigationLink(value: Route.pr(owner, repo, number)) {
                             RecordRow(
                                 title: row.displayTitle,
-                                detail: row.mergeJob?.phase,
-                                states: [row.mergeJob != nil ? "merging" : nil],
+                                detail: row.mergeJob?.phase ?? row.quickReview?.summary,
+                                states: [row.mergeJob != nil ? "merging" : nil, row.quickReview?.label, row.quickReview?.deep == true ? "deep review suggested" : nil],
                                 facts: ["\(repo)#\(number)", project == nil && row.project != repo ? row.project : nil, row.displayOwner, row.createdAt.map { DisplayDate.text($0) }]
                             )
                         }

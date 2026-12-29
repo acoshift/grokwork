@@ -3,7 +3,6 @@ package grokrun
 import (
 	"context"
 	"fmt"
-	"os"
 	"strings"
 	"time"
 
@@ -48,24 +47,14 @@ func ClassifyTask(ctx context.Context, cli CLI, kind, task string, onRateLimit f
 		"Task:",
 		task,
 	}, "\n")
-	noTools := ""
-	cli = cli.Resolved()
-	res := Run(ctx, Options{
-		Agent: cli.Agent, Bin: cli.Bin, Model: cli.Model, Env: cli.Env,
-		Prompt: prompt, Cwd: os.TempDir(), MaxTurns: 1, Timeout: classifyTimeout,
-		// See SummarizeTitle for why the tools-off pin is denied too.
-		Tools: &noTools, DisallowedTools: toolsOffAllowlist,
-		NoSubagents: true, NoPlan: true, NoMemory: true, DisableWebSearch: true,
-		// Only a streaming run reports the account's limits.
-		OnTextDelta: func(string) {}, OnRateLimit: onRateLimit,
-	})
-	if res.Cancelled || res.Code != 0 || res.Error != "" {
-		return "", res.failure(fmt.Errorf("classify task: exit %d: %s", res.Code, truncate(firstNonEmpty(res.Error, res.Stderr, res.Text), 200)))
+	text, _, err := AnswerOnce(ctx, cli, prompt, classifyTimeout, onRateLimit)
+	if err != nil {
+		return "", fmt.Errorf("classify task: %w", err)
 	}
-	switch d := Difficulty(strings.ToLower(strings.Trim(strings.TrimSpace(res.Text), ".\"'`*"))); d {
+	switch d := Difficulty(strings.ToLower(strings.Trim(strings.TrimSpace(text), ".\"'`*"))); d {
 	case TaskLight, TaskStandard, TaskHard:
 		return d, nil
 	default:
-		return "", fmt.Errorf("classify task: unexpected answer of %d characters", len(res.Text))
+		return "", fmt.Errorf("classify task: unexpected answer of %d characters", len(text))
 	}
 }

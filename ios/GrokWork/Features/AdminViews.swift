@@ -41,6 +41,7 @@ struct ConfigView: View {
     @State private var summarizeModel = ""
     @State private var reviewModel = ""
     @State private var askModel = ""
+    @State private var quickReviewModel = ""
     @State private var userMCP = false
     @State private var modelName = ""
     @State private var notify = "errors"
@@ -96,6 +97,7 @@ struct ConfigView: View {
                             LabeledContent("Summarize model", value: snap.summarizeModel ?? "—")
                             LabeledContent("Review model", value: snap.reviewModel ?? "—")
                             LabeledContent("Ask model", value: snap.askModel ?? "—")
+                            LabeledContent("Quick review model", value: snap.quickReviewModel ?? "—")
                             LabeledContent("Notify", value: snap.notifyOnDone ?? "—")
                             LabeledContent("Public URL", value: snap.webPublicBaseURL ?? "—")
                             LabeledContent("Max concurrent runs", value: snap.maxConcurrentRuns.map(String.init) ?? "—")
@@ -118,6 +120,7 @@ struct ConfigView: View {
                             ConfigLabeledField(title: "Summarize model", text: $summarizeModel)
                             ConfigLabeledField(title: "Review model", text: $reviewModel)
                             ConfigLabeledField(title: "Ask model", text: $askModel)
+                            ConfigLabeledField(title: "Quick review model", text: $quickReviewModel)
                             ConfigLabeledField(title: "Grok binary", text: $grokBin)
                             ConfigLabeledField(title: "Claude binary", text: $claudeBin)
                             Button("Save agent") { Task { await saveAgent() } }
@@ -344,6 +347,7 @@ struct ConfigView: View {
             summarizeModel = snap.summarizeModel ?? ""
             reviewModel = snap.reviewModel ?? ""
             askModel = snap.askModel ?? ""
+            quickReviewModel = snap.quickReviewModel ?? ""
             if let n = snap.worktreeIdleTTLDays { worktreeDays = String(n) }
             if let n = snap.terminalSessionTTLDays { terminalDays = String(n) }
             if let dir = snap.worktreeDir {
@@ -450,6 +454,7 @@ struct ConfigView: View {
             summarizeModel: summarizeModel,
             reviewModel: reviewModel,
             askModel: askModel,
+            quickReviewModel: quickReviewModel,
             grokBin: grokBin,
             grokBinLoaded: grokBinLoaded,
             claudeBin: claudeBin,
@@ -632,6 +637,8 @@ struct ConfigProjectView: View {
     @State private var figmaKeySet = false
     @State private var fetchMinutes = ""
     @State private var agentMCP = false
+    @State private var quickReview = false
+    @State private var sensitivePaths = ""
     @State private var retestBeforeMerge = false
     @State private var deployEnabled = false
     @State private var slaSeverity = "high"
@@ -977,6 +984,13 @@ struct ConfigProjectView: View {
                             }
                             Toggle("Test again before each merge", isOn: $retestBeforeMerge)
                             Button("Save merge queue") { Task { await post("project-merge", ["retestBeforeMerge": retestBeforeMerge]) } }
+                            Toggle("Quick review of every pull request", isOn: $quickReview)
+                            TextField("Sensitive paths, one per line", text: $sensitivePaths, axis: .vertical)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                            Button("Save quick review") {
+                                Task { await post("project-quick-review", ["enabled": quickReview, "sensitivePaths": sensitivePaths.split(separator: "\n").map(String.init)]) }
+                            }
                             Toggle("Agent MCP always", isOn: $agentMCP)
                             Button("Save agent MCP") { Task { await post("project-agent-mcp", ["enabled": agentMCP]) } }
                             Toggle("Deploy enabled", isOn: $deployEnabled)
@@ -1294,6 +1308,8 @@ struct ConfigProjectView: View {
                 preferGrokOrigin = item["preferGrokOrigin"]?.bool ?? false
                 grokOriginRepo = item["grokOriginRepo"]?.string ?? ""
                 agentMCP = item["agentMCPAlways"]?.bool ?? false
+                quickReview = item["quickReview"]?.bool ?? false
+                sensitivePaths = (item["sensitivePaths"]?.array ?? []).compactMap(\.string).joined(separator: "\n")
                 retestBeforeMerge = item["retestBeforeMerge"]?.bool ?? false
                 projectStorageBucket = item["storageBucket"]?.string ?? ""
                 projectStoragePrefix = item["storagePrefix"]?.string ?? ""

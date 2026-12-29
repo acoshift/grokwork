@@ -361,6 +361,9 @@ func (s *Server) userAPIPRReviewCancel(w http.ResponseWriter, r *http.Request, p
 func (s *Server) userAPIPRAgentReview(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
 	s.userAPIPRBody(w, r, p, usermcp.ToolPRAgentReview)
 }
+func (s *Server) userAPIPRQuickReview(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
+	s.userAPIPRBody(w, r, p, usermcp.ToolPRQuickReview)
+}
 func (s *Server) userAPIPRAddressCI(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
 	s.userAPIPRBody(w, r, p, usermcp.ToolPRAddressCI)
 }

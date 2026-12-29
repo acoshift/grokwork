@@ -1064,6 +1064,7 @@ struct ShipRow: Decodable, Hashable, Identifiable {
     var ready: Bool?
     var old: Bool?
     var mergeJob: MergeJob?
+    var quickReview: QuickReviewBrief?
     var id: String { "\(ghOwner ?? "")/\(ghRepo ?? "")#\(number ?? 0)-\(sessionId ?? "")" }
 
     var displayOwner: String? {
@@ -1088,7 +1089,51 @@ struct ShipRow: Decodable, Hashable, Identifiable {
     }
 }
 
+/// A small model's first look at a pull request.
+struct QuickReview: Decodable, Hashable {
+    struct Finding: Decodable, Hashable {
+        var severity: String?
+        var file: String?
+        var line: Int?
+        var title: String?
+        var detail: String?
+    }
+
+    var running: Bool?
+    var canRun: Bool?
+    var error: String?
+    var headSha: String?
+    /// It is about a commit before the one shown.
+    var old: Bool?
+    var at: String?
+    var model: String?
+    var summary: String?
+    var check: [String]?
+    var findings: [Finding]?
+    var deep: Bool?
+    var deepReason: String?
+    var sensitive: [String]?
+    var files: Int?
+    var unread: [String]?
+}
+
+/// The same on a list, where only the number of findings is sent.
+struct QuickReviewBrief: Decodable, Hashable {
+    var running: Bool?
+    var summary: String?
+    var findings: Int?
+    var high: Int?
+    var deep: Bool?
+
+    var label: String {
+        if running == true { return "quick review running" }
+        let count = findings ?? 0
+        return count == 0 ? "no findings" : "\(count) finding\(count == 1 ? "" : "s")"
+    }
+}
+
 struct PRDetail: Decodable, Hashable {
+    var quickReview: QuickReview?
     var project: String?
     var owner: String?
     var repo: String?
@@ -2002,6 +2047,7 @@ struct ConfigSnapshot: Decodable {
     var summarizeModel: String?
     var reviewModel: String?
     var askModel: String?
+    var quickReviewModel: String?
     var worktreeIdleTTLDays: Int?
     var terminalSessionTTLDays: Int?
     var worktreeDir: String?
@@ -2162,6 +2208,7 @@ enum ConfigFieldSave {
         summarizeModel: String,
         reviewModel: String,
         askModel: String,
+        quickReviewModel: String,
         grokBin: String,
         grokBinLoaded: Bool,
         claudeBin: String,
@@ -2172,6 +2219,7 @@ enum ConfigFieldSave {
             "summarizeModel": summarizeModel,
             "reviewModel": reviewModel,
             "askModel": askModel,
+            "quickReviewModel": quickReviewModel,
         ]
         put(&body, key: "grokBin", value: grokBin, loaded: grokBinLoaded)
         put(&body, key: "claudeBin", value: claudeBin, loaded: claudeBinLoaded)

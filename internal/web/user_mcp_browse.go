@@ -1494,6 +1494,13 @@ func (s *Server) userMCPShipRowsJSON(board []bot.ShipPRRow) []map[string]any {
 			delete(job, "project")
 			row["mergeJob"] = job
 		}
+		if q := s.bot.QuickReviewFor(r.Project, r.GHOwner, r.GHRepo, r.Number); q.Running {
+			row["quickReview"] = map[string]any{"running": true}
+		} else if q.HeadSHA != "" && strings.EqualFold(q.HeadSHA, r.HeadSHA) {
+			row["quickReview"] = map[string]any{
+				"summary": q.Review.Summary, "findings": len(q.Review.Findings), "high": q.High(), "deep": q.Deep(),
+			}
+		}
 		rows = append(rows, row)
 	}
 	return rows
@@ -1669,7 +1676,7 @@ func userMCPDiffIndexJSON(index ghpr.DiffIndex) map[string]any {
 			"adds":      f.Adds,
 			"dels":      f.Dels,
 			"binary":    f.Binary,
-			"generated": isGeneratedPath(f.Path),
+			"generated": ghpr.IsGeneratedPath(f.Path),
 		})
 	}
 	return map[string]any{

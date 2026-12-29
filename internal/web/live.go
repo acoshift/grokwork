@@ -104,6 +104,7 @@ type liveRevCache struct {
 	historyRev uint64
 	mergeRev   uint64
 	jobRev     uint64
+	quickRev   uint64
 	busyKey    string
 	wtBucket   int64
 	casesUntil time.Time
@@ -119,8 +120,9 @@ func (s *Server) computeLiveRevs() liveRevs {
 		historyRev = s.history.Rev()
 	}
 	busyKey := ""
-	var mergeRev, jobRev uint64
+	var mergeRev, jobRev, quickRev uint64
 	if s.bot != nil {
+		quickRev = s.bot.QuickReviewRev()
 		busyKey = s.bot.LiveBusyKey()
 		mergeRev = s.bot.MergeStatusRev()
 		jobRev = s.bot.MergeJobRev()
@@ -141,6 +143,7 @@ func (s *Server) computeLiveRevs() liveRevs {
 		s.liveCache.historyRev == historyRev &&
 		s.liveCache.mergeRev == mergeRev &&
 		s.liveCache.jobRev == jobRev &&
+		s.liveCache.quickRev == quickRev &&
 		s.liveCache.busyKey == busyKey &&
 		s.liveCache.wtBucket == wtBucket &&
 		now.Before(s.liveCache.casesUntil) {
@@ -163,6 +166,7 @@ func (s *Server) computeLiveRevs() liveRevs {
 		historyRev: historyRev,
 		mergeRev:   mergeRev,
 		jobRev:     jobRev,
+		quickRev:   quickRev,
 		busyKey:    busyKey,
 		wtBucket:   wtBucket,
 		casesUntil: casesUntil,
@@ -219,9 +223,9 @@ func (s *Server) fpShip() string {
 		mergeRev = s.bot.MergeStatusRev()
 		jobRev = s.bot.MergeJobRev()
 	}
-	fmt.Fprintf(&b, "total=%d open=%d draft=%d fail=%d chg=%d appr=%d m=%d c=%d merge=%d job=%d\n",
+	fmt.Fprintf(&b, "total=%d open=%d draft=%d fail=%d chg=%d appr=%d m=%d c=%d merge=%d job=%d quick=%d\n",
 		board.Total, board.Open, board.Draft, board.ChecksFailing,
-		board.ChangesRequested, board.Approved, board.Merged, board.Closed, mergeRev, jobRev)
+		board.ChangesRequested, board.Approved, board.Merged, board.Closed, mergeRev, jobRev, s.bot.QuickReviewRev())
 	for _, r := range board.Rows {
 		created := ""
 		if !r.CreatedAt.IsZero() {

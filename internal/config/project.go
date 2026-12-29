@@ -83,6 +83,12 @@ type ProjectConfig struct {
 	// attaches — trusted internal projects only. nil/false keeps the default
 	// (Grok investigate stays off). Host agentMCP: false still kills every attach.
 	AgentMCPAlways *bool `json:"agentMCPAlways,omitempty"`
+	// QuickReview has a small model look at every pull request (Config.QuickReviewModel).
+	// nil means off.
+	QuickReview *bool `json:"quickReview,omitempty"`
+	// SensitivePaths are globs for code that must not go wrong. A quick review of a
+	// change there suggests a deep one.
+	SensitivePaths []string `json:"sensitivePaths,omitempty"`
 	// RetestBeforeMerge makes the merge queue bring a pull request up to date with
 	// its base branch and wait for its checks again before it merges. nil means off.
 	RetestBeforeMerge *bool `json:"retestBeforeMerge,omitempty"`
@@ -295,6 +301,8 @@ func (m ProjectsMap) MarshalJSON() ([]byte, error) {
 		Disabled                 bool                    `json:"disabled,omitzero"`
 		DirectToPrimary          *bool                   `json:"directToPrimary,omitempty"`
 		AgentMCPAlways           *bool                   `json:"agentMCPAlways,omitempty"`
+		QuickReview              *bool                   `json:"quickReview,omitempty"`
+		SensitivePaths           []string                `json:"sensitivePaths,omitempty"`
 		RetestBeforeMerge        *bool                   `json:"retestBeforeMerge,omitempty"`
 		RepoWorktrees            *bool                   `json:"repoWorktrees,omitempty"`
 		Memory                   *bool                   `json:"memory,omitempty"`
@@ -334,6 +342,8 @@ func (m ProjectsMap) MarshalJSON() ([]byte, error) {
 			Disabled:                 pc.Disabled,
 			DirectToPrimary:          cloneBoolPtr(pc.DirectToPrimary),
 			AgentMCPAlways:           cloneBoolPtr(pc.AgentMCPAlways),
+			QuickReview:              cloneBoolPtr(pc.QuickReview),
+			SensitivePaths:           slices.Clone(pc.SensitivePaths),
 			RetestBeforeMerge:        cloneBoolPtr(pc.RetestBeforeMerge),
 			RepoWorktrees:            cloneBoolPtr(pc.RepoWorktrees),
 			Memory:                   cloneBoolPtr(pc.Memory),
@@ -412,6 +422,8 @@ func cloneProjectsMap(m ProjectsMap) ProjectsMap {
 			Disabled:                 v.Disabled,
 			DirectToPrimary:          cloneBoolPtr(v.DirectToPrimary),
 			AgentMCPAlways:           cloneBoolPtr(v.AgentMCPAlways),
+			QuickReview:              cloneBoolPtr(v.QuickReview),
+			SensitivePaths:           slices.Clone(v.SensitivePaths),
 			RetestBeforeMerge:        cloneBoolPtr(v.RetestBeforeMerge),
 			RepoWorktrees:            cloneBoolPtr(v.RepoWorktrees),
 			Memory:                   cloneBoolPtr(v.Memory),
@@ -1141,6 +1153,65 @@ func (c *Config) SetProjectAgentMCPAlways(name string, enabled bool) error {
 	} else {
 		pc.AgentMCPAlways = nil
 	}
+	c.Projects[name] = pc
+	return c.saveLocked()
+}
+
+// ProjectQuickReview reports whether a small model looks at every pull request of
+// the project.
+func (c *Config) ProjectQuickReview(name string) bool {
+	if c == nil {
+		return false
+	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	pc, ok := c.Projects[name]
+	return ok && pc.QuickReview != nil && *pc.QuickReview
+}
+
+// ProjectSensitivePaths are the globs of code that wants a deep review.
+func (c *Config) ProjectSensitivePaths(name string) []string {
+	if c == nil {
+		return nil
+	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return slices.Clone(c.Projects[name].SensitivePaths)
+}
+
+const maxSensitivePaths = 100
+
+// SetProjectQuickReview turns quick reviews on or off, sets the sensitive paths, and
+// persists. Turning them on needs a model, or nothing would happen and nobody would
+// see why.
+func (c *Config) SetProjectQuickReview(name string, enabled bool, sensitive []string) error {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return fmt.Errorf("project name is required")
+	}
+	var paths []string
+	for _, p := range sensitive {
+		if p = strings.TrimSpace(p); p != "" && !slices.Contains(paths, p) {
+			paths = append(paths, p)
+		}
+	}
+	if len(paths) > maxSensitivePaths {
+		return fmt.Errorf("too many sensitive paths: %d is the limit", maxSensitivePaths)
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	pc, ok := c.Projects[name]
+	if !ok {
+		return fmt.Errorf("project %q not found", name)
+	}
+	if enabled && strings.TrimSpace(c.QuickReviewModel) == "" {
+		return fmt.Errorf("choose a model for quick reviews first, in Settings under Agent and models")
+	}
+	pc.QuickReview = nil
+	if enabled {
+		pc.QuickReview = new(true)
+	}
+	pc.SensitivePaths = paths
 	c.Projects[name] = pc
 	return c.saveLocked()
 }

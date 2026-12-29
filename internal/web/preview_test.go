@@ -27,6 +27,7 @@ import (
 	"github.com/acoshift/grokwork/internal/identity"
 	"github.com/acoshift/grokwork/internal/logintoken"
 	"github.com/acoshift/grokwork/internal/projmemory"
+	"github.com/acoshift/grokwork/internal/quickreview"
 	"github.com/acoshift/grokwork/internal/quota"
 	"github.com/acoshift/grokwork/internal/reviewstore"
 	"github.com/acoshift/grokwork/internal/sessionstore"
@@ -65,9 +66,10 @@ func TestPreviewServer(t *testing.T) {
 		}
 	}
 	cfg := &config.Config{
-		Model:           "grok-4.5",
-		DiscordToken:    "tok",
-		DiscordClientID: "424242424242424242",
+		Model:            "grok-4.5",
+		QuickReviewModel: "claude-haiku-5-5-high",
+		DiscordToken:     "tok",
+		DiscordClientID:  "424242424242424242",
 		Projects: config.ProjectsMap{
 			// webapp exercises the full Access tab: safe team on, a builder team
 			// and an access-only team, an explicit direct-member template, an
@@ -461,7 +463,7 @@ func TestPreviewServer(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := cfg.SetAgentSettings(config.AgentSettings{Model: config.ModelAuto, GrokBin: cfg.GrokBin, ClaudeBin: cfg.ClaudeBin, Auto: &config.AutoModel{
+	if err := cfg.SetAgentSettings(config.AgentSettings{Model: config.ModelAuto, QuickReviewModel: cfg.QuickReviewModel, GrokBin: cfg.GrokBin, ClaudeBin: cfg.ClaudeBin, Auto: &config.AutoModel{
 		Light: []string{"claude-haiku-5-5-high"}, Standard: []string{"claude-opus-5-6-medium", "grok-4.7-high", "gemini-4-neon-high"},
 	}}); err != nil {
 		t.Fatal(err)
@@ -598,6 +600,29 @@ func seedPreviewReady(t *testing.T, srv *Server) {
 			t.Fatal(err)
 		}
 		srv.bot.RememberMergeStatus("acme", "webapp", n, ghpr.MergeStatus{HeadSHA: "head", BaseTip: "base", MergeStateStatus: pr.state}, "head", "base")
+	}
+	for n, r := range map[int]quickreview.Record{
+		151: {Review: quickreview.Review{Summary: "A cart now stays when the session expires, and is merged with the saved one after sign-in.", Check: []string{"Sign in on a second device while a cart is open."}}},
+		152: {
+			Review: quickreview.Review{
+				Summary: "The order page shows why a refund was made, and support can change that text before the customer sees it.",
+				Check:   []string{"Edit a reason and open the order as the customer."},
+				Findings: []quickreview.Finding{
+					{Severity: quickreview.High, File: "internal/payment/refund_reason_service.go", Line: 48, Title: "A second save refunds the order again", Detail: "saveReason calls Refund whenever the order is paid. After an edit the order is still paid until the job runs, so the refund is made twice."},
+					{Severity: quickreview.Low, Title: "The reason has no length limit"},
+				},
+			},
+			Sensitive: []string{"internal/payment/refund_reason_service.go"}, Unread: []string{"package-lock.json"},
+		},
+		128: {Review: quickreview.Review{Summary: "Payment webhooks are collected for two seconds, so one order starts one settle job.", Findings: []quickreview.Finding{{Severity: quickreview.Medium, File: "internal/queue/retry.go", Line: 91, Title: "The timer is not stopped on shutdown"}}}, FailedSHA: "x", FailedAt: now, Error: "exit 1: usage limit reached"},
+	} {
+		if err := srv.bot.QuickReviews().Update(quickreview.PR{Project: "webapp", Owner: "acme", Repo: "webapp", Number: n}, now, func(q *quickreview.Record) {
+			pr := q.PR
+			*q = r
+			q.PR, q.HeadSHA, q.At, q.Model, q.Files = pr, "head", now.Add(-5*time.Minute), "claude-haiku-5-5-high", 9
+		}); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if _, err := srv.bot.StartMerge(bot.StartMergeOpts{
 		Project: "webapp", Owner: "acme", Repo: "webapp", Number: 155,

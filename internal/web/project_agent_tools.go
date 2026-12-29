@@ -104,6 +104,7 @@ var projectAgentTools = map[string]projectAgentNeed{
 	usermcp.ToolPRAddressCI:        needsNothingMore,
 	usermcp.ToolPRAddressReview:    needsNothingMore,
 	usermcp.ToolPRAgentReview:      needsNothingMore,
+	usermcp.ToolPRQuickReview:      needsNothingMore,
 	usermcp.ToolPRResolveConflicts: needsNothingMore,
 	usermcp.ToolPRReviewRequest:    needsNothingMore,
 	usermcp.ToolCommitReview:       needsNothingMore,

@@ -99,6 +99,11 @@ type Config struct {
 	SummarizeBackupModels []string `json:"summarizeBackupModels,omitempty"`
 	ReviewBackupModels    []string `json:"reviewBackupModels,omitempty"`
 	AskBackupModels       []string `json:"askBackupModels,omitempty"`
+	// QuickReviewModel reads every pull request of a project with quickReview on.
+	// Without a model there are no quick reviews: it never falls back to the task
+	// or review model, which would put a costly one on every commit.
+	QuickReviewModel        string   `json:"quickReviewModel,omitempty"`
+	QuickReviewBackupModels []string `json:"quickReviewBackupModels,omitempty"`
 	// ProjectAgentModel is the model every project-agent chat runs on. Empty →
 	// Model, else the claude CLI's default. See ProjectAgentCLI. A change reaches
 	// existing chats on their next message, except that a chat already on claude
@@ -313,6 +318,13 @@ type ProjectItem struct {
 	PrimaryBranch string
 	// PrimaryBranchInvalid is true when raw PrimaryBranch fails validation.
 	PrimaryBranchInvalid bool
+	// QuickReview has a small model look at every pull request. A change under one of
+	// SensitivePaths suggests a deep review.
+	QuickReview    bool
+	SensitivePaths []string
+	// QuickReviewModelSet is false while the host has no model for quick reviews, and
+	// then QuickReview does nothing.
+	QuickReviewModelSet bool
 	// CherryPickTargetsText is the Workflow textarea (raw, one name per line).
 	CherryPickTargetsText string
 	// CherryPickTargets is the effective allowlist (invalid names omitted).
@@ -388,9 +400,11 @@ type Snapshot struct {
 	ReviewModel    string
 	AskModel       string
 	// Their backup lists, as configured.
-	SummarizeBackupModels []string
-	ReviewBackupModels    []string
-	AskBackupModels       []string
+	QuickReviewModel        string
+	QuickReviewBackupModels []string
+	SummarizeBackupModels   []string
+	ReviewBackupModels      []string
+	AskBackupModels         []string
 	// ProjectAgentModel is the raw configured value. ProjectAgentRuns is the model
 	// a new project-agent chat gets, empty when the claude CLI picks.
 	ProjectAgentModel string
@@ -959,6 +973,7 @@ func retireCursorSettings(c *Config) {
 	migrate("summarizeModel", &c.SummarizeModel)
 	migrate("reviewModel", &c.ReviewModel)
 	migrate("askModel", &c.AskModel)
+	migrate("quickReviewModel", &c.QuickReviewModel)
 }
 
 // Save writes the mutable config fields back to ConfigPath.
@@ -975,6 +990,9 @@ func (c *Config) saveLocked() error {
 	// Re-read existing file so unknown/extra fields from other tools are not wiped
 	// for keys we don't own; we rewrite the full known schema.
 	out := struct {
+		QuickReviewModel        string   `json:"quickReviewModel,omitempty"`
+		QuickReviewBackupModels []string `json:"quickReviewBackupModels,omitempty"`
+
 		DiscordToken           string                `json:"discordToken"`
 		DiscordClientID        string                `json:"discordClientId,omitempty"`
 		DiscordClientSecret    string                `json:"discordClientSecret,omitempty"`
@@ -1036,6 +1054,9 @@ func (c *Config) saveLocked() error {
 		DeployRunRetention     *int                  `json:"deployRunRetention,omitempty"`
 		Storage                *StorageConfig        `json:"storage,omitempty"`
 	}{
+		QuickReviewModel:        c.QuickReviewModel,
+		QuickReviewBackupModels: slices.Clone(c.QuickReviewBackupModels),
+
 		DiscordToken:           c.DiscordToken,
 		DiscordClientID:        c.DiscordClientID,
 		DiscordClientSecret:    c.DiscordClientSecret,
@@ -1543,6 +1564,7 @@ func (c *Config) Snapshot() Snapshot {
 		names = append(names, n)
 	}
 	slices.Sort(names)
+	_, quickModel := c.quickReviewCLILocked()
 	projects := make([]ProjectItem, 0, len(names))
 	for _, n := range names {
 		pc := c.Projects[n]
@@ -1586,6 +1608,9 @@ func (c *Config) Snapshot() Snapshot {
 				raw := strings.TrimSpace(pc.PrimaryBranch)
 				return raw != "" && ValidatePrimaryBranchName(raw) != nil
 			}(),
+			QuickReview:              pc.QuickReview != nil && *pc.QuickReview,
+			SensitivePaths:           slices.Clone(pc.SensitivePaths),
+			QuickReviewModelSet:      quickModel,
 			CherryPickTargetsText:    strings.Join(pc.CherryPickTargets, "\n"),
 			CherryPickTargets:        effectiveCherryPickTargets(pc.CherryPickTargets),
 			CherryPickTargetsInvalid: cherryPickTargetsInvalid(pc.CherryPickTargets),
@@ -1748,6 +1773,9 @@ func (c *Config) Snapshot() Snapshot {
 		timeoutMs = DefaultTimeoutMs
 	}
 	snap := Snapshot{
+		QuickReviewModel:        strings.TrimSpace(c.QuickReviewModel),
+		QuickReviewBackupModels: slices.Clone(c.QuickReviewBackupModels),
+
 		Projects:               projects,
 		Channels:               channels,
 		HTTPListen:             c.HTTPListen,

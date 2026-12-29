@@ -359,12 +359,13 @@ When **all** tracked PRs are terminal, the worktree may be removed; the session 
 
 ## 8. Team review verdict — grokwork-local, not GitHub
 
-Three different “reviews” on a PR. Do not collapse them.
+Different “reviews” on a PR. Do not collapse them.
 
 | Route | What it is | Counts for branch protection? |
 |---|---|---|
 | `POST …/reviews` | grokwork team verdict (`reviewstore`) | **no** |
-| `POST …/agent-review` | agent posts one `gh pr comment` | no |
+| `POST …/agent-review` | deep review: an agent that a person starts posts one `gh pr comment` | no |
+| `POST …/quick-review` | a small model reads the changes; the result stays in grokwork. Also runs by itself in a project with `quickReview` on | no |
 | `POST …/github-reviews` | `gh pr review` as the gh user | **yes** |
 
 Team verdicts (`internal/reviewstore`): `approved` | `changes_requested` | `commented`. Unrecognized values do **not** default — `NormalizeVerdict` returns empty. `changes_requested` requires a body.

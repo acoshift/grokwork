@@ -10,6 +10,7 @@
 	import BoundSessions from './BoundSessions.svelte';
 	import Comments from './Comments.svelte';
 	import Dispatch from './Dispatch.svelte';
+	import QuickReview from './QuickReview.svelte';
 	import RecordHead from './RecordHead.svelte';
 
 	let { owner, repo, n, pane, onload }: { owner: string; repo: string; n: string | number; pane?: boolean; onload?: (pr: PRDetail) => void } = $props();
@@ -100,6 +101,7 @@
 				{/if}
 				<div class="record-grid">
 					<div class="stack">
+						{#if pr.quickReview}<QuickReview review={pr.quickReview} canRun={me.canStart(pr.project)} onrun={() => send(['quick-review'])} />{/if}
 						<Section title="Description" padded foot={pr.truncated ? 'The rest is on GitHub.' : undefined}>{#if pr.body}<Markdown text={pr.body} project={pr.project} />{:else}<p class="sec">No description.</p>{/if}</Section>
 						<Comments comments={pr.comments} omitted={pr.commentsOmitted} project={pr.project} />
 						{#if pr.project}
@@ -116,7 +118,7 @@
 											] as const)
 										: []),
 									...(isOpen && conflict ? ([{ label: 'Resolve conflicts', icon: 'worktrees', path: at('resolve-conflicts'), fresh: true }] as const) : []),
-									{ label: 'Review in new session', icon: 'reviews', path: at('agent-review'), fresh: true }
+									{ label: 'Deep review', icon: 'reviews', path: at('agent-review'), fresh: true }
 								]}
 							/>
 						{/if}

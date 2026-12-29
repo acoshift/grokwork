@@ -175,7 +175,10 @@ func Build(src ThreadSource, p Pricer, q Query) (Report, error) {
 			out.Total.add(turn, tokens, dollars, ok)
 			bucket(projects, project).addLabeled(turn, tokens, dollars, ok, project, project)
 			bucket(actors, actorKey).addLabeled(turn, tokens, dollars, ok, actorLabel, project)
-			bucket(sessions, th.ThreadID).addLabeled(turn, tokens, dollars, ok, sessionLabel(turn), project)
+			// One-off calls, such as quick reviews, come without a session.
+			if th.ThreadID != "" {
+				bucket(sessions, th.ThreadID).addLabeled(turn, tokens, dollars, ok, sessionLabel(turn), project)
+			}
 			// No project on a month row: one month spans every project in the
 			// report, and stamping the first one would make the row look scoped.
 			bucket(months, monthKey(turn.At)).add(turn, tokens, dollars, ok)

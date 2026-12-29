@@ -101,16 +101,16 @@ Agents finish work faster than people pick it up, so this list is about the time
 - [ ] Let a person ask for the ready notice for every PR in a project, not only their own
 - A person still merges (design principle 7)
 
-### N2. Quick review of every PR
+### N2. Quick review of every PR — **shipped 2026-12-29**
 
-Two reviews with separate models. The **deep review** is today's agent review: a person starts it, it uses `reviewModel` with a high-effort model, and it is for code that must not go wrong, such as money paths. The **quick review** is new.
+Two reviews with separate models. The **deep review** is the agent review: a person starts it, it uses `reviewModel` with a high-effort model, and it is for code that must not go wrong, such as money paths. The **quick review** runs by itself.
 
-- [ ] Quick review starts by itself for each PR, once per head commit, with its own model setting (small, fast, cheap). Per-project switch
-- [ ] Read-only: it cannot push, comment, or merge. The PR's text is written by others, so treat it as untrusted
-- [ ] Save the result and show it on the Ready row and the PR page: what changed, what to check, and the number of findings
-- [ ] Findings are information. They do not keep a PR off the ready list
-- [ ] It suggests a deep review when the PR touches a sensitive path. The paths are a per-project list (`riskyPathGlobs` is for the whole host)
-- [ ] Set a limit on reviews per PR, since every push gives a new head commit
+- [x] `quickReviewModel` with backups, and a switch per project. It never uses the Tasks or deep review models
+- [x] One call without tools, so it cannot push, comment, or merge, whatever the PR's text says
+- [x] The result on the PR page, the Ready row, and in the ready notice: what changed, what to check, and the findings. They block nothing
+- [x] It suggests a deep review for a change under the project's sensitive paths, or when the model thinks so
+- [x] Two tries per commit and 15 automatic looks per PR
+- [ ] Send the findings to the PR's session with one button
 
 ### N3. Scheduled sessions
 

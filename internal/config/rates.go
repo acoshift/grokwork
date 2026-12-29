@@ -212,8 +212,8 @@ func (c *Config) rateModelsLocked() []rateModel {
 	for _, opt := range grokrun.ModelOptions() {
 		add(opt.Value, true)
 	}
-	for _, name := range slices.Concat([]string{c.Model, c.SummarizeModel, c.ReviewModel, c.AskModel, c.ProjectAgentModel},
-		c.SummarizeBackupModels, c.ReviewBackupModels, c.AskBackupModels) {
+	for _, name := range slices.Concat([]string{c.Model, c.SummarizeModel, c.ReviewModel, c.AskModel, c.QuickReviewModel, c.ProjectAgentModel},
+		c.SummarizeBackupModels, c.ReviewBackupModels, c.AskBackupModels, c.QuickReviewBackupModels) {
 		if isAuto(name) {
 			continue
 		}

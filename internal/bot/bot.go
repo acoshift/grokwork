@@ -31,6 +31,7 @@ import (
 	"github.com/acoshift/grokwork/internal/inbox"
 	"github.com/acoshift/grokwork/internal/projfiles"
 	"github.com/acoshift/grokwork/internal/projmemory"
+	"github.com/acoshift/grokwork/internal/quickreview"
 	"github.com/acoshift/grokwork/internal/quota"
 	"github.com/acoshift/grokwork/internal/reviewstore"
 	"github.com/acoshift/grokwork/internal/runjournal"
@@ -271,6 +272,14 @@ type Bot struct {
 	mergeJobRev    uint64
 	mergeNotified  map[string]struct{}
 	mergeJobTick   time.Duration
+	// quickReviews and the looks that run now (quick_review.go).
+	quickReviews  *quickreview.Store
+	quickMu       sync.Mutex
+	quickRunning  map[quickreview.PR]bool
+	quickRev      atomic.Uint64
+	quickSlots    chan struct{}
+	quickAnswer   quickAnswerFunc // nil is grokrun.AnswerOnce
+	readyNotifyMu sync.Mutex
 	// cursorKeys holds each account's own Cursor API key. Nil when the file
 	// could not be read.
 	cursorKeys *cursorkey.Store
@@ -291,6 +300,8 @@ func New(cfg *config.Config, sessions *sessionstore.Store, hist *history.Store) 
 		shipLocks:     map[string]*sync.Mutex{},
 		mergeJobs:     map[string]*mergeJobRuntime{},
 		mergeNotified: map[string]struct{}{},
+		quickRunning:  map[quickreview.PR]bool{},
+		quickSlots:    make(chan struct{}, quickReviewParallel),
 		bgCtx:         bgCtx,
 		bgCancel:      bgCancel,
 	}
@@ -309,6 +320,11 @@ func New(cfg *config.Config, sessions *sessionstore.Store, hist *history.Store) 
 			log.Printf("warn: reviewstore: %v", err)
 		} else {
 			b.reviews = rev
+		}
+		if quick, err := quickreview.New(cfg.DataDir); err != nil {
+			log.Printf("error: quick reviews are unavailable: %v", err)
+		} else {
+			b.quickReviews = quick
 		}
 		b.projectFiles = projfiles.New(cfg.DataDir)
 		if mem, err := projmemory.New(cfg.DataDir); err != nil {

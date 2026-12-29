@@ -136,6 +136,7 @@
   },
   "summarizeModel": "",
   "reviewModel": "",
+  "quickReviewModel": "",
   "askModel": "",
   "summarizeBackupModels": [],
   "reviewBackupModels": [],

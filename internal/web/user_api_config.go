@@ -221,6 +221,12 @@ func userAPIConfigAudit(action, project string, args map[string]any) (string, ma
 			detail["agentMCPAlways"] = on
 		}
 		return "config.set_project_agent_mcp", detail
+	case "project-quick-review":
+		flag("enabled")
+		if _, ok := args["sensitivePaths"]; ok {
+			detail["sensitivePaths"] = len(opsArgStringSlice(args, "sensitivePaths"))
+		}
+		return audit.ActionConfigSetProjectQuickReview, detail
 	case "project-merge":
 		flag("retestBeforeMerge")
 		return audit.ActionConfigSetProjectMerge, detail

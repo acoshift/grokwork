@@ -237,6 +237,52 @@ func TestWebAPIMergeCancel(t *testing.T) {
 	}
 }
 
+func TestWebAPIQuickReview(t *testing.T) {
+	srv, cfg, _ := writeEnabledServer(t)
+	cfg.WebAuth.Features.StartSessions = true
+	seedPRSession(t, srv, "th-a")
+	c := webAPIAs(t, srv, "member-1", config.WebRoleMember)
+	c.post(t, apiPR+"/quick-review", map[string]any{"project": "proj"}).refused(t, http.StatusBadRequest, "no model is set for quick reviews")
+	wantAuditRow(t, c, audit.ActionPRQuickReviewStart, false)
+
+	cfg.QuickReviewModel = "claude-haiku-5-5-high"
+	gh := srv.ghRunner
+	srv.ghRunner = func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
+		if strings.Contains(strings.Join(args, " "), "pr diff") {
+			return []byte("diff --git a/pay.go b/pay.go\n--- a/pay.go\n+++ b/pay.go\n@@ -1 +1 @@\n-a\n+b\n"), nil
+		}
+		return gh(ctx, dir, name, args...)
+	}
+	bot.SetQuickAnswerForTest(srv.bot, func(string) (string, error) {
+		return `{"summary":"Pays once.","findings":[{"severity":"high","file":"pay.go","line":1,"title":"Pays twice"}]}`, nil
+	})
+	c.post(t, apiPR+"/quick-review", map[string]any{"project": "proj"}).want(t, http.StatusOK)
+	wantAuditRow(t, c, audit.ActionPRQuickReviewStart, true)
+	var q map[string]any
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		got := c.get(t, apiPR+"?project=proj").want(t, http.StatusOK)
+		if q, _ = got.body["quickReview"].(map[string]any); q["running"] == false && q["summary"] != nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("no result: %s", got.raw)
+		}
+	}
+	if q["summary"] != "Pays once." || q["high"] != 1.0 || q["old"] != false || q["model"] != "claude-haiku-5-5-high" {
+		t.Fatalf("quickReview=%v", q)
+	}
+	// What it used is part of the project's spend, and of no session's.
+	spent := c.get(t, "/projects/proj/spend").want(t, http.StatusOK)
+	if total, _ := spent.body["total"].(map[string]any); total["turns"] != 1.0 || len(spent.rows("bySession")) != 0 || len(spent.rows("byActor")) != 1 {
+		t.Fatalf("spend=%s", spent.raw)
+	}
+
+	cfg.WebAuth.Features.StartSessions = false
+	if got := c.post(t, apiPR+"/quick-review", map[string]any{"project": "proj"}); got.code == http.StatusOK {
+		t.Fatal("ran with sessions switched off")
+	}
+}
+
 func TestWebAPIMergeUpdatesEverySession(t *testing.T) {
 	srv, _, _ := writeEnabledServer(t)
 	for _, id := range []string{"th-a", "th-b"} {

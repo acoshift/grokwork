@@ -197,7 +197,7 @@ func (c *Config) ChosenForAutoOnly(model string) bool {
 	}
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	named := slices.Concat([]string{c.SummarizeModel, c.ReviewModel, c.AskModel}, c.SummarizeBackupModels, c.ReviewBackupModels, c.AskBackupModels)
+	named := slices.Concat([]string{c.SummarizeModel, c.ReviewModel, c.AskModel, c.QuickReviewModel}, c.SummarizeBackupModels, c.ReviewBackupModels, c.AskBackupModels, c.QuickReviewBackupModels)
 	return isAuto(c.Model) && !slices.Contains(named, model)
 }
 

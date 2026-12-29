@@ -79,6 +79,7 @@ const (
 	ActionSessionIssueUnlink    = "session.issue.unlink" // drop one binding (or all, detail.scope=all)
 	ActionErrorResolve          = "error.resolve"        // web write-back: provider status resolved|open
 	ActionCommitReviewStart     = "commit.review.start"
+	ActionPRQuickReviewStart    = "pr.quick_review.start"
 	ActionPRReviewStart         = "pr.review.start" // agentic PR review → PR comment
 	ActionProjectAgentMessage   = "project_agent.message"
 	ActionProjectAgentReset     = "project_agent.reset"
@@ -145,6 +146,7 @@ const (
 	ActionConfigSetProjectRepoWorktrees = "config.set_project_repo_worktrees"
 	ActionConfigSetProjectMemory        = "config.set_project_memory"
 	ActionConfigSetProjectMerge         = "config.set_project_merge"
+	ActionConfigSetProjectQuickReview   = "config.set_project_quick_review"
 )
 
 // ActorAnonymous is used when web auth is off or no session is present.

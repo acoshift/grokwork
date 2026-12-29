@@ -85,9 +85,17 @@ func (b *Bot) notifyReadyPRs() int {
 	if b == nil || b.inbox == nil || b.sessions == nil {
 		return 0
 	}
+	// The poll and a quick review that just ended can both be here.
+	b.readyNotifyMu.Lock()
+	defer b.readyNotifyMu.Unlock()
 	sent := 0
 	for _, r := range b.ListShipBoard("", "ready").Rows {
 		if r.MergeJob.Active() || r.HeadSHA == "" || strings.EqualFold(r.ReadyNotifiedSHA, r.HeadSHA) {
+			continue
+		}
+		// The notice says what the quick review found, so it waits for one that is
+		// on its way.
+		if b.quickReviewPending(r) {
 			continue
 		}
 		if b.notifyReadyPR(r) {
@@ -120,11 +128,15 @@ func (b *Bot) notifyReadyPR(r ShipPRRow) bool {
 			}
 		}
 	}
+	body := r.Title
+	if found := b.quickReviewLine(r); found != "" {
+		body = found + " · " + body // first, because a lock screen cuts the end
+	}
 	delivered := false
 	for _, id := range people {
 		err := b.QueueInbox(id, inbox.KindPRReady,
 			fmt.Sprintf("Ready to merge · %s/%s#%d", r.GHOwner, r.GHRepo, r.Number),
-			truncateRunes(r.Title, 200),
+			truncateRunes(body, 200),
 			inboxPRPath(r.GHOwner, r.GHRepo, r.Number, r.Project), "", r.Project)
 		if err != nil {
 			log.Printf("warn: inbox ready actor=%s pr=%s/%s#%d: %v", id, r.GHOwner, r.GHRepo, r.Number, err)

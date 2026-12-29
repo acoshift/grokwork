@@ -55,10 +55,13 @@
 							{#snippet button()}
 								<Btn confirm={{ title: `Merge ${r.ghRepo}#${r.number}?`, message: r.title, ok: 'Merge' }} done="Added to the merge queue." onclick={() => merge(r)}>Merge</Btn>
 							{/snippet}
-							<Row href={to(prPath(r.ghOwner!, r.ghRepo!, r.number!), { project: r.project })} title={r.title || r.goal || `#${r.number}`} sub={r.mergeJob?.phase} end={me.canMerge && !r.mergeJob ? button : undefined}>
+							<Row href={to(prPath(r.ghOwner!, r.ghRepo!, r.number!), { project: r.project })} title={r.title || r.goal || `#${r.number}`} sub={r.mergeJob?.phase ?? r.quickReview?.summary} end={me.canMerge && !r.mergeJob ? button : undefined}>
 								{#snippet meta()}
 									<span class="mono">{r.ghRepo}#{r.number}</span>
 									<Status text={r.checks} />
+									{#if r.quickReview?.running}<Status text="Quick review running" />
+									{:else if r.quickReview}<Status text={r.quickReview.findings ? plural(r.quickReview.findings, 'finding') : 'No findings'} as={r.quickReview.high ? 'bad' : r.quickReview.findings ? 'warning' : 'good'} />{/if}
+									{#if r.quickReview?.deep}<Status text="Deep review suggested" as="warning" />{/if}
 									{#if r.mergeState === 'BEHIND'}<Status text="behind" />{/if}
 									{#if !project && r.project && r.project !== r.ghRepo}<span>{r.project}</span>{/if}
 									<span>{r.ownerName || r.ownerId ? person(r.ownerName, r.ownerId) : ''}</span>

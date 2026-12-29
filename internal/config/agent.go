@@ -249,6 +249,28 @@ func (c *Config) AskAgentCLI(model string) (AgentCLI, error) {
 	return cli, nil
 }
 
+// QuickReviewCLI is the invocation that takes a quick look at a pull request. It is
+// false when no model for it is set and enabled, and then there are none.
+func (c *Config) QuickReviewCLI() (AgentCLI, bool) {
+	if c == nil {
+		return AgentCLI{}, false
+	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.quickReviewCLILocked()
+}
+
+func (c *Config) quickReviewCLILocked() (AgentCLI, bool) {
+	models := c.backupsLocked("", []string{c.QuickReviewModel}, c.QuickReviewBackupModels)
+	if strings.TrimSpace(c.QuickReviewModel) == "" || len(models) == 0 {
+		return AgentCLI{}, false
+	}
+	a, _ := c.usableModelLocked(models[0])
+	cli := c.cliLocked(a, models[0])
+	cli.Backups = models[1:]
+	return cli, true
+}
+
 // ResolveAgentCLI returns how to run the named agent. An empty or unrecognized
 // name resolves to the default agent (see DefaultAgent), which is right for a label
 // but not for starting a run: use TaskAgentCLI there.
@@ -531,6 +553,10 @@ type AgentSettings struct {
 	SummarizeBackups []string
 	ReviewBackups    []string
 	AskBackups       []string
+	// QuickReviewModel is for the automatic look at every pull request. Empty means
+	// there is none.
+	QuickReviewModel   string
+	QuickReviewBackups []string
 	// ProjectAgentModel is for project-agent chats. Empty falls back to Model.
 	ProjectAgentModel string
 	GrokBin           string
@@ -564,13 +590,14 @@ func (c *Config) SetAgentSettings(in AgentSettings) error {
 		{"thread-title model", in.SummarizeModel, c.SummarizeModel},
 		{"review model", in.ReviewModel, c.ReviewModel},
 		{"ask model", in.AskModel, c.AskModel},
+		{"quick review model", in.QuickReviewModel, c.QuickReviewModel},
 		{"project agent model", in.ProjectAgentModel, c.ProjectAgentModel},
 	} {
 		if err := c.checkModelChoiceLocked(f.label, f.submitted, f.current); err != nil {
 			return err
 		}
 	}
-	var backups [3][]string
+	var backups [4][]string
 	for i, f := range []struct {
 		label             string
 		submitted, stored []string
@@ -578,6 +605,7 @@ func (c *Config) SetAgentSettings(in AgentSettings) error {
 		{"thread-title backup", in.SummarizeBackups, c.SummarizeBackupModels},
 		{"review backup", in.ReviewBackups, c.ReviewBackupModels},
 		{"ask backup", in.AskBackups, c.AskBackupModels},
+		{"quick review backup", in.QuickReviewBackups, c.QuickReviewBackupModels},
 	} {
 		var err error
 		if backups[i], err = cleanModelList(f.label, f.submitted, f.stored); err != nil {
@@ -585,6 +613,8 @@ func (c *Config) SetAgentSettings(in AgentSettings) error {
 		}
 	}
 	c.SummarizeBackupModels, c.ReviewBackupModels, c.AskBackupModels = backups[0], backups[1], backups[2]
+	c.QuickReviewBackupModels = backups[3]
+	c.QuickReviewModel = strings.TrimSpace(in.QuickReviewModel)
 	c.Model = strings.TrimSpace(in.Model)
 	c.AutoModel = auto
 	c.SummarizeModel = strings.TrimSpace(in.SummarizeModel)
@@ -749,8 +779,8 @@ func (c *Config) UsesAgent(a grokrun.Agent) bool {
 }
 
 func (c *Config) usesAgentLocked(a grokrun.Agent) bool {
-	models := slices.Concat([]string{c.Model, c.SummarizeModel, c.ReviewModel, c.AskModel, c.ProjectAgentModel},
-		c.SummarizeBackupModels, c.ReviewBackupModels, c.AskBackupModels)
+	models := slices.Concat([]string{c.Model, c.SummarizeModel, c.ReviewModel, c.AskModel, c.QuickReviewModel, c.ProjectAgentModel},
+		c.SummarizeBackupModels, c.ReviewBackupModels, c.AskBackupModels, c.QuickReviewBackupModels)
 	if isAuto(c.Model) && c.AutoModel != nil {
 		models = slices.Concat(models, []string{c.AutoModel.ClassifierModel}, c.AutoModel.Light, c.AutoModel.Standard, c.AutoModel.Hard)
 	}
