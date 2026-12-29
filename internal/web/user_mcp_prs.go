@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -49,6 +50,9 @@ func (s *Server) callUserMCPPRs(p userMCPPrincipal, name string, args map[string
 		return out, err, true
 	case usermcp.ToolPRAddressReview:
 		out, err := s.userMCPPRAddressReview(p, args)
+		return out, err, true
+	case usermcp.ToolPRFixFindings:
+		out, err := s.userMCPPRFixFindings(p, args)
 		return out, err, true
 	case usermcp.ToolPRQuickReview:
 		out, err := s.userMCPPRQuickReview(p, args)
@@ -687,6 +691,36 @@ func (s *Server) userMCPPRQuickReview(p userMCPPrincipal, args map[string]any) (
 	return out, nil
 }
 
+// userMCPPRFixFindings sends the findings of the quick review to the session behind
+// the pull request.
+func (s *Server) userMCPPRFixFindings(p userMCPPrincipal, args map[string]any) (map[string]any, error) {
+	ref, err := s.userMCPResolvePR(p, args)
+	if err != nil {
+		return nil, err
+	}
+	model := strings.TrimSpace(argString(args, "model"))
+	res, err := func() (bot.FixStartResult, error) {
+		if err := s.checkStartRateActor(p.ActorID); err != nil {
+			return bot.FixStartResult{}, err
+		}
+		detail, err := ghpr.ViewPRDetailOpts(context.Background(), s.ghRun(), ref.CWD, s.userMCPPRSelector(ref), ghpr.PRDetailOptions{})
+		if err != nil {
+			return bot.FixStartResult{}, err
+		}
+		if ghpr.IsTerminal(detail.State) {
+			return bot.FixStartResult{}, fmt.Errorf("pull request is %s", strings.ToLower(detail.State))
+		}
+		return s.bot.StartFixFindings(bot.FixFindingsOpts{
+			Project: ref.Project, Actor: userMCPPRActor(p),
+			Owner: ref.Owner, Repo: ref.Repo, Number: ref.Number,
+			Title: detail.Title, URL: cmp.Or(detail.URL, s.userMCPPRSelector(ref)),
+			HeadSHA: detail.HeadSHA, HeadRef: detail.HeadRef, BaseRef: detail.BaseRef, Checks: detail.Checks,
+			Model: model, Extra: argString(args, "extra"),
+		})
+	}()
+	return s.userMCPAddressResult(p, err, res, "fix_findings", ref, model)
+}
+
 // quickReviewJSON is the whole quick review for the pull request's page. head is the
 // commit the page shows.
 func (s *Server) quickReviewJSON(ref userMCPPRRef, head string) map[string]any {
@@ -721,6 +755,7 @@ func (s *Server) quickReviewJSON(ref userMCPPRRef, head string) map[string]any {
 	out["sensitive"] = userMCPStringList(q.Sensitive)
 	out["files"] = q.Files
 	out["unread"] = userMCPStringList(q.Unread)
+	out["fixSession"] = q.FixSession
 	return out
 }
 

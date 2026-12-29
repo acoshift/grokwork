@@ -229,6 +229,13 @@ struct PRDetailView: View {
                 ForEach(Array((review.check ?? []).enumerated()), id: \.offset) { _, text in
                     Label(text, systemImage: "checkmark.circle").font(.subheadline)
                 }
+                if review.running != true, review.findings?.isEmpty == false {
+                    if let session = review.fixSession, !session.isEmpty {
+                        RouteRow("Open the fix session", "wrench.and.screwdriver", .session(session))
+                    } else if review.old != true, PRWriteGate.isOpen(pr.state), let project = pr.project, model.gates?.canStart(project) == true {
+                        Button("Fix findings", systemImage: "wrench.and.screwdriver") { Task { await fixFindings() } }
+                    }
+                }
                 if review.running == true {
                     Label("A small model is reading the changes", systemImage: "hourglass").foregroundStyle(.secondary)
                 } else if canRun {
@@ -450,6 +457,17 @@ struct PRDetailView: View {
     private func perform(_ suffix: String, _ body: [String: Any] = [:]) async {
         do {
             try await post(suffix, body)
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    private func fixFindings() async {
+        do {
+            let result = try await start("fix-findings", [:])
+            error = nil
+            await model.focusSession(result.sessionId, startedOrContinued: true)
+            model.pendingLink = .session(result.sessionId)
         } catch {
             self.error = error.localizedDescription
         }

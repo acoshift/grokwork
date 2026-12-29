@@ -83,6 +83,7 @@ const (
 	ToolPRAddressReview       = "pr_address_review"
 	ToolPRAgentReview         = "pr_agent_review"
 	ToolPRQuickReview         = "pr_quick_review"
+	ToolPRFixFindings         = "pr_fix_findings"
 	ToolPRAsk                 = "pr_ask"
 	ToolPRResolveConflicts    = "pr_resolve_conflicts"
 	ToolPRUpdateBranch        = "pr_update_branch"
@@ -297,6 +298,7 @@ func ToolDefs() []ToolDef {
 		{Name: ToolPRAddressCI, Description: "Start Address CI for a pull request.", InputSchema: obj(map[string]any{"owner": str, "repo": str, "number": num, "project": str, "threadId": threadID, "forceNew": forceNew, "model": str, "extra": str}, "owner", "repo", "number")},
 		{Name: ToolPRAddressReview, Description: "Start Address review for a pull request.", InputSchema: obj(map[string]any{"owner": str, "repo": str, "number": num, "project": str, "threadId": threadID, "forceNew": forceNew, "model": str, "extra": str}, "owner", "repo", "number")},
 		{Name: ToolPRQuickReview, Description: "Have a small model take a quick look at a pull request's changes. Takes a minute or two. The result is quickReview in pr_get and is not posted on GitHub.", InputSchema: obj(map[string]any{"owner": str, "repo": str, "number": num, "project": str}, "owner", "repo", "number")},
+		{Name: ToolPRFixFindings, Description: "Send the findings of a pull request's quick review to the session that worked on it, or to a new one. The agent checks each finding and fixes the real ones.", InputSchema: obj(map[string]any{"owner": str, "repo": str, "number": num, "project": str, "model": str, "extra": str}, "owner", "repo", "number")},
 		{Name: ToolPRAgentReview, Description: "Start a deep agent PR review in a new session. Posts one PR comment; files no issues.", InputSchema: obj(map[string]any{"owner": str, "repo": str, "number": num, "project": str, "model": str, "extra": str}, "owner", "repo", "number")},
 		{Name: ToolPRAsk, Description: "Ask a question about a pull request.", InputSchema: obj(map[string]any{"owner": str, "repo": str, "number": num, "prompt": str, "project": str, "model": str}, "owner", "repo", "number", "prompt")},
 		{Name: ToolPRResolveConflicts, Description: "Start a session to resolve PR conflicts.", InputSchema: obj(map[string]any{"owner": str, "repo": str, "number": num, "project": str, "extra": str, "model": str}, "owner", "repo", "number")},
@@ -410,7 +412,7 @@ func ToolAllowed(name string, g Gates) bool {
 		ToolSessionHandOff, ToolSessionCheckpoint, ToolSessionRestore, ToolSessionSync, ToolSessionVerify, ToolSessionIssueLink, ToolSessionIssueUnlink,
 		ToolCaseCreate, ToolCaseEscalate, ToolCaseAnswer, ToolCaseClose, ToolCaseReopen, ToolCaseCustomerUpdate, ToolCaseLink, ToolCaseUnlink,
 		ToolIssueFix, ToolIssueImplement, ToolIssuePlan, ToolIssueItemStart, ToolLinearFix, ToolClickUpFix, ToolErrorInvestigate, ToolErrorFix, ToolErrorResolve,
-		ToolPRAddressCI, ToolPRAddressReview, ToolPRAgentReview, ToolPRQuickReview, ToolPRAsk, ToolPRResolveConflicts, ToolCommitReview, ToolDeployGenerate,
+		ToolPRAddressCI, ToolPRAddressReview, ToolPRAgentReview, ToolPRQuickReview, ToolPRFixFindings, ToolPRAsk, ToolPRResolveConflicts, ToolCommitReview, ToolDeployGenerate,
 		ToolSessionAnswer, ToolIssuesBulkFix:
 		return g.StartSessions && member(g)
 	case ToolSessionWatch, ToolSessionUnwatch, ToolCommitsFetch, ToolCodeFetch, ToolCommitsCherryPick, ToolCommitRevert,

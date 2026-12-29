@@ -1,11 +1,19 @@
 <script lang="ts">
 	import { ago, exact, plural, sha7, type Tone } from '#lib/format.ts';
+	import { sessionPath, to } from '#lib/nav.ts';
 	import type { QuickReview } from '#lib/types.ts';
 	import { Btn, Row, Section, Status } from '#lib/ui/index.ts';
 
 	// The text comes from a model that read someone's pull request, so it is shown as
 	// plain text and never as Markdown.
-	let { review: q, canRun, onrun }: { review: QuickReview; canRun: boolean; onrun: () => Promise<unknown> } = $props();
+	interface Props {
+		review: QuickReview;
+		canRun: boolean;
+		onrun: () => Promise<unknown>;
+		/** Sends the findings to a session. Left out when nothing can be fixed any more. */
+		onfix?: () => Promise<unknown>;
+	}
+	let { review: q, canRun, onrun, onfix }: Props = $props();
 	const tones: Record<string, Tone> = { high: 'bad', medium: 'warning', low: 'neutral' };
 	const partly = $derived(q.unread?.length ?? 0);
 	const deep = $derived(q.sensitive?.length ? `It changes ${q.sensitive.slice(0, 3).join(', ')}${q.sensitive.length > 3 ? ` and ${q.sensitive.length - 3} more` : ''}.` : q.deepReason);
@@ -18,7 +26,9 @@
 	>
 		{#snippet actions()}
 			{#if q.running}<Status text="running" />
-			{:else if canRun && q.canRun}<Btn onclick={onrun}>{q.headSha || q.error ? 'Run again' : 'Run'}</Btn>{/if}
+			{:else if q.findings?.length && q.fixSession}<Btn href={to(sessionPath(q.fixSession))}>Open fix session</Btn>
+			{:else if q.findings?.length && !q.old && canRun && onfix}<Btn icon="bolt" onclick={onfix}>Fix findings</Btn>{/if}
+			{#if !q.running && canRun && q.canRun}<Btn onclick={onrun}>{q.headSha || q.error ? 'Run again' : 'Run'}</Btn>{/if}
 		{/snippet}
 		{#if q.error && !q.running}<Row title="The last one failed" sub={q.error}>{#snippet meta()}<span>{ago(q.failedAt)}</span>{/snippet}</Row>{/if}
 		{#if q.headSha}

@@ -574,6 +574,9 @@ func TestPreviewServer(t *testing.T) {
 	}
 }
 
+// previewHeadSHA is the commit every pull request page of the preview shows.
+const previewHeadSHA = "4f2c9ae0b17d43c2e8a95f61b2d4c8e9a1f03b57"
+
 // seedPreviewReady fills Today's "Ready to merge" and the merge queue: #155 waits
 // for checks, and the rest wait for a person.
 func seedPreviewReady(t *testing.T, srv *Server) {
@@ -620,6 +623,9 @@ func seedPreviewReady(t *testing.T, srv *Server) {
 			pr := q.PR
 			*q = r
 			q.PR, q.HeadSHA, q.At, q.Model, q.Files = pr, "head", now.Add(-5*time.Minute), "claude-haiku-5-5-high", 9
+			if n == 128 {
+				q.HeadSHA = previewHeadSHA
+			}
 		}); err != nil {
 			t.Fatal(err)
 		}
@@ -855,7 +861,7 @@ func previewCommitRows(headSHA string) []string {
 // previewGitRunner fakes git/gh for the commits browser and diff review UI.
 func previewGitRunner() func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
 	files := previewChangeset()
-	const sha = "4f2c9ae0b17d43c2e8a95f61b2d4c8e9a1f03b57"
+	const sha = previewHeadSHA
 	const meta = sha + "\x1fRework billing pipeline into async ledger jobs\x1fGrok\x1fgrok@grokwork.local\x1f2026-07-21T09:14:00Z\x1f" +
 		"Ledger entries now settle through idempotent queue jobs instead of inline webhook handlers.\n"
 	return func(_ context.Context, _ string, name string, args ...string) ([]byte, error) {

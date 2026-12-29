@@ -259,6 +259,8 @@ func TestWebAPIStartRateLimit(t *testing.T) {
 		"/prs/acme/app/9/address-ci":        {"project": "proj"},
 		"/prs/acme/app/9/address-review":    {"project": "proj"},
 		"/prs/acme/app/9/agent-review":      {"project": "proj"},
+		"/prs/acme/app/9/quick-review":      {"project": "proj"},
+		"/prs/acme/app/9/fix-findings":      {"project": "proj"},
 		"/prs/acme/app/9/ask":               {"project": "proj", "prompt": "why?"},
 		"/prs/acme/app/9/resolve-conflicts": {"project": "proj"},
 	} {

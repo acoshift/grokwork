@@ -219,6 +219,7 @@ func (s *Server) registerUserAPIRoutes(h func(string, userAPIHandler)) {
 	h("POST /prs/{owner}/{repo}/{n}/review-requests/cancel", s.userAPIPRReviewCancel)
 	h("POST /prs/{owner}/{repo}/{n}/agent-review", s.userAPIPRAgentReview)
 	h("POST /prs/{owner}/{repo}/{n}/quick-review", s.userAPIPRQuickReview)
+	h("POST /prs/{owner}/{repo}/{n}/fix-findings", s.userAPIPRFixFindings)
 	h("POST /prs/{owner}/{repo}/{n}/address-ci", s.userAPIPRAddressCI)
 	h("POST /prs/{owner}/{repo}/{n}/address-review", s.userAPIPRAddressReview)
 	h("POST /prs/{owner}/{repo}/{n}/ask", s.userAPIPRAsk)

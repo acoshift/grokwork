@@ -12,6 +12,7 @@
 	import Dispatch from './Dispatch.svelte';
 	import QuickReview from './QuickReview.svelte';
 	import RecordHead from './RecordHead.svelte';
+	import { start } from './start';
 
 	let { owner, repo, n, pane, onload }: { owner: string; repo: string; n: string | number; pane?: boolean; onload?: (pr: PRDetail) => void } = $props();
 	const at = (...rest: string[]) => path('prs', owner, repo, n, ...rest);
@@ -101,7 +102,7 @@
 				{/if}
 				<div class="record-grid">
 					<div class="stack">
-						{#if pr.quickReview}<QuickReview review={pr.quickReview} canRun={me.canStart(pr.project)} onrun={() => send(['quick-review'])} />{/if}
+						{#if pr.quickReview}<QuickReview review={pr.quickReview} canRun={me.canStart(pr.project)} onrun={() => send(['quick-review'])} onfix={isOpen ? () => start(at('fix-findings'), { project: pr.project }) : undefined} />{/if}
 						<Section title="Description" padded foot={pr.truncated ? 'The rest is on GitHub.' : undefined}>{#if pr.body}<Markdown text={pr.body} project={pr.project} />{:else}<p class="sec">No description.</p>{/if}</Section>
 						<Comments comments={pr.comments} omitted={pr.commentsOmitted} project={pr.project} />
 						{#if pr.project}

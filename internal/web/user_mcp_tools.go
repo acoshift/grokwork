@@ -141,7 +141,7 @@ func userMCPFeatureOff(name string, g usermcp.Gates) bool {
 		usermcp.ToolSessionHandOff, usermcp.ToolSessionCheckpoint, usermcp.ToolSessionRestore, usermcp.ToolSessionSync, usermcp.ToolSessionVerify, usermcp.ToolSessionIssueLink, usermcp.ToolSessionIssueUnlink,
 		usermcp.ToolCaseCreate, usermcp.ToolCaseEscalate, usermcp.ToolCaseAnswer, usermcp.ToolCaseClose, usermcp.ToolCaseReopen, usermcp.ToolCaseCustomerUpdate, usermcp.ToolCaseLink, usermcp.ToolCaseUnlink,
 		usermcp.ToolIssueFix, usermcp.ToolIssueImplement, usermcp.ToolIssuePlan, usermcp.ToolIssueItemStart, usermcp.ToolLinearFix, usermcp.ToolClickUpFix, usermcp.ToolErrorInvestigate, usermcp.ToolErrorFix, usermcp.ToolErrorResolve,
-		usermcp.ToolPRAddressCI, usermcp.ToolPRAddressReview, usermcp.ToolPRAgentReview, usermcp.ToolPRQuickReview, usermcp.ToolPRAsk, usermcp.ToolPRResolveConflicts, usermcp.ToolCommitReview, usermcp.ToolDeployGenerate,
+		usermcp.ToolPRAddressCI, usermcp.ToolPRAddressReview, usermcp.ToolPRAgentReview, usermcp.ToolPRQuickReview, usermcp.ToolPRFixFindings, usermcp.ToolPRAsk, usermcp.ToolPRResolveConflicts, usermcp.ToolCommitReview, usermcp.ToolDeployGenerate,
 		usermcp.ToolSessionAnswer, usermcp.ToolIssuesBulkFix:
 		return !g.StartSessions
 	case usermcp.ToolIssueCreate, usermcp.ToolIssueComment, usermcp.ToolIssueClose, usermcp.ToolPRComment, usermcp.ToolPRClose, usermcp.ToolPRGitHubReview, usermcp.ToolPRUpdateBranch, usermcp.ToolActionsDispatch:

@@ -23,6 +23,7 @@ var idempotentTools = map[string]bool{
 	ToolErrorFix:           true,
 	ToolPRAddressCI:        true,
 	ToolPRAddressReview:    true,
+	ToolPRFixFindings:      true,
 	ToolPRAgentReview:      true,
 	ToolPRAsk:              true,
 	ToolPRResolveConflicts: true,

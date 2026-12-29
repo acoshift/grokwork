@@ -14,6 +14,7 @@ import (
 	"github.com/acoshift/grokwork/internal/audit"
 	"github.com/acoshift/grokwork/internal/bot"
 	"github.com/acoshift/grokwork/internal/config"
+	"github.com/acoshift/grokwork/internal/quickreview"
 	"github.com/acoshift/grokwork/internal/sessionstore"
 )
 
@@ -91,6 +92,72 @@ func TestWebAPIPRDispatchStartsAWebUnit(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// The findings go to the session that opened the pull request, though it is done and
+// another one tracks it too.
+func TestWebAPIFixFindings(t *testing.T) {
+	t.Parallel()
+	srv, b, c := prServer(t)
+	body := map[string]any{"project": "proj"}
+	c.post(t, apiPR+"/fix-findings", body).refused(t, http.StatusBadRequest, "no findings")
+	wantAuditRow(t, c, audit.ActionSessionStart, false)
+
+	head, _ := c.get(t, apiPR+"?project=proj").want(t, http.StatusOK).body["headSha"].(string)
+	pr := quickreview.PR{Project: "proj", Owner: "acme", Repo: "app", Number: 9}
+	review := func(head string) {
+		if err := b.QuickReviews().Update(pr, time.Now(), func(r *quickreview.Record) {
+			*r = quickreview.Record{PR: pr, HeadSHA: head, At: time.Now(), Review: quickreview.Review{
+				Summary: "s", Findings: []quickreview.Finding{{Severity: quickreview.High, File: "pay.go", Line: 12, Title: "Pays twice", Detail: "On a retry."}},
+			}}
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	review("older")
+	c.post(t, apiPR+"/fix-findings", body).refused(t, http.StatusBadRequest, "earlier commit")
+
+	review(head)
+	seedPRSession(t, srv, "other")
+	seedPRSession(t, srv, "author")
+	if _, _, err := srv.sessions.Patch("author", func(e *sessionstore.Entry) {
+		e.WorktreeBranch, e.Label, e.LabelManual = "feat", sessionstore.LabelDone, true
+		e.UpdatedAt = "2020-01-01T00:00:00Z"
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got := c.post(t, apiPR+"/fix-findings", body).want(t, http.StatusOK)
+	if got.str("sessionId") != "author" || got.body["created"] != false {
+		t.Fatalf("body=%s", got.raw)
+	}
+	if ev := wantAuditRow(t, c, audit.ActionSessionStart, true); ev.Detail["kind"] != "fix_findings" {
+		t.Fatalf("detail=%v", ev.Detail)
+	}
+	// What is known of the pull request stays, or it would drop off the ready list
+	// and the next send would not find this session by its branch.
+	if e := mustEntry(t, srv, "author"); e.PRs[0].HeadSHA != head || e.PRs[0].HeadRef == "" {
+		t.Fatalf("pr=%+v", e.PRs[0])
+	}
+	prompt := waitTurnPrompt(t, srv, "author")
+	for _, want := range []string{"`pay.go`:12", "Pays twice", "On a retry.", "Check each finding", "Do not merge"} {
+		if !strings.Contains(prompt, want) {
+			t.Errorf("prompt lacks %q", want)
+		}
+	}
+	if q, _ := c.get(t, apiPR+"?project=proj").want(t, http.StatusOK).body["quickReview"].(map[string]any); q["fixSession"] != "author" {
+		t.Fatalf("quickReview=%v", q)
+	}
+	bot.WaitIdleForTest(b, 5*time.Second)
+
+	// Without a session that can take it, there is a new one.
+	for _, id := range []string{"author", "other"} {
+		if _, _, err := srv.sessions.Patch(id, func(e *sessionstore.Entry) { e.Label, e.LabelManual = sessionstore.LabelAbandoned, true }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, e := wantWebUnit(t, srv, c.post(t, apiPR+"/fix-findings", body)); !strings.HasPrefix(e.Goal, "Fix findings acme/app#9") {
+		t.Fatalf("goal=%q", e.Goal)
 	}
 }
 

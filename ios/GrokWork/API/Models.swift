@@ -1112,6 +1112,8 @@ struct QuickReview: Decodable, Hashable {
     var findings: [Finding]?
     var deep: Bool?
     var deepReason: String?
+    /// The session that was asked to fix the findings.
+    var fixSession: String?
     var sensitive: [String]?
     var files: Int?
     var unread: [String]?

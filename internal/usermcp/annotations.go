@@ -98,6 +98,7 @@ var toolAnnotations = map[string]Annotations{
 	ToolPRAddressReview:    addsOutside,
 	ToolPRAgentReview:      addsOutside,
 	ToolPRQuickReview:      addsLocal,
+	ToolPRFixFindings:      addsOutside,
 	ToolPRAsk:              addsOutside,
 	ToolPRResolveConflicts: addsOutside,
 	ToolCommitReview:       addsOutside,

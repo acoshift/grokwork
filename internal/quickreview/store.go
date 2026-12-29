@@ -49,6 +49,9 @@ type Record struct {
 	// Sensitive are the changed files under the project's sensitive paths.
 	Sensitive []string `json:"sensitive,omitempty"`
 
+	// FixSession is the session that was asked to fix the findings.
+	FixSession string `json:"fixSession,omitempty"`
+
 	FailedSHA string    `json:"failedSha,omitempty"`
 	FailedAt  time.Time `json:"failedAt,omitzero"`
 	Error     string    `json:"error,omitempty"`

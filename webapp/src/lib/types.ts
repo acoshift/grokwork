@@ -664,6 +664,8 @@ export interface QuickReview {
 	high?: number;
 	deep?: boolean;
 	deepReason?: string;
+	/** The session that was asked to fix the findings. */
+	fixSession?: string;
 	sensitive?: string[];
 	files?: number;
 	unread?: string[];

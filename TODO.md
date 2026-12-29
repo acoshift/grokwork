@@ -110,7 +110,7 @@ Two reviews with separate models. The **deep review** is the agent review: a per
 - [x] The result on the PR page, the Ready row, and in the ready notice: what changed, what to check, and the findings. They block nothing
 - [x] It suggests a deep review for a change under the project's sensitive paths, or when the model thinks so
 - [x] Two tries per commit and 15 automatic looks per PR
-- [ ] Send the findings to the PR's session with one button
+- [x] **Fix findings**: one button sends them to the session that worked on the PR
 
 ### N3. Scheduled sessions
 

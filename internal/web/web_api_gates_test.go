@@ -64,6 +64,8 @@ func webAPIWrites(project, session, pr string) []webAPIWrite {
 		{pr + "/address-ci", "startSessions", in()},
 		{pr + "/address-review", "startSessions", in()},
 		{pr + "/agent-review", "startSessions", in()},
+		{pr + "/quick-review", "startSessions", in()},
+		{pr + "/fix-findings", "startSessions", in()},
 		{pr + "/ask", "startSessions", in("prompt", "why?")},
 		{pr + "/resolve-conflicts", "startSessions", in()},
 		{pr + "/comments", "githubWrites", in("body", "b")},
