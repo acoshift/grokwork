@@ -1,6 +1,15 @@
 import type { Resource } from '#lib/query.svelte.ts';
 import type { InboxList, ProjectList } from '#lib/types.ts';
 
+const FROM = 'from';
+function load(): Record<string, string> {
+	try {
+		return JSON.parse(sessionStorage.getItem(FROM) ?? '{}');
+	} catch {
+		return {};
+	}
+}
+
 /** What the frame around every page shares with the pages in it. */
 class Shell {
 	/** Below this width the sidebar would leave no room, so it slides over. */
@@ -8,8 +17,31 @@ class Shell {
 	sidebar = $state(false);
 	projects = $state.raw<Resource<ProjectList>>();
 	inbox = $state.raw<Resource<InboxList>>();
-	/** Path of the page before this one, for Back. */
+	/** The page before this one, for Back: its path, and its whole address with filters.
+	 * Empty when the app was opened here. */
 	previous = $state('');
+	previousURL = $state('');
+	/** Where each page was opened from, by path. A page that somebody returns to, from its
+	 * changes for example, still leads back there. */
+	#from: Record<string, string> = load();
+
+	/** Notes a step to another page. */
+	went(from: URL, at: URL) {
+		if (from.pathname === at.pathname) return;
+		this.#from[at.pathname] = from.pathname + from.search;
+		try {
+			sessionStorage.setItem(FROM, JSON.stringify(this.#from));
+		} catch {
+			// Without storage it is forgotten on a reload.
+		}
+		this.arrived(at);
+	}
+
+	/** Sets the page before this one, after a step back or a reload. */
+	arrived(at: URL) {
+		this.previousURL = this.#from[at.pathname] ?? '';
+		this.previous = this.previousURL.split('?')[0];
+	}
 
 	/** Runs going now in the projects the viewer may see. The server sends all
 	 * of them, so this and the Running page agree. */
