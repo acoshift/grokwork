@@ -2155,6 +2155,17 @@ struct ConfigSnapshot: Decodable {
     var riskyPathUseDefault: Bool?
     var apns: ConfigAPNs?
     var checks: ConfigChecks?
+    var githubApp: ConfigGitHubApp?
+}
+
+struct ConfigGitHubApp: Decodable, Hashable {
+    var appId: String?
+    var name: String?
+    var url: String?
+    var keySet: Bool?
+    var mode: String?
+    var uses: String?
+    var problem: String?
 }
 
 struct ConfigChecks: Decodable, Hashable {

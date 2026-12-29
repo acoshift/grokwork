@@ -21,6 +21,32 @@ struct ConfigLabeledField: View {
     }
 }
 
+private func projectNameFromRemote(_ remote: String) -> String {
+    var value = remote.trimmingCharacters(in: .whitespacesAndNewlines)
+    while value.hasSuffix("/") { value.removeLast() }
+    let last = value.split(whereSeparator: { $0 == "/" || $0 == ":" }).last.map(String.init) ?? ""
+    var name = last.hasSuffix(".git") ? String(last.dropLast(4)) : last
+    while name.hasPrefix(".") || name.hasPrefix("-") { name.removeFirst() }
+    return name
+}
+
+private func githubAppCreateURL(owner: String) -> URL? {
+    let trimmed = owner.trimmingCharacters(in: .whitespacesAndNewlines)
+    let encoded = trimmed.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? trimmed
+    let at = trimmed.isEmpty
+        ? "https://github.com/settings/apps/new"
+        : "https://github.com/organizations/\(encoded)/settings/apps/new"
+    var parts = URLComponents(string: at)
+    let name = String("Grok Work \(trimmed)".trimmingCharacters(in: .whitespaces).prefix(34))
+    parts?.queryItems = [
+        URLQueryItem(name: "name", value: name),
+        URLQueryItem(name: "url", value: "https://github.com/acoshift/grokwork"),
+        URLQueryItem(name: "public", value: "false"),
+        URLQueryItem(name: "statuses", value: "write"),
+    ]
+    return parts?.url
+}
+
 struct ConfigView: View {
     @Environment(AppModel.self) private var model
     @State private var state: LoadState<ConfigSnapshot> = .idle
@@ -47,7 +73,17 @@ struct ConfigView: View {
     @State private var notify = "errors"
     @State private var newProject = ""
     @State private var newProjectPath = ""
+    @State private var newProjectRemote = ""
+    @State private var newProjectBranch = ""
+    @State private var newProjectCreateName = ""
     @State private var removeProject = ""
+    @State private var githubAppId = ""
+    @State private var githubAppKey = ""
+    @State private var githubAppKeySet = false
+    @State private var githubAppName = ""
+    @State private var githubAppURL = ""
+    @State private var githubAppPlaces: [JSONValue] = []
+    @State private var githubAppChecked = false
     @State private var guild = ""
     @State private var userAPI = false
     @State private var disabledModels = ""
@@ -228,6 +264,45 @@ struct ConfigView: View {
                         } footer: {
                             Text("For the projects that run their checks here. Checks run with low priority, so other work on this machine goes first. Checks that run now go on. New ones wait.")
                         }
+                        Section {
+                            if githubAppKeySet {
+                                LabeledContent("App", value: githubAppName.isEmpty ? "Set up" : githubAppName)
+                                LabeledContent("App ID", value: githubAppId.isEmpty ? "—" : githubAppId)
+                                if let dest = URL(string: githubAppURL), githubAppURL.hasPrefix("https://github.com/") {
+                                    Link("Open on GitHub", destination: dest)
+                                    if let install = URL(string: githubAppURL + "/installations/new") {
+                                        Link("Install it on GitHub", destination: install)
+                                    }
+                                }
+                            } else {
+                                Text("Not set up. Results come from the server’s gh login.")
+                                    .foregroundStyle(.secondary)
+                            }
+                            ConfigLabeledField(title: "App ID", text: $githubAppId)
+                            ConfigLabeledField(title: githubAppKeySet ? "Private key (blank keeps the stored key)" : "Private key", text: $githubAppKey, secure: true)
+                            if let form = githubAppCreateURL(owner: "") {
+                                Link("Create the app on GitHub", destination: form)
+                            }
+                            Button("Save GitHub App") { Task { await saveGitHubApp() } }
+                                .disabled(githubAppId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (githubAppKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !githubAppKeySet))
+                            if githubAppKeySet {
+                                Button("Check GitHub App") { Task { await checkGitHubApp() } }
+                                ConfirmButton(title: "Remove GitHub App", message: "Its key is removed from Grok Work, and results come from the gh login again. The app stays on GitHub.") {
+                                    Task { await clearGitHubApp() }
+                                }
+                            }
+                            ForEach(Array(githubAppPlaces.enumerated()), id: \.offset) { _, place in
+                                LabeledContent("\(place["owner"]?.string ?? "")/\(place["repo"]?.string ?? "")", value: place["ok"]?.bool == true ? "installed" : (place["error"]?.string ?? "not ready"))
+                            }
+                            if githubAppChecked && githubAppPlaces.isEmpty {
+                                Text("No project reports its results to GitHub yet.")
+                                    .foregroundStyle(.secondary)
+                            }
+                        } header: {
+                            Text("GitHub App")
+                        } footer: {
+                            Text("GitHub shows the name and logo of the app that sends a result. Without one, results come from the server’s gh login. Projects can use an app of their own. The key is never shown again.")
+                        }
                         Section("PR links") {
                             ConfigLabeledField(title: "Discord PR link", text: $prLink)
                             Button("Save PR links") { Task { await postHost("pr-links", ["discordPRLink": prLink]) } }
@@ -312,6 +387,13 @@ struct ConfigView: View {
                                     NavigationLink(name, value: Route.configProject(name))
                                 }
                             }
+                            ConfigLabeledField(title: "Git repository", text: $newProjectRemote)
+                            if !newProjectRemote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                ConfigLabeledField(title: "Branch (empty uses the default)", text: $newProjectBranch)
+                            }
+                            ConfigLabeledField(title: "Name", text: $newProjectCreateName)
+                            Button("Create project") { Task { await createProject() } }
+                                .disabled(createdProjectName.isEmpty)
                             ConfigLabeledField(title: "New project name", text: $newProject)
                             ConfigLabeledField(title: "Checkout path", text: $newProjectPath)
                             Button("Add project") { Task { await addProject() } }
@@ -431,6 +513,11 @@ struct ConfigView: View {
                 storageCredentialsLoaded = false
                 storageCredentials = ""
             }
+            githubAppId = snap.githubApp?.appId ?? ""
+            githubAppKeySet = snap.githubApp?.keySet ?? false
+            githubAppName = snap.githubApp?.name ?? ""
+            githubAppURL = snap.githubApp?.url ?? ""
+            githubAppKey = ""
             draftRates = snap.modelRates ?? [:]
             disabledModels = (snap.disabledModels ?? []).joined(separator: ", ")
             resume = snap.resumeActiveRuns ?? false
@@ -506,9 +593,64 @@ struct ConfigView: View {
         await load()
     }
 
+    private var createdProjectName: String {
+        let typed = newProjectCreateName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !typed.isEmpty { return typed }
+        return projectNameFromRemote(newProjectRemote)
+    }
+
+    private func createProject() async {
+        let remote = newProjectRemote.trimmingCharacters(in: .whitespacesAndNewlines)
+        do {
+            _ = try await model.post(UserAPI.path("config", "project-create"), body: [
+                "name": createdProjectName,
+                "remote": remote,
+                "branch": remote.isEmpty ? "" : newProjectBranch.trimmingCharacters(in: .whitespacesAndNewlines),
+            ]) as OKResponse
+            newProjectRemote = ""
+            newProjectBranch = ""
+            newProjectCreateName = ""
+            await load()
+        } catch {
+            message = error.localizedDescription
+        }
+    }
+
     private func addProject() async {
         await model.send(UserAPI.path("config", "project-add"), body: ["name": newProject, "path": newProjectPath])
         await load()
+    }
+
+    private func saveGitHubApp() async {
+        var body: [String: Any] = ["appId": githubAppId.trimmingCharacters(in: .whitespacesAndNewlines)]
+        let key = githubAppKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !key.isEmpty { body["privateKey"] = key }
+        do {
+            _ = try await model.post(UserAPI.path("config", "github-app"), body: body) as OKResponse
+            githubAppKey = ""
+            githubAppPlaces = []
+            githubAppChecked = false
+            await load()
+        } catch {
+            message = error.localizedDescription
+        }
+    }
+
+    private func clearGitHubApp() async {
+        await postHost("github-app", ["clear": true])
+        githubAppPlaces = []
+        githubAppChecked = false
+    }
+
+    private func checkGitHubApp() async {
+        do {
+            let got: JSONValue = try await model.post(UserAPI.path("config", "github-app-check"), body: [:])
+            githubAppPlaces = got["repos"]?.array ?? []
+            githubAppChecked = true
+            await load()
+        } catch {
+            message = error.localizedDescription
+        }
     }
 
     private func deleteProject() async {
@@ -707,6 +849,21 @@ struct ConfigProjectView: View {
     @State private var actionsWorkflow = ""
     @State private var checksEnabled = false
     @State private var checksReport = false
+    @State private var memoryEnabled = true
+    @State private var claudeToken = ""
+    @State private var claudeTokenSet = false
+    @State private var repoFolder = false
+    @State private var repoWorktrees = false
+    @State private var githubAppMode = "default"
+    @State private var githubAppUses = ""
+    @State private var githubAppProblem = ""
+    @State private var githubAppId = ""
+    @State private var githubAppKey = ""
+    @State private var githubAppKeySet = false
+    @State private var githubAppName = ""
+    @State private var githubAppURL = ""
+    @State private var githubAppPlaces: [JSONValue] = []
+    @State private var githubAppChecked = false
     @State private var slaRows: [JSONValue] = []
     @State private var teamRows: [JSONValue] = []
     @State private var capabilityRows: [JSONValue] = []
@@ -827,6 +984,8 @@ struct ConfigProjectView: View {
                             TextField("Case key prefix", text: $caseKey)
                                 .accessibilityLabel("Case key prefix")
                             Button("Save case key") { Task { await post("project-case-key", ["caseKey": caseKey]) } }
+                            Toggle("Let agents use project memory", isOn: $memoryEnabled)
+                            Button("Save memory") { Task { await post("project-memory", ["enabled": memoryEnabled]) } }
                             TextField("Primary branch", text: $primaryBranch)
                                 .accessibilityLabel("Primary branch")
                             Button("Save primary branch") { Task { await post("project-primary-branch", ["primaryBranch": primaryBranch]) } }
@@ -853,6 +1012,48 @@ struct ConfigProjectView: View {
                             }
                             NavigationLink(value: Route.checks(project)) {
                                 Label("Check runs", systemImage: "checkmark.circle")
+                            }
+                            if !githubAppProblem.isEmpty {
+                                Text("The last result came from the gh login. \(githubAppProblem)")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            LabeledContent("GitHub App", value: projectGitHubAppLabel)
+                            if githubAppMode == "own", !githubAppId.isEmpty {
+                                LabeledContent("App ID", value: githubAppId)
+                            }
+                            if githubAppKeySet, let dest = URL(string: githubAppURL), githubAppURL.hasPrefix("https://github.com/") {
+                                Link("Open on GitHub", destination: dest)
+                                if let install = URL(string: githubAppURL + "/installations/new") {
+                                    Link("Install it on GitHub", destination: install)
+                                }
+                            }
+                            ConfigLabeledField(title: "App ID", text: $githubAppId)
+                            ConfigLabeledField(title: githubAppKeySet ? "Private key (blank keeps the stored key)" : "Private key", text: $githubAppKey, secure: true)
+                            if let form = githubAppCreateURL(owner: githubRepos.first?.split(separator: "/").first.map(String.init) ?? "") {
+                                Link("Create the app on GitHub", destination: form)
+                            }
+                            Button("Use its own app") { Task { await saveProjectGitHubApp() } }
+                                .disabled(githubAppId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (githubAppKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !githubAppKeySet))
+                            if githubAppMode != "default" {
+                                ConfirmButton(title: "Use the app of all projects", message: githubAppMode == "own" ? "The key of this project’s own app is removed from Grok Work." : "This project will use the app of all projects.") {
+                                    Task { await post("project-github-app", ["mode": "default"]) }
+                                }
+                            }
+                            if githubAppMode != "off" {
+                                ConfirmButton(title: "Use no app", message: githubAppMode == "own" ? "The key of this project’s own app is removed from Grok Work." : "Results come from the server’s gh login.") {
+                                    Task { await post("project-github-app", ["mode": "off"]) }
+                                }
+                            }
+                            if githubAppKeySet || !githubAppUses.isEmpty {
+                                Button("Check GitHub App") { Task { await checkProjectGitHubApp() } }
+                            }
+                            ForEach(Array(githubAppPlaces.enumerated()), id: \.offset) { _, place in
+                                LabeledContent("\(place["owner"]?.string ?? "")/\(place["repo"]?.string ?? "")", value: place["ok"]?.bool == true ? "installed" : (place["error"]?.string ?? "not ready"))
+                            }
+                            if githubAppChecked && githubAppPlaces.isEmpty {
+                                Text("This project has no repository on GitHub.")
+                                    .foregroundStyle(.secondary)
                             }
                         } header: {
                             Text("Checks")
@@ -1015,6 +1216,32 @@ struct ConfigProjectView: View {
                                         figmaKey = ""
                                     }
                                 }
+                            }
+                            if claudeTokenSet {
+                                Text("A Claude token is stored.")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            SecureField("Claude token", text: $claudeToken)
+                                .accessibilityLabel("Claude token")
+                            Button("Save Claude token") {
+                                Task {
+                                    await post("project-claude", ["token": claudeToken])
+                                    claudeToken = ""
+                                }
+                            }
+                            .disabled(claudeToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                            if claudeTokenSet {
+                                ConfirmButton(title: "Clear stored Claude token", message: "Claude runs in this project will use the account signed in on the server.") {
+                                    Task {
+                                        await post("project-claude", ["clearToken": true])
+                                        claudeToken = ""
+                                    }
+                                }
+                            }
+                            if repoFolder {
+                                Toggle("Give sessions their own worktrees", isOn: $repoWorktrees)
+                                Button("Save several repositories") { Task { await post("project-repo-worktrees", ["enabled": repoWorktrees]) } }
                             }
                             TextField("Fetch interval minutes", text: $fetchMinutes)
                                 .accessibilityLabel("Fetch interval minutes")
@@ -1344,6 +1571,19 @@ struct ConfigProjectView: View {
                 retestBeforeMerge = item["retestBeforeMerge"]?.bool ?? false
                 checksEnabled = item["checksEnabled"]?.bool ?? false
                 checksReport = item["checksReport"]?.bool ?? false
+                memoryEnabled = item["memoryEnabled"]?.bool ?? true
+                claudeTokenSet = item["claudeTokenSet"]?.bool ?? false
+                claudeToken = ""
+                repoFolder = item["repoFolder"]?.bool ?? false
+                repoWorktrees = item["repoWorktrees"]?.bool ?? false
+                githubAppMode = item["githubApp"]?["mode"]?.string ?? "default"
+                githubAppUses = item["githubApp"]?["uses"]?.string ?? ""
+                githubAppProblem = item["githubApp"]?["problem"]?.string ?? ""
+                githubAppId = item["githubApp"]?["appId"]?.string ?? ""
+                githubAppKeySet = item["githubApp"]?["keySet"]?.bool ?? false
+                githubAppName = item["githubApp"]?["name"]?.string ?? ""
+                githubAppURL = item["githubApp"]?["url"]?.string ?? ""
+                githubAppKey = ""
                 projectStorageBucket = item["storageBucket"]?.string ?? ""
                 projectStoragePrefix = item["storagePrefix"]?.string ?? ""
                 projectStorageFolder = item["storageDriveFolderId"]?.string ?? ""
@@ -1658,6 +1898,42 @@ struct ConfigProjectView: View {
             return ["owner": parts[0], "repo": parts[1]]
         }
         await post("project-github", ["repos": repos])
+    }
+
+    private var projectGitHubAppLabel: String {
+        if githubAppMode == "own" { return githubAppName.isEmpty ? "Its own app" : githubAppName }
+        if githubAppMode == "off" { return "No app" }
+        return githubAppUses.isEmpty ? "No app is set up" : githubAppUses
+    }
+
+    private func saveProjectGitHubApp() async {
+        var body: [String: Any] = [
+            "mode": "own",
+            "appId": githubAppId.trimmingCharacters(in: .whitespacesAndNewlines),
+        ]
+        let key = githubAppKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !key.isEmpty { body["privateKey"] = key }
+        body["project"] = project
+        do {
+            _ = try await model.post(UserAPI.path("config", "project-github-app"), body: body) as OKResponse
+            githubAppKey = ""
+            githubAppPlaces = []
+            githubAppChecked = false
+            await load()
+        } catch {
+            message = error.localizedDescription
+        }
+    }
+
+    private func checkProjectGitHubApp() async {
+        do {
+            let got: JSONValue = try await model.post(UserAPI.path("config", "github-app-check"), body: ["project": project])
+            githubAppPlaces = got["repos"]?.array ?? []
+            githubAppChecked = true
+            await load()
+        } catch {
+            message = error.localizedDescription
+        }
     }
 
     private func post(_ suffix: String, _ body: [String: Any]) async {

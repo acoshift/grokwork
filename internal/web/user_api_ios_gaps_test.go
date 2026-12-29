@@ -119,6 +119,74 @@ func TestUserAPIIOSGapRoutesAnswerBearer(t *testing.T) {
 	}
 }
 
+func TestUserAPIIOSAdminGapRoutesAnswerBearer(t *testing.T) {
+	f := newAuthFixture(t, nil)
+	enableUserAPI(t, f.cfg)
+	member := mintMemberLoginToken(t, f.srv)
+	admin := mintUserAPIAdminToken(t, f.srv)
+
+	cfg := userAPIReq(t, f.srv, http.MethodGet, "/api/user/v1/config?project=proj", admin, "", "")
+	if cfg.Code != http.StatusOK {
+		t.Fatalf("config get status=%d body=%s", cfg.Code, cfg.Body.String())
+	}
+	body := cfg.Body.String()
+	for _, want := range []string{`"githubApp"`, `"memoryEnabled"`, `"claudeTokenSet"`, `"repoFolder"`, `"repoWorktrees"`} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("config GET missing %s: %s", want, body)
+		}
+	}
+
+	for _, tc := range []struct {
+		action, payload string
+	}{
+		{"project-create", `{"name":"shop"}`},
+		{"github-app", `{"appId":"42"}`},
+		{"project-github-app", `{"project":"proj","mode":"off"}`},
+		{"github-app-check", `{}`},
+		{"project-claude", `{"project":"proj","token":"sk-ant-oat01-SECRET"}`},
+		{"project-memory", `{"project":"proj","enabled":false}`},
+		{"project-repo-worktrees", `{"project":"proj","enabled":false}`},
+	} {
+		if w := userAPIReq(t, f.srv, http.MethodPost, "/api/user/v1/config/"+tc.action, member, "", tc.payload); w.Code != http.StatusForbidden {
+			t.Fatalf("member %s status=%d body=%s", tc.action, w.Code, w.Body.String())
+		}
+	}
+
+	created := userAPIReq(t, f.srv, http.MethodPost, "/api/user/v1/config/project-create", admin, "", `{"name":"shop"}`)
+	if created.Code != http.StatusOK {
+		t.Fatalf("admin project-create status=%d body=%s", created.Code, created.Body.String())
+	}
+	if _, ok := f.cfg.ProjectRoot("shop"); !ok {
+		t.Fatal("project-create did not add the project")
+	}
+
+	if w := userAPIReq(t, f.srv, http.MethodPost, "/api/user/v1/config/project-memory", admin, "", `{"project":"proj","enabled":false}`); w.Code != http.StatusOK {
+		t.Fatalf("admin project-memory status=%d body=%s", w.Code, w.Body.String())
+	}
+	if f.cfg.ProjectMemoryEnabled("proj") {
+		t.Fatal("project-memory did not turn memory off")
+	}
+
+	if w := userAPIReq(t, f.srv, http.MethodPost, "/api/user/v1/config/project-claude", admin, "", `{"project":"proj","token":"sk-ant-oat01-SECRET"}`); w.Code != http.StatusOK {
+		t.Fatalf("admin project-claude status=%d body=%s", w.Code, w.Body.String())
+	}
+	item, ok := f.srv.userMCPProjectConfigItem("proj")
+	if !ok || !item.ClaudeTokenSet {
+		t.Fatalf("project-claude did not store a token: %+v", item)
+	}
+
+	if w := userAPIReq(t, f.srv, http.MethodPost, "/api/user/v1/config/project-repo-worktrees", admin, "", `{"project":"proj","enabled":false}`); w.Code != http.StatusOK {
+		t.Fatalf("admin project-repo-worktrees status=%d body=%s", w.Code, w.Body.String())
+	}
+
+	if w := userAPIReq(t, f.srv, http.MethodPost, "/api/user/v1/config/project-github-app", admin, "", `{"project":"proj","mode":"off"}`); w.Code != http.StatusOK {
+		t.Fatalf("admin project-github-app status=%d body=%s", w.Code, w.Body.String())
+	}
+	if mode, _ := f.cfg.ProjectGitHubAppMode("proj"); mode != "off" {
+		t.Fatalf("project-github-app mode=%s", mode)
+	}
+}
+
 func TestUserAPIAgentChatsOffIs404(t *testing.T) {
 	f := newAuthFixture(t, nil)
 	enableUserAPI(t, f.cfg)
