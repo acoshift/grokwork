@@ -86,6 +86,7 @@ const (
 	ToolPRResolveConflicts    = "pr_resolve_conflicts"
 	ToolPRUpdateBranch        = "pr_update_branch"
 	ToolPRMerge               = "pr_merge"
+	ToolPRMergeCancel         = "pr_merge_cancel"
 	ToolCommitsList           = "commits_list"
 	ToolCommitGet             = "commit_get"
 	ToolCommitDiff            = "commit_diff"
@@ -298,7 +299,8 @@ func ToolDefs() []ToolDef {
 		{Name: ToolPRAsk, Description: "Ask a question about a pull request.", InputSchema: obj(map[string]any{"owner": str, "repo": str, "number": num, "prompt": str, "project": str, "model": str}, "owner", "repo", "number", "prompt")},
 		{Name: ToolPRResolveConflicts, Description: "Start a session to resolve PR conflicts.", InputSchema: obj(map[string]any{"owner": str, "repo": str, "number": num, "project": str, "extra": str, "model": str}, "owner", "repo", "number")},
 		{Name: ToolPRUpdateBranch, Description: "Update the PR branch from its base via GitHub.", InputSchema: obj(map[string]any{"owner": str, "repo": str, "number": num, "project": str, "method": map[string]any{"type": "string", "enum": []string{"merge", "rebase"}, "description": "Default merge."}, "expectedHead": text("Full commit the head must be at, or the update is refused.")}, "owner", "repo", "number")},
-		{Name: ToolPRMerge, Description: "Merge a pull request. Runs in the background: waits for checks and may start a fix session before it merges. Follow mergeJob in pr_get. Requires features.merge.", InputSchema: obj(map[string]any{"owner": str, "repo": str, "number": num, "method": map[string]any{"type": "string", "enum": []string{"merge", "squash", "rebase"}, "description": "Default is mergeMethod in pr_get."}, "project": str}, "owner", "repo", "number")},
+		{Name: ToolPRMerge, Description: "Merge a pull request. Runs in the background: waits for checks and for its turn, and may start a fix session before it merges. Merges into the same branch go one at a time, so several can be asked for at once. Follow mergeJob in pr_get. Requires features.merge.", InputSchema: obj(map[string]any{"owner": str, "repo": str, "number": num, "method": map[string]any{"type": "string", "enum": []string{"merge", "squash", "rebase"}, "description": "Default is mergeMethod in pr_get."}, "project": str}, "owner", "repo", "number")},
+		{Name: ToolPRMergeCancel, Description: "Take a pull request out of the merge queue. A fix session that the merge started keeps running. Requires features.merge.", InputSchema: obj(map[string]any{"owner": str, "repo": str, "number": num, "project": str}, "owner", "repo", "number")},
 
 		{Name: ToolCommitsList, Description: "List recent commits for a project repo. page counts from 1; hasNext says whether there is another. targetBranches has the full sha of each cherry-pick or force-push target you may move, as of the last fetch: call commits_fetch first when it must be current.", InputSchema: obj(map[string]any{"project": str, "repo": str, "ref": str, "owner": str, "page": num}, "project")},
 		{Name: ToolCommitGet, Description: "Open one commit.", InputSchema: obj(map[string]any{"project": str, "sha": str, "repo": str, "owner": str}, "project", "sha")},
@@ -307,8 +309,8 @@ func ToolDefs() []ToolDef {
 		{Name: ToolCodeList, Description: "List files in a project checkout.", InputSchema: obj(map[string]any{"project": str, "path": str, "repo": str, "ref": str, "owner": str, "commit": commit, "q": text("Also search the whole tree for file paths that contain this.")}, "project")},
 		{Name: ToolCodeRead, Description: "Read one file from a project checkout.", InputSchema: obj(map[string]any{"project": str, "path": str, "repo": str, "ref": str, "owner": str, "commit": commit}, "project", "path")},
 		{Name: ToolInboxList, Description: "List the caller's inbox.", InputSchema: obj(nil)},
-		{Name: ToolTodayList, Description: "List today / waiting-on-you items. Optional project filter.", InputSchema: obj(map[string]any{"project": str})},
-		{Name: ToolShipList, Description: "List the ship board. Optional project filter.", InputSchema: obj(map[string]any{"project": str, "state": map[string]any{"type": "string", "enum": []string{"open", "draft", "merged", "closed", "failing", "needs_team_review", "team_approved", "team_changes", "all"}, "description": "Default open."}})},
+		{Name: ToolTodayList, Description: "List what waits for you, and in ready every pull request of your projects that only needs a person to merge it. Optional project filter.", InputSchema: obj(map[string]any{"project": str})},
+		{Name: ToolShipList, Description: "List the ship board. Optional project filter.", InputSchema: obj(map[string]any{"project": str, "state": map[string]any{"type": "string", "enum": []string{"open", "draft", "merged", "closed", "ready", "old", "failing", "needs_team_review", "team_approved", "team_changes", "all"}, "description": "Default open. ready can be merged now or is merging. old has had no commit or run for two weeks."}})},
 		{Name: ToolReviewsList, Description: "List team reviews assigned to the caller. Optional project filter.", InputSchema: obj(map[string]any{"project": str, "status": map[string]any{"type": "string", "enum": []string{"pending", "completed", "cancelled", "obsolete"}, "description": "Default pending."}})},
 
 		{Name: ToolDeployList, Description: "List deploy runs for a project, with its services and environments, and the commit (sha) the primary branch is at.", InputSchema: obj(map[string]any{"project": str, "owner": str, "repo": str}, "project")},
@@ -417,7 +419,7 @@ func ToolAllowed(name string, g Gates) bool {
 		return g.GitHubWrites && member(g)
 	case ToolPRTeamReview, ToolPRReviewRequest, ToolPRReviewRequestCancel:
 		return g.PRReviews && member(g)
-	case ToolPRMerge:
+	case ToolPRMerge, ToolPRMergeCancel:
 		return g.Merge && member(g)
 	case ToolSessionWake:
 		return g.GrokBuildHook && member(g)

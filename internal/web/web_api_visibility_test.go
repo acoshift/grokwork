@@ -1,6 +1,7 @@
 package web
 
 import (
+	"fmt"
 	"net/http"
 	"os"
 	"regexp"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/acoshift/grokwork/internal/audit"
 	"github.com/acoshift/grokwork/internal/config"
+	"github.com/acoshift/grokwork/internal/ghpr"
 	"github.com/acoshift/grokwork/internal/gitworktree"
 	"github.com/acoshift/grokwork/internal/history"
 	"github.com/acoshift/grokwork/internal/sessionstore"
@@ -209,6 +211,40 @@ func TestWebAPIBoardsHideOtherProjects(t *testing.T) {
 		if got := member.get(t, path); got.code == 200 && strings.Contains(got.raw, "in secret") {
 			t.Errorf("%s: %s", path, got.raw)
 		}
+	}
+}
+
+// Today's ready list is every ready pull request of the caller's projects, whoever
+// started it, and none of any other project.
+func TestWebAPITodayReadyIsForTheWholeProject(t *testing.T) {
+	srv := twoProjectAuthServer(t)
+	now := time.Now().UTC()
+	for project, n := range map[string]int{"public": 71, "secret": 72} {
+		if err := srv.sessions.Set("w_ready_"+project, sessionstore.Entry{
+			Project: project, OwnerID: "someone-else", UpdatedAt: now.Format(time.RFC3339),
+			PRs: []sessionstore.TrackedPR{{
+				Number: n, State: "OPEN", Title: "ready in " + project, Owner: "acme", Repo: "app",
+				URL:    fmt.Sprintf("https://github.com/acme/app/pull/%d", n),
+				Checks: "✓ 1", HeadSHA: "head", BaseSHA: "base", CreatedAt: now,
+			}},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if !srv.bot.RememberMergeStatus("acme", "app", n, ghpr.MergeStatus{HeadSHA: "head", BaseTip: "base", MergeStateStatus: "CLEAN"}, "head", "base") {
+			t.Fatal("remember")
+		}
+	}
+	member := webAPIAs(t, srv, "member-1", config.WebRoleMember)
+	got := member.get(t, "/today").want(t, 200)
+	if rows := got.rows("ready"); len(rows) != 1 || got.body["readyMatched"] != float64(1) || strings.Contains(got.raw, "secret") {
+		t.Fatalf("member: %s", got.raw)
+	}
+	admin := webAPIAs(t, srv, "admin-1", config.WebRoleAdmin)
+	if rows := admin.get(t, "/today").want(t, 200).rows("ready"); len(rows) != 2 {
+		t.Fatalf("admin has %d ready", len(rows))
+	}
+	if rows := admin.get(t, "/today?project=secret").want(t, 200).rows("ready"); len(rows) != 1 {
+		t.Fatalf("one project has %d ready", len(rows))
 	}
 }
 

@@ -65,6 +65,9 @@ func (s *Server) callUserMCPPRs(p userMCPPrincipal, name string, args map[string
 	case usermcp.ToolPRMerge:
 		out, err := s.userMCPPRMerge(p, args)
 		return out, err, true
+	case usermcp.ToolPRMergeCancel:
+		out, err := s.userMCPPRMergeCancel(p, args)
+		return out, err, true
 	default:
 		return nil, nil, false
 	}
@@ -190,7 +193,7 @@ func (s *Server) userMCPPRGet(p userMCPPrincipal, args map[string]any) (map[stri
 		sessions = s.userMCPBoundSessionsJSON(s.bot.FindPRSessions(ref.Project, ref.Owner, ref.Repo, ref.Number))
 		fixHits = s.userMCPBoundSessionsJSON(s.bot.FindByPR(ref.Project, ref.Owner, ref.Repo, ref.Number, false))
 		if job, ok := s.bot.MergeJobFor(ref.Owner, ref.Repo, ref.Number); ok {
-			out["mergeJob"] = userMCPMergeJobJSON(job)
+			out["mergeJob"] = s.userMCPMergeJobJSON(job)
 		}
 	}
 	out["mergeMethod"] = string(ghpr.NormalizeMergeMethod(s.cfg.WebMergeMethodValue()))
@@ -262,12 +265,13 @@ func userMCPPRJSON(ref userMCPPRRef, d ghpr.PRDetail) map[string]any {
 	}
 }
 
-func userMCPMergeJobJSON(job bot.MergeJob) map[string]any {
+func (s *Server) userMCPMergeJobJSON(job bot.MergeJob) map[string]any {
 	return map[string]any{
 		"project": job.Project, "owner": job.Owner, "repo": job.Repo, "number": job.Number,
 		"method": job.Method, "status": job.Status, "phase": job.Phase, "error": job.Error,
 		"title": job.Title, "url": job.URL, "headRef": job.HeadRef, "baseRef": job.BaseRef,
 		"headSha": job.HeadSHA, "fixThreadId": job.FixThreadID,
+		"ahead": s.bot.MergeJobsAhead(job), "active": job.Active(),
 	}
 }
 
@@ -872,7 +876,38 @@ func (s *Server) userMCPPRMerge(p userMCPPrincipal, args map[string]any) (map[st
 	if err != nil {
 		return nil, err
 	}
-	out := userMCPMergeJobJSON(job)
+	out := s.userMCPMergeJobJSON(job)
+	out["ok"] = true
+	return out, nil
+}
+
+// userMCPPRMergeCancel takes a pull request out of the merge queue. Whoever may
+// merge may do it: the queue is shared, and one stuck merge holds up the rest.
+func (s *Server) userMCPPRMergeCancel(p userMCPPrincipal, args map[string]any) (map[string]any, error) {
+	if !s.cfg.FeatureMerge() {
+		err := errUserMCPNotFound
+		s.userMCPAuditPR(p, audit.ActionAccessDeny, err, map[string]any{
+			"tool": usermcp.ToolPRMergeCancel, "reason": "feature_off",
+		})
+		return nil, err
+	}
+	ref, err := s.userMCPResolvePR(p, args)
+	if err != nil {
+		s.userMCPAuditPR(p, audit.ActionPRMergeCancel, err, map[string]any{
+			"owner": argString(args, "owner"), "repo": argString(args, "repo"),
+			"number": userMCPPRInt(args, "number"), "project": argString(args, "project"),
+		})
+		return nil, err
+	}
+	if s.bot == nil {
+		return nil, errors.New("bot unavailable")
+	}
+	job, err := s.bot.CancelMerge(ref.Owner, ref.Repo, ref.Number)
+	s.userMCPAuditPR(p, audit.ActionPRMergeCancel, err, userMCPPRDetailMap(ref.Owner, ref.Repo, ref.Number, ref.Project))
+	if err != nil {
+		return nil, err
+	}
+	out := s.userMCPMergeJobJSON(job)
 	out["ok"] = true
 	return out, nil
 }

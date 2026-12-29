@@ -63,6 +63,10 @@ type TrackedPR struct {
 	// Zero until a poll or import has seen it. Immutable: UpsertPR keeps the
 	// stored value when a later write does not carry one.
 	CreatedAt time.Time `json:"createdAt,omitzero"`
+	// HeadAt is when UpsertPR last saw the head commit change. Zero until it has.
+	HeadAt time.Time `json:"headAt,omitzero"`
+	// ReadyNotifiedSHA is the head commit whose "ready to merge" notice was sent.
+	ReadyNotifiedSHA string `json:"readyNotifiedSha,omitempty"`
 	// Discord status card message for this PR.
 	StatusMsgID string `json:"statusMsgId,omitempty"`
 
@@ -201,6 +205,15 @@ func (e *Entry) UpsertPR(pr TrackedPR) {
 				pr.BaseRef = prev.BaseRef
 			} else {
 				pr.BaseRef = strings.TrimSpace(pr.BaseRef)
+			}
+			if pr.HeadAt.IsZero() {
+				pr.HeadAt = prev.HeadAt
+				if prev.HeadSHA != "" && pr.HeadSHA != "" && !strings.EqualFold(prev.HeadSHA, pr.HeadSHA) {
+					pr.HeadAt = time.Now().UTC()
+				}
+			}
+			if pr.ReadyNotifiedSHA == "" {
+				pr.ReadyNotifiedSHA = prev.ReadyNotifiedSHA
 			}
 			// Preserve auto-fix count unless the caller increased it.
 			if pr.CIAutoFixCount < prev.CIAutoFixCount {

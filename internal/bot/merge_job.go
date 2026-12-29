@@ -18,12 +18,14 @@ import (
 )
 
 const (
+	MergeJobQueued         = "queued"
 	MergeJobWaitingChecks  = "waiting_checks"
 	MergeJobFixingCI       = "fixing_ci"
 	MergeJobFixingConflict = "fixing_conflict"
 	MergeJobMerging        = "merging"
 	MergeJobMerged         = "merged"
 	MergeJobFailed         = "failed"
+	MergeJobCancelled      = "cancelled"
 
 	mergeJobMaxFixes    = 3
 	mergeJobDefaultTick = 2 * time.Second
@@ -54,12 +56,27 @@ type MergeJob struct {
 	ConflictFixes int       `json:"conflictFixes,omitzero"`
 	StartedAt     time.Time `json:"startedAt,omitzero"`
 	UpdatedAt     time.Time `json:"updatedAt,omitzero"`
+
+	// The rest is for the merge queue (merge_queue.go).
+
+	// Want is what the job waits for its turn to do. Empty when it does not wait.
+	Want string `json:"want,omitempty"`
+	// HeldAt is when the job got the turn. Zero when it does not have it.
+	HeldAt time.Time `json:"heldAt,omitzero"`
+	// KeepTurn keeps the turn while checks run on a commit made for this merge.
+	KeepTurn bool `json:"keepTurn,omitzero"`
+	// HadChecks says GitHub has reported checks on this pull request, so "no
+	// checks" on a commit pushed since HeadSince means they have not started.
+	HadChecks     bool      `json:"hadChecks,omitzero"`
+	HeadSince     time.Time `json:"headSince,omitzero"`
+	BranchUpdates int       `json:"branchUpdates,omitzero"`
+	Retries       int       `json:"retries,omitzero"`
 }
 
 // Active reports whether the job is still trying to merge.
 func (j MergeJob) Active() bool {
 	switch j.Status {
-	case MergeJobMerged, MergeJobFailed, "":
+	case MergeJobMerged, MergeJobFailed, MergeJobCancelled, "":
 		return false
 	default:
 		return true
@@ -132,7 +149,8 @@ func (b *Bot) MergeJobRev() uint64 {
 }
 
 // StartMerge records a background merge and returns immediately. The job waits
-// for checks, starts a fix session on failure or conflict, then merges.
+// for checks and for its turn in the merge queue, starts a fix session on failure
+// or conflict, then merges.
 func (b *Bot) StartMerge(opts StartMergeOpts) (MergeJob, error) {
 	if b == nil {
 		return MergeJob{}, fmt.Errorf("bot is nil")
@@ -154,6 +172,10 @@ func (b *Bot) StartMerge(opts StartMergeOpts) (MergeJob, error) {
 	}
 	method := ghpr.NormalizeMergeMethod(string(opts.Method))
 	key := mergeRequestKey(opts.Owner, opts.Repo, opts.Number)
+	baseRef := ""
+	if pr, ok := b.trackedMergePR(opts.Project, opts.Owner, opts.Repo, opts.Number); ok {
+		baseRef = strings.TrimSpace(pr.BaseRef)
+	}
 
 	b.mergeJobsMu.Lock()
 	if b.mergeJobs == nil {
@@ -178,20 +200,23 @@ func (b *Bot) StartMerge(opts StartMergeOpts) (MergeJob, error) {
 		Phase:     "Waiting for checks",
 		StartedAt: now,
 		UpdatedAt: now,
+		BaseRef:   baseRef,
 	}
 	b.mergeJobs[key] = &mergeJobRuntime{job: job, runner: opts.Runner}
 	b.mergeJobRev++
 	b.mergeJobsMu.Unlock()
 	b.persistMergeJobs()
-	b.spawnMergeJob(key)
+	b.spawnMergeJob(key, now)
 	return job, nil
 }
 
-func (b *Bot) spawnMergeJob(key string) {
+// spawnMergeJob runs the job started at started. A job taken out of the queue and
+// asked for again has the same key, and its first goroutine must not run the new one.
+func (b *Bot) spawnMergeJob(key string, started time.Time) {
 	if b == nil || b.stopping.Load() {
 		return
 	}
-	b.drainWG.Go(func() { b.runMergeJob(key) })
+	b.drainWG.Go(func() { b.runMergeJob(key, started) })
 }
 
 func (b *Bot) resumeMergeJobs() {
@@ -199,7 +224,7 @@ func (b *Bot) resumeMergeJobs() {
 		return
 	}
 	path := b.mergeJobsPath()
-	var resume []string
+	resume := map[string]time.Time{}
 	if path != "" {
 		raw, err := os.ReadFile(path)
 		if err != nil && !os.IsNotExist(err) {
@@ -230,7 +255,7 @@ func (b *Bot) resumeMergeJobs() {
 					key := mergeRequestKey(job.Owner, job.Repo, job.Number)
 					b.mergeJobs[key] = &mergeJobRuntime{job: job}
 					if job.Active() {
-						resume = append(resume, key)
+						resume[key] = job.StartedAt
 					}
 				}
 				b.mergeJobsMu.Unlock()
@@ -239,9 +264,9 @@ func (b *Bot) resumeMergeJobs() {
 	}
 	b.seedMergedPRNotifications()
 	b.persistMergeJobs()
-	for _, key := range resume {
+	for key, started := range resume {
 		log.Printf("merge-job: resume %s", key)
-		b.spawnMergeJob(key)
+		b.spawnMergeJob(key, started)
 	}
 }
 
@@ -271,17 +296,23 @@ func (b *Bot) persistMergeJobs() {
 	}
 }
 
-func (b *Bot) runMergeJob(key string) {
+func (b *Bot) runMergeJob(key string, started time.Time) {
 	ctx := b.bgContext()
 	for {
 		if b.stopping.Load() || ctx.Err() != nil {
 			return
 		}
-		done := b.stepMergeJob(ctx, key)
-		if done {
+		if rt := b.mergeRuntime(key); rt == nil || !rt.job.StartedAt.Equal(started) {
 			return
 		}
-		if !sleepCtx(ctx, b.mergeTick()) {
+		if b.stepMergeJob(ctx, key) {
+			return
+		}
+		wait := b.mergeTick()
+		if rt := b.mergeRuntime(key); rt != nil && b.mergeJobTick <= 0 {
+			wait = rt.job.pollInterval()
+		}
+		if !sleepCtx(ctx, wait) {
 			return
 		}
 	}
@@ -297,6 +328,27 @@ func (b *Bot) stepMergeJob(ctx context.Context, key string) bool {
 	if run == nil {
 		run = b.ghRun()
 	}
+	if !job.HeldAt.IsZero() && !job.hasTurn(time.Now()) {
+		log.Printf("merge-job: %s kept the queue waiting for %s, so others go first", key, mergeTurnMax)
+		job.dropTurn()
+	}
+	// Neither a wait for the turn nor a fix session needs GitHub.
+	if job.FixThreadID != "" {
+		if b.isThreadBusy(job.FixThreadID) {
+			b.storeMergeJob(key, job)
+			return false
+		}
+		job.FixThreadID = ""
+	}
+	if job.Want != "" {
+		if !b.takeMergeTurn(key, &job, job.Want) {
+			return false
+		}
+		// The merge this job waited for moved the base branch.
+		if job.CWD != "" {
+			b.repoFetch(job.Project, job.CWD, "merge-queue "+key)
+		}
+	}
 	selector := fmt.Sprintf("https://github.com/%s/%s/pull/%d", job.Owner, job.Repo, job.Number)
 	detail, viewErr := ghpr.ViewPRDetailOpts(ctx, run, job.CWD, selector, ghpr.PRDetailOptions{})
 	if viewErr == nil {
@@ -304,6 +356,9 @@ func (b *Bot) stepMergeJob(ctx context.Context, key string) bool {
 		job.URL = detail.URL
 		job.HeadRef = detail.HeadRef
 		job.BaseRef = detail.BaseRef
+		if job.HeadSHA != "" && detail.HeadSHA != "" && !strings.EqualFold(job.HeadSHA, detail.HeadSHA) {
+			job.HeadSince = time.Now()
+		}
 		job.HeadSHA = detail.HeadSHA
 		if ghpr.IsTerminal(detail.State) {
 			if strings.EqualFold(detail.State, "MERGED") {
@@ -322,6 +377,12 @@ func (b *Bot) stepMergeJob(ctx context.Context, key string) bool {
 	}
 
 	offline := b.OfflineMergeDetail(ctx, job.Project, job.CWD, job.Owner, job.Repo, job.Number)
+	// The tracked commit can be older than the one GitHub last named. Its checks
+	// and its conflicts say nothing about the new one.
+	head := cmp.Or(detail.HeadSHA, job.HeadSHA)
+	if head != "" && offline.HeadSHA != "" && !strings.EqualFold(head, offline.HeadSHA) {
+		offline.Checks, offline.Mergeable, offline.MergeStateStatus = "", "", ""
+	}
 	if viewErr != nil && strings.TrimSpace(offline.Checks) != "" {
 		detail.Checks = offline.Checks
 	}
@@ -330,8 +391,8 @@ func (b *Bot) stepMergeJob(ctx context.Context, key string) bool {
 		job.HeadRef = offline.HeadRef
 	}
 	if detail.BaseRef == "" {
-		detail.BaseRef = offline.BaseRef
-		job.BaseRef = offline.BaseRef
+		detail.BaseRef = cmp.Or(offline.BaseRef, job.BaseRef)
+		job.BaseRef = detail.BaseRef
 	}
 	if detail.Title == "" {
 		detail.Title = offline.Title
@@ -342,28 +403,25 @@ func (b *Bot) stepMergeJob(ctx context.Context, key string) bool {
 		job.URL = offline.URL
 	}
 	if detail.HeadSHA == "" {
-		detail.HeadSHA = offline.HeadSHA
-		job.HeadSHA = offline.HeadSHA
+		detail.HeadSHA = cmp.Or(head, offline.HeadSHA)
+		job.HeadSHA = detail.HeadSHA
 	}
 
-	if job.FixThreadID != "" && b.isThreadBusy(job.FixThreadID) {
-		b.storeMergeJob(key, job)
-		return false
-	}
-	if job.FixThreadID != "" && !b.isThreadBusy(job.FixThreadID) {
-		job.FixThreadID = ""
+	checks := cmp.Or(strings.TrimSpace(detail.Checks), strings.TrimSpace(offline.Checks))
+	noChecks := strings.EqualFold(checks, "none")
+	if checks != "" && !noChecks {
+		job.HadChecks = true
 	}
 
-	conflict := mergeDetailConflict(offline) || mergeDetailConflict(detail)
-	if conflict {
+	if mergeDetailConflict(detail) || mergeDetailConflict(offline) {
 		return b.mergeJobFixConflict(key, job, detail)
 	}
 
-	checks := strings.TrimSpace(detail.Checks)
-	if checks == "" {
-		checks = strings.TrimSpace(offline.Checks)
-	}
-	if checks == "" || ghpr.ChecksPending(checks) {
+	notStarted := noChecks && job.HadChecks && !job.HeadSince.IsZero() && time.Since(job.HeadSince) < mergeChecksGrace
+	if checks == "" || notStarted || ghpr.ChecksPending(checks) {
+		if !job.KeepTurn {
+			job.dropTurn()
+		}
 		job.Status = MergeJobWaitingChecks
 		job.Phase = "Waiting for checks"
 		job.Error = ""
@@ -371,19 +429,25 @@ func (b *Bot) stepMergeJob(ctx context.Context, key string) bool {
 		return false
 	}
 	if ghpr.ChecksFailing(checks) {
+		job.dropTurn()
 		return b.mergeJobFixCI(key, job, detail, checks)
 	}
-	if !ghpr.ChecksReadyToMerge(checks) {
-		job.Status = MergeJobWaitingChecks
-		job.Phase = "Waiting for checks"
-		b.storeMergeJob(key, job)
+
+	if !b.takeMergeTurn(key, &job, mergeWantMerge) {
 		return false
+	}
+	if b.cfg.ProjectRetestBeforeMerge(job.Project) {
+		if ready, done := b.retestMergeJob(ctx, key, job, run); !ready {
+			return done
+		}
 	}
 
 	job.Status = MergeJobMerging
 	job.Phase = "Merging"
 	job.Error = ""
-	b.storeMergeJob(key, job)
+	if !b.storeMergeJob(key, job) {
+		return true
+	}
 
 	err := ghpr.MergePRWith(ctx, run, job.CWD, job.Owner, job.Repo, job.Number, ghpr.MergeOpts{
 		Method: ghpr.NormalizeMergeMethod(job.Method),
@@ -397,7 +461,11 @@ func (b *Bot) stepMergeJob(ctx context.Context, key string) bool {
 		return b.mergeJobFixConflict(key, job, detail)
 	}
 	if mergeErrorChecks(msg) {
+		job.dropTurn()
 		return b.mergeJobFixCI(key, job, detail, checks)
+	}
+	if mergeErrorTransient(msg) && b.retryMergeJob(key, job) {
+		return false
 	}
 	job.Error = msg
 	b.failMergeJob(key, job)
@@ -419,6 +487,13 @@ func mergeErrorChecks(msg string) bool {
 	return strings.Contains(m, "check") || strings.Contains(m, "status") && strings.Contains(m, "fail")
 }
 
+// mergeErrorTransient reports a refusal GitHub gives for a moment after the base
+// branch moved, which is what a queue does all the time.
+func mergeErrorTransient(msg string) bool {
+	m := strings.ToLower(msg)
+	return strings.Contains(m, "base branch was modified") || strings.Contains(m, "is not mergeable")
+}
+
 func mergeJobUserError(msg string) string {
 	msg = strings.TrimSpace(msg)
 	if strings.HasPrefix(msg, "gh ") {
@@ -435,6 +510,12 @@ func (b *Bot) mergeJobFixConflict(key string, job MergeJob, detail ghpr.PRDetail
 		b.failMergeJob(key, job)
 		return true
 	}
+	// One conflict at a time, and nothing merges meanwhile, or the base moves
+	// again and the fix is wasted.
+	if !b.takeMergeTurn(key, &job, mergeWantConflict) {
+		return false
+	}
+	job.KeepTurn = true
 	job.Status = MergeJobFixingConflict
 	job.Phase = "Resolving conflicts"
 	job.ConflictFixes++
@@ -541,24 +622,40 @@ func (b *Bot) mergeRuntime(key string) *mergeJobRuntime {
 	return &cp
 }
 
-func (b *Bot) storeMergeJob(key string, job MergeJob) {
-	job.UpdatedAt = time.Now()
+// storeMergeJob writes a step's result. It reports false, and writes nothing, when
+// the job was taken out of the queue or started again while the step ran.
+func (b *Bot) storeMergeJob(key string, job MergeJob) bool {
 	b.mergeJobsMu.Lock()
-	if b.mergeJobs == nil {
-		b.mergeJobs = map[string]*mergeJobRuntime{}
+	rt := b.mergeJobs[key]
+	if !rt.runs(job) {
+		b.mergeJobsMu.Unlock()
+		return false
 	}
-	rt, ok := b.mergeJobs[key]
-	if !ok {
-		rt = &mergeJobRuntime{}
-		b.mergeJobs[key] = rt
+	changed := b.setMergeJobLocked(rt, job)
+	b.mergeJobsMu.Unlock()
+	if changed {
+		b.persistMergeJobs()
 	}
+	return true
+}
+
+// setMergeJobLocked skips a step that changed nothing: a waiting job is stored on
+// every tick, and each write is an fsync and a refresh of every open page.
+func (b *Bot) setMergeJobLocked(rt *mergeJobRuntime, job MergeJob) bool {
+	job.UpdatedAt = rt.job.UpdatedAt
+	if job == rt.job {
+		return false
+	}
+	job.UpdatedAt = time.Now()
 	rt.job = job
 	b.mergeJobRev++
-	b.mergeJobsMu.Unlock()
-	b.persistMergeJobs()
+	return true
 }
 
 func (b *Bot) finishMergeJob(key string, job MergeJob, _ error) {
+	if !b.storeMergeJob(key, job) {
+		return
+	}
 	threads := b.ApplyPRTerminalState(job.Owner, job.Repo, job.Number, "MERGED")
 	job.Status = MergeJobMerged
 	job.Phase = "Merged"
@@ -588,7 +685,10 @@ func (b *Bot) failMergeJob(key string, job MergeJob) {
 	job.Phase = "Merge failed"
 	job.FixThreadID = ""
 	job.Error = mergeJobUserError(job.Error)
-	b.storeMergeJob(key, job)
+	if !b.storeMergeJob(key, job) {
+		return
+	}
+	b.notifyMergeFailed(job)
 	if b.audit != nil {
 		_ = b.audit.Append(audit.Event{
 			Action: audit.ActionPRMerge,

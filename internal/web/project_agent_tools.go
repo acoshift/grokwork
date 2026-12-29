@@ -120,6 +120,7 @@ var projectAgentTools = map[string]projectAgentNeed{
 	usermcp.ToolPRClose:        needsGitHubWrites,
 	usermcp.ToolPRUpdateBranch: needsGitHubWrites,
 	usermcp.ToolPRMerge:        needsMerge,
+	usermcp.ToolPRMergeCancel:  needsMerge,
 }
 
 // projectAgentStarts are the tools whose result names a session they started or

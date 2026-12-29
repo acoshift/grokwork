@@ -1,9 +1,12 @@
 package ghpr
 
 import (
+	"cmp"
 	"context"
 	jsonv2 "encoding/json/v2"
+	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 )
 
@@ -106,6 +109,34 @@ func ViewPRBranchWith(ctx context.Context, run Runner, repoDir, owner, repo stri
 		BaseName: strings.TrimSpace(view.BaseRefName),
 		BaseOID:  strings.TrimSpace(view.BaseRefOid),
 	}, nil
+}
+
+// BehindByWith is how many commits of the base branch the head does not have.
+func BehindByWith(ctx context.Context, run Runner, repoDir, owner, repo, base, head string) (int, error) {
+	if run == nil {
+		run = defaultRunner
+	}
+	if !validRepoSegment(owner) || !validRepoSegment(repo) || strings.TrimSpace(base) == "" || !validGitOID(head) {
+		return 0, fmt.Errorf("invalid comparison")
+	}
+	raw, err := run(ctx, repoDir, "gh", "api",
+		fmt.Sprintf("repos/%s/%s/compare/%s...%s?per_page=1", owner, repo, url.PathEscape(base), head))
+	if err != nil {
+		return 0, err
+	}
+	// gh prints GitHub's error body on stdout, and the runner returns it as
+	// success, so a missing count is an error and not zero.
+	var resp struct {
+		BehindBy *int   `json:"behind_by"`
+		Message  string `json:"message"`
+	}
+	if err := jsonv2.Unmarshal(raw, &resp); err != nil {
+		return 0, fmt.Errorf("compare response: %w", err)
+	}
+	if resp.BehindBy == nil {
+		return 0, errors.New(cmp.Or(strings.TrimSpace(resp.Message), "GitHub did not compare the branches"))
+	}
+	return *resp.BehindBy, nil
 }
 
 // UpdatePRBranchWith asks GitHub to merge or rebase the base into the head

@@ -210,6 +210,33 @@ func mergeJobOf(t *testing.T, srv *Server) bot.MergeJob {
 	return job
 }
 
+func TestWebAPIMergeCancel(t *testing.T) {
+	srv, _, _ := writeEnabledServer(t)
+	seedPRSession(t, srv, "th-a")
+	c := webAPIAs(t, srv, "member-1", config.WebRoleMember)
+	c.post(t, apiPR+"/merge/cancel", map[string]any{"project": "proj"}).refused(t, http.StatusBadRequest, "not in the merge queue")
+	wantAuditRow(t, c, audit.ActionPRMergeCancel, false)
+
+	gh := srv.ghRunner
+	srv.ghRunner = func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
+		if strings.Contains(strings.Join(args, " "), "pr checks") {
+			return []byte(`[{"name":"ci","state":"PENDING","bucket":"pending"}]`), nil
+		}
+		return gh(ctx, dir, name, args...)
+	}
+	c.post(t, apiPR+"/merge", map[string]any{"project": "proj"}).want(t, http.StatusOK)
+	got := c.post(t, apiPR+"/merge/cancel", map[string]any{"project": "proj"}).want(t, http.StatusOK)
+	if got.body["status"] != bot.MergeJobCancelled || got.body["active"] != false || mergeJobOf(t, srv).Active() {
+		t.Fatalf("job=%s", got.raw)
+	}
+	wantAuditRow(t, c, audit.ActionPRMergeCancel, true)
+
+	srv.cfg.WebAuth.Features.Merge = false
+	if got := c.post(t, apiPR+"/merge/cancel", map[string]any{"project": "proj"}); got.code == http.StatusOK {
+		t.Fatal("cancelled with merging switched off")
+	}
+}
+
 func TestWebAPIMergeUpdatesEverySession(t *testing.T) {
 	srv, _, _ := writeEnabledServer(t)
 	for _, id := range []string{"th-a", "th-b"} {

@@ -95,6 +95,7 @@ func (b *Bot) runPRStatusPollCycle(reason string) {
 	log.Printf("bg: pr-status poll done reason=%s imported=%d sessions=%d with_pr=%d open=%d busy=%d updated=%d viewed=%d checks=%d reused=%d merge_status=%d elapsed=%s",
 		reason, imported, stats.Sessions, stats.WithPR, stats.Open, stats.Busy, stats.Updated, stats.Viewed, stats.Checks, stats.Reused, stats.Merge,
 		time.Since(start).Round(time.Millisecond))
+	b.notifyReadyPRs()
 }
 
 func (b *Bot) shouldImportOpenPRs(reason string, now time.Time) bool {

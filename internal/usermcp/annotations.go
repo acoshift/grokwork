@@ -148,6 +148,7 @@ var toolAnnotations = map[string]Annotations{
 	ToolCaseClose:                     destroysLocal,
 	ToolCaseUnlink:                    destroysLocal,
 	ToolPRReviewRequestCancel:         destroysLocal,
+	ToolPRMergeCancel:                 destroysLocal,
 	ToolCherryPickAbort:               destroysLocal,
 	ToolConfigProjectDisabled:         destroysLocal,
 	ToolConfigProjectMembersRemove:    destroysLocal,

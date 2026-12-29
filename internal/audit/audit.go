@@ -54,6 +54,7 @@ const (
 	ActionPRComment             = "pr.comment"
 	ActionPRClose               = "pr.close"
 	ActionPRMerge               = "pr.merge"
+	ActionPRMergeCancel         = "pr.merge.cancel"  // taken out of the merge queue
 	ActionPRUpdateBranch        = "pr.update_branch" // GitHub merge or rebase of the base into the PR head; not a PR merge
 	ActionPRReviewSubmit        = "pr.review.submit"
 	ActionPRReviewRequest       = "pr.review.request"
@@ -143,6 +144,7 @@ const (
 	ActionMemoryRestore                 = "memory.restore"
 	ActionConfigSetProjectRepoWorktrees = "config.set_project_repo_worktrees"
 	ActionConfigSetProjectMemory        = "config.set_project_memory"
+	ActionConfigSetProjectMerge         = "config.set_project_merge"
 )
 
 // ActorAnonymous is used when web auth is off or no session is present.

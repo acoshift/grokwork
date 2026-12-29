@@ -15,6 +15,7 @@ struct HomeView: View {
         LoadBox(state: state, retry: { Task { await load() } }) { content in
             List {
                 WaitingSection(board: content.today)
+                ReadySection(board: content.today, project: nil)
                 if !content.runs.isEmpty {
                     Section("Running now") {
                         ForEach(content.runs) { ActiveRunRow(run: $0) }
@@ -130,6 +131,41 @@ struct WaitingSection: View {
                 item.updatedAt.map { DisplayDate.text($0) },
             ]
         )
+    }
+}
+
+/// Pull requests that only need a person to merge them, whoever started them.
+struct ReadySection: View {
+    let board: TodayBoard
+    let project: String?
+
+    var body: some View {
+        let rows = board.ready ?? [], old = board.oldPrs ?? 0
+        if !rows.isEmpty || old > 0 {
+            Section {
+                ForEach(rows) { row in
+                    if let owner = row.ghOwner, let repo = row.ghRepo, let number = row.number {
+                        NavigationLink(value: Route.pr(owner, repo, number)) {
+                            RecordRow(
+                                title: row.displayTitle,
+                                detail: row.mergeJob?.phase,
+                                states: [row.mergeJob != nil ? "merging" : nil],
+                                facts: ["\(repo)#\(number)", project == nil && row.project != repo ? row.project : nil, row.displayOwner, row.createdAt.map { DisplayDate.text($0) }]
+                            )
+                        }
+                    }
+                }
+                if old > 0 {
+                    RouteRow("\(old) old pull request\(old == 1 ? "" : "s")", "clock.arrow.circlepath", .oldPulls(project))
+                }
+            } header: {
+                Text("Ready to merge")
+            } footer: {
+                if let matched = board.readyMatched, rows.count < matched {
+                    Text("Showing \(rows.count) of \(matched)")
+                }
+            }
+        }
     }
 }
 

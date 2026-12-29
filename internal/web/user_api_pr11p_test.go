@@ -31,7 +31,7 @@ func TestUserAPIIssueTasklistCountsMatchCheckedItems(t *testing.T) {
 }
 
 func TestUserAPIMergeJobJSONIncludesFixThreadID(t *testing.T) {
-	out := userMCPMergeJobJSON(bot.MergeJob{Status: "running", Phase: "fixing", FixThreadID: "w_fix"})
+	out := (&Server{}).userMCPMergeJobJSON(bot.MergeJob{Status: "running", Phase: "fixing", FixThreadID: "w_fix"})
 	if out["fixThreadId"] != "w_fix" {
 		t.Fatalf("mergeJob=%v", out)
 	}

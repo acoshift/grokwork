@@ -59,6 +59,7 @@ func TestWebAPIConfigWritesApply(t *testing.T) {
 		}},
 		{"project-mode", map[string]any{"project": "proj", "defaultMode": "case"}, func() bool { return cfg.ProjectDefaultMode("proj") == "case" }},
 		{"project-agent-mcp", map[string]any{"project": "proj", "enabled": true}, func() bool { return cfg.ProjectAgentMCPAlways("proj") }},
+		{"project-merge", map[string]any{"project": "proj", "retestBeforeMerge": true}, func() bool { return cfg.ProjectRetestBeforeMerge("proj") }},
 		{"project-memory", map[string]any{"project": "proj", "enabled": false}, func() bool { return !cfg.ProjectMemoryEnabled("proj") }},
 		{"project-verify", map[string]any{"project": "proj", "commands": []map[string]any{
 			{"name": "unit", "command": "go test ./..."}, {"name": "lint", "command": "make lint", "timeoutMs": 300000},

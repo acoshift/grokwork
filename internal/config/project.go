@@ -83,6 +83,9 @@ type ProjectConfig struct {
 	// attaches — trusted internal projects only. nil/false keeps the default
 	// (Grok investigate stays off). Host agentMCP: false still kills every attach.
 	AgentMCPAlways *bool `json:"agentMCPAlways,omitempty"`
+	// RetestBeforeMerge makes the merge queue bring a pull request up to date with
+	// its base branch and wait for its checks again before it merges. nil means off.
+	RetestBeforeMerge *bool `json:"retestBeforeMerge,omitempty"`
 	// RepoWorktrees, when true, gives sessions their own worktrees in a project
 	// folder that a person made and that holds several repositories. Folders made
 	// by grokwork always work so.
@@ -292,6 +295,7 @@ func (m ProjectsMap) MarshalJSON() ([]byte, error) {
 		Disabled                 bool                    `json:"disabled,omitzero"`
 		DirectToPrimary          *bool                   `json:"directToPrimary,omitempty"`
 		AgentMCPAlways           *bool                   `json:"agentMCPAlways,omitempty"`
+		RetestBeforeMerge        *bool                   `json:"retestBeforeMerge,omitempty"`
 		RepoWorktrees            *bool                   `json:"repoWorktrees,omitempty"`
 		Memory                   *bool                   `json:"memory,omitempty"`
 		ClaudeToken              string                  `json:"claudeToken,omitempty"`
@@ -330,6 +334,7 @@ func (m ProjectsMap) MarshalJSON() ([]byte, error) {
 			Disabled:                 pc.Disabled,
 			DirectToPrimary:          cloneBoolPtr(pc.DirectToPrimary),
 			AgentMCPAlways:           cloneBoolPtr(pc.AgentMCPAlways),
+			RetestBeforeMerge:        cloneBoolPtr(pc.RetestBeforeMerge),
 			RepoWorktrees:            cloneBoolPtr(pc.RepoWorktrees),
 			Memory:                   cloneBoolPtr(pc.Memory),
 			ClaudeToken:              pc.ClaudeToken,
@@ -407,6 +412,7 @@ func cloneProjectsMap(m ProjectsMap) ProjectsMap {
 			Disabled:                 v.Disabled,
 			DirectToPrimary:          cloneBoolPtr(v.DirectToPrimary),
 			AgentMCPAlways:           cloneBoolPtr(v.AgentMCPAlways),
+			RetestBeforeMerge:        cloneBoolPtr(v.RetestBeforeMerge),
 			RepoWorktrees:            cloneBoolPtr(v.RepoWorktrees),
 			Memory:                   cloneBoolPtr(v.Memory),
 			ClaudeToken:              v.ClaudeToken,
@@ -1134,6 +1140,38 @@ func (c *Config) SetProjectAgentMCPAlways(name string, enabled bool) error {
 		pc.AgentMCPAlways = new(true)
 	} else {
 		pc.AgentMCPAlways = nil
+	}
+	c.Projects[name] = pc
+	return c.saveLocked()
+}
+
+// ProjectRetestBeforeMerge reports whether the merge queue tests a pull request
+// again on the latest base branch before it merges.
+func (c *Config) ProjectRetestBeforeMerge(name string) bool {
+	if c == nil {
+		return false
+	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	pc, ok := c.Projects[name]
+	return ok && pc.RetestBeforeMerge != nil && *pc.RetestBeforeMerge
+}
+
+// SetProjectRetestBeforeMerge sets it and persists.
+func (c *Config) SetProjectRetestBeforeMerge(name string, enabled bool) error {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return fmt.Errorf("project name is required")
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	pc, ok := c.Projects[name]
+	if !ok {
+		return fmt.Errorf("project %q not found", name)
+	}
+	pc.RetestBeforeMerge = nil
+	if enabled {
+		pc.RetestBeforeMerge = new(true)
 	}
 	c.Projects[name] = pc
 	return c.saveLocked()

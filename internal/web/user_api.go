@@ -225,6 +225,7 @@ func (s *Server) registerUserAPIRoutes(h func(string, userAPIHandler)) {
 	h("POST /prs/{owner}/{repo}/{n}/resolve-conflicts", s.userAPIPRResolveConflicts)
 	h("POST /prs/{owner}/{repo}/{n}/update-branch", s.userAPIPRUpdateBranch)
 	h("POST /prs/{owner}/{repo}/{n}/merge", s.userAPIPRMerge)
+	h("POST /prs/{owner}/{repo}/{n}/merge/cancel", s.userAPIPRMergeCancel)
 
 	h("GET /projects/{project}/commits", s.userAPICommitsList)
 	h("GET /projects/{project}/commits/{sha}", s.userAPICommitGet)

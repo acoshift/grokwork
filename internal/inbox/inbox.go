@@ -30,6 +30,8 @@ const (
 	KindRunDone         = "run.done"
 	KindReviewRequested = "review.requested"
 	KindSLABreached     = "sla.breached"
+	KindPRReady         = "pr.ready"
+	KindMergeFailed     = "pr.merge.failed"
 )
 
 // Item is one delivered notification.

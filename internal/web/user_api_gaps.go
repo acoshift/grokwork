@@ -834,6 +834,10 @@ func (s *Server) userAPIApplyConfig(p userMCPPrincipal, action string, args map[
 		on := argBoolOrStored(args, "enabled", s.cfg.ProjectAgentMCPAlways(project))
 		err := s.cfg.SetProjectAgentMCPAlways(project, on)
 		return map[string]any{"ok": err == nil}, err
+	case "project-merge":
+		on := argBoolOrStored(args, "retestBeforeMerge", s.cfg.ProjectRetestBeforeMerge(project))
+		err := s.cfg.SetProjectRetestBeforeMerge(project, on)
+		return map[string]any{"ok": err == nil}, err
 	case "project-repo-worktrees":
 		on, _ := opsArgBool(args, "enabled")
 		err := s.cfg.SetProjectRepoWorktrees(project, on)

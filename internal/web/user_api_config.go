@@ -221,6 +221,9 @@ func userAPIConfigAudit(action, project string, args map[string]any) (string, ma
 			detail["agentMCPAlways"] = on
 		}
 		return "config.set_project_agent_mcp", detail
+	case "project-merge":
+		flag("retestBeforeMerge")
+		return audit.ActionConfigSetProjectMerge, detail
 	case "project-repo-worktrees":
 		flag("enabled")
 		return audit.ActionConfigSetProjectRepoWorktrees, detail

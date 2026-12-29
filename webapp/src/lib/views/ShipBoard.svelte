@@ -16,11 +16,13 @@
 	const count = (name: string, n?: number) => (n === undefined ? name : `${name} (${n})`);
 	const states = $derived([
 		{ value: 'open', label: count('Open', b?.open) },
+		{ value: 'ready', label: count('Ready to merge', b?.ready) },
 		{ value: 'draft', label: count('Draft', b?.draft) },
 		{ value: 'failing', label: count('CI failing', b?.checksFailing) },
 		{ value: 'needs_team_review', label: 'Needs team review' },
 		{ value: 'team_changes', label: 'Team changes' },
 		{ value: 'team_approved', label: 'Team approved' },
+		{ value: 'old', label: count('Old', b?.old) },
 		{ value: 'merged', label: count('Merged', b?.merged) },
 		{ value: 'closed', label: count('Closed', b?.closed) },
 		{ value: 'all', label: 'All' }
@@ -29,7 +31,7 @@
 	const cols: Col<ShipRow>[] = $derived([
 		{ label: 'Pull request', width: 34, text: (r) => r.title || r.goal || `#${r.number}` },
 		{ label: 'Number', width: 9, mono: true, text: (r) => `#${r.number}`, sort: (r) => r.number ?? 0 },
-		{ label: 'State', width: 10, status: true, text: (r) => (r.running ? 'running' : r.isDraft && r.state === 'OPEN' ? 'draft' : r.state) },
+		{ label: 'State', width: 10, status: true, text: (r) => (r.mergeJob ? 'merging' : r.running ? 'running' : r.isDraft && r.state === 'OPEN' ? 'draft' : r.state) },
 		{ label: 'Checks', width: 12, status: true, tone: (r) => (r.checksFailing ? 'bad' : undefined), text: (r) => r.checks },
 		{ label: 'Review', width: 15, status: true, text: (r) => r.review },
 		{ label: 'Merge', width: 11, status: true, text: (r) => (r.state === 'OPEN' ? r.mergeState : undefined), list: false },

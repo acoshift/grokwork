@@ -151,7 +151,7 @@ func fillAlertFallback(alert *apns.Alert, it inbox.Item) {
 	}
 	parts := strings.Split(strings.Trim(path, "/"), "/")
 	switch it.Kind {
-	case inbox.KindReviewRequested:
+	case inbox.KindReviewRequested, inbox.KindPRReady, inbox.KindMergeFailed:
 		if len(parts) >= 4 && parts[0] == "prs" {
 			alert.Owner = parts[1]
 			alert.Repo = parts[2]

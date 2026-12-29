@@ -22,6 +22,7 @@ import (
 	"github.com/acoshift/grokwork/internal/config"
 	"github.com/acoshift/grokwork/internal/deploy"
 	"github.com/acoshift/grokwork/internal/filestore"
+	"github.com/acoshift/grokwork/internal/ghpr"
 	"github.com/acoshift/grokwork/internal/history"
 	"github.com/acoshift/grokwork/internal/identity"
 	"github.com/acoshift/grokwork/internal/logintoken"
@@ -534,6 +535,7 @@ func TestPreviewServer(t *testing.T) {
 	seedPreviewDeploys(t, srv)
 	seedPreviewFiles(t, srv, cfg)
 	seedPreviewMemory(t, srv)
+	seedPreviewReady(t, srv)
 	// Synthetic git/gh so the diff review UI can be exercised with a large
 	// changeset: /projects/webapp/commits → commit detail (lazy per-file
 	// hunks), /prs/acme/webapp/128/diff for the PR surface.
@@ -566,6 +568,46 @@ func TestPreviewServer(t *testing.T) {
 		return
 	}
 	if err := srv.App().Serve(ln); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// seedPreviewReady fills Today's "Ready to merge" and the merge queue: #155 waits
+// for checks, and the rest wait for a person.
+func seedPreviewReady(t *testing.T, srv *Server) {
+	t.Helper()
+	now := time.Now().UTC()
+	for n, pr := range map[int]struct {
+		title, owner, state string
+		opened              time.Duration
+	}{
+		151: {"fix: keep the cart when the session expires", "mint", "CLEAN", 40 * time.Minute},
+		152: {"Show the refund reason on the order page, and let support edit it before the customer sees it", "beam", "BEHIND", 26 * time.Hour},
+		155: {"chore: update dependencies", "mint", "CLEAN", 3 * time.Hour},
+		97:  {"feat: try the new search index", "kai", "CLEAN", 40 * 24 * time.Hour},
+	} {
+		at := now.Add(-pr.opened)
+		if err := srv.sessions.Set(fmt.Sprintf("w_preview_ready_%d", n), sessionstore.Entry{
+			Project: "webapp", Goal: pr.title, OwnerName: pr.owner, UpdatedAt: at.Format(time.RFC3339),
+			PRs: []sessionstore.TrackedPR{{
+				URL: fmt.Sprintf("https://github.com/acme/webapp/pull/%d", n), Number: n, State: "OPEN",
+				Title: pr.title, Owner: "acme", Repo: "webapp", Checks: "✓ 5",
+				HeadSHA: "head", BaseSHA: "base", BaseRef: "main", CreatedAt: at,
+			}},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		srv.bot.RememberMergeStatus("acme", "webapp", n, ghpr.MergeStatus{HeadSHA: "head", BaseTip: "base", MergeStateStatus: pr.state}, "head", "base")
+	}
+	if _, err := srv.bot.StartMerge(bot.StartMergeOpts{
+		Project: "webapp", Owner: "acme", Repo: "webapp", Number: 155,
+		Runner: func(_ context.Context, _, _ string, args ...string) ([]byte, error) {
+			if slices.Contains(args, "checks") {
+				return []byte(`[{"name":"ci","state":"PENDING","bucket":"pending"}]`), nil
+			}
+			return []byte(`{"number":155,"title":"chore: update dependencies","state":"OPEN","headRefOid":"head","headRefName":"deps","baseRefName":"main"}`), nil
+		},
+	}); err != nil {
 		t.Fatal(err)
 	}
 }

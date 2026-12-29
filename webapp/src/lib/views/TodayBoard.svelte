@@ -1,10 +1,11 @@
 <script lang="ts">
-	import { withQuery } from '#lib/api.ts';
-	import { ago, label } from '#lib/format.ts';
+	import { path, post, withQuery } from '#lib/api.ts';
+	import { ago, label, person, plural } from '#lib/format.ts';
+	import { me } from '#lib/me.svelte.ts';
 	import { fromServer, isExternal, param, prPath, sessionPath, to } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
-	import type { TodayBoard, TodayItem } from '#lib/types.ts';
-	import { Empty, Page, Row, Section, State, Status } from '#lib/ui/index.ts';
+	import type { ShipRow, TodayBoard, TodayItem } from '#lib/types.ts';
+	import { Btn, Empty, Page, Row, Section, State, Status } from '#lib/ui/index.ts';
 	import ProjectPick from './ProjectPick.svelte';
 	import SessionRows from './SessionRows.svelte';
 
@@ -19,6 +20,11 @@
 		const u = fromServer(i.url);
 		return u && !isExternal(u) ? u : undefined;
 	}
+
+	async function merge(r: ShipRow) {
+		await post(path('prs', r.ghOwner!, r.ghRepo!, r.number!, 'merge'), { project: r.project });
+		await today.reload();
+	}
 </script>
 
 {#snippet controls()}<ProjectPick />{/snippet}
@@ -26,7 +32,7 @@
 <Page title="Today" subtitle={project} {controls}>
 	<State of={today}>
 		{#snippet children(t)}
-			{#if !t.waiting?.length && !t.sessions?.length}
+			{#if !t.waiting?.length && !t.sessions?.length && !t.ready?.length && !t.oldPrs}
 				<Empty icon="check" title="Nothing is waiting for you" text="Cases, reviews, and questions that need you show up here." />
 			{:else}
 				{#if t.waiting?.length}
@@ -41,6 +47,28 @@
 								{/snippet}
 							</Row>
 						{/each}
+					</Section>
+				{/if}
+				{#if t.ready?.length || t.oldPrs}
+					<Section title="Ready to merge" foot={(t.readyMatched ?? 0) > (t.ready?.length ?? 0) ? `Showing ${t.ready?.length ?? 0} of ${t.readyMatched}.` : undefined}>
+						{#each t.ready ?? [] as r (`${r.project}/${r.ghOwner}/${r.ghRepo}/${r.number}`)}
+							{#snippet button()}
+								<Btn confirm={{ title: `Merge ${r.ghRepo}#${r.number}?`, message: r.title, ok: 'Merge' }} done="Added to the merge queue." onclick={() => merge(r)}>Merge</Btn>
+							{/snippet}
+							<Row href={to(prPath(r.ghOwner!, r.ghRepo!, r.number!), { project: r.project })} title={r.title || r.goal || `#${r.number}`} sub={r.mergeJob?.phase} end={me.canMerge && !r.mergeJob ? button : undefined}>
+								{#snippet meta()}
+									<span class="mono">{r.ghRepo}#{r.number}</span>
+									<Status text={r.checks} />
+									{#if r.mergeState === 'BEHIND'}<Status text="behind" />{/if}
+									{#if !project && r.project && r.project !== r.ghRepo}<span>{r.project}</span>{/if}
+									<span>{r.ownerName || r.ownerId ? person(r.ownerName, r.ownerId) : ''}</span>
+									<span>{ago(r.createdAt)}</span>
+								{/snippet}
+							</Row>
+						{/each}
+						{#if t.oldPrs}
+							<Row href={to(project ? path('projects', project, 'ship') : '/ship', { state: 'old' })} title={plural(t.oldPrs, 'old pull request')} sub="Open, with no commit or run for two weeks. Merge, update, or close them." />
+						{/if}
 					</Section>
 				{/if}
 				{#if t.sessions?.length}

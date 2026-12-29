@@ -324,6 +324,9 @@ export interface TodayBoard {
 	sessions?: SessionRow[];
 	waitingMatched?: number;
 	waitingShown?: number;
+	ready?: ShipRow[];
+	readyMatched?: number;
+	oldPrs?: number;
 	sessionMatched?: number;
 	sessionShown?: number;
 }
@@ -639,9 +642,14 @@ export interface ShipBoard {
 	merged?: number;
 	closed?: number;
 	total?: number;
+	ready?: number;
+	old?: number;
 }
 
 export interface ShipRow {
+	ready?: boolean;
+	old?: boolean;
+	mergeJob?: MergeJob;
 	sessionId?: string;
 	project?: string;
 	number?: number;
@@ -733,6 +741,9 @@ export interface MergeJob {
 	phase?: string;
 	error?: string;
 	fixThreadId?: string;
+	active?: boolean;
+	/** Merges that go before this one in the queue. */
+	ahead?: number;
 }
 
 export interface ReviewList {

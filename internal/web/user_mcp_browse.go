@@ -1366,8 +1366,14 @@ func (s *Server) userMCPTodayList(p userMCPPrincipal, project string) (map[strin
 		q.Project = project
 	}
 	waiting := bot.WaitingBoard{}
+	ready := bot.ReadyBoard{}
 	if s.bot != nil {
 		waiting = s.bot.ListWaitingOnYou(q)
+		among := q.Among
+		if among == nil && !config.RoleAtLeast(p.Role, config.WebRoleAdmin) {
+			among = []string{} // nil means every project
+		}
+		ready = s.bot.ListReadyToMerge(project, among)
 	}
 	waitRows := make([]map[string]any, 0, len(waiting.Rows))
 	for _, r := range waiting.Rows {
@@ -1414,6 +1420,9 @@ func (s *Server) userMCPTodayList(p userMCPPrincipal, project string) (map[strin
 		"waiting":        waitRows,
 		"waitingMatched": waiting.Matched,
 		"waitingShown":   waiting.Shown,
+		"ready":          s.userMCPShipRowsJSON(ready.Rows),
+		"readyMatched":   ready.Matched,
+		"oldPrs":         ready.Old,
 		"sessions":       sessRows,
 		"sessionMatched": matched,
 		"sessionShown":   len(sessRows),
@@ -1456,42 +1465,7 @@ func (s *Server) userMCPShipList(p userMCPPrincipal, project, state string) (map
 	} else {
 		board = s.bot.ListShipBoardAmong(project, state, s.cfg.ProjectsVisibleTo(p.ActorID, p.Role))
 	}
-	rows := make([]map[string]any, 0, len(board.Rows))
-	for _, r := range board.Rows {
-		rows = append(rows, map[string]any{
-			"sessionId":         r.ThreadID,
-			"project":           r.Project,
-			"ownerId":           r.OwnerID,
-			"ownerName":         r.OwnerName,
-			"goal":              r.Goal,
-			"label":             r.Label,
-			"running":           r.Running,
-			"queue":             r.Queue,
-			"updatedAt":         r.UpdatedAt,
-			"url":               r.URL,
-			"number":            r.Number,
-			"state":             r.State,
-			"title":             r.Title,
-			"checks":            r.Checks,
-			"review":            r.Review,
-			"headRef":           r.HeadRef,
-			"headSha":           r.HeadSHA,
-			"isDraft":           r.IsDraft,
-			"ghOwner":           r.GHOwner,
-			"ghRepo":            r.GHRepo,
-			"checksFailing":     r.ChecksFailing,
-			"fromCase":          r.FromCase,
-			"sessionCount":      r.SessionCount,
-			"createdAt":         userMCPTimeJSON(r.CreatedAt),
-			"mergeState":        r.MergeState,
-			"teamRollup":        r.TeamRollup,
-			"imported":          r.Imported,
-			"teamReviewSummary": r.TeamReviewSummary,
-			"caseTitle":         r.CaseTitle,
-			"casePhase":         r.CasePhase,
-			"labelManual":       r.LabelManual,
-		})
-	}
+	rows := s.userMCPShipRowsJSON(board.Rows)
 	return map[string]any{
 		"project":          board.ProjectFilter,
 		"state":            board.StateFilter,
@@ -1504,7 +1478,63 @@ func (s *Server) userMCPShipList(p userMCPPrincipal, project, state string) (map
 		"merged":           board.Merged,
 		"closed":           board.Closed,
 		"total":            board.Total,
+		"ready":            board.Ready,
+		"old":              board.Old,
 	}, nil
+}
+
+func (s *Server) userMCPShipRowsJSON(board []bot.ShipPRRow) []map[string]any {
+	rows := make([]map[string]any, 0, len(board))
+	for _, r := range board {
+		row := userMCPShipRowJSON(r)
+		if r.MergeJob.Active() {
+			job := s.userMCPMergeJobJSON(r.MergeJob)
+			// The merge may have been asked for in another project that tracks the
+			// same pull request, and its name is not for every viewer.
+			delete(job, "project")
+			row["mergeJob"] = job
+		}
+		rows = append(rows, row)
+	}
+	return rows
+}
+
+func userMCPShipRowJSON(r bot.ShipPRRow) map[string]any {
+	return map[string]any{
+		"sessionId":         r.ThreadID,
+		"project":           r.Project,
+		"ownerId":           r.OwnerID,
+		"ownerName":         r.OwnerName,
+		"goal":              r.Goal,
+		"label":             r.Label,
+		"running":           r.Running,
+		"queue":             r.Queue,
+		"updatedAt":         r.UpdatedAt,
+		"url":               r.URL,
+		"number":            r.Number,
+		"state":             r.State,
+		"title":             r.Title,
+		"checks":            r.Checks,
+		"review":            r.Review,
+		"headRef":           r.HeadRef,
+		"headSha":           r.HeadSHA,
+		"isDraft":           r.IsDraft,
+		"ghOwner":           r.GHOwner,
+		"ghRepo":            r.GHRepo,
+		"checksFailing":     r.ChecksFailing,
+		"fromCase":          r.FromCase,
+		"sessionCount":      r.SessionCount,
+		"createdAt":         userMCPTimeJSON(r.CreatedAt),
+		"mergeState":        r.MergeState,
+		"teamRollup":        r.TeamRollup,
+		"imported":          r.Imported,
+		"teamReviewSummary": r.TeamReviewSummary,
+		"caseTitle":         r.CaseTitle,
+		"casePhase":         r.CasePhase,
+		"labelManual":       r.LabelManual,
+		"ready":             r.Ready,
+		"old":               r.Old,
+	}
 }
 
 func (s *Server) userMCPReviewsList(p userMCPPrincipal, project, status string) (map[string]any, error) {

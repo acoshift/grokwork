@@ -653,6 +653,9 @@ struct TodayBoard: Decodable {
     var sessions: [SessionRow]?
     var waitingMatched: Int?
     var waitingShown: Int?
+    var ready: [ShipRow]?
+    var readyMatched: Int?
+    var oldPrs: Int?
     var sessionMatched: Int?
     var sessionShown: Int?
 }
@@ -1026,6 +1029,8 @@ struct ShipBoard: Decodable {
     var merged: Int?
     var closed: Int?
     var total: Int?
+    var ready: Int?
+    var old: Int?
 }
 
 struct ShipRow: Decodable, Hashable, Identifiable {
@@ -1056,6 +1061,9 @@ struct ShipRow: Decodable, Hashable, Identifiable {
     var caseTitle: String?
     var casePhase: String?
     var labelManual: Bool?
+    var ready: Bool?
+    var old: Bool?
+    var mergeJob: MergeJob?
     var id: String { "\(ghOwner ?? "")/\(ghRepo ?? "")#\(number ?? 0)-\(sessionId ?? "")" }
 
     var displayOwner: String? {
@@ -1183,6 +1191,8 @@ struct MergeJob: Decodable, Hashable {
     var phase: String?
     var error: String?
     var fixThreadId: String?
+    /// Merges that go before this one in the queue.
+    var ahead: Int?
 }
 
 struct ReviewList: Decodable {

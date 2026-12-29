@@ -632,6 +632,7 @@ struct ConfigProjectView: View {
     @State private var figmaKeySet = false
     @State private var fetchMinutes = ""
     @State private var agentMCP = false
+    @State private var retestBeforeMerge = false
     @State private var deployEnabled = false
     @State private var slaSeverity = "high"
     @State private var slaFirst = ""
@@ -974,6 +975,8 @@ struct ConfigProjectView: View {
                                     ])
                                 }
                             }
+                            Toggle("Test again before each merge", isOn: $retestBeforeMerge)
+                            Button("Save merge queue") { Task { await post("project-merge", ["retestBeforeMerge": retestBeforeMerge]) } }
                             Toggle("Agent MCP always", isOn: $agentMCP)
                             Button("Save agent MCP") { Task { await post("project-agent-mcp", ["enabled": agentMCP]) } }
                             Toggle("Deploy enabled", isOn: $deployEnabled)
@@ -1291,6 +1294,7 @@ struct ConfigProjectView: View {
                 preferGrokOrigin = item["preferGrokOrigin"]?.bool ?? false
                 grokOriginRepo = item["grokOriginRepo"]?.string ?? ""
                 agentMCP = item["agentMCPAlways"]?.bool ?? false
+                retestBeforeMerge = item["retestBeforeMerge"]?.bool ?? false
                 projectStorageBucket = item["storageBucket"]?.string ?? ""
                 projectStoragePrefix = item["storagePrefix"]?.string ?? ""
                 projectStorageFolder = item["storageDriveFolderId"]?.string ?? ""

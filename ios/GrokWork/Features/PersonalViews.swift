@@ -10,6 +10,7 @@ struct TodayView: View {
         LoadBox(state: state, retry: { Task { await load() } }) { board in
             List {
                 WaitingSection(board: board, showsProject: false)
+                ReadySection(board: board, project: project)
                 Section {
                     ForEach(board.sessions ?? []) { SessionLink(row: $0, showsProject: false) }
                 } header: {

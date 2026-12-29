@@ -46,6 +46,7 @@ func TestUserAPIConfigWritesAudit(t *testing.T) {
 		{"project-github", `{"project":"proj","repos":[{"owner":"a","repo":"b"}]}`, "config.set_project_github", map[string]any{"count": 1.0}},
 		{"project-fetch", `{"project":"proj","repoFetchIntervalMinutes":0}`, "config.set_project_fetch", map[string]any{"repoFetchIntervalMinutes": 0.0}},
 		{"project-agent-mcp", `{"project":"proj","enabled":true}`, "config.set_project_agent_mcp", map[string]any{"agentMCPAlways": true}},
+		{"project-merge", `{"project":"proj","retestBeforeMerge":true}`, audit.ActionConfigSetProjectMerge, map[string]any{"retestBeforeMerge": true}},
 		{"project-memory", `{"project":"proj","enabled":false}`, audit.ActionConfigSetProjectMemory, map[string]any{"enabled": false}},
 		{"project-deploy-enabled", `{"project":"proj","enabled":true}`, "config.set_project_deploy_enabled", map[string]any{"enabled": true}},
 		{"project-deploy-env", `{"project":"proj","env":"prod","requireCapability":"approve","allowedRefs":["main"]}`, "config.set_project_deploy_env", map[string]any{"env": "prod", "requireCapability": "approve", "refs": 1.0}},

@@ -91,6 +91,10 @@ Admin writes use `POST /config/{action}` and the web-admin gate. `POST /config/p
 
 `GET /prs/{owner}/{repo}/{n}` includes `mergeMethod`, the configured default, and `reviewers` (`id`, `name`): who the caller may ask for a team review. A team review includes `ghCommentUrl` for its GitHub comment, or `ghMirrorErr` when posting that comment failed.
 
+`GET /today` includes `ready`: every pull request in the caller's projects that only needs a person to merge it, whoever started it, and the ones that are merging. The rows are those of `GET /ship`. `readyMatched` counts them all, and `oldPrs` counts open pull requests without a commit or a run for two weeks (`GET /ship?state=old`).
+
+`POST /prs/{owner}/{repo}/{n}/merge` puts the pull request in the merge queue. Merges into the same branch go one at a time. `mergeJob` has `active`, `status` (`queued`, `waiting_checks`, `fixing_ci`, `fixing_conflict`, `merging`, `merged`, `failed`, `cancelled`), a `phase` to show, and `ahead`, the merges that go first. `POST …/merge/cancel` takes it out again, which fails once GitHub has been asked to merge.
+
 Cherry-pick conflicts: `GET /projects/{project}/cherrypick/{id}` includes `picked` and `remaining` counts and `error`. `POST` to `…/continue` with files still unresolved, or when the target branch moved, is an error that leaves the job open. `…/abort` also accepts a failed job.
 
 `GET /prs/{owner}/{repo}/{n}/ask` returns the caller's own Ask thread for that pull request: the same live fields plus `turns`. `sessionId` is absent when they have not asked yet. `POST` to the same path asks.

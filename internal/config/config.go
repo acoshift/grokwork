@@ -299,6 +299,7 @@ type ProjectItem struct {
 	Disabled                 bool   // background fetch and PR sync are off
 	DirectToPrimary          bool   // true when project ships without PRs
 	AgentMCPAlways           bool   // true when Grok investigate/plan also attach grokwork MCP
+	RetestBeforeMerge        bool   // the merge queue tests again on the latest base branch
 	RepoWorktrees            bool   // a folder made by a person gives sessions worktrees per repository
 	RepoFolder               bool   // the project is a folder of several repositories made by a person
 	MemoryEnabled            bool   // agents see and change the project's notes
@@ -1572,6 +1573,7 @@ func (c *Config) Snapshot() Snapshot {
 			Disabled:                 pc.Disabled,
 			DirectToPrimary:          pc.DirectToPrimary != nil && *pc.DirectToPrimary,
 			AgentMCPAlways:           pc.AgentMCPAlways != nil && *pc.AgentMCPAlways,
+			RetestBeforeMerge:        pc.RetestBeforeMerge != nil && *pc.RetestBeforeMerge,
 			RepoWorktrees:            pc.RepoWorktrees != nil && *pc.RepoWorktrees,
 			RepoFolder:               !c.managedPathLocked(pc.Path) && !hasGitDir(pc.Path) && len(childRepos(pc.Path)) > 0,
 			MemoryEnabled:            pc.Memory == nil || *pc.Memory,

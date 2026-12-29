@@ -379,6 +379,9 @@ func (s *Server) userAPIPRUpdateBranch(w http.ResponseWriter, r *http.Request, p
 func (s *Server) userAPIPRMerge(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
 	s.userAPIPRBody(w, r, p, usermcp.ToolPRMerge)
 }
+func (s *Server) userAPIPRMergeCancel(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
+	s.userAPIPRBody(w, r, p, usermcp.ToolPRMergeCancel)
+}
 func (s *Server) userAPIPRBody(w http.ResponseWriter, r *http.Request, p userMCPPrincipal, tool string) {
 	args, ok := s.userAPIPRArgs(r, true, w)
 	if !ok {

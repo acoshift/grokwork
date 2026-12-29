@@ -3,8 +3,13 @@ import SwiftUI
 struct ShipView: View {
     @Environment(AppModel.self) private var model
     let project: String?
-    @State private var boardState = "open"
+    @State private var boardState: String
     @State private var state: LoadState<ShipBoard> = .idle
+
+    init(project: String?, show: String = "open") {
+        self.project = project
+        _boardState = State(initialValue: show)
+    }
 
     var body: some View {
         LoadBox(state: state, retry: { Task { await load() } }) { board in
@@ -15,6 +20,7 @@ struct ShipView: View {
                             RecordRow(
                                 title: row.displayTitle,
                                 states: [
+                                    row.mergeJob != nil ? "merging" : nil,
                                     row.running == true ? "running" : nil,
                                     row.checksFailing == true ? "CI failing" : nil,
                                     row.isDraft == true ? "draft" : row.state,
@@ -65,11 +71,13 @@ struct ShipView: View {
         func name(_ label: String, _ count: Int?) -> String { count.map { "\(label) (\($0))" } ?? label }
         return [
             ("open", name("Open", board?.open)),
+            ("ready", name("Ready to merge", board?.ready)),
             ("draft", name("Draft", board?.draft)),
             ("failing", name("CI failing", board?.checksFailing)),
             ("needs_team_review", "Needs team review"),
             ("team_changes", "Team changes"),
             ("team_approved", "Team approved"),
+            ("old", name("Old", board?.old)),
             ("merged", name("Merged", board?.merged)),
             ("closed", name("Closed", board?.closed)),
             ("all", "All"),
@@ -183,6 +191,9 @@ struct PRDetailView: View {
             }
             if let fix = job.fixThreadId, !fix.isEmpty {
                 RouteRow("Open the fix session", "wrench.and.screwdriver", .session(fix))
+            }
+            if job.isActive, job.status != "merging", let project = pr.project, model.gates?.canMerge(project) == true {
+                Button("Stop merging", systemImage: "xmark") { Task { await perform("merge/cancel") } }
             }
         }
     }
@@ -413,7 +424,7 @@ enum PRAction: String, Identifiable {
 
 extension MergeJob {
     var isActive: Bool {
-        !["", "merged", "failed"].contains(status ?? "")
+        !["", "merged", "failed", "cancelled"].contains(status ?? "")
     }
 }
 

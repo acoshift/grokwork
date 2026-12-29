@@ -89,36 +89,45 @@ Order is suggested priority, not a commitment. **Code on `main` wins** if this f
 
 ## Next up (planned 2026-12-29)
 
-Agents finish work faster than people pick it up, so this list is about the time between "agent done" and "merged". In order; 1 and 2 belong together.
+Agents finish work faster than people pick it up, so this list is about the time between "agent done" and "merged". In order.
 
-### N1. Ready to merge
+### N1. Ready to merge, with a merge queue — **shipped 2026-12-29**
 
-- [ ] **Today: a `ready` reason** for a PR that is open, not a draft, with green checks and no conflict. `internal/bot/waiting.go` has only `sla`, `decision`, `ci`, and `review`, so a green PR is not on Today and notifies nobody. The PR poller already knows whether a PR can merge (`Bot.mergeStatus`, in memory only, so it is unknown for a while after a restart)
-- [ ] Show it to the session's people who may merge in that project. Decide who gets PRs imported from GitHub, which have no session owner
-- [ ] **Inbox item and iOS push**, once per head commit (a new kind in `internal/inbox`)
-- [ ] **Old open PRs**: list the ones nobody has touched for weeks, with Close and Update branch
+- [x] **Today: Ready to merge**: every pull request of the project that only needs a person to merge it, imported ones included, with a Merge button
+- [x] **Inbox item and iOS push**, once per head commit, to the people who worked on it
+- [x] **Old open PRs**: no commit or run for two weeks. Off the ready list, with their own filter on the ship board
+- [x] **Merge queue**: one merge at a time per repository and base branch. Ready ones first, one conflict fix at a time, stop a merge, and a notice when a merge fails
+- [x] **Test again before each merge**: a project setting, off by default
+- [ ] Let a person ask for the ready notice for every PR in a project, not only their own
 - A person still merges (design principle 7)
 
-### N2. Agent review before a PR is ready
+### N2. Quick review of every PR
 
-- [ ] Start `bot.StartPRReview` by itself when checks turn green, once per head commit. Per-project setting: off, risky paths only (`riskyPathGlobs`), or every PR
-- [ ] Prefer a model from another CLI than the author's
-- [ ] Save the result, so the Ready row can say what changed, what to check, and whether there are findings. Today the result is only a PR comment
+Two reviews with separate models. The **deep review** is today's agent review: a person starts it, it uses `reviewModel` with a high-effort model, and it is for code that must not go wrong, such as money paths. The **quick review** is new.
+
+- [ ] Quick review starts by itself for each PR, once per head commit, with its own model setting (small, fast, cheap). Per-project switch
+- [ ] Read-only: it cannot push, comment, or merge. The PR's text is written by others, so treat it as untrusted
+- [ ] Save the result and show it on the Ready row and the PR page: what changed, what to check, and the number of findings
+- [ ] Findings are information. They do not keep a PR off the ready list
+- [ ] It suggests a deep review when the PR touches a sensitive path. The paths are a per-project list (`riskyPathGlobs` is for the whole host)
 - [ ] Set a limit on reviews per PR, since every push gives a new head commit
 
-### N3. Fewer conflicts
-
-- [ ] Warn when two active sessions of a project change the same files, on the session page and in the agent's prompt
-- [ ] Update the branch of a waiting PR when the primary branch moves. Start with clean updates only; a conflict becomes a Today reason with a Resolve button
-- Now conflicts are fixed only when someone merges or asks for it
-
-### N4. Scheduled sessions
+### N3. Scheduled sessions
 
 - [ ] A schedule per project: prompt, mode, model, time and time zone, and whose access it runs with. Today work starts from a person or an event (CI auto-fix), never at a set time
-- [ ] Skip a run while the last one is still going. Decide what happens to runs missed while the bot was down
+- [ ] A run missed while the bot was down starts as soon as it is back. Several missed runs of one schedule start only one
+- [ ] Record the start before the run starts, so a restart does not run it twice
+- [ ] Skip a run while the last one is still going
 - [ ] Spending limit per schedule, Run now, Pause, and an audit event for each start
 - [ ] Check the owner's role and project access again at every run
 - First uses: dependency updates, a weekly security review, a regular data report
+
+### N4. Fewer conflicts
+
+The merge queue fixes each conflict once. This is about having fewer of them.
+
+- [ ] Warn when two active sessions of a project change the same files, on the session page and in the agent's prompt
+- [ ] A PR that conflicts becomes a Today reason with a Resolve button
 
 ### N5. Error watch
 

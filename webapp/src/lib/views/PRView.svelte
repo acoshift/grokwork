@@ -30,7 +30,7 @@
 	});
 	const moved = $derived(!!seen && !!head && seen !== head);
 
-	const merging = $derived(!!one.data?.mergeJob?.status && !['merged', 'failed'].includes(one.data.mergeJob.status));
+	const merging = $derived(!!one.data?.mergeJob?.active);
 	const conflict = $derived(one.data?.mergeStateStatus === 'DIRTY' || one.data?.mergeable === 'CONFLICTING');
 	const behind = $derived(one.data?.mergeStateStatus === 'BEHIND' && !conflict);
 	const METHODS = [
@@ -93,7 +93,9 @@
 				{#if pr.mergeJob && (merging || (pr.mergeJob.status === 'failed' && isOpen))}
 					<div class="note">
 						<span class="grow">{pr.mergeJob.phase || label(pr.mergeJob.status)}{pr.mergeJob.error ? `. ${pr.mergeJob.error}` : ''}</span>
+						{#if (pr.mergeJob.ahead ?? 0) > 1}<span class="sec">{pr.mergeJob.ahead} ahead</span>{/if}
 						{#if pr.mergeJob.fixThreadId}<Btn href={to(sessionPath(pr.mergeJob.fixThreadId))}>Open fix session</Btn>{/if}
+						{#if merging && me.canMerge && pr.mergeJob.status !== 'merging'}<Btn confirm={{ title: 'Stop this merge?', message: 'The pull request leaves the merge queue and stays open. A fix session that is running goes on.', ok: 'Stop merging' }} onclick={() => send(['merge', 'cancel'])}>Stop merging</Btn>{/if}
 					</div>
 				{/if}
 				<div class="record-grid">
@@ -168,7 +170,7 @@
 			</div>
 		</div>
 
-		<FormSheet title="Merge #{n}" ok="Merge" done="Merge started." note="Grokwork waits for checks, starts a fix session if they fail or conflict, then merges. It runs in the background." bind:open={is('merge'), shut} submit={() => send(['merge'], { method: choice })}>
+		<FormSheet title="Merge #{n}" ok="Merge" done="Added to the merge queue." note="Merges into the same branch go one at a time. Grokwork waits for checks, starts a fix session if they fail or conflict, then merges. It runs in the background." bind:open={is('merge'), shut} submit={() => send(['merge'], { method: choice })}>
 			<Field label="Method" bind:value={choice} options={METHODS} />
 		</FormSheet>
 		<FormSheet

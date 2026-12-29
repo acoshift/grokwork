@@ -63,6 +63,16 @@ type ShipPRRow struct {
 
 	// Imported is true when the primary unit is an import shell (no grokwork run yet).
 	Imported bool
+
+	// HeadAt is when the head commit was last seen to change.
+	HeadAt           time.Time
+	ReadyNotifiedSHA string
+	// Ready means Merge would work now: see shipRowReady.
+	Ready bool
+	// Old means nobody has worked on the open pull request for oldPRAfter.
+	Old bool
+	// MergeJob is the merge in progress. Its Status is empty when there is none.
+	MergeJob MergeJob
 }
 
 // ShipBoard is a lead-facing view of all bot-tracked PRs.
@@ -81,6 +91,8 @@ type ShipBoard struct {
 	Merged           int
 	Closed           int
 	Total            int
+	Ready            int // rows the "ready" filter shows
+	Old              int // rows the "old" filter shows
 }
 
 // ListShipBoard collects tracked PRs from sessions. projectFilter and stateFilter
@@ -170,8 +182,10 @@ func (b *Bot) ListShipBoardAmong(projectFilter, stateFilter string, among []stri
 	// One row per PR, not per (session, PR) pair — see mergeShipRows. Done before
 	// counting so "N tracked" counts pull requests, like the rows it describes.
 	all = mergeShipRows(all)
+	now := time.Now()
 	for i := range all {
 		b.attachShipMergeStatus(&all[i])
+		b.attachShipReadiness(&all[i], now)
 	}
 
 	// Counts always reflect project-filtered set before state filter (open focus for leads).
@@ -201,6 +215,12 @@ func (b *Bot) ListShipBoardAmong(projectFilter, stateFilter string, among []stri
 			(r.TeamRollup == reviewstore.RollupReviewRequested ||
 				r.TeamRollup == reviewstore.RollupChangesRequested) {
 			board.TeamAwaiting++
+		}
+		if onReadyList(r) {
+			board.Ready++
+		}
+		if r.Old {
+			board.Old++
 		}
 	}
 
@@ -261,6 +281,8 @@ func shipRowFrom(threadID string, e sessionstore.Entry, pr sessionstore.TrackedP
 		ChangesRequested: review == "CHANGES_REQUESTED",
 		ReviewApproved:   review == "APPROVED",
 		Imported:         e.IsImportedPR(),
+		HeadAt:           pr.HeadAt,
+		ReadyNotifiedSHA: pr.ReadyNotifiedSHA,
 	}
 	if row.RawState == "" && !ghpr.IsTerminal(display) {
 		row.RawState = "OPEN"
@@ -398,6 +420,13 @@ func mergeShipGroup(group []ShipPRRow) ShipPRRow {
 		// unit that has not been polled since the field existed.
 		if row.CreatedAt.IsZero() && !r.CreatedAt.IsZero() {
 			row.CreatedAt = r.CreatedAt
+		}
+		if r.HeadAt.After(row.HeadAt) {
+			row.HeadAt = r.HeadAt
+		}
+		// One session's record that the notice for this commit went out is enough.
+		if r.ReadyNotifiedSHA != "" && strings.EqualFold(r.ReadyNotifiedSHA, row.HeadSHA) {
+			row.ReadyNotifiedSHA = r.ReadyNotifiedSHA
 		}
 		// Base tip is learned the same quiet way. Fill only a blank one, and
 		// only when the head matches, so a newer tip is kept and a moved head
@@ -542,6 +571,10 @@ func shipStateMatch(r ShipPRRow, filter string) bool {
 		return !ghpr.IsTerminal(r.RawState) &&
 			(r.TeamRollup == reviewstore.RollupReviewRequested || r.TeamRollup == reviewstore.RollupNone ||
 				r.TeamRollup == reviewstore.RollupStaleApprovals)
+	case "ready":
+		return onReadyList(r)
+	case "old":
+		return r.Old
 	case "team_approved":
 		return !ghpr.IsTerminal(r.RawState) && r.TeamRollup == reviewstore.RollupApproved
 	case "team_changes":
