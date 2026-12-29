@@ -147,20 +147,31 @@ func (b *Bot) ensureProjectAgentUnit(project string, actor Actor) (unitID string
 // FindProjectAgent returns the actor's chat with the project's agent, or "".
 // Linking two logins can leave one account with two chats; the one used last wins.
 func (b *Bot) FindProjectAgent(project, actorID string) string {
-	project, actorID = strings.TrimSpace(project), strings.TrimSpace(actorID)
-	if b == nil || b.sessions == nil || project == "" || actorID == "" {
+	project = strings.TrimSpace(project)
+	if project == "" {
 		return ""
 	}
-	best, bestAt := "", ""
+	return b.ProjectAgentChats(actorID)[strings.ToLower(project)]
+}
+
+// ProjectAgentChats returns the ids of the actor's chats by project name in lower
+// case, as FindProjectAgent would find them.
+func (b *Bot) ProjectAgentChats(actorID string) map[string]string {
+	actorID = strings.TrimSpace(actorID)
+	if b == nil || b.sessions == nil || actorID == "" {
+		return nil
+	}
+	chats, at := map[string]string{}, map[string]string{}
 	for _, listed := range b.sessions.List() {
-		if !listed.IsProjectAgent() || !strings.EqualFold(listed.Project, project) || strings.TrimSpace(listed.OwnerID) != actorID {
+		if !listed.IsProjectAgent() || strings.TrimSpace(listed.OwnerID) != actorID {
 			continue
 		}
-		if best == "" || listed.UpdatedAt > bestAt {
-			best, bestAt = listed.ThreadID, listed.UpdatedAt
+		project := strings.ToLower(listed.Project)
+		if chats[project] == "" || listed.UpdatedAt > at[project] {
+			chats[project], at[project] = listed.ThreadID, listed.UpdatedAt
 		}
 	}
-	return best
+	return chats
 }
 
 // refreshProjectAgentModel moves a chat to the configured model as a turn starts.

@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"errors"
 	"net/http"
 	"strings"
@@ -15,13 +16,16 @@ const (
 	// agentTurnsShown bounds the transcript, because a chat has no end.
 	agentTurnsShown = 30
 	agentTasksShown = 8
+	// agentPreviewMax bounds the last message in the list of chats, in characters.
+	agentPreviewMax = 400
 )
 
 // Project-agent chat on the user API. Gates: feature
 // projectAgent, member role, and project access. The chat is looked up by
 // the signed-in actor; the request never names a session id.
 
-func (s *Server) userAPIProjectAgentGate(w http.ResponseWriter, p userMCPPrincipal, project string) bool {
+// userAPIAgentFeatureGate is the part of the gate that no project decides.
+func (s *Server) userAPIAgentFeatureGate(w http.ResponseWriter, p userMCPPrincipal, project string) bool {
 	if s.cfg == nil || !s.cfg.FeatureProjectAgent() {
 		s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionAccessDeny, errUserMCPNotFound, map[string]any{
 			"reason": "feature_off", "project": project, "source": p.auditSource(),
@@ -36,11 +40,45 @@ func (s *Server) userAPIProjectAgentGate(w http.ResponseWriter, p userMCPPrincip
 		writeUserAPIError(w, http.StatusForbidden, "forbidden", "forbidden")
 		return false
 	}
+	return true
+}
+
+func (s *Server) userAPIProjectAgentGate(w http.ResponseWriter, p userMCPPrincipal, project string) bool {
+	if !s.userAPIAgentFeatureGate(w, p, project) {
+		return false
+	}
 	if err := s.userMCPBrowseEnsureProject(p, project); err != nil {
 		s.writeUserAPIResult(w, err, nil)
 		return false
 	}
 	return true
+}
+
+// userAPIAgentChats lists the caller's own chats with the last thing said in each,
+// for the phone's first page. A project without a chat yet is left out.
+func (s *Server) userAPIAgentChats(w http.ResponseWriter, _ *http.Request, p userMCPPrincipal) {
+	if !s.userAPIAgentFeatureGate(w, p, "") {
+		return
+	}
+	rows := []map[string]any{}
+	chats := s.bot.ProjectAgentChats(p.ActorID)
+	for _, project := range s.cfg.ProjectsVisibleTo(p.ActorID, p.Role) {
+		chatID := chats[strings.ToLower(project)]
+		if chatID == "" {
+			continue
+		}
+		row := map[string]any{"project": project}
+		if s.history != nil {
+			if th, err := s.history.Get(chatID); err == nil && len(th.Turns) > 0 {
+				t := th.Turns[len(th.Turns)-1]
+				text := []rune(strings.TrimSpace(cmp.Or(t.Response, t.Error)))
+				row["at"], row["status"] = t.At, t.Status
+				row["text"] = string(text[:min(len(text), agentPreviewMax)])
+			}
+		}
+		rows = append(rows, row)
+	}
+	writeUserAPIJSON(w, http.StatusOK, map[string]any{"chats": rows})
 }
 
 func (s *Server) userAPIProjectAgentGet(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {

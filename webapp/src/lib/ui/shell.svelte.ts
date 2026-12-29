@@ -9,7 +9,7 @@ class Shell {
 	projects = $state.raw<Resource<ProjectList>>();
 	inbox = $state.raw<Resource<InboxList>>();
 	/** Path of the page before this one, for Back. */
-	previous = '';
+	previous = $state('');
 
 	/** Runs going now in the projects the viewer may see. The server sends all
 	 * of them, so this and the Running page agree. */

@@ -47,6 +47,8 @@ Projects: `GET /projects`, `GET /projects/{project}`. The project GET is member-
 
 Project agent: `GET /projects/{project}/agent`, `POST /projects/{project}/agent`, `POST /projects/{project}/agent/cancel`, `POST /projects/{project}/agent/new`, `POST /projects/{project}/agent/queue/remove`. Same gates as the web page: member role and `features.projectAgent`. Feature off returns 404. The chat is looked up by the signed-in actor; the request never names a session id. GET returns the newest 30 turns, live run fields, queue, and the sessions that chat started. When older turns exist, JSON includes `older` (the count left out). `?all=1` returns the full transcript, same as the web "Show N older" link. JSON omits `cwd` and `branch`.
 
+`GET /agent-chats` lists the caller's own project-agent chats as `chats`: `project`, and the last turn's `at`, `status`, and `text` (Markdown, at most 400 characters). A project without a chat is left out. Same role and feature gate.
+
 GitHub attachment images: `GET /projects/{project}/github-images?u=` is the Bearer equivalent of the cookie web proxy. The same allowlist applies. Hidden projects look missing.
 
 Sessions: `GET /sessions`, `GET /sessions/{sessionId}` (includes `openQuestions`), `GET /sessions/{sessionId}/status`, `POST /projects/{project}/sessions`, `POST /sessions/{sessionId}/continue|cancel|reset|dequeue|claim|label|goal|watch|unwatch`, `POST /sessions/{sessionId}/questions/{qid}/answer`, `GET /sessions/{sessionId}/diff`, turn/run/artifact file downloads.

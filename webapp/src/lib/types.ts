@@ -1312,6 +1312,15 @@ export interface ProjectAgentChat {
 	queue?: ProjectAgentQueueItem[];
 }
 
+/** The viewer's chat with one project's agent, with the last thing said in it. */
+export interface AgentChatRow {
+	project: string;
+	at?: string;
+	/** Markdown, cut to a few hundred characters. */
+	text?: string;
+	status?: string;
+}
+
 export interface ProjectAgentTurn {
 	n?: number;
 	at?: string;

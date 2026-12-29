@@ -7,6 +7,7 @@
 	import { Resource } from '#lib/query.svelte.ts';
 	import type { ProjectAgentChat, ProjectOverview } from '#lib/types.ts';
 	import { Act, Btn, Composer, Empty, Icon, Markdown, Menu, Page, Row, Section, Sheet, State, Status } from '#lib/ui/index.ts';
+	import { shell } from '#lib/ui/shell.svelte.ts';
 	import LiveTurn from './LiveTurn.svelte';
 	import { stick } from './stick.svelte';
 
@@ -27,6 +28,10 @@
 	const wide = $derived(device.mac && innerWidth.current! >= 1180);
 	let sheet = $state(false);
 	let panel = $state(true);
+	// A phone's first page lists the agents, so Back leads there unless the person
+	// came from the project itself.
+	const home = $derived(path('projects', project));
+	const back = $derived(shell.previous === home ? home : '/');
 	const stop = { title: 'Stop the agent?', message: 'Work it already started in other sessions goes on.', ok: 'Stop', danger: true };
 </script>
 
@@ -47,11 +52,12 @@
 	</div>
 {/snippet}
 
-<Page title="Agent" subtitle={project} inline back={device.phone ? path('projects', project) : undefined} bind:scroller inspector={tasks} inspectorOpen={wide && panel}>
+<Page title="Agent" subtitle={project} inline back={device.phone ? back : undefined} bind:scroller inspector={tasks} inspectorOpen={wide && panel}>
 	{#snippet actions()}
 		<Act icon="panel" label="Sessions it started" quiet onclick={() => (wide ? (panel = !panel) : (sheet = true))} />
 		<Menu
 			items={[
+				...(device.phone ? [{ label: 'Open the project', icon: 'projects', href: to(home) } as const] : []),
 				{
 					label: 'New conversation…',
 					icon: 'plus',

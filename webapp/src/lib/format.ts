@@ -68,6 +68,21 @@ export function title(raw: string | undefined, fallback = ''): string {
 	return one.length <= 100 ? one : one.slice(0, 99).replace(/\s+\S*$/, '') + '…';
 }
 
+/** Markdown as one line of plain text, for a preview. The text may be cut in the
+ * middle of a link. */
+export function plain(raw: string | undefined): string {
+	return (raw ?? '')
+		.replace(/^\s*(```|~~~).*$/gm, '')
+		.replace(/!?\[([^\]]*)\]\([^)]*\)?/g, '$1')
+		.replace(/^\s*(#{1,6}|>|[-*+]|\d+[.)])\s+/gm, '')
+		.replace(/^\s*\|?[\s:|-]+\|[\s:|-]*$/gm, '')
+		.replace(/\*\*|__|`/g, '')
+		.replace(/\\([\\`*_{}[\]()#+.!|<>~-])/g, '$1')
+		.replace(/\s*\|\s*/g, ' ')
+		.replace(/\s+/g, ' ')
+		.trim();
+}
+
 export const plural = (n: number | undefined, one: string, many = one + 's') => `${n ?? 0} ${n === 1 ? one : many}`;
 
 export function tokens(n: number | undefined): string {

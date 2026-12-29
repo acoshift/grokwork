@@ -321,6 +321,12 @@ func TestPreviewServer(t *testing.T) {
 		SessionKind: sessionstore.SessionKindProjectAgent, Mode: bot.ModeChat,
 		OwnerID: "111111111111111111", OwnerName: "mint",
 	}
+	// A second chat, so the phone's first page has more than one conversation.
+	seedSessions["w_preview_agent_api"] = sessionstore.Entry{
+		SessionID: "sess-agent-api", Agent: "claude", Project: "api", Origin: "web", Goal: "Project agent",
+		SessionKind: sessionstore.SessionKindProjectAgent, Mode: bot.ModeChat,
+		OwnerID: "111111111111111111", OwnerName: "mint",
+	}
 	for id, at := range map[string]string{
 		"1390000000000000001": previewStamp(-20 * time.Minute), "1390000000000000003": previewStamp(-3 * time.Hour),
 		"1390000000000000024": previewStamp(-5 * time.Hour), "1390000000000000025": previewStamp(-6 * time.Hour), "1390000000000000026": previewStamp(-7 * time.Hour),
@@ -376,6 +382,12 @@ func TestPreviewServer(t *testing.T) {
 		if err := hist.Append("w_preview_agent", turn); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if err := hist.Append("w_preview_agent_api", history.Turn{
+		At: previewStamp(-5 * time.Hour), Project: "api", User: "mint", UserID: "111111111111111111", Prompt: "Which endpoints have no rate limit?",
+		Response: "## Without a limit\n\n| Endpoint | Calls a day |\n| --- | --- |\n| `/v1/export` | 1,200 |\n| `/v1/report` | 300 |\n\nI would start with `/v1/export`.",
+	}); err != nil {
+		t.Fatal(err)
 	}
 	for _, tt := range turns {
 		if err := hist.Append(tt.thread, tt.turn); err != nil {

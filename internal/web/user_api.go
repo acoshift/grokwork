@@ -176,6 +176,7 @@ func (s *Server) registerUserAPIRoutes(h func(string, userAPIHandler)) {
 	h("POST /sessions/{sessionId}/case/link", s.userAPICaseLink)
 	h("POST /sessions/{sessionId}/case/unlink", s.userAPICaseUnlink)
 
+	h("GET /agent-chats", s.userAPIAgentChats)
 	h("GET /projects/{project}/agent", s.userAPIProjectAgentGet)
 	h("POST /projects/{project}/agent", s.userAPIProjectAgentPost)
 	h("POST /projects/{project}/agent/cancel", s.userAPIProjectAgentCancel)

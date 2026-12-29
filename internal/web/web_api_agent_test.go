@@ -3,6 +3,7 @@ package web
 import (
 	"os"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -66,6 +67,42 @@ func TestWebAPIAgentConversation(t *testing.T) {
 	if auditContains(t, f.srv, "login bug") || auditContains(t, f.srv, "upload bug") {
 		t.Fatal("a message reached the audit log")
 	}
+}
+
+// The first page on a phone lists the viewer's own chats. Each shows its last
+// message, and nobody else's chat or project appears.
+func TestWebAPIAgentChats(t *testing.T) {
+	f, _ := agentFixture(t)
+	c := webAPIAs(t, f.srv, "member-1", config.WebRoleMember)
+	other := webAPIAs(t, f.srv, "allow-user", config.WebRoleMember)
+	if got := c.get(t, "/agent-chats").want(t, 200); len(got.rows("chats")) != 0 {
+		t.Fatalf("chats=%s", got.raw)
+	}
+	c.post(t, agentPath, map[string]any{"prompt": "fix the login bug"}).want(t, 200)
+	bot.WaitIdleForTest(f.srv.bot, 10*time.Second)
+	got := c.get(t, "/agent-chats").want(t, 200)
+	rows := got.rows("chats")
+	if len(rows) != 1 || rows[0]["project"] != "proj" || rows[0]["text"] != "Started **the fix**." || rows[0]["status"] != "done" || rows[0]["at"] == "" {
+		t.Fatalf("chats=%s", got.raw)
+	}
+	if theirs := other.get(t, "/agent-chats").want(t, 200); len(theirs.rows("chats")) != 0 {
+		t.Fatalf("other=%s", theirs.raw)
+	}
+	long := strings.Repeat("é", agentPreviewMax+50)
+	if err := f.srv.history.Append(f.srv.bot.FindProjectAgent("proj", "member-1"), history.Turn{At: "2026-01-02T03:04:05Z", Response: long, Status: "done"}); err != nil {
+		t.Fatal(err)
+	}
+	if text, _ := c.get(t, "/agent-chats").want(t, 200).rows("chats")[0]["text"].(string); text != long[:len("é")*agentPreviewMax] {
+		t.Fatalf("text has %d bytes", len(text))
+	}
+
+	// Losing the project hides its chat, and turning the feature off closes the list.
+	f.cfg.Projects["proj"] = config.ProjectConfig{Path: f.cfg.Projects["proj"].Path}
+	if gone := c.get(t, "/agent-chats").want(t, 200); len(gone.rows("chats")) != 0 {
+		t.Fatalf("without access=%s", gone.raw)
+	}
+	f.cfg.WebAuth.Features.ProjectAgent = false
+	c.get(t, "/agent-chats").want(t, 404)
 }
 
 func TestWebAPIAgentRefusals(t *testing.T) {
