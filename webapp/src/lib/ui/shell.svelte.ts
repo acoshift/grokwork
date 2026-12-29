@@ -43,6 +43,11 @@ class Shell {
 		this.previous = this.previousURL.split('?')[0];
 	}
 
+	/** Where Back leads from the page at path, or nothing when it was opened by its address.
+	 * Pages below it, such as its changes, are no way back, and neither is the form that
+	 * made it. */
+	cameTo = (path: string) => (this.previous.startsWith(path + '/') || /\/(new|start)$/.test(this.previous) ? '' : this.previousURL);
+
 	/** Runs going now in the projects the viewer may see. The server sends all
 	 * of them, so this and the Running page agree. */
 	get running() {
