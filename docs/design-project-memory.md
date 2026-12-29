@@ -152,4 +152,14 @@ Parts 1 to 4 ship together, so agents never see an index without tools or tools 
 
 ## How we will know it works
 
+**2026-12-29:** in the first three days, 89 runs could write a note. Their agents listed the notes 63 times and wrote none. The rule ended with "Most runs save nothing", and an empty list shows nobody what a note is. The rule now asks two questions before the last message, and notes can be filled in from past sessions (below).
+
+## Notes from past sessions
+
+A person with `CanShip()` presses **Suggest notes** on the Memory page. A model reads the sessions that were not read yet, the newest first: up to six parts of 180 KB, and one more call that puts the parts together and drops what `AGENTS.md`, the notes, and earlier rejections say already. Suggestions wait in the project's memory file until a person keeps, edits, or rejects each one. Agents never see them before that, and there is no MCP tool for them.
+
+- Every call is one answer without tools (`grokrun.AnswerOnce`), because sessions hold text that others wrote.
+- Private chats, cases, error-watch sessions, reviews, and imported pull requests are never read, and a turn that looks like it holds a key is left out.
+- A part that fails is read the next time. What was read is recorded by session and number of turns.
+
 After two weeks on one busy project, read the notes. If most are wrong, trivial, or copies of `AGENTS.md`, tighten the write rules (`memoryWriteRules`). The audit log shows how often notes are written, corrected, and deleted.

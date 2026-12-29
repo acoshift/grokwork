@@ -57,6 +57,7 @@ var hiddenReads = map[string]string{
 	"/projects/{project}/files/preview":            "/projects/secret/files/preview?key=a",
 	"/projects/{project}/schedules":                "/projects/secret/schedules",
 	"/projects/{project}/memory":                   "/projects/secret/memory",
+	"/projects/{project}/memory-suggestions":       "/projects/secret/memory-suggestions",
 	"/projects/{project}/memory/{name}":            "/projects/secret/memory/tests",
 	"/projects/{project}/worktrees":                "/projects/secret/worktrees",
 	"/history/{sessionId}":                         "/history/th-secret",

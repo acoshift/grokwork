@@ -271,6 +271,10 @@ func (s *Server) registerUserAPIRoutes(h func(string, userAPIHandler)) {
 	h("POST /projects/{project}/schedules/{id}/delete", s.userAPISchedule(usermcp.ToolScheduleDelete))
 	h("GET /projects/{project}/memory", s.userAPIMemoryList)
 	h("GET /projects/{project}/memory/{name}", s.userAPIMemoryRead)
+	h("GET /projects/{project}/memory-suggestions", s.userAPISuggestedNotes)
+	h("POST /projects/{project}/memory-suggestions", s.userAPISuggestedNotesChange(s.suggestNotes))
+	h("POST /projects/{project}/memory-suggestions/{id}/keep", s.userAPISuggestedNotesChange(s.keepSuggestedNote))
+	h("POST /projects/{project}/memory-suggestions/{id}/reject", s.userAPISuggestedNotesChange(s.rejectSuggestedNote))
 	h("POST /projects/{project}/memory/{name}", s.userAPIMemoryChange(usermcp.ToolMemoryWrite))
 	h("POST /projects/{project}/memory/{name}/delete", s.userAPIMemoryChange(usermcp.ToolMemoryDelete))
 	h("POST /projects/{project}/memory/{name}/restore", s.userAPIMemoryChange(usermcp.ToolMemoryRestore))
@@ -438,7 +442,7 @@ func (s *Server) writeUserAPIResult(w http.ResponseWriter, err error, out any) {
 		return
 	}
 	switch {
-	case errors.Is(err, errUserMCPNotFound), errors.Is(err, projmemory.ErrNoNote), errors.Is(err, schedule.ErrNotFound):
+	case errors.Is(err, errUserMCPNotFound), errors.Is(err, projmemory.ErrNoNote), errors.Is(err, projmemory.ErrNoSuggestion), errors.Is(err, schedule.ErrNotFound):
 		writeUserAPIError(w, http.StatusNotFound, "not_found", "not found")
 	case errors.Is(err, errUserMCPForbidden), errors.Is(err, errControlForbidden):
 		writeUserAPIError(w, http.StatusForbidden, "forbidden", "forbidden")

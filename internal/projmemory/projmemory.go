@@ -77,6 +77,8 @@ type file struct {
 	Seq     int64  `json:"seq"`
 	Notes   []Note `json:"notes"`
 	Trash   []Note `json:"trash,omitempty"`
+
+	Suggested Suggested `json:"suggested,omitzero"`
 }
 
 // Store holds one file per project under data/memory. A note, its revision, and
@@ -171,48 +173,61 @@ func (s *Store) GetTrashed(project, name string, revision int64) (Note, error) {
 // Write creates a note when revision is 0, and otherwise replaces the note that
 // has that revision.
 func (s *Store) Write(project, name, description, body string, revision int64, by By) (Note, error) {
-	name = strings.TrimSpace(name)
-	if err := validName(name); err != nil {
+	name, description, body = trim(name), oneLine(description), trim(body)
+	if err := check(name, description, body); err != nil {
 		return Note{}, err
-	}
-	description = oneLine(description)
-	body = strings.TrimSpace(body)
-	switch {
-	case description == "":
-		return Note{}, errors.New("a note needs a description: one line that says what it is about")
-	case utf8.RuneCountInString(description) > MaxDescriptionRunes:
-		return Note{}, fmt.Errorf("the description is longer than %d characters", MaxDescriptionRunes)
-	case body == "":
-		return Note{}, errors.New("a note needs a body")
-	case len(body) > MaxBodyBytes:
-		return Note{}, fmt.Errorf("the body is %d bytes, and the limit is %d: keep what a later session needs", len(body), MaxBodyBytes)
-	case !utf8.ValidString(description) || !utf8.ValidString(body):
-		return Note{}, errors.New("the note is not valid UTF-8 text")
-	case hasSecret(description) || hasSecret(body):
-		return Note{}, errors.New("the note looks like it holds a key or token: every later session would read it, so leave the secret out")
 	}
 	var out Note
 	err := s.change(project, func(f *file, now time.Time) error {
-		i := index(f.Notes, name)
-		if i < 0 {
-			if revision != 0 {
-				return ErrNoNote
-			}
-			if err := roomFor(f); err != nil {
-				return err
-			}
-			f.Notes = append(f.Notes, Note{Name: name, CreatedAt: now, CreatedBy: by})
-			i = len(f.Notes) - 1
-		} else if f.Notes[i].Revision != revision {
-			return &ConflictError{Name: name, Revision: f.Notes[i].Revision}
-		}
-		n := &f.Notes[i]
-		n.Description, n.Body = description, body
-		n.Revision, n.UpdatedAt, n.UpdatedBy = f.Seq, now, by
-		out = *n
-		return nil
+		var err error
+		out, err = f.write(name, description, body, revision, by, now)
+		return err
 	})
 	return out, err
+}
+
+func trim(s string) string { return strings.TrimSpace(s) }
+
+// check reports why a note cannot be saved. Its text must be trimmed already.
+func check(name, description, body string) error {
+	if err := validName(name); err != nil {
+		return err
+	}
+	switch {
+	case description == "":
+		return errors.New("a note needs a description: one line that says what it is about")
+	case utf8.RuneCountInString(description) > MaxDescriptionRunes:
+		return fmt.Errorf("the description is longer than %d characters", MaxDescriptionRunes)
+	case body == "":
+		return errors.New("a note needs a body")
+	case len(body) > MaxBodyBytes:
+		return fmt.Errorf("the body is %d bytes, and the limit is %d: keep what a later session needs", len(body), MaxBodyBytes)
+	case !utf8.ValidString(description) || !utf8.ValidString(body):
+		return errors.New("the note is not valid UTF-8 text")
+	case hasSecret(description) || hasSecret(body):
+		return errors.New("the note looks like it holds a key or token: every later session would read it, so leave the secret out")
+	}
+	return nil
+}
+
+func (f *file) write(name, description, body string, revision int64, by By, now time.Time) (Note, error) {
+	i := index(f.Notes, name)
+	if i < 0 {
+		if revision != 0 {
+			return Note{}, ErrNoNote
+		}
+		if err := roomFor(f); err != nil {
+			return Note{}, err
+		}
+		f.Notes = append(f.Notes, Note{Name: name, CreatedAt: now, CreatedBy: by})
+		i = len(f.Notes) - 1
+	} else if f.Notes[i].Revision != revision {
+		return Note{}, &ConflictError{Name: name, Revision: f.Notes[i].Revision}
+	}
+	n := &f.Notes[i]
+	n.Description, n.Body = description, body
+	n.Revision, n.UpdatedAt, n.UpdatedBy = f.Seq, now, by
+	return *n, nil
 }
 
 // Delete moves a note to the trash. The result carries the revision Restore takes.

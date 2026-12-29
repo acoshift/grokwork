@@ -143,7 +143,8 @@ The merge queue fixes each conflict once. This is about having fewer of them.
 ### Small ones
 
 - [ ] **Run verify by itself** after a coding run and give failures back to the agent, with a limit on tries. `StartVerify` runs only when asked
-- [ ] **Fill project memory from past sessions**: an agent suggests notes from `data/history`, and a person picks which to keep
+- [x] **Fill project memory from past sessions** (2026-12-29): a model suggests notes, and a person keeps, edits, or rejects each one. The rule that made agents save nothing is changed too
+- [ ] Check in two weeks whether agents write notes by themselves now, and whether the notes are good
 - [ ] **Weekly summary** in the web app and inbox: merges, time waiting for a person, rework, spend. The board digest is Discord-only and counts 24 hours from process start
 
 ### On hold until someone needs them

@@ -578,6 +578,24 @@ export interface Note {
 	deletedBy?: NoteBy;
 }
 
+/** A note that a model wrote from past sessions, waiting for a person. */
+export interface SuggestedNote {
+	id: string;
+	name: string;
+	description: string;
+	body: string;
+	sessions: { sessionId: string; goal?: string }[];
+}
+
+export interface SuggestedNoteList {
+	suggestions: SuggestedNote[];
+	running: boolean;
+	/** Sessions that were not read for notes yet. */
+	unread: number;
+	at?: string;
+	error?: string;
+}
+
 export interface NoteList {
 	notes: Note[];
 	enabled: boolean;

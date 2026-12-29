@@ -9,6 +9,7 @@
 	import NoteForm from './NoteForm.svelte';
 	import NoteView from './NoteView.svelte';
 	import RecordBoard from './RecordBoard.svelte';
+	import SuggestedNotes from './SuggestedNotes.svelte';
 
 	let { project }: { project: string } = $props();
 	const base = $derived(path('projects', project, 'memory'));
@@ -57,6 +58,7 @@
 >
 	{#snippet above(d)}
 		{#if !d.enabled}<p class="off">Agents don’t see or change these notes. Memory is turned off for this project.</p>{/if}
+		{#if d.enabled && !trash}<SuggestedNotes {project} onkept={() => list.reload()} />{/if}
 	{/snippet}
 	{#snippet detail(k)}
 		{const [name, revision] = $derived(k.split('@'))}

@@ -10,7 +10,8 @@
 		body: string;
 		revision?: number;
 	}
-	let { open = $bindable(false), note, submit, ondone }: { open?: boolean; note?: Note; submit: (d: Draft) => Promise<unknown>; ondone: () => unknown } = $props();
+	// draft fills in a new note.
+	let { open = $bindable(false), note, draft, submit, ondone }: { open?: boolean; note?: Note; draft?: Draft; submit: (d: Draft) => Promise<unknown>; ondone: () => unknown } = $props();
 	let name = $state('');
 	let description = $state('');
 	let body = $state('');
@@ -19,9 +20,9 @@
 		if (!open) return;
 		// Only as it opens: a change that arrives while someone types must not replace it.
 		untrack(() => {
-			name = note?.name ?? '';
-			description = note?.description ?? '';
-			body = note?.body ?? '';
+			name = note?.name ?? draft?.name ?? '';
+			description = note?.description ?? draft?.description ?? '';
+			body = note?.body ?? draft?.body ?? '';
 			revision = note?.revision;
 		});
 	});

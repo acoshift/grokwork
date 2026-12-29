@@ -297,6 +297,10 @@ type Bot struct {
 	overlaps      map[string][]Overlap
 	overlapWork   map[string][]branchWork
 	overlapRev    uint64
+	// notesRunning are the projects whose sessions are being read (memory_suggest.go).
+	notesMu      sync.Mutex
+	notesRunning map[string]bool
+	notesAnswer  quickAnswerFunc // nil is grokrun.AnswerOnce
 	// cursorKeys holds each account's own Cursor API key. Nil when the file
 	// could not be read.
 	cursorKeys *cursorkey.Store

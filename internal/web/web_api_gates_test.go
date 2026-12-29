@@ -49,6 +49,9 @@ func webAPIWrites(project, session, pr string) []webAPIWrite {
 		{p + "/schedules/sch_1/resume", "startSessions", in()},
 		{p + "/schedules/sch_1/run", "startSessions", in()},
 		{p + "/schedules/sch_1/delete", "startSessions", in()},
+		{p + "/memory-suggestions", "startSessions", in()},
+		{p + "/memory-suggestions/sg_1/keep", "startSessions", in("name", "n", "description", "d", "body", "b")},
+		{p + "/memory-suggestions/sg_1/reject", "startSessions", in()},
 
 		{s + "/continue", "startSessions", in("prompt", "go on")},
 		{s + "/cancel", "startSessions", in()},

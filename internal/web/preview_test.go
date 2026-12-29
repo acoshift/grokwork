@@ -543,6 +543,7 @@ func TestPreviewServer(t *testing.T) {
 	seedPreviewDeploys(t, srv)
 	seedPreviewFiles(t, srv, cfg)
 	seedPreviewMemory(t, srv)
+	seedPreviewSuggestedNotes(t, srv)
 	seedPreviewReady(t, srv)
 	seedPreviewSchedules(t, srv)
 	seedPreviewErrors(t, srv)
@@ -1184,6 +1185,16 @@ func seedPreviewMemory(t *testing.T, srv *Server) {
 				t.Fatal(err)
 			}
 		}
+	}
+}
+
+func seedPreviewSuggestedNotes(t *testing.T, srv *Server) {
+	t.Helper()
+	if _, err := srv.bot.Memory().Suggest("webapp", []projmemory.Suggestion{
+		{Name: "refund-amounts-in-satang", Description: "Money is stored in satang, as whole numbers, never as baht with decimals", Body: "People corrected this in three sessions. A float once rounded a refund wrong.\n\nFormat it only in the page.", Sessions: []string{"1390000000000000001", "w_preview_ready_152"}},
+		{Name: "e2e-needs-webhook-tunnel", Description: "The checkout E2E test needs the webhook tunnel, or it times out after 30 seconds", Body: "Start `make tunnel` first. Without it the payment webhook never arrives.", Sessions: []string{"1390000000000000001"}},
+	}, nil); err != nil {
+		t.Fatal(err)
 	}
 }
 

@@ -145,6 +145,9 @@ const (
 	// name the note and never hold its text.
 	ActionMemoryWrite  = "memory.write"
 	ActionMemoryDelete = "memory.delete"
+	// Suggest reads past sessions for notes. Keeping one is a memory.write.
+	ActionMemorySuggest = "memory.suggest"
+	ActionMemoryReject  = "memory.reject"
 	// Files of a project folder that a person changed on the page.
 	ActionProjectFileWrite              = "project_file.write"
 	ActionProjectFileDelete             = "project_file.delete"
