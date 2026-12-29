@@ -213,6 +213,14 @@ func TestUserAPIProjectRepoAddRemoveAnswerBearer(t *testing.T) {
 	if listed.Code != http.StatusOK || !strings.Contains(listed.Body.String(), `"repositories"`) {
 		t.Fatalf("config repositories status=%d body=%s", listed.Code, listed.Body.String())
 	}
+	// A folder Grok Work made lists repositories and is not a person-made repoFolder.
+	if strings.Contains(listed.Body.String(), `"repoFolder":true`) {
+		t.Fatalf("managed folder reported repoFolder: %s", listed.Body.String())
+	}
+	plain := userAPIReq(t, f.srv, http.MethodGet, "/api/user/v1/config?project=proj", admin, "", "")
+	if plain.Code != http.StatusOK || strings.Contains(plain.Body.String(), `"repositories"`) {
+		t.Fatalf("checkout config repositories status=%d body=%s", plain.Code, plain.Body.String())
+	}
 
 	add := `{"project":"shop","remote":"acoshift/grokwork","branch":"dev"}`
 	if w := userAPIReq(t, f.srv, http.MethodPost, "/api/user/v1/config/project-repo-add", member, "", add); w.Code != http.StatusForbidden {
@@ -246,6 +254,62 @@ func TestUserAPIProjectRepoAddRemoveAnswerBearer(t *testing.T) {
 	}
 	if repos := f.srv.projectReposJSON(t.Context(), "shop"); len(repos) != 0 {
 		t.Fatalf("after remove repos=%v", repos)
+	}
+}
+
+func TestUserAPIScheduleCreateSaveDeleteAnswerBearer(t *testing.T) {
+	f := newAuthFixture(t, func(cfg *config.Config) {
+		cfg.WebAuth.Features.StartSessions = true
+	})
+	enableUserAPI(t, f.cfg)
+	member := mintMemberLoginToken(t, f.srv)
+	viewer := mintViewerLoginToken(t, f.srv)
+	body := `{"name":"Weekly deps","prompt":"update","every":"week","days":[1],"time":"09:00","timezone":"Asia/Bangkok"}`
+	const base = "/api/user/v1/projects/proj/schedules"
+
+	if w := userAPIReq(t, f.srv, http.MethodPost, base, viewer, "", body); w.Code != http.StatusForbidden {
+		t.Fatalf("viewer create status=%d body=%s", w.Code, w.Body.String())
+	}
+	created := userAPIReq(t, f.srv, http.MethodPost, base, member, "", body)
+	if created.Code != http.StatusOK {
+		t.Fatalf("create status=%d body=%s", created.Code, created.Body.String())
+	}
+	var got struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(created.Body.Bytes(), &got); err != nil || got.ID == "" {
+		t.Fatalf("create body=%s err=%v", created.Body.String(), err)
+	}
+
+	list := userAPIReq(t, f.srv, http.MethodGet, base, member, "", "")
+	if list.Code != http.StatusOK || !strings.Contains(list.Body.String(), got.ID) || !strings.Contains(list.Body.String(), `"canCreate":true`) {
+		t.Fatalf("list status=%d body=%s", list.Code, list.Body.String())
+	}
+
+	edit := `{"name":"Renamed","prompt":"update","every":"week","days":[1],"time":"09:00","timezone":"Asia/Bangkok"}`
+	if w := userAPIReq(t, f.srv, http.MethodPost, base+"/"+got.ID, viewer, "", edit); w.Code != http.StatusForbidden {
+		t.Fatalf("viewer save status=%d body=%s", w.Code, w.Body.String())
+	}
+	saved := userAPIReq(t, f.srv, http.MethodPost, base+"/"+got.ID, member, "", edit)
+	if saved.Code != http.StatusOK || !strings.Contains(saved.Body.String(), `"name":"Renamed"`) {
+		t.Fatalf("save status=%d body=%s", saved.Code, saved.Body.String())
+	}
+
+	if w := userAPIReq(t, f.srv, http.MethodPost, base+"/"+got.ID+"/delete", viewer, "", `{}`); w.Code != http.StatusForbidden {
+		t.Fatalf("viewer delete status=%d body=%s", w.Code, w.Body.String())
+	}
+	if w := userAPIReq(t, f.srv, http.MethodPost, base+"/"+got.ID+"/delete", member, "", `{}`); w.Code != http.StatusOK {
+		t.Fatalf("delete status=%d body=%s", w.Code, w.Body.String())
+	}
+	after := userAPIReq(t, f.srv, http.MethodGet, base, member, "", "")
+	if after.Code != http.StatusOK || strings.Contains(after.Body.String(), got.ID) {
+		t.Fatalf("after delete status=%d body=%s", after.Code, after.Body.String())
+	}
+
+	off := newAuthFixture(t, nil)
+	enableUserAPI(t, off.cfg)
+	if w := userAPIReq(t, off.srv, http.MethodPost, base, mintMemberLoginToken(t, off.srv), "", body); w.Code != http.StatusNotFound {
+		t.Fatalf("startSessions off create status=%d body=%s", w.Code, w.Body.String())
 	}
 }
 

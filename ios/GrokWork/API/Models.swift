@@ -1132,6 +1132,7 @@ struct ShipRow: Decodable, Hashable, Identifiable {
 
 struct ScheduleList: Decodable {
     var schedules: [Schedule]
+    var canCreate: Bool?
 }
 
 /// A task that a project runs at set times.
@@ -1149,6 +1150,12 @@ struct Schedule: Decodable, Hashable, Identifiable {
     var id: String
     var name: String
     var prompt: String?
+    var mode: String?
+    var model: String?
+    var every: String?
+    var time: String?
+    var days: [Int]?
+    var day: Int?
     /// When it runs, in words.
     var when: String?
     var timezone: String?

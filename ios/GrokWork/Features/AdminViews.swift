@@ -854,6 +854,7 @@ struct ConfigProjectView: View {
     @State private var claudeTokenSet = false
     @State private var repoFolder = false
     @State private var repoWorktrees = false
+    @State private var showsRepositories = false
     @State private var folderRepos: [JSONValue] = []
     @State private var addRepoRemote = ""
     @State private var addRepoBranch = ""
@@ -881,7 +882,7 @@ struct ConfigProjectView: View {
                         Section("Current") {
                             Text(snap.display).font(.footnote.monospaced())
                         }
-                        if repoFolder {
+                        if showsRepositories {
                             Section {
                                 if folderRepos.isEmpty {
                                     Text("No repository yet. Sessions can start once there is one.")
@@ -1630,6 +1631,9 @@ struct ConfigProjectView: View {
                 claudeToken = ""
                 repoFolder = item["repoFolder"]?.bool ?? false
                 repoWorktrees = item["repoWorktrees"]?.bool ?? false
+                // Config GET sets repositories only for a folder Grok Work made.
+                // repoFolder is true only for a folder a person made.
+                showsRepositories = item["repositories"]?.array != nil
                 folderRepos = item["repositories"]?.array ?? []
                 githubAppMode = item["githubApp"]?["mode"]?.string ?? "default"
                 githubAppUses = item["githubApp"]?["uses"]?.string ?? ""
