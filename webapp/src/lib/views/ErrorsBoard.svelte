@@ -1,11 +1,11 @@
 <script lang="ts">
 	import { path, withQuery } from '#lib/api.ts';
-	import { ago } from '#lib/format.ts';
+	import { ago, exact, plural } from '#lib/format.ts';
 	import { me } from '#lib/me.svelte.ts';
 	import { param, setParam } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
 	import type { ErrorList, ErrorRow } from '#lib/types.ts';
-	import { Btn, Pop, type Col } from '#lib/ui/index.ts';
+	import { Btn, Pop, Status, type Col } from '#lib/ui/index.ts';
 	import ErrorView from './ErrorView.svelte';
 	import RecordBoard from './RecordBoard.svelte';
 
@@ -35,7 +35,7 @@
 	);
 	const cols: Col<ErrorRow>[] = [
 		{ label: 'Error', width: 50, text: (e) => e.title || e.name || e.id },
-		{ label: 'Status', width: 12, status: true, text: (e) => e.status },
+		{ label: 'Status', width: 12, status: true, text: (e) => (e.watch?.running ? 'investigating' : e.watch?.cause ? 'cause found' : e.status) },
 		{ label: 'Count', width: 10, text: (e) => (e.count ? e.count.toLocaleString('en') : undefined), sort: (e) => -(e.count ?? 0), list: (e) => (e.count ? `${e.count.toLocaleString('en')} times` : undefined) },
 		{ label: 'Where', width: 18, text: (e) => [e.location, e.resource].filter(Boolean).join(' / ') },
 		{ label: 'Last seen', width: 10, text: (e) => ago(e.lastSeen, true) }
@@ -62,6 +62,20 @@
 		{const row = $derived((list.data?.errors ?? list.data?.groups ?? []).find((e) => key(e) === k))}
 		{#if row}<ErrorView {project} src={rowSrc(row)} id={row.id} {...locator(row)} pane />{/if}
 	{/snippet}
+	{#snippet above(d)}
+		{#if d.watch}
+			<div class="watch small sec">
+				{#if d.watch.stopped}
+					<Status text="Error watch stopped" as="warning" /><span>{d.watch.stopped}</span>
+				{:else}
+					<span>Error watch is on: {d.watch.started} of {plural(d.watch.limit, 'investigation')} in 24 hours</span>
+					{#each d.watch.sources as s (s.src)}
+						{#if s.error}<Status text="{s.label} does not answer" as="bad" /><span>{s.error}</span>{:else if s.checkedAt}<span title={exact(s.checkedAt)}>{s.label} checked {ago(s.checkedAt)}</span>{/if}
+					{/each}
+				{/if}
+			</div>
+		{/if}
+	{/snippet}
 	{#snippet below(d)}
 		{#if d.nextCursor || param('cursor')}
 			<div class="pager">
@@ -73,6 +87,12 @@
 </RecordBoard>
 
 <style>
+	.watch {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 4px 12px;
+		padding: 10px 16px;
+	}
 	.pager {
 		display: flex;
 		justify-content: center;

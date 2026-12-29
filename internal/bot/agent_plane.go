@@ -379,7 +379,7 @@ func (b *Bot) prepareAgentMCP(threadID, project, actorID string, agent grokrun.A
 	if b == nil || b.agent == nil || b.cfg == nil || !b.cfg.AgentMCPEnabled() {
 		return "", "", false
 	}
-	caps, attach := mcpCapsForRun(agent, pol, b.cfg.ProjectAgentMCPAlways(project))
+	caps, attach := mcpCapsForRun(agent, pol, b.cfg.ProjectAgentMCPAlways(project) && !pol.FilesOnly)
 	if !attach {
 		return "", "", false
 	}

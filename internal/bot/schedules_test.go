@@ -48,6 +48,14 @@ func scheduleNow(t *testing.T, b *Bot, id string) schedule.Schedule {
 
 var scheduleBase = time.Now().UTC().Truncate(time.Hour)
 
+func TestSessionKeepsItsScheduleAfterARun(t *testing.T) {
+	next := sessionstore.Entry{}
+	preserveWorkflowFields(&next, sessionstore.Entry{ScheduleID: "sch_1", FilesOnly: true})
+	if next.ScheduleID != "sch_1" || !next.FilesOnly {
+		t.Fatalf("next=%+v", next)
+	}
+}
+
 func TestScheduleStartsOnceWhenDue(t *testing.T) {
 	b, s := scheduleBot(t, scheduleBase, nil)
 	b.runDueSchedules(scheduleBase.Add(59 * time.Minute))

@@ -103,6 +103,15 @@
 				<div class="record-grid">
 					<div class="stack">
 						{#if pr.quickReview}<QuickReview review={pr.quickReview} canRun={me.canStart(pr.project)} onrun={() => send(['quick-review'])} onfix={isOpen ? () => start(at('fix-findings'), { project: pr.project }) : undefined} />{/if}
+						{#if pr.errorsAfterDeploy?.length}
+							<Section title="New errors after its deploy" foot="First seen after a deploy with this pull request. Another change can be the reason.">
+								{#each pr.errorsAfterDeploy as e (`${e.src}/${e.id}/${e.location}/${e.resource}`)}
+									<Row title={e.title || e.id} sub={e.cause} href={withQuery(path('projects', pr.project ?? '', 'errors', e.src, e.id), { location: e.location, name: e.resource })}>
+										{#snippet meta()}{#if e.env}<span>{e.env}</span>{/if}<span title={exact(e.firstSeen)}>{ago(e.firstSeen)}</span>{/snippet}
+									</Row>
+								{/each}
+							</Section>
+						{/if}
 						<Section title="Description" padded foot={pr.truncated ? 'The rest is on GitHub.' : undefined}>{#if pr.body}<Markdown text={pr.body} project={pr.project} />{:else}<p class="sec">No description.</p>{/if}</Section>
 						<Comments comments={pr.comments} omitted={pr.commentsOmitted} project={pr.project} />
 						{#if pr.project}

@@ -401,6 +401,21 @@ export const PROJECT: Pane[] = [
 					{ key: 'deployment', label: 'Deployment', from: get('deploysErrorsDeployment'), mono: true },
 					{ key: 'apiToken', label: 'API token', type: 'secret', isSet: set('deploysAPITokenSet'), clear: 'clearToken', hint: env('deploysEnvHint') }
 				]
+			},
+			{
+				action: 'project-errors-watch',
+				title: 'Error watch',
+				foot: 'Looks for new errors every 10 minutes, and more often for an hour after a deploy. Each new one gets an investigation that only reads, and the cause goes to your inbox, and to the people whose pull requests were in the deploy before it. It runs with the access of the person who saved this last. Errors that are there already are not new.',
+				fields: [
+					{
+						key: 'enabled',
+						label: 'Investigate new errors',
+						type: 'toggle',
+						from: get('errorWatchEnabled'),
+						hint: (c) => (c.errorWatchStopped ? `Turned off by Grok Work: ${c.errorWatchStopped}.` : c.errorWatchOwner ? `Runs with the access of ${c.errorWatchOwner}.` : undefined)
+					},
+					{ key: 'dailyLimit', label: 'Investigations in 24 hours, at most', type: 'number', from: get('errorWatchLimit') }
+				]
 			}
 		]
 	},

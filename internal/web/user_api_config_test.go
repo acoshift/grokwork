@@ -59,6 +59,7 @@ func TestUserAPIConfigWritesAudit(t *testing.T) {
 		{"project-errors-gcp", `{"project":"proj","enabled":true,"projectId":"acme-prod","credentialsFile":"/SECRET/key.json"}`, audit.ActionConfigSetErrorsGCP, map[string]any{"projectId": "acme-prod"}},
 		{"project-errors-sentry", `{"project":"proj","enabled":true,"org":"acme","sentryProject":"app","authToken":"SECRET"}`, audit.ActionConfigSetErrorsSentry, map[string]any{"org": "acme"}},
 		{"project-errors-deploys", `{"project":"proj","enabled":true,"deploysProject":"acme","apiToken":"SECRET"}`, audit.ActionConfigSetErrorsDeploys, map[string]any{"deploysProject": "acme"}},
+		{"project-errors-watch", `{"project":"proj","enabled":false,"dailyLimit":3}`, audit.ActionConfigSetErrorWatch, map[string]any{"enabled": false, "dailyLimit": 3.0}},
 		{"storage", `{"backend":"gcs","gcsBucket":"bucket-a","credentialsFile":"/SECRET/key.json"}`, audit.ActionConfigSetGlobalStorage, map[string]any{"bucket": "bucket-a", "credentialsFileSet": true, "cleared": false, "inheritProjectCount": 1.0}},
 		{"project-storage", `{"project":"proj","gcsBucket":"bucket-b"}`, audit.ActionConfigSetProjectStorage, map[string]any{"bucket": "bucket-b", "action": "save"}},
 		{"project-storage", `{"project":"proj","action":"disable"}`, audit.ActionConfigSetProjectStorage, map[string]any{"action": "disable"}},

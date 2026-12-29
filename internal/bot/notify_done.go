@@ -160,6 +160,9 @@ func (b *Bot) notifyRecipients(threadID, authorID string, outcome runOutcome, el
 		mode = b.cfg.NotifyOnDoneValue()
 		longMs = b.cfg.NotifyOnDoneLongMsValue()
 	}
+	if b.awaitsErrorReport(threadID) {
+		mode = config.NotifyOnDoneNever // its owner gets the cause instead
+	}
 	return notifyMentionIDs(authorID, watchers, mode, longMs, outcome, elapsed)
 }
 

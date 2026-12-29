@@ -663,6 +663,8 @@ struct ConfigProjectView: View {
     @State private var deploysDeployment = ""
     @State private var deploysToken = ""
     @State private var deploysTokenSet = false
+    @State private var errorWatch = false
+    @State private var errorWatchLimit = 5
     @State private var storageSource = ""
     @State private var globalStorageConfigured = false
     @State private var verifySuggestion = ""
@@ -1152,6 +1154,13 @@ struct ConfigProjectView: View {
                             if let generateMessage {
                                 Text(generateMessage).font(.caption)
                             }
+                            Toggle("Investigate new errors", isOn: $errorWatch)
+                            Stepper("At most \(errorWatchLimit) in 24 hours", value: $errorWatchLimit, in: 1...50)
+                            Button("Save error watch") {
+                                Task {
+                                    await post("project-errors-watch", ["enabled": errorWatch, "dailyLimit": errorWatchLimit])
+                                }
+                            }
                             if !storageSource.isEmpty {
                                 Text("Storage: \(storageSource)")
                                     .font(.caption)
@@ -1381,6 +1390,8 @@ struct ConfigProjectView: View {
                 deploysLocation = item["deploysErrorsLocation"]?.string ?? ""
                 deploysDeployment = item["deploysErrorsDeployment"]?.string ?? ""
                 deploysTokenSet = item["deploysAPITokenSet"]?.bool ?? false
+                errorWatch = item["errorWatchEnabled"]?.bool ?? false
+                errorWatchLimit = item["errorWatchLimit"]?.int ?? 5
                 storageBackend = item["storageBackend"]?.string ?? ""
                 storageSource = item["storageSource"]?.string ?? ""
                 preferredChannelId = item["discordChannelID"]?.string ?? ""

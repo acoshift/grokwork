@@ -69,6 +69,7 @@ type Engine struct {
 	host  string
 
 	notifier   Notifier
+	onFinished func(Run)
 	publicBase string
 
 	mu    sync.Mutex
@@ -695,6 +696,9 @@ func (e *Engine) finishRun(runID string, status Status, msg string) {
 	// One notice per finished run, from the single place a run reaches a
 	// terminal status. A delivery failure never fails the deploy.
 	if r, ok, err := e.store.Get(runID); err == nil && ok {
+		if e.onFinished != nil {
+			e.onFinished(r)
+		}
 		e.notifyFinished(r)
 	}
 }

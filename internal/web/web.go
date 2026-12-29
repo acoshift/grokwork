@@ -194,6 +194,7 @@ func New(cfg *config.Config, sessions *sessionstore.Store, hist *history.Store, 
 	b.SetProjectAgentHost(s)
 	s.wireDeployNotifier()
 	s.startIOSPush()
+	s.startErrorWatch()
 	app := cloneWebApp()
 	app.Address(cfg.ListenAddr())
 	// SSE needs an unbounded write timeout; other requests finish quickly.

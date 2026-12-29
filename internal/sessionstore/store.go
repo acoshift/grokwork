@@ -127,6 +127,9 @@ type Entry struct {
 	WakeActorID string `json:"wakeActorId,omitempty"`
 	// ScheduleID is the schedule that started the session (internal/schedule).
 	ScheduleID string `json:"scheduleId,omitempty"`
+	// FilesOnly keeps the investigations of this session to reading files, whoever
+	// asks: it was started by itself, about text that strangers can write.
+	FilesOnly bool `json:"filesOnly,omitzero"`
 
 	// WebhookURL gets a POST each time this session goes idle, signed with
 	// WebhookSecret. WebhookActorID is the account that asked for it. The URL can

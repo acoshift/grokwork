@@ -134,6 +134,22 @@ func ListCommitsWith(ctx context.Context, run Runner, cwd string, opts CommitLis
 	return parseCommitLog(raw)
 }
 
+// SubjectsBetween returns the first line of each commit on the main line that to has
+// and from has not, newest first, up to MaxCommitListLimit.
+func SubjectsBetween(ctx context.Context, run Runner, cwd, from, to string) ([]string, error) {
+	if strings.HasPrefix(from, "-") || strings.HasPrefix(to, "-") {
+		return nil, fmt.Errorf("invalid commit")
+	}
+	if run == nil {
+		run = defaultRunner
+	}
+	out, err := run(ctx, cwd, "git", "log", "--first-parent", "-n", strconv.Itoa(MaxCommitListLimit), "--format=%s", from+".."+to, "--")
+	if err != nil {
+		return nil, err
+	}
+	return strings.Split(strings.TrimSpace(string(out)), "\n"), nil
+}
+
 func parseCommitLog(raw []byte) ([]CommitSummary, error) {
 	text := strings.TrimSpace(string(raw))
 	if text == "" {

@@ -104,6 +104,12 @@ func (c *Config) RewriteActorID(from, to string) (int, error) {
 				changed = true
 			}
 		}
+		if e := pc.Errors; e != nil && e.Watch != nil && SameActor(e.Watch.OwnerID, from) {
+			pc.Errors = ensureProjectErrors(e)
+			pc.Errors.Watch.OwnerID = to
+			changed = true
+			n++
+		}
 		// capabilityByUser is keyed by actor id. The alias's key is removed
 		// either way; its template is carried over only when the account has no
 		// mapping of its own, since the account's own capability level is the

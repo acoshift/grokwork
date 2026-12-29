@@ -4,12 +4,14 @@ import (
 	"cmp"
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"image"
 	"image/color"
 	"image/png"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -21,10 +23,13 @@ import (
 	"github.com/acoshift/grokwork/internal/bot"
 	"github.com/acoshift/grokwork/internal/config"
 	"github.com/acoshift/grokwork/internal/deploy"
+	"github.com/acoshift/grokwork/internal/errsrc/deploys"
+	"github.com/acoshift/grokwork/internal/errwatch"
 	"github.com/acoshift/grokwork/internal/filestore"
 	"github.com/acoshift/grokwork/internal/ghpr"
 	"github.com/acoshift/grokwork/internal/history"
 	"github.com/acoshift/grokwork/internal/identity"
+	"github.com/acoshift/grokwork/internal/inbox"
 	"github.com/acoshift/grokwork/internal/logintoken"
 	"github.com/acoshift/grokwork/internal/projmemory"
 	"github.com/acoshift/grokwork/internal/quickreview"
@@ -540,6 +545,7 @@ func TestPreviewServer(t *testing.T) {
 	seedPreviewMemory(t, srv)
 	seedPreviewReady(t, srv)
 	seedPreviewSchedules(t, srv)
+	seedPreviewErrors(t, srv)
 	// Synthetic git/gh so the diff review UI can be exercised with a large
 	// changeset: /projects/webapp/commits → commit detail (lazy per-file
 	// hunks), /prs/acme/webapp/128/diff for the PR surface.
@@ -572,6 +578,80 @@ func TestPreviewServer(t *testing.T) {
 		return
 	}
 	if err := srv.App().Serve(ln); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// seedPreviewErrors gives webapp a deploys.app with three errors that the error watch
+// found: one with a cause, one that is investigated now, and one over the limit.
+func seedPreviewErrors(t *testing.T, srv *Server) {
+	t.Helper()
+	now := time.Now().UTC().Truncate(time.Second)
+	issue := func(id, title string, count int, ago time.Duration) map[string]any {
+		return map[string]any{
+			"id": id, "deployment": "api", "location": "gke-1", "title": title, "status": "open", "count": count,
+			"firstSeen": now.Add(-ago), "lastSeen": now.Add(-time.Minute), "sampleMessage": "panic: " + title + "\n\ngoroutine 1 [running]:\nmain.checkout(0x0)\n\t/app/checkout.go:42 +0x1d",
+		}
+	}
+	issues := []map[string]any{
+		issue("iss_cart", "assignment to entry in nil map", 214, 40*time.Minute),
+		issue("iss_mail", "smtp: connection refused", 12, 20*time.Minute),
+		issue("iss_rare", "context deadline exceeded", 1, 15*time.Minute),
+		issue("iss_old", "invalid coupon code", 9031, 90*24*time.Hour),
+	}
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		result := map[string]any{"issues": issues}
+		if strings.HasSuffix(r.URL.Path, "error.get") {
+			var req deploys.GetReq
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			for _, is := range issues {
+				if is["id"] == req.ID {
+					result = map[string]any{"issue": is}
+				}
+			}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "result": result})
+	}))
+	t.Cleanup(api.Close)
+	srv.deploysNew = func(opts deploys.Options) *deploys.Client {
+		c := deploys.New(opts)
+		c.Endpoint, c.HTTP = api.URL, api.Client()
+		return c
+	}
+	if err := srv.cfg.SetProjectErrorsDeploys("webapp", true, "acme", "", "", "tok", false); err != nil {
+		t.Fatal(err)
+	}
+	if err := srv.cfg.SetProjectErrorWatch("webapp", true, 5, "111111111111111111", "mint", now.Add(-48*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	found := func(i int, f errwatch.Found) errwatch.Found {
+		is := issues[i]
+		f.Error = sessionstore.TrackedError{Provider: "deploys", ID: is["id"].(string), Title: is["title"].(string), Location: "gke-1", Resource: "api"}
+		f.FirstSeen = is["firstSeen"].(time.Time)
+		f.FoundAt = f.FirstSeen.Add(2 * time.Minute)
+		if f.SessionID != "" {
+			f.StartedAt = f.FoundAt
+		}
+		return f
+	}
+	deployed := &errwatch.Deploy{
+		RunID: "d_0123456789abcdef0123456789abcdef", Service: "api", Env: "production", ShortSHA: "4f2c9ae",
+		StartedAt: now.Add(-50 * time.Minute), EndedAt: now.Add(-45 * time.Minute),
+		PRs: []errwatch.PR{{Owner: "acme", Repo: "webapp", Number: 151}, {Owner: "acme", Repo: "webapp", Number: 155}},
+	}
+	if err := srv.bot.ErrorWatch().Update("webapp", func(p *errwatch.Project) error {
+		p.Sources = map[string]*errwatch.Source{"deploys": {Target: "t", Since: now.Add(-48 * time.Hour), CheckedAt: now.Add(-3 * time.Minute)}}
+		p.Found = []errwatch.Found{
+			found(0, errwatch.Found{SessionID: "1390000000000000001", Reported: true, Deploy: deployed, Cause: "The checkout writes to the cart's map before anything makes it, when a guest has no cart yet. #151 removed the line that made it."}),
+			found(1, errwatch.Found{SessionID: "1390000000000000022"}),
+			found(2, errwatch.Found{Note: "the daily limit was reached"}),
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := srv.bot.QueueInbox("111111111111111111", inbox.KindError, "New error · assignment to entry in nil map", "The checkout writes to the cart's map before anything makes it, when a guest has no cart yet.",
+		bot.ErrorPath("webapp", "deploys", "iss_cart", "gke-1", "api"), "1390000000000000001", "webapp"); err != nil {
 		t.Fatal(err)
 	}
 }

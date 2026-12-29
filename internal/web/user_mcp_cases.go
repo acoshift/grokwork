@@ -16,6 +16,7 @@ import (
 	"github.com/acoshift/grokwork/internal/errsrc"
 	"github.com/acoshift/grokwork/internal/errsrc/deploys"
 	sentrycli "github.com/acoshift/grokwork/internal/errsrc/sentry"
+	"github.com/acoshift/grokwork/internal/errwatch"
 	"github.com/acoshift/grokwork/internal/ghpr"
 	"github.com/acoshift/grokwork/internal/linear"
 	"github.com/acoshift/grokwork/internal/sessionstore"
@@ -1338,70 +1339,32 @@ func (s *Server) userMCPErrorsList(p userMCPPrincipal, args map[string]any) (map
 	if err != nil {
 		return nil, err
 	}
-	status := strings.TrimSpace(argString(args, "status"))
-	sort := strings.TrimSpace(argString(args, "sort"))
-	ctx := context.Background()
-	var groups []errsrc.Group
-	var next string
-	switch src {
-	case errsrc.ProviderDeploys:
-		if !s.cfg.ProjectDeploysErrorsCanResolve(project) {
-			return nil, errors.New("deploys.app is enabled but no API token or Basic auth")
-		}
-		cfg := s.cfg.ProjectDeploysErrors(project)
-		if cfg == nil || strings.TrimSpace(cfg.Project) == "" {
-			return nil, errors.New("deploys.app is enabled but no deploys.app project is configured")
-		}
-		res, listErr := s.deploysClient(project).List(ctx, deploys.ListReq{
-			Project: cfg.Project, Location: strings.TrimSpace(argString(args, "location")),
-			Name: strings.TrimSpace(argString(args, "name")), Status: status, Sort: sort,
-			Limit: errorListCap, Cursor: strings.TrimSpace(argString(args, "cursor")),
-		})
-		if listErr != nil {
-			return nil, listErr
-		}
-		groups, next = res.Groups, res.NextCursor
-	case errsrc.ProviderSentry:
-		if !s.cfg.ProjectSentryCanResolve(project) {
-			return nil, errors.New("Sentry is enabled but no auth token")
-		}
-		cfg := s.cfg.ProjectSentry(project)
-		if cfg == nil || cfg.Org == "" || cfg.Project == "" {
-			return nil, errors.New("Sentry is enabled but org/project is not configured")
-		}
-		res, listErr := s.sentryClient(project).List(ctx, errsrc.ListQuery{
-			Status: status, Sort: sort, Limit: errorListCap, Cursor: strings.TrimSpace(argString(args, "cursor")),
-		})
-		if listErr != nil {
-			return nil, listErr
-		}
-		groups, next = res.Groups, res.NextCursor
-	case errsrc.ProviderGCP:
-		if !s.cfg.ProjectGCPErrorsCanResolve(project) {
-			return nil, errors.New("GCP Error Reporting is enabled but no project id is configured")
-		}
-		res, listErr := s.gcpClient(project).List(ctx, errsrc.ListQuery{
-			TimeRange: strings.TrimSpace(argString(args, "period")), Sort: sort, Limit: errorListCap,
-			Cursor: strings.TrimSpace(argString(args, "cursor")), Service: strings.TrimSpace(argString(args, "service")),
-		})
-		if listErr != nil {
-			return nil, listErr
-		}
-		groups, next = res.Groups, res.NextCursor
-	default:
-		return nil, errors.New("this error source is enabled but not yet available on this host")
+	res, err := s.listErrors(context.Background(), project, src, errsrc.ListQuery{
+		Status: strings.TrimSpace(argString(args, "status")), Sort: strings.TrimSpace(argString(args, "sort")),
+		Limit: errorListCap, Cursor: strings.TrimSpace(argString(args, "cursor")),
+		TimeRange: strings.TrimSpace(argString(args, "period")), Service: strings.TrimSpace(argString(args, "service")),
+	}, strings.TrimSpace(argString(args, "location")), strings.TrimSpace(argString(args, "name")))
+	if err != nil {
+		return nil, err
 	}
-	if len(groups) > errorListCap {
-		groups = groups[:errorListCap]
-	}
+	groups := res.Groups[:min(len(res.Groups), errorListCap)]
+	watched := s.bot.ErrorWatch().Get(project)
 	rows := make([]map[string]any, 0, len(groups))
 	for _, g := range groups {
-		rows = append(rows, userMCPErrorGroupJSON(g))
+		row := userMCPErrorGroupJSON(g)
+		if f := watched.Find(errwatch.Tracked(g)); f != nil {
+			row["watch"] = s.errorFoundJSON(*f)
+		}
+		rows = append(rows, row)
 	}
-	return map[string]any{
-		"project": project, "src": src, "errors": rows, "nextCursor": next,
+	out := map[string]any{
+		"project": project, "src": src, "errors": rows, "nextCursor": res.NextCursor,
 		"sources": s.userMCPErrorSourcesJSON(project),
-	}, nil
+	}
+	if w := s.errorWatchJSON(project, watched); w != nil {
+		out["watch"] = w
+	}
+	return out, nil
 }
 
 func (s *Server) userMCPErrorSourcesJSON(project string) []map[string]any {
@@ -1441,7 +1404,7 @@ func (s *Server) userMCPErrorGet(p userMCPPrincipal, args map[string]any) (map[s
 	}
 	loc := strings.TrimSpace(argString(args, "location"))
 	name := strings.TrimSpace(argString(args, "name"))
-	got, getErr := s.userMCPFetchError(project, src, id, loc, name, argString(args, "period"))
+	got, getErr := s.userMCPFetchError(context.Background(), project, src, id, loc, name, argString(args, "period"))
 	if getErr != nil {
 		return nil, getErr
 	}
@@ -1457,6 +1420,9 @@ func (s *Server) userMCPErrorGet(p userMCPPrincipal, args map[string]any) (map[s
 	out["sessions"] = s.userMCPBoundSessionsJSON(hits)
 	// Only sessions that can take the work come back, so these are the same list.
 	out["fixHits"] = out["sessions"]
+	if f := s.bot.ErrorWatch().Get(project).Find(errwatch.Tracked(got.Group)); f != nil {
+		out["watch"] = s.errorFoundJSON(*f)
+	}
 	if s.grokInvestigateLacksMCP(project, "") {
 		out["investigateNote"] = errorGrokBannerCopy(s.cfg.ResolveCapabilities(project, p.ActorID).CanShip())
 	}
@@ -1475,8 +1441,7 @@ func userMCPErrorRecentJSON(events []errsrc.Event) []map[string]any {
 	return rows
 }
 
-func (s *Server) userMCPFetchError(project, src, id, loc, name, period string) (errsrc.GroupDetail, error) {
-	ctx := context.Background()
+func (s *Server) userMCPFetchError(ctx context.Context, project, src, id, loc, name, period string) (errsrc.GroupDetail, error) {
 	switch src {
 	case errsrc.ProviderDeploys:
 		if loc == "" || name == "" {

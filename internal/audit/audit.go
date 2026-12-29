@@ -58,6 +58,8 @@ const (
 	ActionScheduleResume        = "schedule.resume"
 	ActionScheduleRun           = "schedule.run" // each start, by the clock or by hand
 	ActionScheduleDelete        = "schedule.delete"
+	ActionErrorWatchStop        = "error_watch.stop"
+	ActionConfigSetErrorWatch   = "config.set_project_error_watch"
 	ActionPRMerge               = "pr.merge"
 	ActionPRMergeCancel         = "pr.merge.cancel"  // taken out of the merge queue
 	ActionPRUpdateBranch        = "pr.update_branch" // GitHub merge or rebase of the base into the PR head; not a PR merge

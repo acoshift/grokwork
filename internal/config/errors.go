@@ -14,6 +14,7 @@ type ProjectErrorsConfig struct {
 	GCP     *ProjectGCPErrorsConfig     `json:"gcp,omitempty"`
 	Sentry  *ProjectSentryConfig        `json:"sentry,omitempty"`
 	Deploys *ProjectDeploysErrorsConfig `json:"deploys,omitempty"`
+	Watch   *ProjectErrorWatchConfig    `json:"watch,omitempty"`
 }
 
 // ProjectGCPErrorsConfig is Google Cloud Error Reporting settings.
@@ -61,10 +62,8 @@ func cloneProjectErrors(e *ProjectErrorsConfig) *ProjectErrorsConfig {
 		cp := *e.Deploys
 		out.Deploys = &cp
 	}
-	if out.GCP == nil && out.Sentry == nil && out.Deploys == nil {
-		return nil
-	}
-	return out
+	out.Watch = cloneErrorWatch(e.Watch)
+	return emptyProjectErrors(out)
 }
 
 func normalizeProjectErrors(e *ProjectErrorsConfig) (*ProjectErrorsConfig, error) {
@@ -113,10 +112,11 @@ func normalizeProjectErrors(e *ProjectErrorsConfig) (*ProjectErrorsConfig, error
 			e.Deploys = &d
 		}
 	}
-	if e.GCP == nil && e.Sentry == nil && e.Deploys == nil {
-		return nil, nil
+	var err error
+	if e.Watch, err = normalizeErrorWatch(e.Watch); err != nil {
+		return nil, err
 	}
-	return e, nil
+	return emptyProjectErrors(e), nil
 }
 
 func validateErrorsCredentialsFile(p string) error {
@@ -495,11 +495,12 @@ func ensureProjectErrors(e *ProjectErrorsConfig) *ProjectErrorsConfig {
 		d := *e.Deploys
 		cp.Deploys = &d
 	}
+	cp.Watch = cloneErrorWatch(e.Watch)
 	return &cp
 }
 
 func emptyProjectErrors(e *ProjectErrorsConfig) *ProjectErrorsConfig {
-	if e == nil || (e.GCP == nil && e.Sentry == nil && e.Deploys == nil) {
+	if e == nil || (e.GCP == nil && e.Sentry == nil && e.Deploys == nil && e.Watch == nil) {
 		return nil
 	}
 	return e

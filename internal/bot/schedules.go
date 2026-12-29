@@ -179,14 +179,20 @@ func (b *Bot) CheckSchedule(project, actorID, mode, model string) error {
 // scheduleRefusal reads the owner's access again. A reason stops the schedule until a
 // person saves or resumes it.
 func (b *Bot) scheduleRefusal(s schedule.Schedule) string {
-	role, ok := b.cfg.ResolveWebRoleForConfig(s.OwnerID)
-	if s.OwnerID == "" || !ok || !config.RoleAtLeast(role, config.WebRoleMember) || !b.cfg.CanAccessProject(s.Project, s.OwnerID, role) {
+	if !b.memberOfProject(s.Project, s.OwnerID) {
 		return "its owner no longer has access to the project"
 	}
 	if !b.cfg.ResolveCapabilities(s.Project, s.OwnerID).CanShip() {
 		return "its owner may no longer schedule sessions on the project"
 	}
 	return ""
+}
+
+// memberOfProject reports whether an account may start work on a project now. Work
+// that starts by itself asks each time, because access can be taken away.
+func (b *Bot) memberOfProject(project, actorID string) bool {
+	role, ok := b.cfg.ResolveWebRoleForConfig(actorID)
+	return actorID != "" && ok && config.RoleAtLeast(role, config.WebRoleMember) && b.cfg.CanAccessProject(project, actorID, role)
 }
 
 func (b *Bot) stopSchedule(s schedule.Schedule, why string) {

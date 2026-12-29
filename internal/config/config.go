@@ -288,6 +288,7 @@ type ProjectItem struct {
 	DeploysErrorsName     string
 	DeploysAPITokenSet    bool
 	DeploysEnvHint        string // DEPLOYS_API_TOKEN_<SUFFIX> — not DEPLOYS_TOKEN
+	ErrorWatch            ProjectErrorWatchConfig
 	DiscordChannelID      string
 	DiscordGuildID        string
 	GitHubReposText       string   // "owner/repo" lines for config form
@@ -1672,6 +1673,9 @@ func (c *Config) Snapshot() Snapshot {
 		item.SentryEnvHint = "SENTRY_AUTH_TOKEN_" + ProjectEnvKeySuffix(n)
 		item.DeploysEnvHint = "DEPLOYS_API_TOKEN_" + ProjectEnvKeySuffix(n) + " — not DEPLOYS_TOKEN"
 		if pc.Errors != nil {
+			if pc.Errors.Watch != nil {
+				item.ErrorWatch = *cloneErrorWatch(pc.Errors.Watch)
+			}
 			if pc.Errors.GCP != nil {
 				item.GCPErrorsEnabled = pc.Errors.GCP.Enabled
 				item.GCPProjectID = strings.TrimSpace(pc.Errors.GCP.ProjectID)

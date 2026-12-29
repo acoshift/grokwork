@@ -12,6 +12,7 @@ import (
 	"github.com/acoshift/grokwork/internal/audit"
 	"github.com/acoshift/grokwork/internal/bot"
 	"github.com/acoshift/grokwork/internal/config"
+	"github.com/acoshift/grokwork/internal/errwatch"
 	"github.com/acoshift/grokwork/internal/ghpr"
 	"github.com/acoshift/grokwork/internal/gitworktree"
 	"github.com/acoshift/grokwork/internal/reviewstore"
@@ -203,6 +204,9 @@ func (s *Server) userMCPPRGet(p userMCPPrincipal, args map[string]any) (map[stri
 			out["mergeJob"] = s.userMCPMergeJobJSON(job)
 		}
 		out["quickReview"] = s.quickReviewJSON(ref, detail.HeadSHA)
+		if after := s.errorsAfterPR(ref.Project, errwatch.PR{Owner: ref.Owner, Repo: ref.Repo, Number: ref.Number}); after != nil {
+			out["errorsAfterDeploy"] = after
+		}
 	}
 	out["mergeMethod"] = string(ghpr.NormalizeMergeMethod(s.cfg.WebMergeMethodValue()))
 	reviewers := []map[string]any{}

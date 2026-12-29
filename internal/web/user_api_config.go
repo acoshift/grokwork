@@ -270,6 +270,12 @@ func userAPIConfigAudit(action, project string, args map[string]any) (string, ma
 		flag("enabled")
 		text("projectId", "projectId")
 		return audit.ActionConfigSetErrorsGCP, detail
+	case "project-errors-watch":
+		flag("enabled")
+		if n, ok := browseArgInt(args, "dailyLimit"); ok {
+			detail["dailyLimit"] = n
+		}
+		return audit.ActionConfigSetErrorWatch, detail
 	case "project-errors-sentry":
 		flag("enabled")
 		text("org", "org")

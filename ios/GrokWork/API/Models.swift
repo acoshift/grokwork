@@ -1008,6 +1008,7 @@ struct ErrorRow: Decodable, Hashable, Identifiable {
     var sample: String?
     var recent: [ErrorEvent]?
     var sessions: [BoundSession]?
+    var watch: ErrorFound?
     var id: String { "\(errorId)|\(location ?? "")|\(resource ?? name ?? "")" }
     var displayTitle: String { title ?? name ?? errorId }
     var locatorName: String { resource ?? name ?? "" }
@@ -1015,7 +1016,36 @@ struct ErrorRow: Decodable, Hashable, Identifiable {
 
     enum CodingKeys: String, CodingKey {
         case errorId = "id"
-        case title, name, src, provider, location, resource, count, status, url, culprit, lastSeen, sample, recent, sessions
+        case title, name, src, provider, location, resource, count, status, url, culprit, lastSeen, sample, recent, sessions, watch
+    }
+}
+
+/// What the error watch knows about an error it found.
+struct ErrorFound: Decodable, Hashable {
+    var foundAt: String?
+    var sessionId: String?
+    var note: String?
+    var cause: String?
+    var running: Bool?
+    var deploy: Deploy?
+
+    struct Deploy: Decodable, Hashable {
+        var env: String?
+        var shortSha: String?
+        var prs: [PR]?
+    }
+
+    struct PR: Decodable, Hashable {
+        var owner: String
+        var repo: String
+        var number: Int
+    }
+
+    var text: String {
+        if let cause, !cause.isEmpty { return cause }
+        if running == true { return "An investigation is running" }
+        if let note, !note.isEmpty { return "Not known: \(note)" }
+        return "Not looked at yet"
     }
 }
 

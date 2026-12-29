@@ -29,6 +29,10 @@ type Notifier interface {
 // SetNotifier installs the delivery seam (main.go wires the bot's).
 func (e *Engine) SetNotifier(n Notifier) { e.notifier = n }
 
+// SetOnFinished has fn called with each run that ended, before anyone is told. It must
+// be set before the first run starts.
+func (e *Engine) SetOnFinished(fn func(Run)) { e.onFinished = fn }
+
 // SetPublicBaseURL sets the base for run links in notices.
 func (e *Engine) SetPublicBaseURL(u string) {
 	e.publicBase = strings.TrimRight(strings.TrimSpace(u), "/")

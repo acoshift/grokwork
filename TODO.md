@@ -130,11 +130,14 @@ The merge queue fixes each conflict once. This is about having fewer of them.
 - [ ] Warn when two active sessions of a project change the same files, on the session page and in the agent's prompt
 - [ ] A PR that conflicts becomes a Today reason with a Resolve button
 
-### N5. Error watch
+### N5. Error watch — **shipped 2026-12-29**
 
-- [ ] Check error sources for new groups on a timer. Now they are read only when someone asks
-- [ ] Start one read-only investigation per new group (`bot.StartError`), with a daily limit, and send the cause to the inbox with a Fix button
-- [ ] After a deploy, watch for new errors for a while and link them to the PRs in that deploy
+- [x] A switch per project, off by default. Sources are read every 10 minutes, and every 2 minutes for an hour after a deploy
+- [x] One read-only investigation per new error, up to a daily limit, with the access of whoever turned it on. The cause goes to the inbox, and the error's page has it with a Fix button
+- [x] A new error shows the deploy it came after and the PRs that were new in it, and the PR's page shows the error
+- [x] A source that does not answer for six hours is told to the owner
+- [ ] Deploys through GitHub Actions. Only grokwork's own deploys are known to the watch
+- [ ] An old error that comes back after it was resolved
 
 ### Small ones
 

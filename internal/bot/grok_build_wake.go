@@ -66,6 +66,7 @@ func (b *Bot) SetGrokBuildWake(threadID, agentID, actorID string) (idle bool, er
 // sessionIdle runs once a session has no run and an empty queue.
 func (b *Bot) sessionIdle(threadID string, outcome runOutcome) {
 	b.notifyAgentChats(threadID, outcome)
+	b.reportWatchedError(threadID, outcome)
 	b.wakeGrokBuild(threadID, outcome)
 	b.sendSessionWebhook(threadID, outcome)
 }

@@ -604,6 +604,39 @@ export interface ErrorList {
 	nextCursor?: string;
 	src?: string;
 	sources?: ErrorSource[];
+	watch?: ErrorWatch;
+}
+
+/** The state of a project's error watch. */
+export interface ErrorWatch {
+	enabled: boolean;
+	stopped?: string;
+	owner?: string;
+	limit: number;
+	/** Investigations in the last 24 hours. */
+	started: number;
+	sources: { src: string; label: string; checkedAt?: string; error?: string }[];
+}
+
+/** What the error watch knows about an error it found. */
+export interface ErrorFound {
+	foundAt: string;
+	sessionId?: string;
+	note?: string;
+	cause?: string;
+	running?: boolean;
+	deploy?: { runId: string; service?: string; env?: string; shortSha?: string; endedAt: string; prs: { owner: string; repo: string; number: number }[] };
+}
+
+export interface ErrorAfterDeploy {
+	src: string;
+	id: string;
+	title?: string;
+	location?: string;
+	resource?: string;
+	cause?: string;
+	env?: string;
+	firstSeen?: string;
 }
 
 export interface ErrorEvent {
@@ -632,6 +665,7 @@ export interface ErrorRow {
 	fixHits?: BoundSession[];
 	/** What an investigation on Grok can't do here. */
 	investigateNote?: string;
+	watch?: ErrorFound;
 }
 
 export interface ShipBoard {
@@ -738,6 +772,8 @@ export interface ShipRow {
 
 export interface PRDetail {
 	quickReview?: QuickReview;
+	/** New errors that came after a deploy with this pull request. */
+	errorsAfterDeploy?: ErrorAfterDeploy[];
 	project?: string;
 	owner?: string;
 	repo?: string;

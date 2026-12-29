@@ -23,6 +23,7 @@ import (
 	"github.com/acoshift/grokwork/internal/config"
 	"github.com/acoshift/grokwork/internal/cursorkey"
 	"github.com/acoshift/grokwork/internal/deploy"
+	"github.com/acoshift/grokwork/internal/errwatch"
 	"github.com/acoshift/grokwork/internal/ghpr"
 	"github.com/acoshift/grokwork/internal/gitworktree"
 	"github.com/acoshift/grokwork/internal/grokrun"
@@ -285,6 +286,10 @@ type Bot struct {
 	schedules     *schedule.Store
 	scheduleMu    sync.Mutex
 	schedulesOnce sync.Once
+	// errorWatch is nil when its file could not be read (error_watch.go).
+	errorWatch     *errwatch.Store
+	errorWatchOnce sync.Once
+	errorSource    ErrorSource
 	// cursorKeys holds each account's own Cursor API key. Nil when the file
 	// could not be read.
 	cursorKeys *cursorkey.Store
@@ -335,6 +340,11 @@ func New(cfg *config.Config, sessions *sessionstore.Store, hist *history.Store) 
 			log.Printf("error: schedules are unavailable: %v", err)
 		} else {
 			b.schedules = sch
+		}
+		if ew, err := errwatch.New(cfg.DataDir); err != nil {
+			log.Printf("error: the error watch is unavailable: %v", err)
+		} else {
+			b.errorWatch = ew
 		}
 		b.projectFiles = projfiles.New(cfg.DataDir)
 		if mem, err := projmemory.New(cfg.DataDir); err != nil {
@@ -3256,7 +3266,7 @@ func (b *Bot) recordTurnActorPolicy(threadID string, actor Actor, m *discordgo.M
 func (b *Bot) resolveRunPolicy(threadID, project string, item taskItem, shipMode string, actor Actor, agent grokrun.Agent) RunPolicy {
 	sessionMode := ""
 	sessionPhase := item.snapPhase
-	isAsk := false
+	isAsk, filesOnly := false, false
 	if b != nil && b.sessions != nil {
 		if e, ok := b.sessions.Get(threadID); ok {
 			if e.IsProjectAgent() {
@@ -3274,6 +3284,7 @@ func (b *Bot) resolveRunPolicy(threadID, project string, item taskItem, shipMode
 				shipMode = e.ShipMode
 			}
 			isAsk = e.IsPRAsk()
+			filesOnly = e.FilesOnly
 		}
 	}
 	// Live capability re-check (K19 tighten).
@@ -3349,6 +3360,7 @@ func (b *Bot) resolveRunPolicy(threadID, project string, item taskItem, shipMode
 		RequestedRunKind: reqRunKind,
 		ForceInvestigate: forceInv,
 		InvestigateTools: tools,
+		FilesOnly:        filesOnly,
 		Agent:            agent,
 	}
 	// When snap fields present, prefer them for allow flags after build (tighten only).
@@ -3379,6 +3391,7 @@ func (b *Bot) resolveRunPolicy(threadID, project string, item taskItem, shipMode
 					Caps:             caps,
 					ShipMode:         shipMode,
 					InvestigateTools: tools,
+					FilesOnly:        filesOnly,
 					Agent:            in.Agent,
 				})
 				pol2.Coerced = true

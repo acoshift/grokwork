@@ -105,16 +105,17 @@ func (b *Bot) notifyReadyPRs() int {
 	return sent
 }
 
-func (b *Bot) notifyReadyPR(r ShipPRRow) bool {
-	var people, units []string
+// prPeople returns the people whose sessions worked on a pull request, and every
+// session that tracks it.
+func (b *Bot) prPeople(project, owner, repo string, number int) (people, units []string) {
 	for _, listed := range b.sessions.List() {
 		e := listed.Entry
-		if !strings.EqualFold(e.Project, r.Project) {
+		if !strings.EqualFold(e.Project, project) {
 			continue
 		}
 		e.NormalizePRs()
 		if !slices.ContainsFunc(e.PRs, func(pr sessionstore.TrackedPR) bool {
-			return prMatches(pr, r.GHOwner, r.GHRepo, r.Number)
+			return prMatches(pr, owner, repo, number)
 		}) {
 			continue
 		}
@@ -128,6 +129,11 @@ func (b *Bot) notifyReadyPR(r ShipPRRow) bool {
 			}
 		}
 	}
+	return people, units
+}
+
+func (b *Bot) notifyReadyPR(r ShipPRRow) bool {
+	people, units := b.prPeople(r.Project, r.GHOwner, r.GHRepo, r.Number)
 	body := r.Title
 	if found := b.quickReviewLine(r); found != "" {
 		body = found + " · " + body // first, because a lock screen cuts the end

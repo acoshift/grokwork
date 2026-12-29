@@ -58,6 +58,8 @@ type RunPolicy struct {
 	// (role-gated: FileEscalation, SafeOps, or CanShip — not operator). Used for
 	// prompt contract, not CLI flags.
 	InvestigateShell bool
+	// FilesOnly runs also never get the tool servers of the operator's own settings.
+	FilesOnly bool
 }
 
 // PolicyInput is the pure decision input for BuildRunPolicy.
@@ -75,6 +77,9 @@ type PolicyInput struct {
 	ForceInvestigate bool
 	// SafeTeamMode on project (affects nothing here; caps already resolved).
 	InvestigateTools string // project override; empty → default read allowlist
+	// FilesOnly takes the shell and the write tool from an investigation, whatever
+	// Caps and InvestigateTools say (Entry.FilesOnly).
+	FilesOnly bool
 	// Agent is the coding CLI this run will use. Tool names are agent-specific
 	// vocabulary, so the investigate allowlist depends on it.
 	Agent grokrun.Agent
@@ -240,6 +245,9 @@ func BuildRunPolicy(in PolicyInput) RunPolicy {
 			}
 		}
 		toolsCopy := investigateTools(in.Agent, in.InvestigateTools, in.Caps)
+		if in.FilesOnly {
+			toolsCopy = in.Agent.ExplainTools()
+		}
 		pol := RunPolicy{
 			Mode:                 mode,
 			Phase:                phase,
@@ -260,6 +268,7 @@ func BuildRunPolicy(in PolicyInput) RunPolicy {
 			DirtyTreeWarn:        true,
 			Coerced:              coerced,
 			InvestigateShell:     toolsListHasShell(in.Agent, toolsCopy),
+			FilesOnly:            in.FilesOnly,
 		}
 		if mode == ModeExplain || phase == sessionstore.PhaseAnswered {
 			pol.PrefixKind = "explain"
@@ -282,6 +291,7 @@ func BuildRunPolicy(in PolicyInput) RunPolicy {
 			ConfigYolo:       in.ConfigYolo,
 			Caps:             in.Caps,
 			InvestigateTools: in.InvestigateTools,
+			FilesOnly:        in.FilesOnly,
 			ShipMode:         in.ShipMode,
 			Agent:            in.Agent,
 		})

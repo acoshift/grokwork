@@ -49,6 +49,10 @@ type ErrorStartOpts struct {
 	// Empty and whitespace-only leave the canned prompt unchanged. Not copied
 	// into the session goal, Discord thread title, or starter message.
 	Extra string
+	// Unattended is an investigation that grokwork starts by itself: it can only read
+	// files, stays out of Discord, and has Context added to its prompt.
+	Unattended bool
+	Context    string
 }
 
 // StartError discovers or creates a work unit, binds the error, and StartTasks.
@@ -177,7 +181,7 @@ func errorPromptFor(opts ErrorStartOpts, tracked sessionstore.TrackedError, dire
 	if opts.Intent == ErrorIntentFix {
 		return BuildErrorFixPrompt(opts.Actor.DisplayName, tracked, direct, opts.Extra)
 	}
-	return BuildErrorInvestigatePrompt(opts.Actor.DisplayName, tracked)
+	return BuildErrorInvestigatePrompt(opts.Actor.DisplayName, tracked) + opts.Context
 }
 
 func (b *Bot) startErrorReuse(threadID, project, cwd string, tracked sessionstore.TrackedError, prompt string, kind Kind, actor Actor) (FixStartResult, error) {
@@ -240,12 +244,17 @@ func (b *Bot) startErrorCreate(project, cwd string, tracked sessionstore.Tracked
 		if err := b.bindError(unitID, project, tracked, opts.Actor, discordURL, true); err != nil {
 			return err
 		}
+		if opts.Unattended {
+			if _, _, err := b.sessions.Patch(unitID, func(e *sessionstore.Entry) { e.FilesOnly = true }); err != nil {
+				return err
+			}
+		}
 		if !stampCLI {
 			return nil
 		}
 		return b.stampNewSessionCLI(unitID, cli)
 	}
-	if b.canCreateDiscordThread() {
+	if !opts.Unattended && b.canCreateDiscordThread() {
 		channelID, err := b.cfg.PreferDiscordChannel(project)
 		if errors.Is(err, config.ErrNoDiscordChannel) {
 			return b.startWebNativeUnit(project, cwd, prompt, kind, opts.Actor, nil, func(unitID string) error {

@@ -33,6 +33,9 @@ const (
 	KindPRReady         = "pr.ready"
 	KindMergeFailed     = "pr.merge.failed"
 	KindScheduleStopped = "schedule.stopped"
+	// KindError is what the error watch has to say: the cause of a new error, or why
+	// it cannot do its work.
+	KindError = "error.watch"
 )
 
 // Item is one delivered notification.

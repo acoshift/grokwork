@@ -687,6 +687,20 @@ struct ErrorDetailView: View {
                     let place = FactLine.kept([error.location, error.resource]).joined(separator: " / ")
                     if !place.isEmpty { Text(place).font(.footnote).foregroundStyle(.secondary) }
                 }
+                if let watch = error.watch {
+                    Section {
+                        Text(watch.text).textSelection(.enabled)
+                        if let deploy = watch.deploy {
+                            RecordRow(
+                                title: "First seen after a deploy", facts: [deploy.env, deploy.shortSha] + (deploy.prs ?? []).map { "\($0.owner)/\($0.repo)#\($0.number)" }
+                            )
+                        }
+                    } header: {
+                        Text("Cause")
+                    } footer: {
+                        if watch.cause?.isEmpty == false { Text("Found by an investigation that nobody checked. It can be wrong.") }
+                    }
+                }
                 if let sample = error.sample, !sample.isEmpty {
                     Section("Sample stack") {
                         ScrollView(.horizontal) {

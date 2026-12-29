@@ -904,6 +904,22 @@ func (s *Server) userAPIApplyConfig(p userMCPPrincipal, action string, args map[
 			argStringOrStored(args, "service", item.GCPService),
 		)
 		return map[string]any{"ok": err == nil}, err
+	case "project-errors-watch":
+		w := s.cfg.ProjectErrorWatch(project)
+		on, limit := argBoolOrStored(args, "enabled", w.Enabled), w.Limit()
+		if n, ok := browseArgInt(args, "dailyLimit"); ok {
+			limit = n
+		}
+		if on {
+			if s.bot.ErrorWatch() == nil || !s.cfg.FeatureStartSessions() {
+				return nil, errors.New("the error watch needs web login and the feature to start sessions")
+			}
+			if !s.cfg.ResolveCapabilities(project, p.ActorID).CanShip() {
+				return nil, errors.New("the error watch runs with your access, and your role on this project does not include starting work that ships")
+			}
+		}
+		err := s.cfg.SetProjectErrorWatch(project, on, limit, p.ActorID, p.DisplayName, time.Now())
+		return map[string]any{"ok": err == nil}, err
 	case "project-errors-sentry":
 		item, _ := s.userMCPProjectConfigItem(project)
 		enabled := argBoolOrStored(args, "enabled", item.SentryEnabled)
