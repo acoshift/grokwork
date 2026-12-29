@@ -104,3 +104,21 @@ func MergeConflicts(ctx context.Context, repo, a, b string) ([]string, error) {
 	}
 	return names[1:], nil // the first one is the tree
 }
+
+// OnOriginBranch reports whether a commit is on a branch of origin, as the last fetch
+// saw it. Anything that it cannot tell is a no.
+func OnOriginBranch(ctx context.Context, repo, branch, sha string) bool {
+	if !validBaseBranch(branch) || !validCommitSHA(sha) || !commitPresent(ctx, repo, sha) {
+		return false
+	}
+	code, err := gitStatus(ctx, repo, "merge-base", "--is-ancestor", sha, "refs/remotes/origin/"+branch)
+	return err == nil && code == 0
+}
+
+// FilesSince lists the files that sha changed since it left origin's branch base.
+func FilesSince(ctx context.Context, repo, base, sha string) ([]string, error) {
+	if !validBaseBranch(base) || !validCommitSHA(sha) {
+		return nil, fmt.Errorf("bad base %q or commit", base)
+	}
+	return gitNames(ctx, repo, "diff", "--name-only", "--no-renames", "-z", "refs/remotes/origin/"+base+"..."+sha, "--")
+}

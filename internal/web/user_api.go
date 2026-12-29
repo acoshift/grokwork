@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/acoshift/grokwork/internal/checks"
 	"github.com/acoshift/grokwork/internal/config"
 
 	"github.com/acoshift/grokwork/internal/audit"
@@ -262,6 +263,11 @@ func (s *Server) registerUserAPIRoutes(h func(string, userAPIHandler)) {
 	h("GET /projects/{project}/actions/runs/{runId}", s.userAPIActionsRun)
 	h("GET /projects/{project}/actions/runs/{runId}/job", s.userAPIActionsJobLog)
 	h("POST /projects/{project}/actions/dispatch", s.userAPIActionsDispatch)
+	h("GET /projects/{project}/checks", s.userAPIChecksList)
+	h("GET /projects/{project}/checks/{id}", s.userAPIChecksGet)
+	h("GET /projects/{project}/checks/{id}/log", s.userAPIChecksLog)
+	h("POST /projects/{project}/checks/{id}/stop", s.userAPIChecksStop)
+	h("POST /prs/{owner}/{repo}/{n}/checks", s.userAPIPRChecksRun)
 	h("GET /projects/{project}/schedules", s.userAPISchedule(usermcp.ToolSchedulesList))
 	h("POST /projects/{project}/schedules", s.userAPISchedule(usermcp.ToolScheduleSave))
 	h("POST /projects/{project}/schedules/{id}", s.userAPISchedule(usermcp.ToolScheduleSave))
@@ -442,7 +448,7 @@ func (s *Server) writeUserAPIResult(w http.ResponseWriter, err error, out any) {
 		return
 	}
 	switch {
-	case errors.Is(err, errUserMCPNotFound), errors.Is(err, projmemory.ErrNoNote), errors.Is(err, projmemory.ErrNoSuggestion), errors.Is(err, schedule.ErrNotFound):
+	case errors.Is(err, errUserMCPNotFound), errors.Is(err, projmemory.ErrNoNote), errors.Is(err, projmemory.ErrNoSuggestion), errors.Is(err, schedule.ErrNotFound), errors.Is(err, checks.ErrNoRun):
 		writeUserAPIError(w, http.StatusNotFound, "not_found", "not found")
 	case errors.Is(err, errUserMCPForbidden), errors.Is(err, errControlForbidden):
 		writeUserAPIError(w, http.StatusForbidden, "forbidden", "forbidden")

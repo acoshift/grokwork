@@ -20,6 +20,7 @@ import (
 	"github.com/bwmarrin/discordgo"
 
 	"github.com/acoshift/grokwork/internal/audit"
+	"github.com/acoshift/grokwork/internal/checks"
 	"github.com/acoshift/grokwork/internal/config"
 	"github.com/acoshift/grokwork/internal/cursorkey"
 	"github.com/acoshift/grokwork/internal/deploy"
@@ -297,6 +298,12 @@ type Bot struct {
 	overlaps      map[string][]Overlap
 	overlapWork   map[string][]branchWork
 	overlapRev    uint64
+	// prChecks is nil when its folder could not be opened (pr_checks.go). prChecksDiskAt
+	// belongs to the poll.
+	prChecks       *checks.Engine
+	prChecksMu     sync.Mutex
+	prChecksFailed map[string]time.Time
+	prChecksDiskAt time.Time
 	// notesRunning are the projects whose sessions are being read (memory_suggest.go).
 	notesMu      sync.Mutex
 	notesRunning map[string]bool
@@ -357,6 +364,8 @@ func New(cfg *config.Config, sessions *sessionstore.Store, hist *history.Store) 
 		} else {
 			b.errorWatch = ew
 		}
+		b.prChecksFailed = map[string]time.Time{}
+		b.openPRChecks(cfg.DataDir)
 		b.projectFiles = projfiles.New(cfg.DataDir)
 		if mem, err := projmemory.New(cfg.DataDir); err != nil {
 			log.Printf("error: project memory is unavailable: %v", err)
@@ -393,6 +402,9 @@ func New(cfg *config.Config, sessions *sessionstore.Store, hist *history.Store) 
 	// Tests construct hundreds of bots; leaving the tickers running leaks
 	// goroutines and pushes the web package past its memory and time budget.
 	if !testing.Testing() {
+		if b.prChecks != nil {
+			b.prChecks.Recover()
+		}
 		b.startIdleWorktreeCleanup()
 		b.startIdleRepoFetch()
 		b.startPRStatusPoller()

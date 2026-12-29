@@ -36,6 +36,8 @@ const (
 	// KindError is what the error watch has to say: the cause of a new error, or why
 	// it cannot do its work.
 	KindError = "error.watch"
+	// KindChecksDisk says that checks wait for disk space.
+	KindChecksDisk = "checks.disk"
 	// KindNotes says that notes from past sessions wait for an answer.
 	KindNotes = "memory.suggested"
 )

@@ -29,6 +29,7 @@ export function projectNav(project: string, o: ProjectOverview | undefined): Pro
 		{ suffix: '/memory', icon: 'memory', label: 'Memory' },
 		{ suffix: '/deploys', icon: 'deploys', label: 'Deploys' },
 		{ suffix: '/actions', icon: 'play', label: 'Actions' },
+		o?.checksEnabled && { suffix: '/checks', icon: 'check', label: 'Checks' },
 		{ suffix: '/spend', icon: 'spend', label: 'Spend' },
 		{ suffix: '/worktrees', icon: 'worktrees', label: 'Worktrees' },
 		me.isAdmin && { suffix: '/settings', icon: 'config', label: 'Settings' }

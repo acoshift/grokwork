@@ -12,13 +12,14 @@
 	import Dispatch from './Dispatch.svelte';
 	import QuickReview from './QuickReview.svelte';
 	import RecordHead from './RecordHead.svelte';
+	import ServerChecks from './ServerChecks.svelte';
 	import { start } from './start';
 
 	let { owner, repo, n, pane, onload }: { owner: string; repo: string; n: string | number; pane?: boolean; onload?: (pr: PRDetail) => void } = $props();
 	const at = (...rest: string[]) => path('prs', owner, repo, n, ...rest);
 	// A repository can be in several projects. The address says which one is meant.
 	const project = $derived(page.params.project || param('project'));
-	const one = new Resource<PRDetail>(() => withQuery(at(), { project }), { live: ['ship'], poll: () => 30_000 });
+	const one = new Resource<PRDetail>(() => withQuery(at(), { project }), { live: ['ship', 'checks'], poll: () => 30_000 });
 	$effect(() => {
 		if (one.data) onload?.(one.data);
 	});
@@ -103,6 +104,9 @@
 				<div class="record-grid">
 					<div class="stack">
 						{#if pr.quickReview}<QuickReview review={pr.quickReview} canRun={me.canStart(pr.project)} onrun={() => send(['quick-review'])} onfix={isOpen ? () => start(at('fix-findings'), { project: pr.project }) : undefined} />{/if}
+						{#if pr.serverChecks}
+							<ServerChecks checks={pr.serverChecks} project={pr.project ?? ''} canRun={isOpen && me.canStart(pr.project)} onrun={() => send(['checks'])} onstop={async (id) => (await post(path('projects', pr.project ?? '', 'checks', id, 'stop'), {}), one.reload())} />
+						{/if}
 						{#if pr.errorsAfterDeploy?.length}
 							<Section title="New errors after its deploy" foot="First seen after a deploy with this pull request. Another change can be the reason.">
 								{#each pr.errorsAfterDeploy as e (`${e.src}/${e.id}/${e.location}/${e.resource}`)}

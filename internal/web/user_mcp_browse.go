@@ -188,6 +188,7 @@ func (s *Server) userMCPProjectGet(p userMCPPrincipal, project string) (map[stri
 		"defaultMode":      s.cfg.ProjectDefaultMode(project),
 		"githubRepos":      s.userMCPProjectReposJSON(project),
 		"errorSources":     s.userMCPErrorSourcesJSON(project),
+		"checksEnabled":    s.cfg.ProjectChecks(project),
 		// Which optional screens this project has. Clients hide the others.
 		"linearEnabled":  s.cfg.ProjectLinearEnabled(project),
 		"clickUpEnabled": s.cfg.ProjectClickUpEnabled(project),

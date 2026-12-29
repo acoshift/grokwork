@@ -99,6 +99,8 @@ type Config struct {
 	SummarizeBackupModels []string `json:"summarizeBackupModels,omitempty"`
 	ReviewBackupModels    []string `json:"reviewBackupModels,omitempty"`
 	AskBackupModels       []string `json:"askBackupModels,omitempty"`
+	// Checks limits what the checks of pull requests may use of this machine.
+	Checks ChecksConfig `json:"checks,omitzero"`
 	// QuickReviewModel reads every pull request of a project with quickReview on.
 	// Without a model there are no quick reviews: it never falls back to the task
 	// or review model, which would put a costly one on every commit.
@@ -305,6 +307,7 @@ type ProjectItem struct {
 	Disabled                 bool   // background fetch and PR sync are off
 	DirectToPrimary          bool   // true when project ships without PRs
 	AgentMCPAlways           bool   // true when Grok investigate/plan also attach grokwork MCP
+	Checks                   bool   // this machine runs the checks of pull requests
 	RetestBeforeMerge        bool   // the merge queue tests again on the latest base branch
 	RepoWorktrees            bool   // a folder made by a person gives sessions worktrees per repository
 	RepoFolder               bool   // the project is a folder of several repositories made by a person
@@ -994,6 +997,8 @@ func (c *Config) saveLocked() error {
 		QuickReviewModel        string   `json:"quickReviewModel,omitempty"`
 		QuickReviewBackupModels []string `json:"quickReviewBackupModels,omitempty"`
 
+		Checks ChecksConfig `json:"checks,omitzero"`
+
 		DiscordToken           string                `json:"discordToken"`
 		DiscordClientID        string                `json:"discordClientId,omitempty"`
 		DiscordClientSecret    string                `json:"discordClientSecret,omitempty"`
@@ -1057,6 +1062,8 @@ func (c *Config) saveLocked() error {
 	}{
 		QuickReviewModel:        c.QuickReviewModel,
 		QuickReviewBackupModels: slices.Clone(c.QuickReviewBackupModels),
+
+		Checks: c.Checks,
 
 		DiscordToken:           c.DiscordToken,
 		DiscordClientID:        c.DiscordClientID,
@@ -1596,6 +1603,7 @@ func (c *Config) Snapshot() Snapshot {
 			Disabled:                 pc.Disabled,
 			DirectToPrimary:          pc.DirectToPrimary != nil && *pc.DirectToPrimary,
 			AgentMCPAlways:           pc.AgentMCPAlways != nil && *pc.AgentMCPAlways,
+			Checks:                   pc.Checks != nil && *pc.Checks,
 			RetestBeforeMerge:        pc.RetestBeforeMerge != nil && *pc.RetestBeforeMerge,
 			RepoWorktrees:            pc.RepoWorktrees != nil && *pc.RepoWorktrees,
 			RepoFolder:               !c.managedPathLocked(pc.Path) && !hasGitDir(pc.Path) && len(childRepos(pc.Path)) > 0,

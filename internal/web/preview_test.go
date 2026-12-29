@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/acoshift/grokwork/internal/bot"
+	"github.com/acoshift/grokwork/internal/checks"
 	"github.com/acoshift/grokwork/internal/config"
 	"github.com/acoshift/grokwork/internal/deploy"
 	"github.com/acoshift/grokwork/internal/errsrc/deploys"
@@ -547,6 +548,7 @@ func TestPreviewServer(t *testing.T) {
 	seedPreviewReady(t, srv)
 	seedPreviewSchedules(t, srv)
 	seedPreviewErrors(t, srv)
+	seedPreviewChecks(t, srv)
 	bot.SetOverlapsForTest(srv.bot, map[string][]bot.Overlap{"1390000000000000001": {
 		{ThreadID: "w_preview_ready_149", State: bot.OverlapConflict, Files: []string{"internal/checkout/total.go", "internal/checkout/discount.go"}},
 		{ThreadID: "1390000000000000022", State: bot.OverlapUnknown, Files: []string{"internal/checkout/total.go"}},
@@ -1194,6 +1196,50 @@ func seedPreviewSuggestedNotes(t *testing.T, srv *Server) {
 		{Name: "refund-amounts-in-satang", Description: "Money is stored in satang, as whole numbers, never as baht with decimals", Body: "People corrected this in three sessions. A float once rounded a refund wrong.\n\nFormat it only in the page.", Sessions: []string{"1390000000000000001", "w_preview_ready_152"}},
 		{Name: "e2e-needs-webhook-tunnel", Description: "The checkout E2E test needs the webhook tunnel, or it times out after 30 seconds", Body: "Start `make tunnel` first. Without it the payment webhook never arrives.", Sessions: []string{"1390000000000000001"}},
 	}, nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// seedPreviewChecks turns checks on for webapp, with one run that failed and one that is
+// going on.
+func seedPreviewChecks(t *testing.T, srv *Server) {
+	t.Helper()
+	if err := srv.cfg.SetProjectChecks("webapp", true); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC().Truncate(time.Second)
+	at := func(ago time.Duration) time.Time { return now.Add(-ago) }
+	c := func(name, run string, s checks.Status, from, to time.Duration) checks.Check {
+		x := checks.Check{Name: name, Run: run, Status: s, StartedAt: at(from), EndedAt: at(to)}
+		switch s {
+		case checks.Running:
+			x.EndedAt = time.Time{}
+		case checks.Skipped, checks.Queued:
+			x.StartedAt, x.EndedAt = time.Time{}, time.Time{}
+		case checks.Failed:
+			x.ExitCode = 1
+		}
+		return x
+	}
+	for _, r := range []checks.Run{
+		{PR: checks.PR{Project: "webapp", Owner: "acme", Repo: "webapp", Number: 151}, Title: "fix: keep the cart when the session expires", Branch: "keep-cart", Base: "main", SHA: "head", Status: checks.Passed, StartedAt: at(30 * time.Minute), EndedAt: at(26 * time.Minute),
+			Checks: []checks.Check{c("api", "go build ./...", checks.Passed, 30*time.Minute, 26*time.Minute), c("web", "bun run build", checks.Passed, 30*time.Minute, 29*time.Minute)}},
+		{PR: checks.PR{Project: "webapp", Owner: "acme", Repo: "webapp", Number: 128}, Title: "fix: debounce payment retry queue", Branch: "debounce", Base: "main", SHA: previewHeadSHA, Status: checks.Failed, StartedAt: at(12 * time.Minute), EndedAt: at(8 * time.Minute),
+			Checks: []checks.Check{
+				c("api", "go vet ./...\ngo test ./...", checks.Failed, 12*time.Minute, 8*time.Minute), c("docs", "bun run docs", checks.Skipped, 0, 0),
+				c("web", "bun install --frozen-lockfile\nbun run build", checks.Passed, 12*time.Minute, 11*time.Minute),
+			}},
+	} {
+		if err := srv.bot.PRChecks().Record(r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := srv.bot.PRChecks().Store().List(func(r checks.Run) bool { return r.Number == 128 })[0]
+	dir := filepath.Join(srv.cfg.DataDir, "checks", "runs", r.ID)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "api.log"), []byte("ok  \tacme/webapp/internal/cart\t0.412s\n--- FAIL: TestRetryDebounce (0.31s)\n    retry_test.go:58: 2 jobs started, want 1\nFAIL\nFAIL\tacme/webapp/internal/queue\t0.533s\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 }

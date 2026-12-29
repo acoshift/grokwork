@@ -351,6 +351,28 @@ While a task is running, the bot updates the status message every few seconds wi
 
 **Schedules:** on a project's Schedules page (web), a member who may ship can have a task run every hour, day, week, or month: a dependency update, a security review, a report. Each run is a new session with the access of the person who saved the schedule. A run that was missed while the bot was down starts once, as soon as it is back. A monthly spending limit uses the prices in Settings.
 
+**Checks on this server** (on trial): grokwork can run a project's checks for each new commit of a pull request, in place of a CI runner. Turn it on in the project's settings, under General, and add `.grokwork/checks.yaml` to the repository:
+
+```yaml
+version: 1
+checks:
+  api:
+    dir: api                      # where it runs; the top of the repository when left out
+    paths: [api/**, proto/**]     # run only when one of these changed; always when left out
+    timeout: 10m                  # 20m when left out, 1h at most
+    run: |
+      go vet ./...
+      go build ./...
+  web:
+    dir: web
+    paths: [web/**]
+    run: |
+      bun install --frozen-lockfile
+      bun run build
+```
+
+Each check runs in a fresh checkout of the commit, stops at the first command that fails, and leaves nothing behind. Submodules are not fetched. Checks run at the same time, so one cannot use the files of another. They get `CI=true`, `GW_SHA`, `GW_BRANCH`, `GW_BASE`, `GW_PR`, and `GW_CPUS`, and no token. The limits for the whole machine (checks at once, cores, cache size, free disk space, and Pause) are in Settings, under CI and safety. For now the results show only in grokwork: GitHub does not see them, and they block nothing. A pull request from a fork never runs. **Everyone who can push to the repository can run code on the server with the bot's user**, as on a self-hosted runner.
+
 **Project memory:** agents keep short notes about a project, and every later session starts with the list. To fill it for a project that has history, press **Suggest notes** on its Memory page: a model reads past sessions and suggests notes, and you choose which ones to keep. Agents see only what you kept.
 
 **Fewer conflicts:** once a minute the bot compares the files that active sessions of a project change. A session's page warns when another one changes the same files, and says whether the two would conflict. Agents that change code get the list in their prompt, so they can keep out of each other's way. Nobody is stopped. Today lists every pull request that conflicts with its base branch, with a Resolve button.

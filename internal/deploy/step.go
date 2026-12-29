@@ -197,6 +197,14 @@ func RunStep(ctx context.Context, spec StepSpec, logFile io.Writer, secrets []st
 	return res
 }
 
+// KillGroup ends what a finished step left running in its process group. pid is the
+// one that onPID received.
+func KillGroup(pid int) {
+	if processGroupAlive(pid) {
+		killProcessGroupHard(pid, 0)
+	}
+}
+
 // StepDir resolves a service's working directory inside a checkout, refusing
 // anything that escapes it.
 //

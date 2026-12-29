@@ -839,6 +839,19 @@ func (s *Server) userAPIApplyConfig(p userMCPPrincipal, action string, args map[
 		paths := argStringsOrStored(args, "sensitivePaths", s.cfg.ProjectSensitivePaths(project))
 		err := s.cfg.SetProjectQuickReview(project, on, paths)
 		return map[string]any{"ok": err == nil}, err
+	case "project-checks":
+		err := s.cfg.SetProjectChecks(project, argBoolOrStored(args, "enabled", s.cfg.ProjectChecks(project)))
+		return map[string]any{"ok": err == nil}, err
+	case "checks":
+		now := s.cfg.ChecksSettings()
+		err := s.cfg.SetChecksSettings(config.ChecksConfig{
+			Paused:      argBoolOrStored(args, "paused", now.Paused),
+			MaxParallel: argIntOrStored(args, "maxParallel", now.MaxParallel),
+			CPUs:        argIntOrStored(args, "cpus", now.CPUs),
+			CacheMaxGB:  argIntOrStored(args, "cacheMaxGB", now.CacheMaxGB),
+			MinFreeGB:   argIntOrStored(args, "minFreeGB", now.MinFreeGB),
+		})
+		return map[string]any{"ok": err == nil}, err
 	case "project-merge":
 		on := argBoolOrStored(args, "retestBeforeMerge", s.cfg.ProjectRetestBeforeMerge(project))
 		err := s.cfg.SetProjectRetestBeforeMerge(project, on)

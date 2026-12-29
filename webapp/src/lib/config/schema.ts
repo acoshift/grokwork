@@ -174,6 +174,18 @@ export const GLOBAL: Pane[] = [
 				]
 			},
 			{
+				action: 'checks',
+				title: 'Checks on this server',
+				foot: 'For the projects that run their checks here. Checks run with low priority, so other work on this machine goes first.',
+				fields: [
+					{ key: 'paused', label: 'Pause checks', type: 'toggle', from: get('checks.paused'), help: 'Checks that run now go on. New ones wait.' },
+					{ key: 'maxParallel', label: 'Checks at once', type: 'number', from: get('checks.maxParallel') },
+					{ key: 'cpus', label: 'Processor cores for all of them', type: 'number', from: get('checks.cpus'), help: 'Go builds keep to it. Other tools can read their share from GW_CPUS.' },
+					{ key: 'cacheMaxGB', label: 'Largest build cache (GB)', type: 'number', from: get('checks.cacheMaxGB') },
+					{ key: 'minFreeGB', label: 'Start none below this much free disk space (GB)', type: 'number', from: get('checks.minFreeGB') }
+				]
+			},
+			{
 				action: 'risky',
 				title: 'Risky paths',
 				foot: 'Changes to these files are called out when a run finishes.',
@@ -248,6 +260,12 @@ export const PROJECT: Pane[] = [
 					{ key: 'enabled', label: 'Look at every pull request', type: 'toggle', from: get('quickReview'), hint: (c) => (c.quickReviewModelSet ? undefined : 'First choose a model for quick reviews in Settings, under Agent and models.') },
 					{ key: 'sensitivePaths', label: 'Sensitive paths, one per line', type: 'lines', mono: true, from: get('sensitivePaths'), placeholder: '**/payment/**', help: 'Code that must not go wrong, such as money paths. A quick review of a change there suggests a deep one. * and ** work.' }
 				]
+			},
+			{
+				action: 'project-checks',
+				title: 'Checks on this server',
+				foot: 'Runs the checks that the repository names in .grokwork/checks.yaml, for each new commit of a pull request. On trial: results show only in Grok Work, and block nothing. Checks run the code of the pull request on this server with Grok Work’s own user, so turn it on only where you trust everyone who can push. Pull requests from forks never run.',
+				fields: [{ key: 'enabled', label: 'Run checks for pull requests', type: 'toggle', from: get('checksEnabled') }]
 			},
 			{ action: 'project-merge', title: 'Merge queue', foot: 'Merges into the same branch always go one at a time. With this on, each one is first brought up to date with that branch and its checks run again. Safer, but every merge waits for a full run.', fields: [{ key: 'retestBeforeMerge', label: 'Test again before each merge', type: 'toggle' }] },
 			{ action: 'project-primary-branch', title: 'Main branch', foot: 'New worktrees, commits, and deploys start from it. Every repository in the project needs a branch with this name.', fields: [{ key: 'primaryBranch', label: 'Branch', mono: true, placeholder: 'Found from the repository', hint: (c) => (c.primaryBranchInvalid ? 'The stored name is not valid, so it is ignored.' : undefined) }] },

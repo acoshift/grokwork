@@ -140,6 +140,16 @@ The merge queue fixes each conflict once. This is about having fewer of them.
 - [ ] Deploys through GitHub Actions. Only grokwork's own deploys are known to the watch
 - [ ] An old error that comes back after it was resolved
 
+### N6. Checks of pull requests on this server
+
+In place of GitHub Actions for projects with many checks, and of self-hosted runners that go down. Image builds and deploys stay where they are, and so do public repositories.
+
+- [x] Step 1 (2026-12-29): a switch per project, `.grokwork/checks.yaml`, a fresh checkout per check, logs, limits for the machine, and cleanup. Results show only in grokwork
+- [ ] Step 2: a week next to the checks of one busy project, and compare the results
+- [ ] Step 3: report to GitHub as commit statuses, so that branch protection, the ready list, and the merge queue use them. An auto fix needs the log from here. Before that, decide what a pull request that changes its own checks file means
+- [ ] Step 4: agents run the same checks before they push
+- [ ] Step 5: try Apple's `container` with real checks: speed of a cold and a warm build, disk use, and whether two containers can share a cache
+
 ### Small ones
 
 - [ ] **Run verify by itself** after a coding run and give failures back to the agent, with a limit on tries. `StartVerify` runs only when asked

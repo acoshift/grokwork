@@ -97,6 +97,7 @@ func (b *Bot) runPRStatusPollCycle(reason string) {
 		time.Since(start).Round(time.Millisecond))
 	b.startQuickReviews()
 	b.notifyReadyPRs()
+	b.startPRChecks(time.Now())
 }
 
 func (b *Bot) shouldImportOpenPRs(reason string, now time.Time) bool {

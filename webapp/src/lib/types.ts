@@ -91,6 +91,7 @@ export interface ProjectOverview {
 	defaultMode?: string;
 	githubRepos?: GitHubRepoRef[];
 	errorSources?: ErrorSource[];
+	checksEnabled?: boolean;
 	linearEnabled?: boolean;
 	clickUpEnabled?: boolean;
 	deployEnabled?: boolean;
@@ -806,7 +807,56 @@ export interface ShipRow {
 	labelManual?: boolean;
 }
 
+/** One check of a pull request that ran on this server. */
+export interface ServerCheck {
+	name: string;
+	dir?: string;
+	run: string;
+	status: string;
+	exitCode?: number;
+	error?: string;
+	/** The log is longer than what is kept. */
+	logCut?: boolean;
+	seconds?: number;
+}
+
+export interface ChecksRun {
+	id: string;
+	owner: string;
+	repo: string;
+	number: number;
+	title?: string;
+	branch?: string;
+	base?: string;
+	sha: string;
+	status: string;
+	note?: string;
+	checks: ServerCheck[];
+	by?: string;
+	byName?: string;
+	queuedAt: string;
+	startedAt?: string;
+	seconds?: number;
+	/** Why nothing starts now. */
+	waiting?: string;
+}
+
+export interface ChecksList {
+	runs: ChecksRun[];
+	enabled: boolean;
+	waiting?: string;
+}
+
+export interface PRServerChecks {
+	run?: ChecksRun;
+	/** The run is for an older commit. */
+	old?: boolean;
+	waiting?: string;
+}
+
 export interface PRDetail {
+	/** Set when this server runs the project's checks. */
+	serverChecks?: PRServerChecks;
 	quickReview?: QuickReview;
 	/** New errors that came after a deploy with this pull request. */
 	errorsAfterDeploy?: ErrorAfterDeploy[];

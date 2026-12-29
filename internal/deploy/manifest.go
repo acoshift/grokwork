@@ -284,6 +284,9 @@ func stepTimeout(raw string) (time.Duration, error) {
 }
 
 // validateDir rejects anything that could place a step's cwd outside the checkout.
+// ValidateDir refuses a folder that is not inside the repository.
+func ValidateDir(dir string) error { return validateDir(dir) }
+
 func validateDir(dir string) error {
 	dir = strings.TrimSpace(dir)
 	if dir == "" || dir == "." {

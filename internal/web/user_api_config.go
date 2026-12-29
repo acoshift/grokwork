@@ -270,6 +270,9 @@ func userAPIConfigAudit(action, project string, args map[string]any) (string, ma
 		flag("enabled")
 		text("projectId", "projectId")
 		return audit.ActionConfigSetErrorsGCP, detail
+	case "project-checks":
+		flag("enabled")
+		return audit.ActionConfigSetProjectChecks, detail
 	case "project-errors-watch":
 		flag("enabled")
 		if n, ok := browseArgInt(args, "dailyLimit"); ok {
@@ -321,7 +324,7 @@ func userAPIConfigAudit(action, project string, args map[string]any) (string, ma
 		return section("discordPRLink")
 	case "worktrees":
 		return section("worktree")
-	case "agent", "resume", "ci", "board", "risky":
+	case "agent", "resume", "ci", "board", "risky", "checks":
 		return section(action)
 	}
 	return "", nil

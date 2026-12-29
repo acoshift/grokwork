@@ -11,6 +11,7 @@ import (
 
 	"github.com/acoshift/grokwork/internal/audit"
 	"github.com/acoshift/grokwork/internal/bot"
+	"github.com/acoshift/grokwork/internal/checks"
 	"github.com/acoshift/grokwork/internal/config"
 	"github.com/acoshift/grokwork/internal/errwatch"
 	"github.com/acoshift/grokwork/internal/ghpr"
@@ -204,6 +205,9 @@ func (s *Server) userMCPPRGet(p userMCPPrincipal, args map[string]any) (map[stri
 			out["mergeJob"] = s.userMCPMergeJobJSON(job)
 		}
 		out["quickReview"] = s.quickReviewJSON(ref, detail.HeadSHA)
+		if s.cfg.ProjectChecks(ref.Project) {
+			out["serverChecks"] = s.prChecksJSON(checks.PR{Project: ref.Project, Owner: ref.Owner, Repo: ref.Repo, Number: ref.Number}, detail.HeadSHA)
+		}
 		if after := s.errorsAfterPR(ref.Project, errwatch.PR{Owner: ref.Owner, Repo: ref.Repo, Number: ref.Number}); after != nil {
 			out["errorsAfterDeploy"] = after
 		}

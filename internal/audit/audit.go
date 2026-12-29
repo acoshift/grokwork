@@ -60,6 +60,11 @@ const (
 	ActionScheduleDelete        = "schedule.delete"
 	ActionErrorWatchStop        = "error_watch.stop"
 	ActionConfigSetErrorWatch   = "config.set_project_error_watch"
+
+	ActionConfigSetProjectChecks = "config.set_project_checks"
+	// Checks of a pull request that a person started or stopped.
+	ActionPRChecksRun  = "pr.checks.run"
+	ActionPRChecksStop = "pr.checks.stop"
 	ActionPRMerge               = "pr.merge"
 	ActionPRMergeCancel         = "pr.merge.cancel"  // taken out of the merge queue
 	ActionPRUpdateBranch        = "pr.update_branch" // GitHub merge or rebase of the base into the PR head; not a PR merge
