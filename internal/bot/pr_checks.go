@@ -16,8 +16,9 @@ import (
 )
 
 // Checks of pull requests on this machine (internal/checks). The poll finds commits
-// that were not checked yet. The results are shown in grokwork only: nothing waits for
-// them, and GitHub does not hear of them.
+// that were not checked yet. Unless the project reports them to GitHub
+// (pr_checks_report.go), the results are shown in grokwork only and nothing waits for
+// them.
 
 const (
 	// prChecksRetry is how soon a commit that could not be read is tried again.
@@ -28,6 +29,7 @@ const (
 // notes of runs without a result.
 const (
 	noteNoChecksFile = "the commit has no " + checks.Path
+	noteFileMissing  = "the branch has no " + checks.Path + ", and the base branch has one: bring the branch up to date"
 	noteFork         = "the commit is not on a branch of this repository, so it does not run here"
 )
 
@@ -52,6 +54,7 @@ func (b *Bot) openPRChecks(dataDir string) {
 		return
 	}
 	b.prChecks = e
+	e.OnChange(b.queueChecksReport)
 }
 
 // startPRChecks starts the checks of commits that have none yet. It runs after each
@@ -71,14 +74,26 @@ func (b *Bot) startPRChecks(now time.Time) {
 		if r.Old || r.HeadSHA == "" || r.HeadRef == "" || r.GHOwner == "" || r.GHRepo == "" || r.Number <= 0 || !b.prChecksDue(pr, r.HeadSHA) {
 			continue
 		}
-		if _, err := b.runPRChecks(pr, PRCommit{SHA: r.HeadSHA, Branch: r.HeadRef, Base: b.prBaseRef(r), Title: r.Title}, ""); err != nil {
-			log.Printf("warn: checks: %s/%s#%d project=%s: %v", pr.Owner, pr.Repo, pr.Number, pr.Project, err)
-			b.prChecksMu.Lock()
-			b.prChecksFailed[prChecksKey(pr, r.HeadSHA)] = now
-			b.prChecksMu.Unlock()
-		}
+		b.ensurePRChecks(pr, PRCommit{SHA: r.HeadSHA, Branch: r.HeadRef, Base: b.prBaseRef(r), Title: r.Title}, now)
 	}
 	b.watchChecksDisk(now)
+	b.queueChecksReport() // what GitHub did not take the last time
+}
+
+// ensurePRChecks starts the checks of a commit that has none. The poll and a merge can
+// both ask for the same one.
+func (b *Bot) ensurePRChecks(pr checks.PR, c PRCommit, now time.Time) {
+	b.prChecksStart.Lock()
+	defer b.prChecksStart.Unlock()
+	if !b.prChecksDue(pr, c.SHA) {
+		return
+	}
+	if _, err := b.runPRChecks(pr, c, ""); err != nil {
+		log.Printf("warn: checks: %s/%s#%d project=%s: %v", pr.Owner, pr.Repo, pr.Number, pr.Project, err)
+		b.prChecksMu.Lock()
+		b.prChecksFailed[prChecksKey(pr, c.SHA)] = now
+		b.prChecksMu.Unlock()
+	}
 }
 
 func prChecksKey(pr checks.PR, sha string) string {
@@ -161,9 +176,15 @@ func (b *Bot) runPRChecks(pr checks.PR, c PRCommit, by string) (checks.Run, erro
 		return leave(checks.Failed, truncateRunes(err.Error(), 500))
 	}
 	if specs == nil {
+		// Without the file there would be nothing to pass, so a pull request could get
+		// rid of its checks by deleting it.
+		if base, err := checks.Load(ctx, repo, "refs/remotes/origin/"+c.Base); c.Base != "" && (base != nil || err != nil) {
+			return leave(checks.Failed, noteFileMissing)
+		}
 		return leave(checks.Skipped, noteNoChecksFile)
 	}
 	changed, err := gitworktree.FilesSince(ctx, repo, c.Base, c.SHA)
+	r.OwnFile = slices.Contains(changed, checks.Path)
 	if err != nil {
 		// Better all of them than one too few.
 		log.Printf("warn: checks: changed files of %s/%s#%d: %v", pr.Owner, pr.Repo, pr.Number, err)

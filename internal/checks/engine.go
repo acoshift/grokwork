@@ -52,6 +52,18 @@ type Engine struct {
 	cancels map[string]context.CancelCauseFunc
 
 	free func(dir string) (int64, error)
+
+	onChange func()
+}
+
+// OnChange has fn called when a run starts or ends, or a check of it ends. It must
+// return at once. Set it before the first Start.
+func (e *Engine) OnChange(fn func()) { e.onChange = fn }
+
+func (e *Engine) changed() {
+	if e.onChange != nil {
+		e.onChange()
+	}
 }
 
 // New opens dataDir/checks.
@@ -134,6 +146,7 @@ func (e *Engine) Record(r Run) error {
 	r.ID, r.QueuedAt = newRunID(), time.Now().UTC()
 	r.EndedAt = r.QueuedAt
 	e.stopOlder(r.PR)
+	defer e.changed()
 	return e.store.add(r)
 }
 
@@ -159,6 +172,7 @@ func (e *Engine) Start(ctx context.Context, r Run, repo string, specs []Spec, ch
 	if err := e.store.add(r); err != nil {
 		return Run{}, nil, err
 	}
+	e.changed()
 	ctx, cancel := context.WithCancelCause(ctx)
 	e.mu.Lock()
 	e.cancels[r.ID] = cancel
@@ -229,6 +243,7 @@ func (e *Engine) run(ctx context.Context, r Run, repo string) {
 	if err != nil {
 		log.Printf("error: checks: record the end of %s: %v", r.ID, err)
 	}
+	e.changed()
 	if err := os.RemoveAll(filepath.Join(e.work, r.ID)); err != nil {
 		log.Printf("warn: checks: remove the folder of %s: %v", r.ID, err)
 	}
@@ -271,6 +286,7 @@ func (e *Engine) check(ctx context.Context, r Run, c Check, repo string) {
 			c.Status = Failed
 		}
 	})
+	e.changed()
 }
 
 // exec runs one check in a checkout of its own, as a new machine would. Nothing of it

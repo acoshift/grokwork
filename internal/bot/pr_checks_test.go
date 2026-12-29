@@ -53,7 +53,7 @@ func checksBot(t *testing.T) (b *Bot, push func(branch string, files map[string]
 	git(proj, "init", "-q", "-b", "main")
 	git(proj, "remote", "add", "origin", origin)
 	git(proj, "pull", "-q", "origin", "main")
-	if err := b.cfg.SetProjectChecks("app", true); err != nil {
+	if err := b.cfg.SetProjectChecks("app", true, false); err != nil {
 		t.Fatal(err)
 	}
 	track = func(n int, branch, sha string) {
@@ -108,7 +108,7 @@ func TestPRChecksRunOncePerCommit(t *testing.T) {
 		t.Fatalf("run=%+v", r)
 	}
 	// Off means off, for people too.
-	if err := b.cfg.SetProjectChecks("app", false); err != nil {
+	if err := b.cfg.SetProjectChecks("app", false, false); err != nil {
 		t.Fatal(err)
 	}
 	track(1, "feature", push("feature", map[string]string{"api/x": "2"}))

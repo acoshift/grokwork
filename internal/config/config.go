@@ -308,6 +308,7 @@ type ProjectItem struct {
 	DirectToPrimary          bool   // true when project ships without PRs
 	AgentMCPAlways           bool   // true when Grok investigate/plan also attach grokwork MCP
 	Checks                   bool   // this machine runs the checks of pull requests
+	ChecksReport             bool   // GitHub hears of their results
 	RetestBeforeMerge        bool   // the merge queue tests again on the latest base branch
 	RepoWorktrees            bool   // a folder made by a person gives sessions worktrees per repository
 	RepoFolder               bool   // the project is a folder of several repositories made by a person
@@ -1604,6 +1605,7 @@ func (c *Config) Snapshot() Snapshot {
 			DirectToPrimary:          pc.DirectToPrimary != nil && *pc.DirectToPrimary,
 			AgentMCPAlways:           pc.AgentMCPAlways != nil && *pc.AgentMCPAlways,
 			Checks:                   pc.Checks != nil && *pc.Checks,
+			ChecksReport:             pc.ChecksReport != nil && *pc.ChecksReport,
 			RetestBeforeMerge:        pc.RetestBeforeMerge != nil && *pc.RetestBeforeMerge,
 			RepoWorktrees:            pc.RepoWorktrees != nil && *pc.RepoWorktrees,
 			RepoFolder:               !c.managedPathLocked(pc.Path) && !hasGitDir(pc.Path) && len(childRepos(pc.Path)) > 0,

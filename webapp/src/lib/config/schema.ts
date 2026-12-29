@@ -264,8 +264,11 @@ export const PROJECT: Pane[] = [
 			{
 				action: 'project-checks',
 				title: 'Checks on this server',
-				foot: 'Runs the checks that the repository names in .grokwork/checks.yaml, for each new commit of a pull request. On trial: results show only in Grok Work, and block nothing. Checks run the code of the pull request on this server with Grok Work’s own user, so turn it on only where you trust everyone who can push. Pull requests from forks never run.',
-				fields: [{ key: 'enabled', label: 'Run checks for pull requests', type: 'toggle', from: get('checksEnabled') }]
+				foot: 'Runs the checks that the repository names in .grokwork/checks.yaml, for each new commit of a pull request. Without reporting, results show only in Grok Work and block nothing. Checks run the code of the pull request on this server with Grok Work’s own user, so turn it on only where you trust everyone who can push. Pull requests from forks never run.',
+				fields: [
+					{ key: 'enabled', label: 'Run checks for pull requests', type: 'toggle', from: get('checksEnabled') },
+					{ key: 'report', label: 'Report results to GitHub', type: 'toggle', from: get('checksReport'), when: (v) => !!v.enabled, help: 'Ready to merge and the merge queue then wait for them. To block merging on GitHub too, require the status “grokwork” in the branch’s protection rules.' }
+				]
 			},
 			{ action: 'project-merge', title: 'Merge queue', foot: 'Merges into the same branch always go one at a time. With this on, each one is first brought up to date with that branch and its checks run again. Safer, but every merge waits for a full run.', fields: [{ key: 'retestBeforeMerge', label: 'Test again before each merge', type: 'toggle' }] },
 			{ action: 'project-primary-branch', title: 'Main branch', foot: 'New worktrees, commits, and deploys start from it. Every repository in the project needs a branch with this name.', fields: [{ key: 'primaryBranch', label: 'Branch', mono: true, placeholder: 'Found from the repository', hint: (c) => (c.primaryBranchInvalid ? 'The stored name is not valid, so it is ignored.' : undefined) }] },

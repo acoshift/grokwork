@@ -60,7 +60,7 @@ func (s *Server) checksRunJSON(r checks.Run) map[string]any {
 		"id": r.ID, "project": r.Project, "owner": r.Owner, "repo": r.Repo, "number": r.Number, "title": r.Title,
 		"branch": r.Branch, "base": r.Base, "sha": r.SHA, "status": r.Status, "note": r.Note, "checks": rows,
 		"queuedAt": userMCPTimeJSON(r.QueuedAt), "startedAt": userMCPTimeJSON(r.StartedAt), "endedAt": userMCPTimeJSON(r.EndedAt),
-		"seconds": checkSeconds(r.StartedAt, r.EndedAt), "by": r.By,
+		"seconds": checkSeconds(r.StartedAt, r.EndedAt), "by": r.By, "ownFile": r.OwnFile, "reportError": r.ReportError,
 	}
 	if r.By != "" {
 		out["byName"], _ = s.loginTokenProfile(r.By)
@@ -83,7 +83,7 @@ func checkSeconds(from, to time.Time) int {
 
 // prChecksJSON is for the pull request's page, which shows the commit head.
 func (s *Server) prChecksJSON(pr checks.PR, head string) map[string]any {
-	out := map[string]any{"waiting": s.checksWaitJSON()}
+	out := map[string]any{"waiting": s.checksWaitJSON(), "reports": s.cfg.ProjectChecksReport(pr.Project)}
 	if r, ok := s.bot.PRChecks().Store().Latest(pr); ok {
 		out["run"] = s.checksRunJSON(r)
 		out["old"] = head != "" && !strings.EqualFold(head, r.SHA)

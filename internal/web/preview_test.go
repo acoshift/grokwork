@@ -1204,7 +1204,7 @@ func seedPreviewSuggestedNotes(t *testing.T, srv *Server) {
 // going on.
 func seedPreviewChecks(t *testing.T, srv *Server) {
 	t.Helper()
-	if err := srv.cfg.SetProjectChecks("webapp", true); err != nil {
+	if err := srv.cfg.SetProjectChecks("webapp", true, true); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Now().UTC().Truncate(time.Second)

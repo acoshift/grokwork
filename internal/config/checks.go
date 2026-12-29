@@ -93,17 +93,32 @@ func (c *Config) ProjectChecks(name string) bool {
 	return ok && pc.Checks != nil && *pc.Checks
 }
 
-// SetProjectChecks turns them on or off, and persists.
-func (c *Config) SetProjectChecks(name string, enabled bool) error {
+// ProjectChecksReport reports whether GitHub hears of the results of the project's
+// checks on this machine.
+func (c *Config) ProjectChecksReport(name string) bool {
+	if c == nil {
+		return false
+	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	pc, ok := c.Projects[name]
+	return ok && pc.Checks != nil && *pc.Checks && pc.ChecksReport != nil && *pc.ChecksReport
+}
+
+// SetProjectChecks turns them on or off, and says whether GitHub hears of the results.
+func (c *Config) SetProjectChecks(name string, enabled, report bool) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	pc, ok := c.Projects[name]
 	if !ok {
 		return fmt.Errorf("project %q not found", name)
 	}
-	pc.Checks = nil
+	pc.Checks, pc.ChecksReport = nil, nil
 	if enabled {
 		pc.Checks = new(true)
+	}
+	if report {
+		pc.ChecksReport = new(true)
 	}
 	c.Projects[name] = pc
 	return c.saveLocked()

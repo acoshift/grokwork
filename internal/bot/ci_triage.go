@@ -1,9 +1,11 @@
 package bot
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"log"
+	"slices"
 	"strings"
 	"time"
 
@@ -131,6 +133,9 @@ func (b *Bot) maybeHandleCIFailure(s *discordgo.Session, threadID string, info g
 	}
 	if branch != "" && repoDir != "" {
 		snippet = ghpr.FailedLogSnippet(ctx, repoDir, branch, headSHA, ciLogSnippetRunes)
+	}
+	if text, _ := b.serverChecksLog(cmp.Or(info.Owner, pr.Owner), cmp.Or(info.Repo, pr.Repo), headSHA, ciLogSnippetRunes); text != "" {
+		snippet = strings.TrimSpace(text + "\n\n" + snippet)
 	}
 	if snippet != "" {
 		digest += "\n\n**log (tail):**\n```\n" + snippet + "\n```"
@@ -336,6 +341,9 @@ func (b *Bot) handleFixCI(s *discordgo.Session, m *discordgo.MessageCreate) {
 		if branch != "" {
 			snippet = ghpr.FailedLogSnippet(ctx, repoDir, branch, info.HeadSHA, ciLogSnippetRunes)
 		}
+		if text, _ := b.serverChecksLog(cmp.Or(info.Owner, pr.Owner), cmp.Or(info.Repo, pr.Repo), info.HeadSHA, ciLogSnippetRunes); text != "" {
+			snippet = strings.TrimSpace(text + "\n\n" + snippet)
+		}
 		targets = append(targets, failTarget{info: info, failed: failed, snippet: snippet, branch: branch})
 	}
 
@@ -404,6 +412,9 @@ func buildFixCIPrompt(info ghpr.Info, branch string, failed []ghpr.Check, logSni
 	}
 	b.WriteString("\nTasks:\n")
 	b.WriteString("1. Inspect failures with `gh pr checks` and `gh run view --log-failed` as needed.\n")
+	if slices.ContainsFunc(failed, func(c ghpr.Check) bool { return isServerCheck(c.Name) }) {
+		b.WriteString("   Checks named grokwork ran on the Grok Work server, and `gh run view` has no log of them. The end of their logs is below. Their commands are in .grokwork/checks.yaml: run the ones that failed here to see all of it. Do not change that file to make them pass.\n")
+	}
 	b.WriteString("2. Apply a minimal fix for the CI failures only.\n")
 	b.WriteString("3. Run the relevant tests/build commands locally when practical.\n")
 	b.WriteString("4. Commit, push to the PR branch, and update the existing PR (do not open a duplicate; do not merge).\n")

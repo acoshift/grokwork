@@ -24,7 +24,7 @@ func TestChecksSettingsSurvive(t *testing.T) {
 	if err := c.SetChecksSettings(in); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.SetProjectChecks("app", true); err != nil {
+	if err := c.SetProjectChecks("app", true, true); err != nil {
 		t.Fatal(err)
 	}
 	// What follows the default is not written down.
@@ -32,17 +32,17 @@ func TestChecksSettingsSurvive(t *testing.T) {
 		t.Error("a default is stored")
 	}
 	c = reload(t)
-	if c.ChecksSettings() != in || !c.ProjectChecks("app") {
+	if c.ChecksSettings() != in || !c.ProjectChecks("app") || !c.ProjectChecksReport("app") {
 		t.Fatalf("got=%+v", c.ChecksSettings())
 	}
 	in.CPUs = 0
 	if err := c.SetChecksSettings(in); err == nil {
 		t.Fatal("no cores at all")
 	}
-	if err := c.SetProjectChecks("app", false); err != nil {
+	if err := c.SetProjectChecks("app", false, true); err != nil {
 		t.Fatal(err)
 	}
-	if c = reload(t); c.ProjectChecks("app") {
+	if c = reload(t); c.ProjectChecks("app") || c.ProjectChecksReport("app") {
 		t.Fatal("it came back on")
 	}
 }

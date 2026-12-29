@@ -1714,6 +1714,7 @@ func userMCPProjectConfigJSON(item config.ProjectItem) map[string]any {
 		"sensitivePaths":           userMCPStringList(item.SensitivePaths),
 		"retestBeforeMerge":        item.RetestBeforeMerge,
 		"checksEnabled":            item.Checks,
+		"checksReport":             item.ChecksReport,
 		"repoWorktrees":            item.RepoWorktrees,
 		"repoFolder":               item.RepoFolder,
 		"memoryEnabled":            item.MemoryEnabled,

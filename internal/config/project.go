@@ -92,6 +92,8 @@ type ProjectConfig struct {
 	// Checks has this machine run the checks that the repository names in
 	// .grokwork/checks.yaml, for each pull request. nil means off.
 	Checks *bool `json:"checks,omitempty"`
+	// ChecksReport tells GitHub the results of Checks. nil means off.
+	ChecksReport *bool `json:"checksReport,omitempty"`
 	// RetestBeforeMerge makes the merge queue bring a pull request up to date with
 	// its base branch and wait for its checks again before it merges. nil means off.
 	RetestBeforeMerge *bool `json:"retestBeforeMerge,omitempty"`
@@ -307,6 +309,7 @@ func (m ProjectsMap) MarshalJSON() ([]byte, error) {
 		QuickReview              *bool                   `json:"quickReview,omitempty"`
 		SensitivePaths           []string                `json:"sensitivePaths,omitempty"`
 		Checks                   *bool                   `json:"checks,omitempty"`
+		ChecksReport             *bool                   `json:"checksReport,omitempty"`
 		RetestBeforeMerge        *bool                   `json:"retestBeforeMerge,omitempty"`
 		RepoWorktrees            *bool                   `json:"repoWorktrees,omitempty"`
 		Memory                   *bool                   `json:"memory,omitempty"`
@@ -349,6 +352,7 @@ func (m ProjectsMap) MarshalJSON() ([]byte, error) {
 			QuickReview:              cloneBoolPtr(pc.QuickReview),
 			SensitivePaths:           slices.Clone(pc.SensitivePaths),
 			Checks:                   cloneBoolPtr(pc.Checks),
+			ChecksReport:             cloneBoolPtr(pc.ChecksReport),
 			RetestBeforeMerge:        cloneBoolPtr(pc.RetestBeforeMerge),
 			RepoWorktrees:            cloneBoolPtr(pc.RepoWorktrees),
 			Memory:                   cloneBoolPtr(pc.Memory),
@@ -430,6 +434,7 @@ func cloneProjectsMap(m ProjectsMap) ProjectsMap {
 			QuickReview:              cloneBoolPtr(v.QuickReview),
 			SensitivePaths:           slices.Clone(v.SensitivePaths),
 			Checks:                   cloneBoolPtr(v.Checks),
+			ChecksReport:             cloneBoolPtr(v.ChecksReport),
 			RetestBeforeMerge:        cloneBoolPtr(v.RetestBeforeMerge),
 			RepoWorktrees:            cloneBoolPtr(v.RepoWorktrees),
 			Memory:                   cloneBoolPtr(v.Memory),

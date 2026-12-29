@@ -1782,3 +1782,10 @@ func preserveModeFields(next *sessionstore.Entry, prev sessionstore.Entry) {
 		next.LastVerify = &cp
 	}
 }
+
+// forgetChecksFetched has the next poll read the checks of a pull request again.
+func (b *Bot) forgetChecksFetched(owner, repo string, number int) {
+	b.checksMu.Lock()
+	defer b.checksMu.Unlock()
+	delete(b.checksAt, mergeStatusKey(owner, repo, number))
+}

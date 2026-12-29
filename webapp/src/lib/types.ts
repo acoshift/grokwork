@@ -839,6 +839,10 @@ export interface ChecksRun {
 	seconds?: number;
 	/** Why nothing starts now. */
 	waiting?: string;
+	/** The pull request changes the checks file. */
+	ownFile?: boolean;
+	/** Why GitHub was not told. */
+	reportError?: string;
 }
 
 export interface ChecksList {
@@ -851,6 +855,8 @@ export interface PRServerChecks {
 	run?: ChecksRun;
 	/** The run is for an older commit. */
 	old?: boolean;
+	/** GitHub hears of the results. */
+	reports?: boolean;
 	waiting?: string;
 }
 

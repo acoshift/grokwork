@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/acoshift/grokwork/internal/checks"
 	"github.com/acoshift/grokwork/internal/ghpr"
 	"github.com/acoshift/grokwork/internal/inbox"
 	"github.com/acoshift/grokwork/internal/sessionstore"
@@ -59,6 +60,9 @@ func shipRowReady(r ShipPRRow) bool {
 	if r.State != "OPEN" || r.IsDraft || r.Running || r.Queue > 0 || r.ChangesRequested {
 		return false
 	}
+	if r.ServerChecks != ServerChecksNone && r.ServerChecks != ServerChecksPassed {
+		return false
+	}
 	if strings.EqualFold(r.Review, "REVIEW_REQUIRED") || !ghpr.ChecksReadyToMerge(r.Checks) {
 		return false
 	}
@@ -81,6 +85,7 @@ func (b *Bot) attachShipReadiness(r *ShipPRRow, now time.Time) {
 	if job, ok := b.MergeJobFor(r.GHOwner, r.GHRepo, r.Number); ok && job.Active() {
 		r.MergeJob = job
 	}
+	r.ServerChecks = b.serverChecks(checks.PR{Project: r.Project, Owner: r.GHOwner, Repo: r.GHRepo, Number: r.Number}, r.HeadSHA)
 	r.Ready = shipRowReady(*r)
 	last := r.CreatedAt
 	if r.HeadAt.After(last) {

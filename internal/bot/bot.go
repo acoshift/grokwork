@@ -304,6 +304,9 @@ type Bot struct {
 	prChecksMu     sync.Mutex
 	prChecksFailed map[string]time.Time
 	prChecksDiskAt time.Time
+	prChecksStart  sync.Mutex
+	prReportQueued atomic.Bool
+	prReportMu     sync.Mutex
 	// notesRunning are the projects whose sessions are being read (memory_suggest.go).
 	notesMu      sync.Mutex
 	notesRunning map[string]bool

@@ -13,7 +13,7 @@
 	const at = $derived(r ? to(path('projects', project, 'checks', r.id)) : undefined);
 </script>
 
-<Section title="Checks on this server" foot="On trial: GitHub does not see these results, and they block nothing.">
+<Section title="Checks on this server" foot={checks.reports ? 'GitHub shows these results as grokwork.' : 'On trial: GitHub does not see these results, and they block nothing.'}>
 	{#snippet actions()}
 		{#if canRun && r && busy}<Btn onclick={() => onstop(r.id)}>Stop</Btn>
 		{:else if canRun}<Btn onclick={onrun}>{r ? 'Run again' : 'Run'}</Btn>{/if}
@@ -23,6 +23,8 @@
 		<Row sub="Nothing was checked yet. A new commit is found within two minutes." />
 	{:else}
 		{#if r.note}<Row sub={r.note} />{/if}
+		{#if checks.reports && r.reportError}<Row title="GitHub was not told" sub={r.reportError} />{/if}
+		{#if r.ownFile}<Row sub="This pull request changes its own checks. Read .grokwork/checks.yaml in it before you trust them." />{/if}
 		{#each r.checks as c (c.name)}
 			<Row title={c.name} href={at}>
 				{#snippet meta()}<Status text={c.status} as={c.status === 'skipped' ? 'neutral' : undefined} />{#if c.seconds}<span class="nums">{took(c.seconds)}</span>{/if}{#if c.error}<span>{c.error}</span>{/if}{/snippet}

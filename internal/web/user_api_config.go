@@ -272,6 +272,7 @@ func userAPIConfigAudit(action, project string, args map[string]any) (string, ma
 		return audit.ActionConfigSetErrorsGCP, detail
 	case "project-checks":
 		flag("enabled")
+		flag("report")
 		return audit.ActionConfigSetProjectChecks, detail
 	case "project-errors-watch":
 		flag("enabled")

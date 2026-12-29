@@ -42,29 +42,29 @@ const (
 	// Browser login tokens (internal/logintoken). Distinct from ActionLoginOK,
 	// which is an OAuth callback, and from ActionAPITokenMint, which is a
 	// machine credential. The plaintext secret is never an event field.
-	ActionLoginTokenOK          = "login.token.ok"
-	ActionLoginTokenFail        = "login.token.fail"
-	ActionLoginTokenCreate      = "login.token.create"
-	ActionLoginTokenRevoke      = "login.token.revoke"
-	ActionIssueComment          = "issue.comment"
-	ActionIssueClose            = "issue.close"
-	ActionIssueCreate           = "issue.create"
-	ActionIssueChecklistLink    = "issue.checklist.link"  // bot appended a session link to a tasklist line
-	ActionIssueChecklistCheck   = "issue.checklist.check" // bot flipped a tasklist box after all session PRs merged
-	ActionPRComment             = "pr.comment"
-	ActionPRClose               = "pr.close"
-	ActionScheduleSave          = "schedule.save"
-	ActionSchedulePause         = "schedule.pause"
-	ActionScheduleResume        = "schedule.resume"
-	ActionScheduleRun           = "schedule.run" // each start, by the clock or by hand
-	ActionScheduleDelete        = "schedule.delete"
-	ActionErrorWatchStop        = "error_watch.stop"
-	ActionConfigSetErrorWatch   = "config.set_project_error_watch"
+	ActionLoginTokenOK        = "login.token.ok"
+	ActionLoginTokenFail      = "login.token.fail"
+	ActionLoginTokenCreate    = "login.token.create"
+	ActionLoginTokenRevoke    = "login.token.revoke"
+	ActionIssueComment        = "issue.comment"
+	ActionIssueClose          = "issue.close"
+	ActionIssueCreate         = "issue.create"
+	ActionIssueChecklistLink  = "issue.checklist.link"  // bot appended a session link to a tasklist line
+	ActionIssueChecklistCheck = "issue.checklist.check" // bot flipped a tasklist box after all session PRs merged
+	ActionPRComment           = "pr.comment"
+	ActionPRClose             = "pr.close"
+	ActionScheduleSave        = "schedule.save"
+	ActionSchedulePause       = "schedule.pause"
+	ActionScheduleResume      = "schedule.resume"
+	ActionScheduleRun         = "schedule.run" // each start, by the clock or by hand
+	ActionScheduleDelete      = "schedule.delete"
+	ActionErrorWatchStop      = "error_watch.stop"
+	ActionConfigSetErrorWatch = "config.set_project_error_watch"
 
 	ActionConfigSetProjectChecks = "config.set_project_checks"
 	// Checks of a pull request that a person started or stopped.
-	ActionPRChecksRun  = "pr.checks.run"
-	ActionPRChecksStop = "pr.checks.stop"
+	ActionPRChecksRun           = "pr.checks.run"
+	ActionPRChecksStop          = "pr.checks.stop"
 	ActionPRMerge               = "pr.merge"
 	ActionPRMergeCancel         = "pr.merge.cancel"  // taken out of the merge queue
 	ActionPRUpdateBranch        = "pr.update_branch" // GitHub merge or rebase of the base into the PR head; not a PR merge

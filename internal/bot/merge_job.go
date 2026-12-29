@@ -14,6 +14,7 @@ import (
 
 	"github.com/acoshift/grokwork/internal/atomicfile"
 	"github.com/acoshift/grokwork/internal/audit"
+	prchecks "github.com/acoshift/grokwork/internal/checks"
 	"github.com/acoshift/grokwork/internal/ghpr"
 )
 
@@ -417,8 +418,17 @@ func (b *Bot) stepMergeJob(ctx context.Context, key string) bool {
 		return b.mergeJobFixConflict(key, job, detail)
 	}
 
+	// What GitHub says can be older than a commit whose checks run here.
+	server := ServerChecksNone
+	if detail.HeadSHA != "" {
+		pr := prchecks.PR{Project: job.Project, Owner: job.Owner, Repo: job.Repo, Number: job.Number}
+		if server = b.serverChecks(pr, detail.HeadSHA); server == ServerChecksMissing || server == ServerChecksStopped {
+			b.restartPRChecks(pr, PRCommit{SHA: detail.HeadSHA, Branch: detail.HeadRef, Base: detail.BaseRef, Title: detail.Title}, server)
+			server = ServerChecksRunning
+		}
+	}
 	notStarted := noChecks && job.HadChecks && !job.HeadSince.IsZero() && time.Since(job.HeadSince) < mergeChecksGrace
-	if checks == "" || notStarted || ghpr.ChecksPending(checks) {
+	if checks == "" || notStarted || ghpr.ChecksPending(checks) && server != ServerChecksFailed || server == ServerChecksRunning {
 		if !job.KeepTurn {
 			job.dropTurn()
 		}
@@ -428,7 +438,7 @@ func (b *Bot) stepMergeJob(ctx context.Context, key string) bool {
 		b.storeMergeJob(key, job)
 		return false
 	}
-	if ghpr.ChecksFailing(checks) {
+	if ghpr.ChecksFailing(checks) || server == ServerChecksFailed {
 		job.dropTurn()
 		return b.mergeJobFixCI(key, job, detail, checks)
 	}

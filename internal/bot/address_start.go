@@ -70,6 +70,12 @@ func (b *Bot) StartAddressCI(opts AddressCIOpts) (FixStartResult, error) {
 	}
 
 	tracked := addressTrackedPR(opts)
+	if text, failed := b.serverChecksLog(opts.Owner, opts.Repo, opts.HeadSHA, 4000); text != "" {
+		opts.LogSnippet = strings.TrimSpace(text + "\n\n" + opts.LogSnippet)
+		if len(opts.Failed) == 0 {
+			opts.Failed = failed
+		}
+	}
 	prompt := BuildAddressCIPrompt(opts)
 
 	if tid := strings.TrimSpace(opts.ThreadID); tid != "" && !opts.ForceNew {

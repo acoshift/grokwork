@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"log"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -68,6 +69,13 @@ type Run struct {
 	// Note is why there is no result, or why the checks could not start.
 	Note   string  `json:"note,omitempty"`
 	Checks []Check `json:"checks,omitempty"`
+	// OwnFile is set when the pull request changes the checks file, so it decides itself
+	// what is checked.
+	OwnFile bool `json:"ownFile,omitzero"`
+	// Reported is what GitHub was told, by context. ReportError is why the last try to
+	// tell it more failed.
+	Reported    map[string]string `json:"reported,omitempty"`
+	ReportError string            `json:"reportError,omitempty"`
 	// By is who asked for it. Empty when a new commit did.
 	By        string    `json:"by,omitempty"`
 	QueuedAt  time.Time `json:"queuedAt"`
@@ -91,6 +99,7 @@ type Check struct {
 
 func (r Run) clone() Run {
 	r.Checks = slices.Clone(r.Checks)
+	r.Reported = maps.Clone(r.Reported)
 	return r
 }
 
@@ -181,6 +190,18 @@ func (s *Store) update(id string, fn func(*Run)) (Run, error) {
 	r = r.clone()
 	fn(&r)
 	return r.clone(), s.save(r)
+}
+
+// Reported records what GitHub was told about a run, or why it could not be told.
+func (s *Store) Reported(id string, told map[string]string, why string) error {
+	_, err := s.update(id, func(r *Run) {
+		if r.Reported == nil {
+			r.Reported = map[string]string{}
+		}
+		maps.Copy(r.Reported, told)
+		r.ReportError = why
+	})
+	return err
 }
 
 // Get returns one run.

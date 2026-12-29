@@ -840,7 +840,8 @@ func (s *Server) userAPIApplyConfig(p userMCPPrincipal, action string, args map[
 		err := s.cfg.SetProjectQuickReview(project, on, paths)
 		return map[string]any{"ok": err == nil}, err
 	case "project-checks":
-		err := s.cfg.SetProjectChecks(project, argBoolOrStored(args, "enabled", s.cfg.ProjectChecks(project)))
+		item, _ := s.userMCPProjectConfigItem(project)
+		err := s.cfg.SetProjectChecks(project, argBoolOrStored(args, "enabled", item.Checks), argBoolOrStored(args, "report", item.ChecksReport))
 		return map[string]any{"ok": err == nil}, err
 	case "checks":
 		now := s.cfg.ChecksSettings()

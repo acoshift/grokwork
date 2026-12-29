@@ -67,6 +67,8 @@ type ShipPRRow struct {
 	// HeadAt is when the head commit was last seen to change.
 	HeadAt           time.Time
 	ReadyNotifiedSHA string
+	// ServerChecks is how the checks on this machine are, when GitHub hears of them.
+	ServerChecks ServerChecks
 	// Ready means Merge would work now: see shipRowReady.
 	Ready bool
 	// Old means nobody has worked on the open pull request for oldPRAfter.
