@@ -43,6 +43,7 @@
 								{const c = $derived(r.checks.find((x) => x.name === name))}
 								{#if c}
 									{#if c.error}<p class="del">{c.error}</p>{/if}
+									{#if c.from}<p class="sec">It passed on the same files before, so it did not run again. <a href={to(path('projects', project, 'checks', c.from))}>Show that run</a></p>{/if}
 									{#if c.status === 'skipped'}<p class="sec">The change touches none of this check’s paths.</p>
 									{:else}
 										{#if c.logCut}<p class="sec small">It printed more than is kept, so the middle of its log is missing.</p>{/if}
@@ -57,7 +58,7 @@
 						<KV label="Branch" value={r.branch} mono />
 						<KV label="Into" value={r.base} mono />
 						{#if !r.session}<KV label="Commit" value={r.sha} mono />{/if}
-						<KV label="Started by" value={r.by ? person(r.byName, r.by) : 'A new commit'} />
+						<KV label="Started by" value={r.by ? person(r.byName, r.by) : r.agent ? 'The agent' : 'A new commit'} />
 						<KV label="Queued" value={exact(r.queuedAt)} />
 						<KV label="Started" value={exact(r.startedAt)} />
 						<KV label="Took" value={took(r.seconds)} />

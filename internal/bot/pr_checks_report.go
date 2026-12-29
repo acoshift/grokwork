@@ -92,7 +92,7 @@ func (b *Bot) restartPRChecks(pr checks.PR, c PRCommit, state ServerChecks) {
 	if b.serverChecks(pr, c.SHA) != ServerChecksStopped {
 		return
 	}
-	if _, err := b.runPRChecks(pr, c, ""); err != nil {
+	if _, err := b.runPRChecks(pr, c, "", true); err != nil {
 		log.Printf("warn: checks: %s/%s#%d project=%s: %v", pr.Owner, pr.Repo, pr.Number, pr.Project, err)
 	}
 }
@@ -191,7 +191,11 @@ func (b *Bot) runStatuses(r checks.Run) []ghpr.CommitStatus {
 		switch c.Status {
 		case checks.Passed:
 			passed++
-			add(name, "success", "Passed in "+formatElapsed(c.EndedAt.Sub(c.StartedAt)))
+			text := "Passed in "
+			if c.From != "" {
+				text = "Passed on the same files before, in "
+			}
+			add(name, "success", text+formatElapsed(c.EndedAt.Sub(c.StartedAt)))
 		case checks.Skipped:
 			skipped++
 			add(name, "success", "Not needed for this change")

@@ -63,6 +63,8 @@ type Service struct {
 	GH ghpr.Runner
 	// OpenRepo gives a session a worktree in one of its project's repositories.
 	OpenRepo func(ctx context.Context, threadID, project, name string) (OpenedRepo, error)
+	// Checks runs the checks of a session.
+	Checks ChecksHost
 	// RunFolder is where the session's current run works. Empty means nowhere.
 	RunFolder func(threadID string) string
 	// Operate is set by the bot. Nil means operation tools are unavailable.

@@ -88,7 +88,7 @@ func (b *Bot) ensurePRChecks(pr checks.PR, c PRCommit, now time.Time) {
 	if !b.prChecksDue(pr, c.SHA) {
 		return
 	}
-	if _, err := b.runPRChecks(pr, c, ""); err != nil {
+	if _, err := b.runPRChecks(pr, c, "", true); err != nil {
 		log.Printf("warn: checks: %s/%s#%d project=%s: %v", pr.Owner, pr.Repo, pr.Number, pr.Project, err)
 		b.prChecksMu.Lock()
 		b.prChecksFailed[prChecksKey(pr, c.SHA)] = now
@@ -142,10 +142,12 @@ func (b *Bot) RunPRChecks(pr checks.PR, c PRCommit, actorID string) (checks.Run,
 	case b.stopping.Load():
 		return checks.Run{}, ErrShuttingDown
 	}
-	return b.runPRChecks(pr, c, actorID)
+	return b.runPRChecks(pr, c, actorID, false)
 }
 
-func (b *Bot) runPRChecks(pr checks.PR, c PRCommit, by string) (checks.Run, error) {
+// runPRChecks starts the checks of a commit. With reuse, those that passed on the same
+// files before the push do not run again.
+func (b *Bot) runPRChecks(pr checks.PR, c PRCommit, by string, reuse bool) (checks.Run, error) {
 	ctx, cancel := context.WithTimeout(b.bgContext(), prChecksGitTimeout)
 	defer cancel()
 	root, ok := b.cfg.ProjectPath(pr.Project)
@@ -156,7 +158,7 @@ func (b *Bot) runPRChecks(pr checks.PR, c PRCommit, by string) (checks.Run, erro
 	if err != nil {
 		return checks.Run{}, errors.New("the project has no checkout of this repository")
 	}
-	r := checks.Run{PR: pr, Title: c.Title, Branch: c.Branch, Base: c.Base, SHA: c.SHA, By: by}
+	r := checks.Run{PR: pr, Title: c.Title, Branch: c.Branch, Base: c.Base, SHA: c.SHA, By: by, Reuse: reuse}
 	leave := func(status checks.Status, note string) (checks.Run, error) {
 		r.Status, r.Note = status, note
 		return r, b.prChecks.Record(r)
@@ -190,6 +192,7 @@ func (b *Bot) runPRChecks(pr checks.PR, c PRCommit, by string) (checks.Run, erro
 		log.Printf("warn: checks: changed files of %s/%s#%d: %v", pr.Owner, pr.Repo, pr.Number, err)
 		changed = []string{checks.Path}
 	}
+	r.Tree = gitworktree.TreeHash(ctx, repo, c.SHA)
 	r, work, err := b.prChecks.Start(b.bgContext(), r, repo, specs, changed)
 	if err != nil {
 		return checks.Run{}, err

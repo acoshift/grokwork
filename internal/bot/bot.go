@@ -322,7 +322,11 @@ type Bot struct {
 	wakeBackoff          time.Duration
 	webhookTransport     http.RoundTripper // nil is the default
 	prEventsMu           sync.Mutex        // held while followers are told about pull requests
-	verifying            sync.Map          // threadID → run id, or "", while StartVerify runs
+	verifying            sync.Map          // threadID → run id, or "", while StartVerify or an agent's checks run
+	// agentChecks is what the agent of each running session did with its checks in this
+	// turn.
+	agentChecksMu sync.Mutex
+	agentChecks   map[string]*agentChecks
 }
 
 func New(cfg *config.Config, sessions *sessionstore.Store, hist *history.Store) *Bot {
@@ -369,6 +373,7 @@ func New(cfg *config.Config, sessions *sessionstore.Store, hist *history.Store) 
 			b.errorWatch = ew
 		}
 		b.prChecksFailed = map[string]time.Time{}
+		b.agentChecks = map[string]*agentChecks{}
 		b.openPRChecks(cfg.DataDir)
 		b.projectFiles = projfiles.New(cfg.DataDir)
 		if mem, err := projmemory.New(cfg.DataDir); err != nil {
@@ -2769,6 +2774,7 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 	mcpPath, agentTok, mcpOK := b.prepareAgentMCP(threadID, proj.Name, actor.ID, agentCLI.Agent, pol)
 	if mcpOK {
 		prompt += b.agentMCPPromptForToken(agentTok)
+		defer b.endAgentChecks(threadID) // after its token is gone
 		defer b.revokeAgentThread(threadID)
 	}
 	if agentCLI.Agent == grokrun.AgentAntigravity {

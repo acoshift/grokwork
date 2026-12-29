@@ -29,6 +29,9 @@ type Caps struct {
 	// RepoOpen is getting a worktree in another repository of the project. The
 	// bot clears it where the project has nothing to open.
 	RepoOpen bool
+	// ChecksRun is running the session's own checks before a push. The bot clears it
+	// where there are none.
+	ChecksRun bool
 	// RepoRead is listing and searching the run's own checkout. It is only for a CLI
 	// that cannot do that itself, so it is in no default set.
 	RepoRead bool
@@ -67,6 +70,7 @@ func DefaultShipCaps() Caps {
 		MemoryRead:        true,
 		MemoryWrite:       true,
 		RepoOpen:          true,
+		ChecksRun:         true,
 		SessionFiles:      true,
 		ClickUpRead:       true,
 		LinearRead:        true,

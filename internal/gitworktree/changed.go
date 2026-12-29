@@ -184,6 +184,19 @@ func Snapshot(ctx context.Context, dir string) (string, error) {
 	return run("commit-tree", tree, "-p", "HEAD", "-m", "Files of a session, for its checks")
 }
 
+// TreeHash is git's hash of all files of a commit, or empty when it cannot be read. Two
+// commits with the same one have the same files.
+func TreeHash(ctx context.Context, repo, sha string) string {
+	if !validCommitSHA(sha) {
+		return ""
+	}
+	tree, err := gitOutput(ctx, repo, "rev-parse", "--verify", sha+"^{tree}")
+	if err != nil {
+		return ""
+	}
+	return tree
+}
+
 // FilesBetween lists the files that sha changed since it left ref.
 func FilesBetween(ctx context.Context, repo, ref, sha string) ([]string, error) {
 	if ref == "" || strings.HasPrefix(ref, "-") || !validCommitSHA(sha) {

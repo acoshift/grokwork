@@ -39,7 +39,7 @@ func (b *Bot) handleVerify(s *discordgo.Session, m *discordgo.MessageCreate, par
 		e.Cwd, _ = b.cfg.ProjectPath(project)
 	}
 	want := strings.TrimSpace(stripCmdPrefix(parsed.Prompt, "/verify", "verify"))
-	v, err := b.prepareVerify(m.ChannelID, e, want, b.authorActorID(m))
+	v, err := b.prepareVerify(m.ChannelID, e, want, b.authorActorID(m), false)
 	if err != nil {
 		replyText(s, m, "Cannot verify: "+audit.ScrubPaths(err.Error()))
 		return

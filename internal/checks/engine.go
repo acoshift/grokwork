@@ -1,6 +1,7 @@
 package checks
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"errors"
@@ -8,6 +9,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
@@ -168,6 +170,9 @@ func (e *Engine) Start(ctx context.Context, r Run, repo string, specs []Spec, ch
 		}
 		r.Checks = append(r.Checks, c)
 	}
+	if r.Reuse {
+		e.reuse(&r)
+	}
 	e.stopOlder(r)
 	if err := e.store.add(r); err != nil {
 		return Run{}, nil, err
@@ -186,6 +191,47 @@ func (e *Engine) Start(ctx context.Context, r Run, repo string, specs []Spec, ch
 		}()
 		e.run(ctx, r, repo)
 	}, nil
+}
+
+// reuseFor limits how old a result may be: what a check downloads can change too.
+const reuseFor = 24 * time.Hour
+
+// usesCommitRe finds scripts whose result can differ between two commits with the same
+// files.
+var usesCommitRe = regexp.MustCompile(`GW_(SHA|BRANCH|BASE|PR)\b|\bgit\b`)
+
+// reuse takes over what passed on the same files with the same script. A failure runs
+// again, since it may have been bad luck.
+func (e *Engine) reuse(r *Run) {
+	if r.Tree == "" {
+		return
+	}
+	earlier := e.store.List(func(x Run) bool {
+		return x.Tree == r.Tree && x.Project == r.Project && strings.EqualFold(x.Owner, r.Owner) && strings.EqualFold(x.Repo, r.Repo) &&
+			r.QueuedAt.Sub(x.QueuedAt) < reuseFor
+	})
+	for i := range r.Checks {
+		c := &r.Checks[i]
+		if c.Status != Queued || usesCommitRe.MatchString(c.Run) {
+			continue
+		}
+		for _, x := range earlier {
+			j := slices.IndexFunc(x.Checks, func(old Check) bool {
+				return old.Status == Passed && old.Name == c.Name && old.Dir == c.Dir && old.Run == c.Run && r.QueuedAt.Sub(old.EndedAt) < reuseFor
+			})
+			if j >= 0 {
+				*c = x.Checks[j]
+				c.From = cmp.Or(c.From, x.ID)
+				break
+			}
+		}
+	}
+}
+
+// CleanLog takes the check's own checkout out of the paths in a log, which leaves them
+// as they are in the repository.
+func (e *Engine) CleanLog(r Run, c Check, text string) string {
+	return strings.ReplaceAll(text, filepath.Join(e.work, cmp.Or(c.From, r.ID), c.Name)+string(filepath.Separator), "")
 }
 
 func (e *Engine) stopOlder(r Run) {

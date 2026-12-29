@@ -68,7 +68,9 @@ type Run struct {
 	Branch  string `json:"branch"`
 	Base    string `json:"base,omitempty"`
 	SHA     string `json:"sha"`
-	Status  Status `json:"status"`
+	// Tree is git's hash of all files of the commit.
+	Tree   string `json:"tree,omitempty"`
+	Status Status `json:"status"`
 	// Note is why there is no result, or why the checks could not start.
 	Note   string  `json:"note,omitempty"`
 	Checks []Check `json:"checks,omitempty"`
@@ -80,7 +82,11 @@ type Run struct {
 	Reported    map[string]string `json:"reported,omitempty"`
 	ReportError string            `json:"reportError,omitempty"`
 	// By is who asked for it. Empty when a new commit did.
-	By        string    `json:"by,omitempty"`
+	By string `json:"by,omitempty"`
+	// Agent is set when the agent of Session asked for it.
+	Agent bool `json:"agent,omitzero"`
+	// Reuse takes over checks that passed on the same files before.
+	Reuse     bool      `json:"-"`
 	QueuedAt  time.Time `json:"queuedAt"`
 	StartedAt time.Time `json:"startedAt,omitzero"`
 	EndedAt   time.Time `json:"endedAt,omitzero"`
@@ -88,7 +94,9 @@ type Run struct {
 
 // Check is one check of a run, with what the file said at that commit.
 type Check struct {
-	Name      string    `json:"name"`
+	Name string `json:"name"`
+	// From is the run that this result was taken over from. The log is there.
+	From      string    `json:"from,omitempty"`
 	Dir       string    `json:"dir,omitempty"`
 	Run       string    `json:"run"`
 	TimeoutMs int       `json:"timeoutMs"`
@@ -289,6 +297,11 @@ func (s *Store) createLog(id, check string) (*os.File, error) {
 // ReadLog returns the last limit bytes of a check's log, or all of it when limit is 0,
 // and whether something before that was left out.
 func (s *Store) ReadLog(id, check string, limit int64) (text []byte, clipped bool, err error) {
+	if r, err := s.Get(id); err == nil {
+		if i := slices.IndexFunc(r.Checks, func(c Check) bool { return c.Name == check }); i >= 0 {
+			id = cmp.Or(r.Checks[i].From, id)
+		}
+	}
 	p, err := s.logPath(id, check)
 	if err != nil {
 		return nil, false, err

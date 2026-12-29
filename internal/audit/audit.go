@@ -146,6 +146,7 @@ const (
 	ActionAgentMemoryWrite    = "agent.memory.write"
 	ActionAgentMemoryDelete   = "agent.memory.delete"
 	ActionAgentRepoOpen       = "agent.repo.open"
+	ActionAgentChecksRun      = "agent.checks.run"
 	// Project notes changed by a person, or by an agent acting as one. Details
 	// name the note and never hold its text.
 	ActionMemoryWrite  = "memory.write"

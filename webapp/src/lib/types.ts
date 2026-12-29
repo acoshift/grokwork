@@ -823,6 +823,8 @@ export interface ServerCheck {
 	/** The log is longer than what is kept. */
 	logCut?: boolean;
 	seconds?: number;
+	/** The run on the same files that this result was taken over from. */
+	from?: string;
 }
 
 export interface ChecksRun {
@@ -841,6 +843,8 @@ export interface ChecksRun {
 	checks: ServerCheck[];
 	by?: string;
 	byName?: string;
+	/** The session's agent asked for it. */
+	agent?: boolean;
 	queuedAt: string;
 	startedAt?: string;
 	seconds?: number;

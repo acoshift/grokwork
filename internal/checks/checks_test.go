@@ -372,3 +372,47 @@ func TestPrune(t *testing.T) {
 		t.Error("read a log outside of the run")
 	}
 }
+
+func TestReuseOfWhatPassed(t *testing.T) {
+	e, repo, sha := testEngine(t, &Limits{})
+	specs := specsOf(t, map[string]string{"ok": "echo once", "git": "git --version", "bad": "exit 1"})
+	start := func(r Run, specs []Spec) Run {
+		t.Helper()
+		r.SHA, r.Branch = sha, "b"
+		r, work, err := e.Start(t.Context(), r, repo, specs, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		work()
+		r, _ = e.store.Get(r.ID)
+		return r
+	}
+	first := start(Run{PR: PR{Project: "app", Owner: "O", Repo: "r"}, Session: "s", Tree: "t1", Reuse: true}, specs)
+	second := start(Run{PR: testPR, Tree: "t1", Reuse: true}, specs)
+	if c := byName(second, "ok"); c.From != first.ID || c.Status != Passed || c.EndedAt.IsZero() || logOf(t, e, second, "ok") != "once\n" {
+		t.Fatalf("ok=%+v", c)
+	}
+	if byName(second, "git").From != "" || byName(second, "bad").From != "" || second.Status != Failed {
+		t.Fatalf("second=%+v", second)
+	}
+	// Always the run that did the work.
+	if c := byName(start(Run{PR: testPR, Tree: "t1", Reuse: true}, specs), "ok"); c.From != first.ID {
+		t.Fatalf("from=%s", c.From)
+	}
+	other := testPR
+	other.Project = "else"
+	for name, r := range map[string]Run{
+		"not asked for": {PR: testPR, Tree: "t1"}, "other files": {PR: testPR, Tree: "t2", Reuse: true},
+		"unknown files": {PR: testPR, Reuse: true}, "other project": {PR: other, Tree: "t1", Reuse: true},
+	} {
+		if c := byName(start(r, specs), "ok"); c.From != "" || c.Status != Passed {
+			t.Errorf("%s: %+v", name, c)
+		}
+	}
+	if c := byName(start(Run{PR: testPR, Tree: "t1", Reuse: true}, specsOf(t, map[string]string{"ok": "echo twice"})), "ok"); c.From != "" {
+		t.Error("another script took over the result")
+	}
+	if got := e.CleanLog(first, first.Checks[0], filepath.Join(e.work, first.ID, first.Checks[0].Name)+"/api/a.go:3: x"); got != "api/a.go:3: x" {
+		t.Errorf("log=%q", got)
+	}
+}

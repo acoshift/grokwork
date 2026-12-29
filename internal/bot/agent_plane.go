@@ -62,6 +62,7 @@ func (b *Bot) initAgentPlane() {
 		MemoryEnabled: b.cfg.ProjectMemoryEnabled,
 		Bot:           b,
 		OpenRepo:      b.openRepoForAgent,
+		Checks:        agentapi.ChecksHost{Run: b.runChecksForAgent, Get: b.getChecksForAgent},
 		RunFolder:     b.runFolder,
 		Files:         b,
 		Audit:         b.audit,
@@ -414,6 +415,7 @@ func (b *Bot) prepareAgentMCP(threadID, project, actorID string, agent grokrun.A
 	if strings.TrimSpace(threadID) == "" || strings.TrimSpace(project) == "" {
 		return "", "", false
 	}
+	caps.ChecksRun = caps.ChecksRun && b.agentCanCheck(b.bgContext(), threadID, project, pol)
 	b.startAgentBridge()
 	ttl := time.Duration(b.cfg.TimeoutMsValue())*time.Millisecond + 5*time.Minute
 	if ttl < 30*time.Minute {
@@ -613,6 +615,9 @@ func agentMCPPromptContract(caps agentauth.Caps, figmaAccount string) string {
 		lines = append(lines,
 			"Project storage is shared across sessions in this project — use clear keys (e.g. reports/<case>/…).",
 		)
+	}
+	if caps.ChecksRun {
+		lines = append(lines, agentChecksRules...)
 	}
 	if caps.MemoryWrite {
 		lines = append(lines, memoryWriteRules...)

@@ -217,7 +217,7 @@ func (b *Bot) StartVerify(threadID, name, by string, done func(names []string, e
 	if _, busy := b.verifying.LoadOrStore(threadID, ""); busy {
 		return nil, errors.New("a verify is already running for this session")
 	}
-	v, err := b.prepareVerify(threadID, e, name, by)
+	v, err := b.prepareVerify(threadID, e, name, by, false)
 	if err != nil {
 		b.verifying.Delete(threadID)
 		return nil, err

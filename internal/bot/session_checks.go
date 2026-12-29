@@ -28,18 +28,21 @@ type preparedVerify struct {
 	names []string
 	// runID is the run with the whole logs.
 	runID string
+	runs  []sessionRun
 	run   func() []verifyResult
 }
 
 var errNoChecks = errors.New("there are no checks to run: the repository has no " + checks.Path)
 
-func (b *Bot) prepareVerify(threadID string, e sessionstore.Entry, want, by string) (preparedVerify, error) {
+// prepareVerify gets the checks of a session ready. agent says that its agent asks, and
+// not a person.
+func (b *Bot) prepareVerify(threadID string, e sessionstore.Entry, want, by string, agent bool) (preparedVerify, error) {
 	if noChecksFor(e) || len(sessionRepos(e)) == 0 {
 		return preparedVerify{}, errNoWorktree
 	}
 	ctx, cancel := context.WithTimeout(b.bgContext(), prChecksGitTimeout)
 	defer cancel()
-	runs, err := b.startSessionChecks(ctx, threadID, e, want, by)
+	runs, err := b.startSessionChecks(ctx, threadID, e, want, by, agent)
 	if err != nil {
 		return preparedVerify{}, err
 	}
@@ -55,6 +58,14 @@ type sessionRun struct {
 	run  checks.Run
 	repo string // set when the session has several
 	work func()
+}
+
+// checkName says which repository a check is in when there are several.
+func (s sessionRun) checkName(c checks.Check) string {
+	if s.repo != "" {
+		return s.repo + "/" + c.Name
+	}
+	return c.Name
 }
 
 // sessionRepos are the places a session works in.
@@ -94,7 +105,7 @@ func (b *Bot) CanVerify(e sessionstore.Entry) bool {
 }
 
 // startSessionChecks gets the checks of every repository with a checks file ready.
-func (b *Bot) startSessionChecks(ctx context.Context, threadID string, e sessionstore.Entry, want, by string) ([]sessionRun, error) {
+func (b *Bot) startSessionChecks(ctx context.Context, threadID string, e sessionstore.Entry, want, by string, agent bool) ([]sessionRun, error) {
 	if b.prChecks == nil {
 		return nil, errNoChecks
 	}
@@ -132,7 +143,7 @@ func (b *Bot) startSessionChecks(ctx context.Context, threadID string, e session
 		}
 		x := ready{repo: r, run: checks.Run{
 			PR: checks.PR{Project: e.Project, Repo: r.Name}, Session: threadID, Title: truncateRunes(strings.TrimSpace(e.Goal), 200),
-			Branch: r.Branch, SHA: sha, By: by,
+			Branch: r.Branch, SHA: sha, Tree: gitworktree.TreeHash(ctx, r.Cwd, sha), By: by, Agent: agent, Reuse: agent,
 		}}
 		if slug, ok := gitworktree.OriginSlug(ctx, r.Cwd); ok {
 			x.run.Owner, x.run.Repo, _ = strings.Cut(slug, "/")
@@ -144,7 +155,11 @@ func (b *Bot) startSessionChecks(ctx context.Context, threadID string, e session
 		x.changed = []string{checks.Path}
 		if base, err := detectBaseRef(ctx, r.Cwd, b.cfg.ProjectPrimaryBranch(e.Project)); err == nil {
 			x.run.Base = strings.TrimPrefix(base, "origin/")
-			if files, err := gitworktree.FilesBetween(ctx, r.Cwd, base, sha); err == nil && len(files) > 0 {
+			files, err := gitworktree.FilesBetween(ctx, r.Cwd, base, sha)
+			if err == nil && len(files) == 0 && agent {
+				continue // it only looked at this one
+			}
+			if err == nil && len(files) > 0 {
 				x.changed = files
 				x.run.OwnFile = slices.Contains(files, checks.Path)
 			}
@@ -166,6 +181,9 @@ func (b *Bot) startSessionChecks(ctx context.Context, threadID string, e session
 			list = append(list, x)
 		}
 	}
+	if len(list) == 0 && agent {
+		return nil, errors.New("there is nothing to check: this session changed nothing")
+	}
 	if len(list) == 0 {
 		return nil, noSuchCheck(want, known)
 	}
@@ -186,17 +204,11 @@ func (b *Bot) startSessionChecks(ctx context.Context, threadID string, e session
 
 // verifyOfRuns runs them, and gives one result for each check.
 func (b *Bot) verifyOfRuns(runs []sessionRun) preparedVerify {
-	v := preparedVerify{names: []string{}, runID: runs[0].run.ID}
-	name := func(s sessionRun, c checks.Check) string {
-		if s.repo != "" {
-			return s.repo + "/" + c.Name
-		}
-		return c.Name
-	}
+	v := preparedVerify{names: []string{}, runID: runs[0].run.ID, runs: runs}
 	for _, s := range runs {
 		for _, c := range s.run.Checks {
 			if c.Status != checks.Skipped {
-				v.names = append(v.names, name(s, c))
+				v.names = append(v.names, s.checkName(c))
 			}
 		}
 	}
@@ -216,7 +228,7 @@ func (b *Bot) verifyOfRuns(runs []sessionRun) preparedVerify {
 				if c.Status == checks.Skipped {
 					continue
 				}
-				res := verifyResult{Name: name(s, c), Command: c.Run, OK: c.Status == checks.Passed, ExitCode: c.ExitCode, Err: audit.ScrubPaths(c.Error)}
+				res := verifyResult{Name: s.checkName(c), Command: c.Run, OK: c.Status == checks.Passed, ExitCode: c.ExitCode, Err: audit.ScrubPaths(c.Error)}
 				if !c.StartedAt.IsZero() {
 					res.Elapsed = c.EndedAt.Sub(c.StartedAt)
 				}

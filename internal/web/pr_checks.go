@@ -52,7 +52,7 @@ func (s *Server) checksRunJSON(r checks.Run) map[string]any {
 	rows := make([]map[string]any, len(r.Checks))
 	for i, c := range r.Checks {
 		rows[i] = map[string]any{
-			"name": c.Name, "dir": c.Dir, "run": c.Run, "status": c.Status, "exitCode": c.ExitCode, "error": c.Error, "logCut": c.LogCut,
+			"name": c.Name, "dir": c.Dir, "run": c.Run, "status": c.Status, "exitCode": c.ExitCode, "error": c.Error, "logCut": c.LogCut, "from": c.From,
 			"startedAt": userMCPTimeJSON(c.StartedAt), "endedAt": userMCPTimeJSON(c.EndedAt), "seconds": checkSeconds(c.StartedAt, c.EndedAt),
 		}
 	}
@@ -60,7 +60,7 @@ func (s *Server) checksRunJSON(r checks.Run) map[string]any {
 		"id": r.ID, "project": r.Project, "owner": r.Owner, "repo": r.Repo, "number": r.Number, "session": r.Session, "title": r.Title,
 		"branch": r.Branch, "base": r.Base, "sha": r.SHA, "status": r.Status, "note": r.Note, "checks": rows,
 		"queuedAt": userMCPTimeJSON(r.QueuedAt), "startedAt": userMCPTimeJSON(r.StartedAt), "endedAt": userMCPTimeJSON(r.EndedAt),
-		"seconds": checkSeconds(r.StartedAt, r.EndedAt), "by": r.By, "ownFile": r.OwnFile, "reportError": r.ReportError,
+		"seconds": checkSeconds(r.StartedAt, r.EndedAt), "by": r.By, "agent": r.Agent, "ownFile": r.OwnFile, "reportError": r.ReportError,
 	}
 	if r.By != "" {
 		out["byName"], _ = s.loginTokenProfile(r.By)

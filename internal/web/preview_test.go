@@ -1234,6 +1234,18 @@ func seedPreviewChecks(t *testing.T, srv *Server) {
 			t.Fatal(err)
 		}
 	}
+	// The agent of a session ran them, and its pull request took over one result.
+	if err := srv.bot.PRChecks().Record(checks.Run{PR: checks.PR{Project: "webapp", Owner: "acme", Repo: "webapp"}, Session: "w_preview_ready_155", Agent: true, Title: "chore: update dependencies", Branch: "deps", Base: "main", SHA: "snapshot",
+		Status: checks.Passed, StartedAt: at(9 * time.Minute), EndedAt: at(5 * time.Minute), Checks: []checks.Check{c("api", "go build ./...", checks.Passed, 9*time.Minute, 5*time.Minute)}}); err != nil {
+		t.Fatal(err)
+	}
+	mine := srv.bot.PRChecks().Store().List(func(r checks.Run) bool { return r.Agent })[0]
+	api := mine.Checks[0]
+	api.From = mine.ID
+	if err := srv.bot.PRChecks().Record(checks.Run{PR: checks.PR{Project: "webapp", Owner: "acme", Repo: "webapp", Number: 155}, Title: "chore: update dependencies", Branch: "deps", Base: "main", SHA: "head", Status: checks.Passed, StartedAt: at(2 * time.Minute), EndedAt: at(time.Minute),
+		Checks: []checks.Check{api, c("web", "bun run build", checks.Passed, 2*time.Minute, time.Minute)}}); err != nil {
+		t.Fatal(err)
+	}
 	r := srv.bot.PRChecks().Store().List(func(r checks.Run) bool { return r.Number == 128 })[0]
 	dir := filepath.Join(srv.cfg.DataDir, "checks", "runs", r.ID)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
