@@ -2,6 +2,9 @@ package web
 
 import (
 	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"testing"
 
 	"github.com/acoshift/grokwork/internal/checks"
@@ -47,4 +50,37 @@ func TestChecksSettingsAPI(t *testing.T) {
 	}
 	c.get("/config?project=proj").want(http.StatusOK, `"checksEnabled":true`, `"paused":true`)
 	c.get("/projects/proj/checks").want(http.StatusOK, "paused in Settings")
+}
+
+func TestChecksFileAPI(t *testing.T) {
+	srv, cfg, _ := authOnServer(t)
+	cfg.WebAuth.Features.StartSessions = true
+	dir, _ := cfg.ProjectPath("proj")
+	git := func(args ...string) {
+		t.Helper()
+		if out, err := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com"}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	write := func(text string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Join(dir, ".grokwork"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, checks.Path), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		git("add", "-A")
+		git("commit", "-qm", "checks")
+	}
+	git("init", "-q", "-b", "main")
+	git("commit", "-q", "--allow-empty", "-m", "first")
+	c := signIn(t, srv, "admin-1", config.WebRoleAdmin)
+	at := "/projects/proj/checks-file"
+	c.get(at).want(http.StatusOK, `"found":false`)
+	write("version: 1\nchecks:\n  api: {paths: [api/**], run: go vet ./...}\n")
+	c.get(at).want(http.StatusOK, `"found":true`, "go vet ./...", "api/**").wantNot(dir)
+	write("version: 1\ncheks: {}\n")
+	c.get(at).want(http.StatusOK, `"found":true`, "cheks").wantNot(dir)
+	c.post(at, map[string]any{"repo": "../other"}).want(http.StatusBadRequest, "no such repository")
 }

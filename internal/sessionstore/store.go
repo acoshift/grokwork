@@ -245,6 +245,9 @@ type LastVerify struct {
 	At       string `json:"at,omitempty"`       // RFC3339
 	Summary  string `json:"summary,omitempty"`  // one-line e.g. "unit pass · 1.2s"
 	LogTail  string `json:"logTail,omitempty"`  // capped log excerpt
+	// RunID is the run in internal/checks, which has the whole logs. Empty for the
+	// commands of the project's settings.
+	RunID string `json:"runId,omitempty"`
 }
 
 // CheckpointMeta is bot-owned git checkpoint metadata (refs/grok-cp/<threadId>/<id>).

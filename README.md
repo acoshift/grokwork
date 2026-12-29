@@ -351,7 +351,7 @@ While a task is running, the bot updates the status message every few seconds wi
 
 **Schedules:** on a project's Schedules page (web), a member who may ship can have a task run every hour, day, week, or month: a dependency update, a security review, a report. Each run is a new session with the access of the person who saved the schedule. A run that was missed while the bot was down starts once, as soon as it is back. A monthly spending limit uses the prices in Settings.
 
-**Checks on this server** (on trial): grokwork can run a project's checks for each new commit of a pull request, in place of a CI runner. Turn it on in the project's settings, under General, and add `.grokwork/checks.yaml` to the repository:
+**Checks on this server** (on trial): grokwork can run a project's checks for each new commit of a pull request, in place of a CI runner. Everything is in the project's settings, under Checks: turn it on, see what each repository checks, and press **Write it** to have an agent port the existing workflows to `.grokwork/checks.yaml` as a pull request:
 
 ```yaml
 version: 1
@@ -375,6 +375,8 @@ Each check runs in a fresh checkout of the commit, stops at the first command th
 
 Results show only in grokwork and block nothing until you turn on **Report results to GitHub** in the same place. Then each check is a commit status called `grokwork/<check>`, and `grokwork` sums them up. Ready to merge and the merge queue wait for them, and a fix for failing checks gets their logs. To block merging on GitHub too, require the status `grokwork` in the branch's protection rules, and not the single checks, whose names can change. The bot's `gh` login needs to be able to push to the repository. A check that somebody stopped stays pending until the checks run again. A branch without the checks file fails when its base branch has one, so nobody gets around the checks by deleting it. A pull request can still change the file: `grokwork` and the pull request's page say so, so read that change before you trust the result. With `grokwork` required, a pull request from a fork cannot merge until somebody pushes its commits to a branch of the repository.
  **Everyone who can push to the repository can run code on the server with the bot's user**, as on a self-hosted runner.
+
+**Checks of a session:** Run checks on the session's page (or `@Grok /verify [name]`) runs the same file on what the session has now, also changes that are not committed. It works on a copy, so the session's files stay as they are. It does not need the switch for pull requests. A session whose repositories have no checks file runs the commands from the project's settings instead, in its own worktree.
 
 **Project memory:** agents keep short notes about a project, and every later session starts with the list. To fill it for a project that has history, press **Suggest notes** on its Memory page: a model reads past sessions and suggests notes, and you choose which ones to keep. Agents see only what you kept.
 

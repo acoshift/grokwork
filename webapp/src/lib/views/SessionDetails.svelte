@@ -8,7 +8,7 @@
 	import { act } from '#lib/ui/dialogs.svelte.ts';
 	import SessionFiles from './SessionFiles.svelte';
 
-	let { s, controls, changed }: { s: SessionDetail; controls: boolean; changed: () => Promise<void> } = $props();
+	let { s, controls, running, changed }: { s: SessionDetail; controls: boolean; running: boolean; changed: () => Promise<void> } = $props();
 	const at = (...rest: string[]) => path('sessions', s.sessionId, ...rest);
 
 	function issueLink(i: BoundIssue): { href?: string; external?: boolean } {
@@ -122,11 +122,22 @@
 			{#if c.projectFiles?.length && c.projectFilesShared}<Row sub="Another session was running too, so some of these changes may be its own." />{/if}
 		</Section>
 	{/if}
-	{#if s.lastVerify}
-		<Section title="Last check">
-			<KV label={s.lastVerify.name || 'Verify'}><Status text={s.lastVerify.ok ? 'passed' : `failed, exit ${s.lastVerify.exitCode}`} /></KV>
-			<KV label="When" value={ago(s.lastVerify.at)} />
-			{#if s.lastVerify.logTail && !s.lastVerify.ok}<pre>{s.lastVerify.logTail}</pre>{/if}
+	{#if s.canVerify || s.lastVerify}
+		<Section title="Checks">
+			{#snippet actions()}
+				{#if s.canVerify && !s.verifying && (controls || me.canStartFix(s.project))}<Btn disabled={running} onclick={async () => (await post(at('verify'), {}), changed())}>Run checks</Btn>{/if}
+			{/snippet}
+			{const v = $derived(s.lastVerify)}
+			{const log = $derived(s.verifying ? s.verifyRunId : v?.runId)}
+			{const href = $derived(log && s.project ? to(path('projects', s.project, 'checks', log)) : undefined)}
+			{#if s.verifying}
+				<Row {href} title="Running now">{#snippet meta()}<Status text="running" />{/snippet}</Row>
+			{:else if v}
+				<Row {href} title={v.name || 'Checks'}>{#snippet meta()}<Status text={v.ok ? 'passed' : 'failed'} /><span title={exact(v.at)}>{ago(v.at)}</span>{/snippet}</Row>
+				{#if v.logTail && !v.ok}<pre>{v.logTail}</pre>{/if}
+			{:else}
+				<Row sub="Runs the project’s checks on the files that this session has now, also those that are not committed." />
+			{/if}
 		</Section>
 	{/if}
 	<Section title="Files" padded={!!(s.artifacts?.length || s.runFiles?.length)}>

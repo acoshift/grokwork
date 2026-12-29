@@ -73,7 +73,7 @@ func (b *Bot) serverChecks(pr checks.PR, sha string) ServerChecks {
 // one set of results on GitHub, whatever pull requests and projects it is in.
 func (b *Bot) reportedRun(owner, repo, sha string) (checks.Run, bool) {
 	list := b.prChecks.Store().List(func(r checks.Run) bool {
-		return strings.EqualFold(r.SHA, sha) && strings.EqualFold(r.Owner, owner) && strings.EqualFold(r.Repo, repo) && b.cfg.ProjectChecksReport(r.Project)
+		return r.Session == "" && strings.EqualFold(r.SHA, sha) && strings.EqualFold(r.Owner, owner) && strings.EqualFold(r.Repo, repo) && b.cfg.ProjectChecksReport(r.Project)
 	})
 	if len(list) == 0 {
 		return checks.Run{}, false
@@ -117,7 +117,7 @@ func (b *Bot) reportPRChecks(ctx context.Context, now time.Time) {
 	seen := map[string]bool{}
 	// Turned off meanwhile, GitHub still hears the end of what it was told about.
 	for _, r := range b.prChecks.Store().List(func(r checks.Run) bool {
-		return now.Sub(r.QueuedAt) < checksReportFor && (b.cfg.ProjectChecksReport(r.Project) || len(r.Reported) > 0)
+		return r.Session == "" && now.Sub(r.QueuedAt) < checksReportFor && (b.cfg.ProjectChecksReport(r.Project) || len(r.Reported) > 0)
 	}) {
 		key := strings.ToLower(r.Owner + "/" + r.Repo + "@" + r.SHA)
 		// Newest first. An older run of the same commit has nothing to say any more.

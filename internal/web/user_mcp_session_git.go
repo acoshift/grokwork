@@ -82,7 +82,7 @@ func (s *Server) callUserMCPSessionGit(ctx context.Context, p userMCPPrincipal, 
 	case usermcp.ToolSessionVerify:
 		action, ship = audit.ActionVerifyRun, true
 		run = func(id string, ent sessionstore.Entry, _ map[string]any) (map[string]any, error) {
-			names, err := s.bot.StartVerify(id, argString(args, "name"), func(names []string, err error) {
+			names, err := s.bot.StartVerify(id, argString(args, "name"), p.ActorID, func(names []string, err error) {
 				s.auditUserP(p, audit.ActionVerifyRun, err, map[string]any{"threadId": id, "project": ent.Project, "names": names})
 			})
 			if err != nil {

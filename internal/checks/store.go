@@ -60,12 +60,15 @@ func (p PR) Same(q PR) bool {
 // Run is all checks of one commit.
 type Run struct {
 	ID string `json:"id"`
+	// PR has no number when Session is set: the checks are of the files that a session
+	// has now, and GitHub knows nothing of that commit.
 	PR
-	Title  string `json:"title,omitempty"`
-	Branch string `json:"branch"`
-	Base   string `json:"base,omitempty"`
-	SHA    string `json:"sha"`
-	Status Status `json:"status"`
+	Session string `json:"session,omitempty"`
+	Title   string `json:"title,omitempty"`
+	Branch  string `json:"branch"`
+	Base    string `json:"base,omitempty"`
+	SHA     string `json:"sha"`
+	Status  Status `json:"status"`
 	// Note is why there is no result, or why the checks could not start.
 	Note   string  `json:"note,omitempty"`
 	Checks []Check `json:"checks,omitempty"`
@@ -95,6 +98,11 @@ type Check struct {
 	LogCut    bool      `json:"logCut,omitzero"`
 	StartedAt time.Time `json:"startedAt,omitzero"`
 	EndedAt   time.Time `json:"endedAt,omitzero"`
+}
+
+// replaces reports whether r makes an older run pointless.
+func (r Run) replaces(old Run) bool {
+	return r.Session == old.Session && r.Same(old.PR)
 }
 
 func (r Run) clone() Run {
@@ -237,7 +245,7 @@ func (s *Store) List(keep func(Run) bool) []Run {
 
 // Latest returns the newest run of a pull request.
 func (s *Store) Latest(pr PR) (Run, bool) {
-	list := s.List(func(r Run) bool { return r.Same(pr) })
+	list := s.List(func(r Run) bool { return r.Session == "" && r.Same(pr) })
 	if len(list) == 0 {
 		return Run{}, false
 	}

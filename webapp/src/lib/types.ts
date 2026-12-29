@@ -222,6 +222,9 @@ export interface SessionDetail {
 	schedule?: { id: string; name: string };
 	model?: string;
 	lastVerify?: LastVerify;
+	canVerify?: boolean;
+	verifying?: boolean;
+	verifyRunId?: string;
 	completion?: SessionCompletion;
 	turnCount?: number;
 	/** What the newest run wrote when it ended without a reply. */
@@ -279,6 +282,8 @@ export interface LastVerify {
 	at?: string;
 	summary?: string;
 	logTail?: string;
+	/** The check run with the whole logs. */
+	runId?: string;
 }
 
 export interface Turn {
@@ -825,6 +830,8 @@ export interface ChecksRun {
 	owner: string;
 	repo: string;
 	number: number;
+	/** The checks are of the files of this session, and not of a pull request. */
+	session?: string;
 	title?: string;
 	branch?: string;
 	base?: string;
@@ -849,6 +856,12 @@ export interface ChecksList {
 	runs: ChecksRun[];
 	enabled: boolean;
 	waiting?: string;
+}
+
+/** What the main branches of a project say about its checks. */
+export interface ChecksFiles {
+	file: string;
+	repos: { repo: string; found: boolean; error?: string; checks: { name: string; dir?: string; paths?: string[]; run: string }[] }[];
 }
 
 export interface PRServerChecks {

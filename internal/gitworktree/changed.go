@@ -5,7 +5,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 )
@@ -115,10 +117,77 @@ func OnOriginBranch(ctx context.Context, repo, branch, sha string) bool {
 	return err == nil && code == 0
 }
 
+// OnOrigin reports whether origin had the branch at the last fetch.
+func OnOrigin(ctx context.Context, repo, branch string) bool {
+	return validBaseBranch(branch) && commitRefExists(ctx, repo, "refs/remotes/origin/"+branch)
+}
+
 // FilesSince lists the files that sha changed since it left origin's branch base.
 func FilesSince(ctx context.Context, repo, base, sha string) ([]string, error) {
 	if !validBaseBranch(base) || !validCommitSHA(sha) {
 		return nil, fmt.Errorf("bad base %q or commit", base)
 	}
 	return gitNames(ctx, repo, "diff", "--name-only", "--no-renames", "-z", "refs/remotes/origin/"+base+"..."+sha, "--")
+}
+
+// Snapshot makes a commit of a worktree as it is now, with changes that are not
+// committed and new files that git does not ignore. It is on no branch, and the
+// worktree, its index, and its HEAD stay as they are, so an agent can go on working.
+func Snapshot(ctx context.Context, dir string) (string, error) {
+	index, err := gitOutput(ctx, dir, "rev-parse", "--git-path", "index")
+	if err != nil {
+		return "", err
+	}
+	if !filepath.IsAbs(index) {
+		index = filepath.Join(dir, index)
+	}
+	tmp, err := os.MkdirTemp("", "grokwork-snapshot-")
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(tmp)
+	mine := filepath.Join(tmp, "index")
+	// A copy knows which files are unchanged, so git does not read all of them.
+	// It keeps the time of the original: git reads a file again when it changed at about
+	// the time that the index was written.
+	raw, err := os.ReadFile(index)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return "", err
+	}
+	if err == nil {
+		st, err := os.Stat(index)
+		if err != nil {
+			return "", err
+		}
+		if err := errors.Join(os.WriteFile(mine, raw, 0o600), os.Chtimes(mine, st.ModTime(), st.ModTime())); err != nil {
+			return "", err
+		}
+	}
+	run := func(args ...string) (string, error) {
+		cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
+		cmd.Env = append(os.Environ(), "GIT_INDEX_FILE="+mine,
+			"GIT_AUTHOR_NAME=Grok Work", "GIT_AUTHOR_EMAIL=grokwork@localhost", "GIT_COMMITTER_NAME=Grok Work", "GIT_COMMITTER_EMAIL=grokwork@localhost")
+		var stdout, stderr bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &stdout, &stderr
+		if err := cmd.Run(); err != nil {
+			return "", fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(stderr.String()))
+		}
+		return strings.TrimSpace(stdout.String()), nil
+	}
+	if _, err := run("add", "-A"); err != nil {
+		return "", err
+	}
+	tree, err := run("write-tree")
+	if err != nil {
+		return "", err
+	}
+	return run("commit-tree", tree, "-p", "HEAD", "-m", "Files of a session, for its checks")
+}
+
+// FilesBetween lists the files that sha changed since it left ref.
+func FilesBetween(ctx context.Context, repo, ref, sha string) ([]string, error) {
+	if ref == "" || strings.HasPrefix(ref, "-") || !validCommitSHA(sha) {
+		return nil, fmt.Errorf("bad base %q or commit", ref)
+	}
+	return gitNames(ctx, repo, "diff", "--name-only", "--no-renames", "-z", ref+"..."+sha, "--")
 }

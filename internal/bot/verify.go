@@ -27,7 +27,7 @@ const (
 var errVerifyFailed = errors.New("verify failed")
 
 // handleVerify: @Grok /verify [name]
-// Runs project verifyCommands without Grok; posts pass/fail card.
+// Runs the session's checks without Grok; posts pass/fail card.
 func (b *Bot) handleVerify(s *discordgo.Session, m *discordgo.MessageCreate, parsed Parsed) {
 	if !isThread(s, m.ChannelID) {
 		replyText(s, m, "Use `@Grok /verify` inside a Grok thread.")
@@ -38,54 +38,28 @@ func (b *Bot) handleVerify(s *discordgo.Session, m *discordgo.MessageCreate, par
 		replyText(s, m, "No session for this thread yet.")
 		return
 	}
-	project := e.Project
-	if project == "" {
-		parentID := parentChannelID(s, m.ChannelID)
-		if p, err := b.resolveProject(parentID); err == nil {
-			project = p.Name
+	if e.Project == "" {
+		if p, err := b.resolveProject(parentChannelID(s, m.ChannelID)); err == nil {
+			e.Project = p.Name
 		}
 	}
-	cmds := b.cfg.ProjectVerifyCommands(project)
-	if len(cmds) == 0 {
-		replyText(s, m, "No verify commands configured for this project. Admin: set `projects.*.verifyCommands` in config (name + command).")
-		return
+	project := e.Project
+	if e.Cwd == "" && len(liveRepos(e)) == 0 {
+		e.Cwd, _ = b.cfg.ProjectPath(project)
 	}
 	want := strings.TrimSpace(stripCmdPrefix(parsed.Prompt, "/verify", "verify"))
-	toRun := filterVerifyCmds(cmds, want)
-	if len(toRun) == 0 {
-		var names []string
-		for _, c := range cmds {
-			names = append(names, c.Name)
-		}
-		replyText(s, m, fmt.Sprintf("Unknown verify `%s`. Configured: `%s`", want, strings.Join(names, "`, `")))
-		return
-	}
-	cwd := e.Cwd
-	if cwd == "" && len(liveRepos(e)) == 0 {
-		if p, ok := b.cfg.ProjectPath(project); ok {
-			cwd = p
-		}
-		if cwd == "" {
-			replyText(s, m, "No cwd for verify.")
-			return
-		}
-	}
-	e.Cwd = cwd
-	toRun, dirs, err := b.verifyDirs(e, toRun, want != "" && !strings.EqualFold(want, "all"))
+	v, err := b.prepareVerify(m.ChannelID, e, want, b.authorActorID(m))
 	if err != nil {
-		replyText(s, m, "Cannot verify: "+err.Error())
+		replyText(s, m, "Cannot verify: "+audit.ScrubPaths(err.Error()))
 		return
 	}
 
-	replyText(s, m, fmt.Sprintf("Running **%d** verify command(s)…", len(toRun)))
+	replyText(s, m, fmt.Sprintf("Running **%d** check(s)…", len(v.names)))
 	var cards []string
-	var results []verifyResult
-	var names []string
+	results := v.run()
+	names := v.names
 	allOK := true
-	for i, cmd := range toRun {
-		res := b.runOneVerify(dirs[i], cmd)
-		results = append(results, res)
-		names = append(names, res.Name)
+	for _, res := range results {
 		cards = append(cards, formatVerifyCard(res))
 		if !res.OK {
 			allOK = false
@@ -113,18 +87,19 @@ func (b *Bot) handleVerify(s *discordgo.Session, m *discordgo.MessageCreate, par
 	if err != nil {
 		log.Printf("error: verify card: %v", err)
 		// Still persist result for web session panel.
-		b.storeLastVerify(m.ChannelID, results, "")
+		b.storeLastVerify(m.ChannelID, results, v.runID, "")
 		return
 	}
-	b.storeLastVerify(m.ChannelID, results, msg.ID)
+	b.storeLastVerify(m.ChannelID, results, v.runID, msg.ID)
 }
 
 // storeLastVerify persists a compact verify snapshot for the web session panel.
-func (b *Bot) storeLastVerify(threadID string, results []verifyResult, discordMsgID string) {
+func (b *Bot) storeLastVerify(threadID string, results []verifyResult, runID, discordMsgID string) {
 	if b == nil || b.sessions == nil || len(results) == 0 {
 		return
 	}
 	lv := lastVerifyFromResults(results)
+	lv.RunID = runID
 	_, _, _ = b.sessions.Patch(threadID, func(ent *sessionstore.Entry) {
 		if discordMsgID != "" {
 			ent.VerifyMsgID = discordMsgID
@@ -187,16 +162,20 @@ func (b *Bot) runOneVerify(cwd string, cmd config.VerifyCommand) verifyResult {
 	if timeoutMs <= 0 {
 		timeoutMs = defaultVerifyTimeoutMs
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(timeoutMs)*time.Millisecond)
+	ctx, cancel := context.WithTimeout(b.bgContext(), time.Duration(timeoutMs)*time.Millisecond)
 	defer cancel()
 	start := time.Now()
 	// shell -c for project-defined commands (trusted admin config).
 	c := exec.CommandContext(ctx, "sh", "-c", cmd.Command)
 	c.Dir = cwd
+	c.WaitDelay = 5 * time.Second // what it left running holds the output open
 	var buf bytes.Buffer
 	c.Stdout = &buf
 	c.Stderr = &buf
 	err := c.Run()
+	if errors.Is(err, exec.ErrWaitDelay) {
+		err = nil // the command itself went well
+	}
 	elapsed := time.Since(start)
 	res := verifyResult{
 		Name:    cmd.Name,
@@ -286,7 +265,8 @@ func formatVerifyCard(r verifyResult) string {
 	if r.Err != "" {
 		fmt.Fprintf(&b, "_%s_\n", r.Err)
 	}
-	if log := strings.TrimSpace(r.Log); log != "" {
+	// A check runs in the data folder, and compilers print whole paths.
+	if log := strings.TrimSpace(audit.ScrubPaths(r.Log)); log != "" {
 		if len(log) > 1500 {
 			log = log[len(log)-1500:]
 			log = "…\n" + log

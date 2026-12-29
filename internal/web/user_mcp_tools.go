@@ -742,7 +742,10 @@ func (s *Server) userMCPSessionJSON(id, project string, ent sessionstore.Entry) 
 		checkpoints = append(checkpoints, checkpointJSON(cp))
 	}
 	live["checkpoints"] = checkpoints
-	live["verifying"] = s.bot != nil && s.bot.Verifying(id)
+	if s.bot != nil {
+		live["verifyRunId"], live["verifying"] = s.bot.Verifying(id)
+		live["canVerify"] = s.bot.CanVerify(ent)
+	}
 	if ent.LastVerify != nil {
 		live["lastVerify"] = map[string]any{
 			"name":     ent.LastVerify.Name,
@@ -751,6 +754,7 @@ func (s *Server) userMCPSessionJSON(id, project string, ent sessionstore.Entry) 
 			"at":       ent.LastVerify.At,
 			"summary":  ent.LastVerify.Summary,
 			"logTail":  ent.LastVerify.LogTail,
+			"runId":    ent.LastVerify.RunID,
 		}
 	}
 	if completion := s.userMCPCompletionJSON(id); completion != nil {

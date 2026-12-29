@@ -57,7 +57,7 @@ func (s *Server) checksRunJSON(r checks.Run) map[string]any {
 		}
 	}
 	out := map[string]any{
-		"id": r.ID, "project": r.Project, "owner": r.Owner, "repo": r.Repo, "number": r.Number, "title": r.Title,
+		"id": r.ID, "project": r.Project, "owner": r.Owner, "repo": r.Repo, "number": r.Number, "session": r.Session, "title": r.Title,
 		"branch": r.Branch, "base": r.Base, "sha": r.SHA, "status": r.Status, "note": r.Note, "checks": rows,
 		"queuedAt": userMCPTimeJSON(r.QueuedAt), "startedAt": userMCPTimeJSON(r.StartedAt), "endedAt": userMCPTimeJSON(r.EndedAt),
 		"seconds": checkSeconds(r.StartedAt, r.EndedAt), "by": r.By, "ownFile": r.OwnFile, "reportError": r.ReportError,
@@ -189,6 +189,45 @@ func (s *Server) userAPIChecksStop(w http.ResponseWriter, r *http.Request, p use
 	}
 	s.auditUserP(p, audit.ActionPRChecksStop, err, map[string]any{"project": r.PathValue("project"), "runId": r.PathValue("id")})
 	s.writeUserAPIResult(w, err, map[string]any{"ok": err == nil})
+}
+
+// userAPIChecksFile says what the main branch of each repository has in its checks file.
+func (s *Server) userAPIChecksFile(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
+	project, err := s.userMCPOpsProject(p, r.PathValue("project"))
+	if err != nil {
+		s.writeUserAPIResult(w, err, nil)
+		return
+	}
+	repos := []map[string]any{}
+	for _, f := range s.bot.ChecksFiles(r.Context(), project) {
+		rows := make([]map[string]any, len(f.Specs))
+		for i, c := range f.Specs {
+			rows[i] = map[string]any{"name": c.Name, "dir": c.Dir, "paths": c.Paths, "run": c.Run}
+		}
+		repos = append(repos, map[string]any{"repo": f.Repo, "found": f.Error != "" || len(f.Specs) > 0, "error": f.Error, "checks": rows})
+	}
+	s.writeUserAPIResult(w, nil, map[string]any{"file": checks.Path, "repos": repos})
+}
+
+// userAPIChecksFileWrite starts a session that writes the checks file.
+func (s *Server) userAPIChecksFileWrite(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
+	args, ok := s.userAPIBody(w, r)
+	if !ok || !s.checksWrite(w, p, r.PathValue("project")) {
+		return
+	}
+	project, err := s.userMCPOpsProject(p, r.PathValue("project"))
+	var res bot.FixStartResult
+	if err == nil && !s.cfg.ResolveCapabilities(project, p.ActorID).CanShip() {
+		err = errUserMCPForbidden
+	}
+	if err == nil {
+		err = s.checkStartRateActor(p.ActorID)
+	}
+	if err == nil {
+		res, err = s.bot.StartChecksFile(project, argString(args, "repo"), strings.TrimSpace(argString(args, "model")), bot.Actor{ID: p.ActorID, DisplayName: p.DisplayName})
+	}
+	s.auditUserP(p, audit.ActionSessionStart, err, map[string]any{"project": project, "kind": "checks.file", "threadId": res.ThreadID})
+	s.writeUserAPIResult(w, err, map[string]any{"ok": err == nil, "sessionId": res.ThreadID})
 }
 
 func (s *Server) userAPIPRChecksRun(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {

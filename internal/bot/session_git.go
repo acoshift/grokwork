@@ -197,10 +197,10 @@ func (b *Bot) sessionPrimaryBranch(ctx context.Context, e sessionstore.Entry) (s
 	return name, err
 }
 
-// StartVerify runs the project's verify commands (all of them when name is
-// empty) in the session's worktree, in the background. The result is stored as
-// the session's LastVerify, and done is told whether all passed.
-func (b *Bot) StartVerify(threadID, name string, done func(names []string, err error)) ([]string, error) {
+// StartVerify runs the checks of a session in the background: those of its checks file,
+// or else the commands of the project's settings. name picks one, and empty means all.
+// The result is stored as the session's LastVerify, and done is told whether all passed.
+func (b *Bot) StartVerify(threadID, name, by string, done func(names []string, err error)) ([]string, error) {
 	e, ok := b.sessions.Get(threadID)
 	if !ok {
 		return nil, errors.New("no session")
@@ -208,53 +208,43 @@ func (b *Bot) StartVerify(threadID, name string, done func(names []string, err e
 	if !dirExists(e.Cwd) && len(liveRepos(e)) == 0 {
 		return nil, errNoWorktree
 	}
-	cmds := b.cfg.ProjectVerifyCommands(e.Project)
-	if len(cmds) == 0 {
-		return nil, errors.New("this project has no verify commands: an admin sets them in the project's settings")
-	}
-	run := filterVerifyCmds(cmds, name)
-	if len(run) == 0 {
-		var known []string
-		for _, c := range cmds {
-			known = append(known, c.Name)
-		}
-		return nil, fmt.Errorf("no such verify command: this project has %s", strings.Join(known, ", "))
-	}
-	run, dirs, err := b.verifyDirs(e, run, name != "" && !strings.EqualFold(name, "all"))
-	if err != nil {
-		return nil, err
+	if b.stopping.Load() {
+		return nil, ErrShuttingDown
 	}
 	if b.isThreadBusy(threadID) {
 		return nil, errSessionBusy
 	}
-	if _, busy := b.verifying.LoadOrStore(threadID, true); busy {
+	if _, busy := b.verifying.LoadOrStore(threadID, ""); busy {
 		return nil, errors.New("a verify is already running for this session")
 	}
-	var names []string
-	for _, c := range run {
-		names = append(names, c.Name)
+	v, err := b.prepareVerify(threadID, e, name, by)
+	if err != nil {
+		b.verifying.Delete(threadID)
+		return nil, err
 	}
-	go func() {
+	b.verifying.Store(threadID, v.runID)
+	b.drainWG.Go(func() {
 		defer b.verifying.Delete(threadID)
-		var results []verifyResult
-		var err error
-		for i, c := range run {
-			res := b.runOneVerify(dirs[i], c)
-			results = append(results, res)
-			if !res.OK {
-				err = errVerifyFailed
-			}
+		results := v.run()
+		if b.bgContext().Err() != nil {
+			return // a restart cut it off, which is no result
 		}
-		b.storeLastVerify(threadID, results, "")
-		done(names, err)
-	}()
-	return names, nil
+		b.storeLastVerify(threadID, results, v.runID, "")
+		var err error
+		if slices.ContainsFunc(results, func(r verifyResult) bool { return !r.OK }) {
+			err = errVerifyFailed
+		}
+		done(v.names, err)
+	})
+	return v.names, nil
 }
 
-// Verifying reports whether StartVerify is still running for the session.
-func (b *Bot) Verifying(threadID string) bool {
-	_, ok := b.verifying.Load(threadID)
-	return ok
+// Verifying reports whether StartVerify is still running for the session, and the run
+// in internal/checks when there is one.
+func (b *Bot) Verifying(threadID string) (runID string, running bool) {
+	v, ok := b.verifying.Load(threadID)
+	runID, _ = v.(string)
+	return runID, ok
 }
 
 // HandOffSession makes to the session's owner and keeps the last one as

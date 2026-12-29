@@ -58,7 +58,7 @@ Always `@Grok …` first.
 | `/address` | Address unresolved review comments |
 | `/sync` | Merge origin primary into thread branch |
 | `/checkpoint` · `/undo` · `/restore` | Local git checkpoints |
-| `/verify [name]` | Project verify commands |
+| `/verify [name]` | The checks of `.grokwork/checks.yaml`, or the project's verify commands |
 | `/comments` | Unresolved PR review comments |
 | `/link` · `/unlink` | Bind GitHub/Linear issues |
 | `/review @user` | Request team review |

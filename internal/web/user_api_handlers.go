@@ -81,6 +81,9 @@ func (s *Server) userAPISessionDequeue(w http.ResponseWriter, r *http.Request, p
 func (s *Server) userAPISessionClaim(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
 	s.userAPICall(w, r, p, usermcp.ToolSessionClaim, map[string]any{"sessionId": r.PathValue("sessionId")})
 }
+func (s *Server) userAPISessionVerify(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
+	s.userAPICall(w, r, p, usermcp.ToolSessionVerify, map[string]any{"sessionId": r.PathValue("sessionId")})
+}
 func (s *Server) userAPISessionLabel(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
 	args, ok := s.userAPIBody(w, r)
 	if !ok {

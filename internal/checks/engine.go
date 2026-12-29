@@ -145,7 +145,7 @@ func (r *Run) end(s Status, note string) {
 func (e *Engine) Record(r Run) error {
 	r.ID, r.QueuedAt = newRunID(), time.Now().UTC()
 	r.EndedAt = r.QueuedAt
-	e.stopOlder(r.PR)
+	e.stopOlder(r)
 	defer e.changed()
 	return e.store.add(r)
 }
@@ -168,7 +168,7 @@ func (e *Engine) Start(ctx context.Context, r Run, repo string, specs []Spec, ch
 		}
 		r.Checks = append(r.Checks, c)
 	}
-	e.stopOlder(r.PR)
+	e.stopOlder(r)
 	if err := e.store.add(r); err != nil {
 		return Run{}, nil, err
 	}
@@ -188,8 +188,8 @@ func (e *Engine) Start(ctx context.Context, r Run, repo string, specs []Spec, ch
 	}, nil
 }
 
-func (e *Engine) stopOlder(pr PR) {
-	for _, old := range e.store.List(func(x Run) bool { return x.Same(pr) && !x.Status.Ended() }) {
+func (e *Engine) stopOlder(r Run) {
+	for _, old := range e.store.List(func(x Run) bool { return r.replaces(x) && !x.Status.Ended() }) {
 		e.cancel(old.ID, errReplaced)
 	}
 }

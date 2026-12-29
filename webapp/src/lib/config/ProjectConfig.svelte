@@ -2,11 +2,12 @@
 	import { path, post, withQuery } from '#lib/api.ts';
 	import { plural } from '#lib/format.ts';
 	import { open, param } from '#lib/nav.ts';
-	import type { GrokOriginStatus } from '#lib/types.ts';
+	import type { ChecksFiles, GrokOriginStatus } from '#lib/types.ts';
 	import { Resource } from '#lib/query.svelte.ts';
 	import { shell } from '#lib/ui/shell.svelte.ts';
 	import { Btn, Empty, Field, KV, Row, Section, Status } from '#lib/ui/index.ts';
 	import { act, dialogs } from '#lib/ui/dialogs.svelte.ts';
+	import ChecksFile from './ChecksFile.svelte';
 	import ItemSheet from './ItemSheet.svelte';
 	import Remove from './Remove.svelte';
 	import { DEPLOY_CAPS, PROJECT, roles, TEMPLATES, type Conf } from './schema';
@@ -15,6 +16,7 @@
 	let { project }: { project: string } = $props();
 	const conf = new Resource<Conf>(() => withQuery('/config', { project }), { live: ['config'] });
 	const origin = new Resource<GrokOriginStatus>(() => (param('pane') === 'repo' && conf.data ? path('config', 'projects', project, 'grok-origin') : null));
+	const checks = new Resource<ChecksFiles>(() => (param('pane') === 'checks' ? path('projects', project, 'checks-file') : null), { live: ['ship'] });
 	const reload = async () => {
 		await conf.reload();
 		if (param('pane') === 'repo') await origin.reload();
@@ -277,14 +279,18 @@
 				</table>
 			</Section>
 			{#if Object.keys(sla).length}<div class="hrow end"><Btn onclick={() => (sla = {})}>Undo changes</Btn><Btn primary busy={busy === 'sla'} onclick={() => saveSla(rows)}>Save</Btn></div>{/if}
-		{:else if pane === 'verify'}
-			<Section title="Checks a session can run" padded>
-				<Field label="One per line: name | command, then | time limit in milliseconds if needed" help="Name one api/test to run it in the repository api. Run in the session’s worktree by @Grok /verify or from the session page. A line that starts with # is a note." rows={8} mono bind:value={() => verify ?? String(c.verifyCommands ?? ''), (v) => (verify = v)} />
-				<div class="hrow end">
-					<Btn onclick={async () => { verify = (await post<{ text?: string }>('/config/project-verify-generate', { project })).text ?? ''; }}>Suggest from the repository</Btn>
-					{#if verify !== undefined}<Btn onclick={() => (verify = undefined)}>Undo changes</Btn><Btn primary busy={busy === 'verify'} onclick={saveVerify}>Save</Btn>{/if}
-				</div>
-			</Section>
+		{:else if pane === 'checks'}
+			<ChecksFile {project} of={checks} />
+			{const set = $derived(String(c.verifyCommands ?? ''))}
+			{#if set || verify !== undefined || checks.data?.repos.some((r) => !r.found)}
+				<Section title="Commands for sessions without that file" foot="Used only when none of the session’s repositories has the file." padded>
+					<Field label="One per line: name | command, then | time limit in milliseconds if needed" help="Name one api/test to run it in the repository api. They run in the session’s own worktree, from the session page or with @Grok /verify. A line that starts with # is a note." rows={6} mono bind:value={() => verify ?? set, (v) => (verify = v)} />
+					<div class="hrow end">
+						<Btn onclick={async () => { verify = (await post<{ text?: string }>('/config/project-verify-generate', { project })).text ?? ''; }}>Suggest from the repository</Btn>
+						{#if verify !== undefined}<Btn onclick={() => (verify = undefined)}>Undo changes</Btn><Btn primary busy={busy === 'verify'} onclick={saveVerify}>Save</Btn>{/if}
+					</div>
+				</Section>
+			{/if}
 		{:else if pane === 'deploys'}
 			{#if !(c.features as { deploy?: boolean } | undefined)?.deploy}<p class="sec small">Deploys are off on this server. Turn them on with webAuth.features.deploy in config.json.</p>{/if}
 			<p class="sec small">The steps are in {c.deployManifestPath || '.grokwork/deploy.yaml'} in the repository, read from the commit being deployed. An environment works once it is added here.</p>

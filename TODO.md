@@ -148,12 +148,12 @@ In place of GitHub Actions for projects with many checks, and of self-hosted run
 - [ ] Step 2: a week next to the checks of one busy project, and compare the results
 - [x] Step 3 (2026-12-29): a second switch reports to GitHub as commit statuses. The ready list and the merge queue wait for them, and an auto fix gets the logs. A pull request may change its own checks file, and is marked when it does
 - [ ] Test the merge with the base branch, as GitHub Actions does, and not only the branch itself
-- [ ] Step 4: agents run the same checks before they push
+- [x] The Checks page of a project (2026-12-29) has everything: the switches, what each repository checks, and a button that has an agent write the file. Run checks on a session's page uses the same file
+- [ ] Step 4: agents run the same checks before they push, and fix what fails, with a limit on tries
 - [ ] Step 5: try Apple's `container` with real checks: speed of a cold and a warm build, disk use, and whether two containers can share a cache
 
 ### Small ones
 
-- [ ] **Run verify by itself** after a coding run and give failures back to the agent, with a limit on tries. `StartVerify` runs only when asked
 - [x] **Fill project memory from past sessions** (2026-12-29): a model suggests notes, and a person keeps, edits, or rejects each one. The rule that made agents save nothing is changed too
 - [ ] Check in two weeks whether agents write notes by themselves now, and whether the notes are good
 - [ ] **Weekly summary** in the web app and inbox: merges, time waiting for a person, rework, spend. The board digest is Discord-only and counts 24 hours from process start

@@ -17,7 +17,7 @@
 	let { id, project = '' }: { id: string; project?: string } = $props();
 	const at = (...rest: string[]) => path('sessions', id, ...rest);
 
-	const session = new Resource<SessionDetail>(() => at(), { live: ['history', 'ship', 'cases'] });
+	const session = new Resource<SessionDetail>(() => at(), { live: ['history', 'ship', 'cases'], poll: (d) => (d?.verifying ? 4000 : 0) });
 	// Cheap enough to poll. Fast while the agent writes, and on any change of what
 	// is running, which is how the page learns a run began.
 	const live = new Resource<LiveRun>(() => at('live'), { live: ['dashboard'], poll: (d) => (d?.running ? 2000 : 0) });
@@ -130,7 +130,7 @@
 </script>
 
 {#snippet info()}
-	{#if s}<SessionDetails {s} {controls} {changed} />{/if}
+	{#if s}<SessionDetails {s} {controls} {running} {changed} />{/if}
 {/snippet}
 
 <Page

@@ -139,7 +139,7 @@ func TestSyncSession(t *testing.T) {
 
 func TestStartVerify(t *testing.T) {
 	b, cwd, _ := gitSessionBot(t)
-	if _, err := b.StartVerify("w_g", "", nil); err == nil {
+	if _, err := b.StartVerify("w_g", "", "1", nil); err == nil {
 		t.Fatal("ran without commands")
 	}
 	gate := filepath.Join(cwd, "gate")
@@ -149,15 +149,15 @@ func TestStartVerify(t *testing.T) {
 		{Name: "bad", Command: "echo broken; exit 3"},
 	}
 	b.cfg.Projects["app"] = pc
-	if _, err := b.StartVerify("w_g", "nope", nil); err == nil || !strings.Contains(err.Error(), "slow, bad") {
+	if _, err := b.StartVerify("w_g", "nope", "1", nil); err == nil || !strings.Contains(err.Error(), "slow, bad") {
 		t.Fatalf("unknown name: %v", err)
 	}
 	ended := make(chan error, 1)
-	names, err := b.StartVerify("w_g", "", func(_ []string, err error) { ended <- err })
-	if err != nil || len(names) != 2 || !b.Verifying("w_g") {
+	names, err := b.StartVerify("w_g", "", "1", func(_ []string, err error) { ended <- err })
+	if _, running := b.Verifying("w_g"); err != nil || len(names) != 2 || !running {
 		t.Fatalf("start: %v %v", names, err)
 	}
-	if _, err := b.StartVerify("w_g", "", nil); err == nil {
+	if _, err := b.StartVerify("w_g", "", "1", nil); err == nil {
 		t.Fatal("two at once")
 	}
 	if err := os.WriteFile(gate, nil, 0o644); err != nil {

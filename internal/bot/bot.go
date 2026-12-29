@@ -321,7 +321,7 @@ type Bot struct {
 	wakeEndpoint         string
 	wakeBackoff          time.Duration
 	webhookTransport     http.RoundTripper // nil is the default
-	verifying            sync.Map          // threadID → true while StartVerify runs
+	verifying            sync.Map          // threadID → run id, or "", while StartVerify runs
 }
 
 func New(cfg *config.Config, sessions *sessionstore.Store, hist *history.Store) *Bot {
