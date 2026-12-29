@@ -87,7 +87,58 @@ Order is suggested priority, not a commitment. **Code on `main` wins** if this f
 
 ---
 
-## Next (recommended order)
+## Next up (planned 2026-12-29)
+
+Agents finish work faster than people pick it up, so this list is about the time between "agent done" and "merged". In order; 1 and 2 belong together.
+
+### N1. Ready to merge
+
+- [ ] **Today: a `ready` reason** for a PR that is open, not a draft, with green checks and no conflict. `internal/bot/waiting.go` has only `sla`, `decision`, `ci`, and `review`, so a green PR is not on Today and notifies nobody. The PR poller already knows whether a PR can merge (`Bot.mergeStatus`, in memory only, so it is unknown for a while after a restart)
+- [ ] Show it to the session's people who may merge in that project. Decide who gets PRs imported from GitHub, which have no session owner
+- [ ] **Inbox item and iOS push**, once per head commit (a new kind in `internal/inbox`)
+- [ ] **Old open PRs**: list the ones nobody has touched for weeks, with Close and Update branch
+- A person still merges (design principle 7)
+
+### N2. Agent review before a PR is ready
+
+- [ ] Start `bot.StartPRReview` by itself when checks turn green, once per head commit. Per-project setting: off, risky paths only (`riskyPathGlobs`), or every PR
+- [ ] Prefer a model from another CLI than the author's
+- [ ] Save the result, so the Ready row can say what changed, what to check, and whether there are findings. Today the result is only a PR comment
+- [ ] Set a limit on reviews per PR, since every push gives a new head commit
+
+### N3. Fewer conflicts
+
+- [ ] Warn when two active sessions of a project change the same files, on the session page and in the agent's prompt
+- [ ] Update the branch of a waiting PR when the primary branch moves. Start with clean updates only; a conflict becomes a Today reason with a Resolve button
+- Now conflicts are fixed only when someone merges or asks for it
+
+### N4. Scheduled sessions
+
+- [ ] A schedule per project: prompt, mode, model, time and time zone, and whose access it runs with. Today work starts from a person or an event (CI auto-fix), never at a set time
+- [ ] Skip a run while the last one is still going. Decide what happens to runs missed while the bot was down
+- [ ] Spending limit per schedule, Run now, Pause, and an audit event for each start
+- [ ] Check the owner's role and project access again at every run
+- First uses: dependency updates, a weekly security review, a regular data report
+
+### N5. Error watch
+
+- [ ] Check error sources for new groups on a timer. Now they are read only when someone asks
+- [ ] Start one read-only investigation per new group (`bot.StartError`), with a daily limit, and send the cause to the inbox with a Fix button
+- [ ] After a deploy, watch for new errors for a while and link them to the PRs in that deploy
+
+### Small ones
+
+- [ ] **Run verify by itself** after a coding run and give failures back to the agent, with a limit on tries. `StartVerify` runs only when asked
+- [ ] **Fill project memory from past sessions**: an agent suggests notes from `data/history`, and a person picks which to keep
+- [ ] **Weekly summary** in the web app and inbox: merges, time waiting for a person, rework, spend. The board digest is Discord-only and counts 24 hours from process start
+
+### On hold until someone needs them
+
+These have little or no use so far: more case and SLA features, checkpoints (`autoCheckpoint`), Discord slash commands, and Linear L2 to L4.
+
+---
+
+## Earlier backlog
 
 ### 1. Attribution trailers (Tier A) — **shipped**
 
