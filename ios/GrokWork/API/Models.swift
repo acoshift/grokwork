@@ -110,6 +110,7 @@ struct ProjectOverview: Decodable, Hashable {
     var deployEnabled: Bool?
     var storageEnabled: Bool?
     var folderEnabled: Bool?
+    var checksEnabled: Bool?
 
     /// The overview sends its runs without goals. The session list has them.
     var namedRuns: [ActiveRun] {
@@ -128,6 +129,8 @@ struct ProjectOverview: Decodable, Hashable {
     var showsErrors: Bool { errorSources.map { !$0.isEmpty } ?? true }
     var showsDeploys: Bool { deployEnabled ?? true }
     var showsFiles: Bool { storageEnabled ?? true }
+    /// The web lists Checks only when the project runs them on this server.
+    var showsChecks: Bool { checksEnabled == true }
 }
 
 struct ErrorSource: Decodable, Hashable, Identifiable {
@@ -348,6 +351,11 @@ struct SessionDetail: Decodable, Hashable {
     var agent: String?
     var model: String?
     var lastVerify: LastVerify?
+    var canVerify: Bool?
+    var verifying: Bool?
+    var verifyRunId: String?
+    /// Why work without a pull request was not pushed to the main branch.
+    var shipBlocked: String?
     var completion: SessionCompletion?
     var turnCount: Int?
     var origin: String?
@@ -524,6 +532,7 @@ struct LastVerify: Decodable, Hashable {
     var at: String?
     var summary: String?
     var logTail: String?
+    var runId: String?
 }
 
 struct Turn: Decodable, Hashable, Identifiable {
@@ -1210,6 +1219,7 @@ struct QuickReviewBrief: Decodable, Hashable {
 
 struct PRDetail: Decodable, Hashable {
     var quickReview: QuickReview?
+    var serverChecks: PRServerChecks?
     var project: String?
     var owner: String?
     var repo: String?
@@ -2144,6 +2154,16 @@ struct ConfigSnapshot: Decodable {
     var riskyPathGlobs: String?
     var riskyPathUseDefault: Bool?
     var apns: ConfigAPNs?
+    var checks: ConfigChecks?
+}
+
+struct ConfigChecks: Decodable, Hashable {
+    var paused: Bool?
+    var maxParallel: Int?
+    var cpus: Int?
+    var cacheMaxGB: Int?
+    var minFreeGB: Int?
+    var lowDisk: Bool?
 }
 
 struct ConfigAPNs: Decodable, Hashable {
@@ -3205,4 +3225,157 @@ struct FolderHistory: Decodable {
 struct FolderDiffText: Decodable {
     var diff: String?
     var clipped: Bool?
+}
+
+struct ServerCheck: Decodable, Hashable, Identifiable {
+    var name: String
+    var dir: String?
+    var run: String?
+    var status: String?
+    var exitCode: Int?
+    var error: String?
+    var logCut: Bool?
+    var seconds: Int?
+    var from: String?
+    var id: String { name }
+}
+
+struct ChecksRun: Decodable, Hashable, Identifiable {
+    var id: String
+    var project: String?
+    var owner: String?
+    var repo: String?
+    var number: Int?
+    var session: String?
+    var title: String?
+    var branch: String?
+    var base: String?
+    var sha: String?
+    var status: String?
+    var note: String?
+    var checks: [ServerCheck]
+    var queuedAt: String?
+    var startedAt: String?
+    var seconds: Int?
+    var by: String?
+    var byName: String?
+    var agent: Bool?
+    var ship: Bool?
+    var baseSha: String?
+    var merged: Bool?
+    var conflict: Bool?
+    var waiting: String?
+    var ownFile: Bool?
+    var reportError: String?
+
+    var ended: Bool { ChecksStatus.ended(status) }
+
+    var of: String {
+        if let session, !session.isEmpty { return "Session" }
+        if let number, number > 0 { return "\(repo ?? "")#\(number)" }
+        return [repo, branch].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " ")
+    }
+
+    var heading: String {
+        if let title, !title.isEmpty { return title }
+        return of
+    }
+
+    var startedBy: String {
+        if let by, !by.isEmpty { return byName?.isEmpty == false ? byName ?? by : by }
+        if agent == true { return "The agent" }
+        if ship == true { return "The push to the main branch" }
+        return "A new commit"
+    }
+
+    var shortSha: String { String((sha ?? "").prefix(7)) }
+}
+
+struct ChecksList: Decodable {
+    var project: String?
+    var enabled: Bool?
+    var waiting: String?
+    var runs: [ChecksRun]
+    var total: Int?
+    var file: String?
+}
+
+struct ChecksLog: Decodable {
+    var log: String?
+    var clipped: Bool?
+}
+
+struct ChecksFiles: Decodable {
+    var file: String
+    var repos: [ChecksFileRepo]
+}
+
+struct ChecksFileRepo: Decodable, Hashable, Identifiable {
+    var repo: String
+    var found: Bool?
+    var error: String?
+    var checks: [ChecksFileSpec]
+    var id: String { repo }
+}
+
+struct ChecksFileSpec: Decodable, Hashable, Identifiable {
+    var name: String
+    var dir: String?
+    var paths: [String]?
+    var run: String?
+    var id: String { name }
+}
+
+struct PRServerChecks: Decodable, Hashable {
+    var run: ChecksRun?
+    var old: Bool?
+    var reports: Bool?
+    var waiting: String?
+}
+
+enum ChecksStatus {
+    static func ended(_ status: String?) -> Bool {
+        status != "queued" && status != "running"
+    }
+
+    static func took(_ seconds: Int?) -> String {
+        guard let seconds, seconds > 0 else { return "" }
+        let minutes = seconds / 60
+        return minutes > 0 ? "\(minutes)m \(seconds % 60)s" : "\(seconds)s"
+    }
+}
+
+struct SuggestedNoteList: Decodable {
+    var project: String?
+    var suggestions: [SuggestedNote]
+    var running: Bool?
+    var unread: Int?
+    var error: String?
+    var at: String?
+}
+
+struct SuggestedNote: Decodable, Hashable, Identifiable {
+    var id: String
+    var name: String
+    var description: String?
+    var body: String?
+    var sessions: [SuggestedNoteSession]?
+}
+
+struct SuggestedNoteSession: Decodable, Hashable, Identifiable {
+    var sessionId: String
+    var goal: String?
+    var id: String { sessionId }
+}
+
+struct AgentChatList: Decodable {
+    var chats: [AgentChatRow]
+}
+
+struct AgentChatRow: Decodable, Hashable, Identifiable {
+    var project: String
+    var at: String?
+    var status: String?
+    var text: String?
+    var id: String { project }
 }

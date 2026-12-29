@@ -45,6 +45,9 @@ enum Route: Hashable {
     case note(String, String, Int?)
     case folder(String)
     case folderFile(String, String)
+    case checks(String)
+    case checkRun(String, String)
+    case checksFile(String)
 }
 
 struct RootView: View {
@@ -168,6 +171,9 @@ struct RootView: View {
         case .note(let p, let name, let trashed): NoteView(project: p, name: name, trashed: trashed)
         case .folder(let p): FolderView(project: p)
         case .folderFile(let p, let path): FolderFileView(project: p, path: path)
+        case .checks(let p): ChecksBoardView(project: p)
+        case .checkRun(let p, let id): ChecksRunView(project: p, runId: id)
+        case .checksFile(let p): ChecksFileView(project: p)
         }
     }
 }

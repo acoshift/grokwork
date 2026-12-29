@@ -8,6 +8,7 @@ struct MemoryView: View {
     @State private var query = ""
     @State private var adding = false
     @State private var state: LoadState<NoteList> = .idle
+    @State private var suggestions: SuggestedNoteList?
 
     var body: some View {
         LoadBox(state: state, retry: { Task { await load() } }) { list in
@@ -15,6 +16,9 @@ struct MemoryView: View {
             List {
                 if list.enabled == false {
                     Label("Memory is off for this project, so agents do not see or change these notes.", systemImage: "pause.circle").foregroundStyle(.secondary)
+                }
+                if !trash {
+                    SuggestedNotesSection(project: project, list: suggestions) { await load() }
                 }
                 ForEach(notes) { note in
                     NavigationLink(value: Route.note(project, note.name, note.deletedAt == nil ? nil : note.revision)) {
@@ -62,6 +66,9 @@ struct MemoryView: View {
         do {
             let list: NoteList = try await model.get(UserAPI.path("projects", project, "memory"), query: asked ? ["trash": "true"] : [:])
             if asked == trash { state = .loaded(list) }
+            if !asked {
+                suggestions = try? await model.get(UserAPI.path("projects", project, "memory-suggestions"))
+            }
         } catch {
             if !silent, asked == trash, !DiffFileLoad.isCancellation(error) { state = .failed(error.localizedDescription) }
         }
@@ -187,6 +194,153 @@ struct NoteSheet: View {
             if note == nil {
                 TextField("Name, such as test-database-setup", text: $name).textInputAutocapitalization(.never).autocorrectionDisabled()
             }
+            TextField("About, in one line", text: $about, axis: .vertical)
+            TextField("Note", text: $text, axis: .vertical).lineLimit(8...20)
+        }
+    }
+}
+
+/// Notes a model wrote from past sessions. Shown as plain text, because the
+/// words come from what others typed.
+struct SuggestedNotesSection: View {
+    @Environment(AppModel.self) private var model
+    let project: String
+    let list: SuggestedNoteList?
+    let changed: () async -> Void
+    @State private var asking = false
+    @State private var modelName = ""
+    @State private var editing: SuggestedNote?
+    @State private var error: String?
+
+    var body: some View {
+        if let list, list.suggestions.isEmpty == false || list.running == true || list.error?.isEmpty == false || (canDecide && (list.unread ?? 0) > 0) {
+            Section {
+                if let error { Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red) }
+                if list.running == true {
+                    Label("Reading past sessions", systemImage: "hourglass").foregroundStyle(.secondary)
+                } else if canDecide, (list.unread ?? 0) > 0 {
+                    Button("Suggest notes…") { modelName = ""; asking = true }
+                }
+                if let failed = list.error, !failed.isEmpty, list.running != true {
+                    RecordRow(title: "The last try failed", detail: failed, states: ["failed"])
+                }
+                ForEach(list.suggestions) { note in
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(note.description?.isEmpty == false ? note.description ?? "" : note.name)
+                        Text(note.body ?? "")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                        Text(note.name).font(.caption.monospaced()).foregroundStyle(.secondary)
+                        ForEach((note.sessions ?? []).prefix(3)) { session in
+                            NavigationLink(value: Route.session(session.sessionId)) {
+                                Text(SessionTitle.display(session.goal, fallback: session.sessionId)).font(.footnote)
+                            }
+                        }
+                        if (note.sessions ?? []).count > 3 {
+                            Text("and \((note.sessions ?? []).count - 3) more sessions").font(.footnote).foregroundStyle(.secondary)
+                        }
+                        if canDecide {
+                            HStack {
+                                Button("Keep") { Task { await keep(note) } }
+                                Button("Edit…") { editing = note }
+                                Button("Reject") { Task { await reject(note) } }
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+                if list.suggestions.isEmpty {
+                    if list.running == true {
+                        Text("This takes a few minutes. You get a message in your inbox when it is done.")
+                            .foregroundStyle(.secondary)
+                    } else if let unread = list.unread, unread > 0 {
+                        Text("\(unread) past session\(unread == 1 ? "" : "s") not read for notes yet.\(list.at.map { " Last read \(DisplayDate.text($0))." } ?? "")")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            } header: {
+                Text("Suggested notes")
+            } footer: {
+                if !list.suggestions.isEmpty {
+                    Text("Agents see a note only after you keep it. It can be wrong or out of date.")
+                }
+            }
+            .sheet(isPresented: $asking) {
+                FormSheet(
+                    title: "Suggest notes from past sessions",
+                    confirm: "Suggest",
+                    note: "A model reads what people asked and what agents answered, the newest sessions first, in up to 7 calls. You choose what to keep. Private chats and cases are left out."
+                ) {
+                    var body: [String: Any] = [:]
+                    if !modelName.isEmpty { body["model"] = modelName }
+                    _ = try await model.post(UserAPI.path("projects", project, "memory-suggestions"), body: body) as JSONValue
+                    await changed()
+                } fields: {
+                    ModelPicker(project: project, kind: .review, selection: $modelName)
+                }
+            }
+            .sheet(item: $editing) { note in
+                SuggestedNoteSheet(project: project, note: note) { await changed() }
+            }
+        }
+    }
+
+    private var canDecide: Bool { model.gates?.canDecideNotes(project) == true }
+
+    private func keep(_ note: SuggestedNote) async {
+        do {
+            _ = try await model.post(
+                UserAPI.path("projects", project, "memory-suggestions", note.id, "keep"),
+                body: ["name": note.name, "description": note.description ?? "", "body": note.body ?? ""]
+            ) as JSONValue
+            error = nil
+            await changed()
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    private func reject(_ note: SuggestedNote) async {
+        do {
+            _ = try await model.post(UserAPI.path("projects", project, "memory-suggestions", note.id, "reject")) as JSONValue
+            error = nil
+            await changed()
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+}
+
+struct SuggestedNoteSheet: View {
+    let project: String
+    let note: SuggestedNote
+    let saved: () async -> Void
+    @State private var name: String
+    @State private var about: String
+    @State private var text: String
+    @Environment(AppModel.self) private var model
+
+    init(project: String, note: SuggestedNote, saved: @escaping () async -> Void) {
+        self.project = project
+        self.note = note
+        self.saved = saved
+        _name = State(initialValue: note.name)
+        _about = State(initialValue: note.description ?? "")
+        _text = State(initialValue: note.body ?? "")
+    }
+
+    var body: some View {
+        FormSheet(title: "Keep this note", confirm: "Keep", disabled: name.isBlank || about.isBlank || text.isBlank) {
+            _ = try await model.post(
+                UserAPI.path("projects", project, "memory-suggestions", note.id, "keep"),
+                body: ["name": name.trimmingCharacters(in: .whitespacesAndNewlines), "description": about, "body": text]
+            ) as JSONValue
+            await saved()
+        } fields: {
+            TextField("Name", text: $name).textInputAutocapitalization(.never).autocorrectionDisabled()
             TextField("About, in one line", text: $about, axis: .vertical)
             TextField("Note", text: $text, axis: .vertical).lineLimit(8...20)
         }

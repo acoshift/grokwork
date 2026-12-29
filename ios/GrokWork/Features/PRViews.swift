@@ -132,6 +132,16 @@ struct PRDetailView: View {
                     }
                 }
                 quickReview(pr)
+                if let checks = pr.serverChecks, let project = pr.project {
+                    PRServerChecksSection(
+                        checks: checks,
+                        project: project,
+                        owner: owner,
+                        repo: repo,
+                        number: number,
+                        open: PRWriteGate.isOpen(pr.state)
+                    ) { await load(silent: true) }
+                }
                 Section {
                     NavigationLink(value: Route.prDiff(owner, repo, number)) {
                         LabeledContent {

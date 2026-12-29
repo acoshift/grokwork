@@ -26,6 +26,15 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertEqual(UserAPI.path("config", "project-discord"), "/api/user/v1/config/project-discord")
         XCTAssertEqual(UserAPI.path("config", "project-storage"), "/api/user/v1/config/project-storage")
         XCTAssertEqual(UserAPI.path("projects", "app", "commits", "abcdef123", "revert"), "/api/user/v1/projects/app/commits/abcdef123/revert")
+        XCTAssertEqual(UserAPI.path("sessions", "w_1", "verify"), "/api/user/v1/sessions/w_1/verify")
+        XCTAssertEqual(UserAPI.path("sessions", "w_1", "ship"), "/api/user/v1/sessions/w_1/ship")
+        XCTAssertEqual(UserAPI.path("projects", "app", "checks"), "/api/user/v1/projects/app/checks")
+        XCTAssertEqual(UserAPI.path("projects", "app", "checks-file"), "/api/user/v1/projects/app/checks-file")
+        XCTAssertEqual(UserAPI.path("projects", "app", "checks", "run-1", "log"), "/api/user/v1/projects/app/checks/run-1/log")
+        XCTAssertEqual(UserAPI.path("projects", "app", "memory-suggestions", "sg_1", "keep"), "/api/user/v1/projects/app/memory-suggestions/sg_1/keep")
+        XCTAssertEqual(UserAPI.path("agent-chats"), "/api/user/v1/agent-chats")
+        XCTAssertEqual(UserAPI.path("config", "project-checks"), "/api/user/v1/config/project-checks")
+        XCTAssertEqual(UserAPI.path("config", "checks"), "/api/user/v1/config/checks")
     }
 
     func testHostURLRequiresHTTPS() throws {
@@ -73,6 +82,8 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertFalse(gates.canAdminConfig())
         XCTAssertFalse(gates.canProjectAgent())
         XCTAssertFalse(gates.canRevert("app"))
+        XCTAssertFalse(gates.canDecideNotes("app"))
+        XCTAssertFalse(gates.canRunSessionChecks("app", controls: true))
     }
 
     func testMemberGatesFollowFeaturesAndCaps() {
@@ -97,6 +108,8 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertFalse(gates.canAdminConfig())
         XCTAssertFalse(gates.canProjectAgent())
         XCTAssertTrue(gates.canStartFixMode("app"))
+        XCTAssertTrue(gates.canDecideNotes("app"))
+        XCTAssertTrue(gates.canRunSessionChecks("app", controls: false))
         XCTAssertTrue(gates.canGenerateDeploy("app"))
         XCTAssertTrue(gates.canRevert("app"))
         XCTAssertTrue(gates.canCherryPick("app"))
@@ -115,6 +128,9 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertTrue(gates.canStart("app"))
         XCTAssertFalse(gates.canShip("app"))
         XCTAssertFalse(gates.canStartFixMode("app"))
+        XCTAssertFalse(gates.canDecideNotes("app"))
+        XCTAssertTrue(gates.canRunSessionChecks("app", controls: true))
+        XCTAssertFalse(gates.canRunSessionChecks("app", controls: false))
         XCTAssertFalse(gates.canGenerateDeploy("app"))
         XCTAssertFalse(gates.canRevert("app"))
         XCTAssertEqual(StartMode.visible(canShip: gates.canStartFixMode("app")), ["investigate", "explain"])

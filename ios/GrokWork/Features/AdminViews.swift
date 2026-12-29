@@ -62,6 +62,11 @@ struct ConfigView: View {
     @State private var notifyLongLoaded = false
     @State private var autoFixCI = false
     @State private var autoFixCIMax = ""
+    @State private var checksPaused = false
+    @State private var checksMaxParallel = ""
+    @State private var checksCPUs = ""
+    @State private var checksCacheMaxGB = ""
+    @State private var checksMinFreeGB = ""
     @State private var grokBin = ""
     @State private var grokBinLoaded = false
     @State private var claudeBin = ""
@@ -201,6 +206,27 @@ struct ConfigView: View {
                             Button("Save CI triage") {
                                 Task { await postHost("ci", ["autoFixCI": autoFixCI, "autoFixCIMax": Int(autoFixCIMax) ?? 1]) }
                             }
+                        }
+                        Section {
+                            Toggle("Pause checks", isOn: $checksPaused)
+                            ConfigLabeledField(title: "Checks at once", text: $checksMaxParallel)
+                            ConfigLabeledField(title: "Processor cores for all of them", text: $checksCPUs)
+                            ConfigLabeledField(title: "Largest build cache (GB)", text: $checksCacheMaxGB)
+                            ConfigLabeledField(title: "Start none below this much free disk space (GB)", text: $checksMinFreeGB)
+                            Button("Save checks") {
+                                Task {
+                                    var body: [String: Any] = ["paused": checksPaused]
+                                    if let n = Int(checksMaxParallel) { body["maxParallel"] = n }
+                                    if let n = Int(checksCPUs) { body["cpus"] = n }
+                                    if let n = Int(checksCacheMaxGB) { body["cacheMaxGB"] = n }
+                                    if let n = Int(checksMinFreeGB) { body["minFreeGB"] = n }
+                                    await postHost("checks", body)
+                                }
+                            }
+                        } header: {
+                            Text("Checks on this server")
+                        } footer: {
+                            Text("For the projects that run their checks here. Checks run with low priority, so other work on this machine goes first. Checks that run now go on. New ones wait.")
                         }
                         Section("PR links") {
                             ConfigLabeledField(title: "Discord PR link", text: $prLink)
@@ -374,6 +400,11 @@ struct ConfigView: View {
             }
             autoFixCI = snap.autoFixCI ?? false
             if let n = snap.autoFixCIMax { autoFixCIMax = String(n) }
+            checksPaused = snap.checks?.paused ?? false
+            if let n = snap.checks?.maxParallel { checksMaxParallel = String(n) }
+            if let n = snap.checks?.cpus { checksCPUs = String(n) }
+            if let n = snap.checks?.cacheMaxGB { checksCacheMaxGB = String(n) }
+            if let n = snap.checks?.minFreeGB { checksMinFreeGB = String(n) }
             if let bin = snap.grokBin {
                 grokBinLoaded = true
                 grokBin = bin
@@ -674,6 +705,8 @@ struct ConfigProjectView: View {
     @State private var deployVarValue = ""
     @State private var actionsRepo = ""
     @State private var actionsWorkflow = ""
+    @State private var checksEnabled = false
+    @State private var checksReport = false
     @State private var slaRows: [JSONValue] = []
     @State private var teamRows: [JSONValue] = []
     @State private var capabilityRows: [JSONValue] = []
@@ -806,6 +839,25 @@ struct ConfigProjectView: View {
                                 }
                             }
                             Toggle("Force-push targets", isOn: $forcePushTargets)
+                        }
+                        Section {
+                            Toggle("Run checks for pull requests", isOn: $checksEnabled)
+                            if checksEnabled {
+                                Toggle("Report results to GitHub", isOn: $checksReport)
+                            }
+                            Button("Save checks") {
+                                Task { await post("project-checks", ["enabled": checksEnabled, "report": checksEnabled && checksReport]) }
+                            }
+                            NavigationLink(value: Route.checksFile(project)) {
+                                Label("Checks file", systemImage: "doc.text")
+                            }
+                            NavigationLink(value: Route.checks(project)) {
+                                Label("Check runs", systemImage: "checkmark.circle")
+                            }
+                        } header: {
+                            Text("Checks")
+                        } footer: {
+                            Text("Runs the checks on this server, for each new commit of a pull request. Without reporting, results show only in Grok Work and block nothing. Checks run the code of the pull request on this server with Grok Work’s own user, so turn it on only where you trust everyone who can push. Pull requests from forks never run.")
                         }
                         Section("Channel") {
                             if mappedChannels.isEmpty {
@@ -1290,6 +1342,8 @@ struct ConfigProjectView: View {
                 quickReview = item["quickReview"]?.bool ?? false
                 sensitivePaths = (item["sensitivePaths"]?.array ?? []).compactMap(\.string).joined(separator: "\n")
                 retestBeforeMerge = item["retestBeforeMerge"]?.bool ?? false
+                checksEnabled = item["checksEnabled"]?.bool ?? false
+                checksReport = item["checksReport"]?.bool ?? false
                 projectStorageBucket = item["storageBucket"]?.string ?? ""
                 projectStoragePrefix = item["storagePrefix"]?.string ?? ""
                 projectStorageFolder = item["storageDriveFolderId"]?.string ?? ""
