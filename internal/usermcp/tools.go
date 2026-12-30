@@ -96,6 +96,7 @@ const (
 	ToolCommitReview          = "commit_review"
 	ToolCodeList              = "code_list"
 	ToolCodeRead              = "code_read"
+	ToolCodeSearch            = "code_search"
 	ToolInboxList             = "inbox_list"
 	ToolTodayList             = "today_list"
 	ToolShipList              = "ship_list"
@@ -319,7 +320,8 @@ func ToolDefs() []ToolDef {
 		{Name: ToolCommitDiff, Description: "Commit diff file index, or one file's hunks when path is set.", InputSchema: obj(map[string]any{"project": str, "sha": str, "path": str, "repo": str, "owner": str, "old": oldPath}, "project", "sha")},
 		{Name: ToolCommitReview, Description: "Start a commit review session.", InputSchema: obj(map[string]any{"project": str, "sha": str, "repo": str, "model": str, "extra": str, "owner": str}, "project", "sha")},
 		{Name: ToolCodeList, Description: "List files in a project checkout.", InputSchema: obj(map[string]any{"project": str, "path": str, "repo": str, "ref": str, "owner": str, "commit": commit, "q": text("Also search the whole tree for file paths that contain this.")}, "project")},
-		{Name: ToolCodeRead, Description: "Read one file from a project checkout.", InputSchema: obj(map[string]any{"project": str, "path": str, "repo": str, "ref": str, "owner": str, "commit": commit}, "project", "path")},
+		{Name: ToolCodeRead, Description: "Read one file from a project checkout. An answer has at most 1000 lines: clipped true means that there is more, so read on with from. lines is the whole file's count. Put #L12 or #L12-L20 after url to link to lines.", InputSchema: obj(map[string]any{"project": str, "path": str, "repo": str, "ref": str, "owner": str, "commit": commit, "from": map[string]any{"type": "integer", "description": "First line, counted from 1."}, "to": map[string]any{"type": "integer", "description": "Last line."}}, "project", "path")},
+		{Name: ToolCodeSearch, Description: "Search the text inside the files of the project's repositories, on the main branch. Letter case does not matter. Then read the lines around a match with code_read. truncated true means that there are more matches than these: give a path or a longer query.", InputSchema: obj(map[string]any{"project": str, "query": text("The text to find, on one line."), "regex": map[string]any{"type": "boolean", "description": "Read query as an extended regular expression."}, "path": text("Only this file or folder."), "owner": str, "repo": text("Only this repository. Left out, all of the project's.")}, "project", "query")},
 		{Name: ToolInboxList, Description: "List the caller's inbox.", InputSchema: obj(nil)},
 		{Name: ToolTodayList, Description: "List what waits for you, and in ready every pull request of your projects that only needs a person to merge it. Optional project filter.", InputSchema: obj(map[string]any{"project": str})},
 		{Name: ToolShipList, Description: "List the ship board. Optional project filter.", InputSchema: obj(map[string]any{"project": str, "state": map[string]any{"type": "string", "enum": []string{"open", "draft", "merged", "closed", "ready", "conflicts", "old", "failing", "needs_team_review", "team_approved", "team_changes", "all"}, "description": "Default open. ready can be merged now or is merging. old has had no commit or run for two weeks."}})},
@@ -426,7 +428,7 @@ func ToolAllowed(name string, g Gates) bool {
 	switch name {
 	case ToolWhoami, ToolProjectsList, ToolProjectGet, ToolSessionsList, ToolSessionGet, ToolSessionDiff, ToolSearch, ToolSessionStatus,
 		ToolCasesList, ToolCaseGet, ToolIssuesList, ToolIssueGet, ToolLinearList, ToolLinearGet, ToolClickUpList, ToolClickUpGet,
-		ToolErrorsList, ToolErrorGet, ToolPRGet, ToolPRWait, ToolPRDiff, ToolCommitsList, ToolCommitGet, ToolCommitDiff, ToolCodeList, ToolCodeRead,
+		ToolErrorsList, ToolErrorGet, ToolPRGet, ToolPRWait, ToolPRDiff, ToolCommitsList, ToolCommitGet, ToolCommitDiff, ToolCodeList, ToolCodeRead, ToolCodeSearch,
 		ToolInboxList, ToolTodayList, ToolShipList, ToolReviewsList, ToolDeployList, ToolDeployGet, ToolDeployLog, ToolActionsList, ToolActionsRun,
 		ToolFilesList, ToolFilesDownload, ToolWorktreesList,
 		ToolSessionWait, ToolSessionFileGet, ToolModelsList, ToolInboxRead, ToolSpendGet, ToolDeploysBoard, ToolCherryPickGet,

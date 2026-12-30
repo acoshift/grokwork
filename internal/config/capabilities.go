@@ -79,6 +79,14 @@ func (c Capabilities) CanInvestigateShell() bool {
 	return c.FileEscalation || c.SafeOps || c.CanShip()
 }
 
+// AsksOnly is true for a role that looks into things and drafts replies, and
+// nothing more: the builtin operator. In a chat with the project agent, such a
+// person asks questions and opens cases. A grant this does not know counts as more.
+func (c Capabilities) AsksOnly() bool {
+	c.Investigate, c.DraftCustomerReply, c.RequestChange = false, false, false
+	return c == Capabilities{}
+}
+
 // CanStorageWrite is true when the user may upload to / delete from a project's
 // linked GCS bucket (the Files page). Same composition as CanInvestigateShell —
 // no builtin template grants SafeOps, so gating on SafeOps alone would refuse

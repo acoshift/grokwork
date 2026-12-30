@@ -9,6 +9,7 @@ Builtin flags: `investigate`, `draftCustomerReply` only.
 
 ## Who this is for
 
+- People who do not code and want to ask how the product works ([more](../design-project-agent-questions.md))  
 - Support staff who should investigate and draft customer replies  
 - Environments where **only eng** (or a smaller investigator set) may escalate  
 - Lighter-weight than investigator when escalation must stay controlled  
@@ -23,6 +24,7 @@ Still requires project Discord allowlist + mapped channel.
 - Run **investigate** / explain work with **file-only tools** (no host shell / `psql`)  
 
 - Draft **customer updates** and mark **answered**  
+- Ask the **project agent** how the product works. It reads the code and answers in plain words. In that chat it can only read and open a case, and it does not run on Grok  
 - Close cases they own (owner / co-owner / project-admin rules)  
 - Board, status, brief, claim/hand-off, queue helpers  
 
@@ -41,6 +43,8 @@ Still requires project Discord allowlist + mapped channel.
 Compared to **investigator**: same investigate + draft surface, **minus escalate**.
 
 Compared to **builder**: no ship path; freeform stays non-shipping.
+
+**Not limited by this role:** on the web pages, merging or closing a pull request, closing an issue, and commenting on either. Those need the web role member and the server's feature flags.
 
 ---
 

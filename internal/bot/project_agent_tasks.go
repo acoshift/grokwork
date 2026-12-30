@@ -167,6 +167,9 @@ func (b *Bot) startAgentReport(chatID, line string) error {
 	if !b.cfg.AgentMCPEnabled() {
 		return ErrProjectAgentNoTools
 	}
+	if err := b.ProjectAgentAllowed(chat.Project, chat.OwnerID); err != nil {
+		return err
+	}
 	cwd, ok := b.cfg.ProjectPath(chat.Project)
 	if !ok || strings.TrimSpace(cwd) == "" {
 		return fmt.Errorf("unknown project %q", chat.Project)

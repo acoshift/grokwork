@@ -2,6 +2,7 @@
 	import { innerWidth } from 'svelte/reactivity/window';
 	import { path, post, withQuery } from '#lib/api.ts';
 	import { device } from '#lib/device.svelte.ts';
+	import { me } from '#lib/me.svelte.ts';
 	import { ago, exact, title } from '#lib/format.ts';
 	import { sessionPath, to } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
@@ -32,6 +33,14 @@
 	// came from the project itself.
 	const home = $derived(path('projects', project));
 	const back = $derived(shell.previous === home ? home : '/');
+	const send = async (prompt: string) => {
+		await post(at, { prompt });
+		await chat.reload();
+		pinned.now();
+	};
+	// Someone who cannot change code comes here to ask.
+	const asks = $derived(!me.canShip(project));
+	const examples = $derived([`What does ${project} do?`, 'What changed in the last week?', 'Who can do what in this product?']);
 	const stop = { title: 'Stop the agent?', message: 'Work it already started in other sessions goes on.', ok: 'Stop', danger: true };
 </script>
 
@@ -77,11 +86,7 @@
 			<Composer
 				label="Message the {project} agent…"
 				draft={'agent:' + project}
-				send={async (prompt) => {
-					await post(at, { prompt });
-					await chat.reload();
-					pinned.now();
-				}}
+				{send}
 			/>
 		{/if}
 	{/snippet}
@@ -102,7 +107,11 @@
 						</article>
 					{/if}
 				{:else}
-					{#if !c.busy && !c.off}
+					{#if !c.busy && !c.off && asks}
+						<Empty icon="agent" title="Ask how it works" text="It reads the code of {project} and answers in plain words. It changes nothing in the code. Only you see this chat.">
+							<div class="examples">{#each examples as q (q)}<Btn onclick={() => send(q)}>{q}</Btn>{/each}</div>
+						</Empty>
+					{:else if !c.busy && !c.off}
 						<Empty icon="agent" title="Ask it to do something" text="It starts sessions, checks on them, files cases, and tells you what is going on in {project}. Only you see this chat." />
 					{/if}
 				{/each}
@@ -143,6 +152,13 @@
 	}
 	.notice :global(.md) {
 		font-size: inherit;
+	}
+	.examples {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 8px;
+		margin-top: 10px;
 	}
 	.center {
 		justify-content: center;

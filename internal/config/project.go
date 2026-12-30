@@ -1013,6 +1013,13 @@ func (c *Config) ProjectAgentMCPAlways(name string) bool {
 	return ok && pc.AgentMCPAlways != nil && *pc.AgentMCPAlways
 }
 
+// AgentMCPAlwaysFor is ProjectAgentMCPAlways for a run by this actor. On Grok the
+// setting also brings every tool server of the host's own login, so it is only for
+// a role that may already run commands on this host.
+func (c *Config) AgentMCPAlwaysFor(name, actorID string) bool {
+	return c.ProjectAgentMCPAlways(name) && c.ResolveCapabilities(name, actorID).CanInvestigateShell()
+}
+
 // SetProjectAgentMCPAlways sets per-project always-attach MCP and persists.
 // true enables Grok investigate/plan attach; false clears the opt-in.
 func (c *Config) SetProjectAgentMCPAlways(name string, enabled bool) error {

@@ -84,6 +84,19 @@
 		return r.templateUnknown ? `${name}: this role no longer exists, so it allows nothing` : `${name ? role(name) : standard(c)}: ${r.can?.join(', ') || 'nothing'}`;
 	};
 
+	const ships = (can: string[] = []) => can.includes('sessions') && can.includes('github');
+	/** What a role means for the person. It reads the capabilities, because a project
+	 * can give a built-in name other ones. */
+	const means = (can: string[] = []) =>
+		ships(can)
+			? 'Starts work that changes code.'
+			: can.includes('escalate') || can.includes('safe ops')
+				? 'Asks questions and investigates, also with commands on this server. Cannot start work that changes code.'
+				: can.includes('investigate')
+					? 'Asks questions and opens cases. Cannot start work that changes code.'
+					: 'Reads the project.';
+	const standardShips = (c: Conf) => ships(access(c).templates?.find((t) => t.name === access(c).defaultTemplate)?.can);
+
 	let sla = $state<Record<string, string>>({});
 	let busy = $state('');
 	async function saveSla(rows: { severity: string; firstResponse: string; resolution: string }[]) {
@@ -164,7 +177,7 @@
 				</Row>
 			</Section>
 		{:else if pane === 'people'}
-			<Section title="Members" foot="A project with no members and no team is closed to everyone but admins.">
+			<Section title="Members" foot="{standardShips(c) ? `Members without a role act as ${role(access(c).defaultTemplate)}, so they can change code. For someone who only asks questions, choose Operator. ` : ''}A project with no members and no team is closed to everyone but admins.">
 				{#snippet actions()}
 					<ItemSheet
 						label="Add member"
@@ -203,7 +216,7 @@
 				<ItemSheet label="New team" title="New team" action="project-team-set" extra={{ project }} asks={[{ key: 'key', label: 'Key', mono: true, help: 'Short, and fixed once made.' }, { key: 'label', label: 'Name', optional: true }, { key: 'capabilities', label: 'Role', options: choices(c), optional: true }]} saved={reload} />
 			</div>
 			<Section title="What each role can do">
-				{#each access(c).templates ?? [] as t (t.name)}<Row title={role(t.name)} sub={t.can?.join(', ') || 'nothing'} />{/each}
+				{#each access(c).templates ?? [] as t (t.name)}<Row title={role(t.name)} sub={means(t.can)}>{#snippet meta()}<span>{t.can?.join(', ') || 'nothing'}</span>{/snippet}</Row>{/each}
 			</Section>
 		{:else if pane === 'repo'}
 			{#if origin.data}

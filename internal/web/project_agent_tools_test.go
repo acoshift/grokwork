@@ -144,8 +144,8 @@ func TestProjectAgentCallBoundary(t *testing.T) {
 		{"tool that does not exist", "member-1", "run_shell", nil, "has no tool"},
 
 		{"merge without the capability", "member-1", usermcp.ToolPRMerge, pr, "merge capability"},
-		{"close without GitHub writes", "viewer-1", usermcp.ToolPRClose, pr, "GitHub writes"},
-		{"start as a viewer", "viewer-1", usermcp.ToolSessionStart, map[string]any{"prompt": "x"}, "forbidden"},
+		{"close with a role for questions", "viewer-1", usermcp.ToolPRClose, pr, "is for questions"},
+		{"start with a role for questions", "viewer-1", usermcp.ToolSessionStart, map[string]any{"prompt": "x"}, "is for questions"},
 		{"nobody", "", usermcp.ToolSessionsList, nil, "forbidden"},
 		{"someone with no access", "stranger", usermcp.ToolSessionsList, nil, "forbidden"},
 	} {

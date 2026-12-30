@@ -67,6 +67,12 @@ This is not access control: it only changes what is listed.
 
 **Turns.** `session_get` returns the latest 20 turns, oldest first. `turns` sets how many (0 to 100). `turnCount` is the number of all turns. When `hasMore` is true, pass the `n` of the first turn as `beforeTurn` to get older ones. `compact: true` cuts each prompt and response to about 500 characters, sets `truncated` on every turn, and leaves out the transcript and the verify log.
 
+## Read the code
+
+- `code_search` finds text inside the files of a project, on the main branch: in every repository, or in the one that `owner` and `repo` name. Letter case does not matter, and `regex` takes an extended regular expression. `truncated` says that there are more matches. A repository with an `error` was not searched.
+- `code_read` returns at most 1000 lines or 60 KB at once. `lines` is the whole file's count, and `clipped` says that there is more: read on with `from`. Put `#L12-L20` after `url` to link to lines.
+- `code_list` lists a folder, and `q` finds files by path.
+
 ## Work on a session's branch without the agent
 
 - `session_checkpoint` records the worktree's commit, and `session_restore` goes back to one (the latest by default). Uncommitted changes are not in a checkpoint. `session_get` lists `checkpoints`.

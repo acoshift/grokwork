@@ -160,6 +160,13 @@ In place of GitHub Actions for projects with many checks, and of self-hosted run
 - [x] The project agent, Grok Build agents, and webhooks hear when a pull request passes or fails checks, is reviewed, conflicts, merges, or is deployed, and the project agent also how its own merges and deploys end. `pr_wait` is for agents that nobody can wake
 - [ ] Let a person give the project agent a next step in advance ("when it is merged, start the next one"). Its report turns only read now, because they read text that others wrote
 
+### N8. Questions to the project agent — **shipped 2026-12-30**
+
+- [x] `code_search` in every repository, and parts of a file with `code_read`
+- [x] The operator role: the chat only reads and opens cases, answers in plain words, and never runs on Grok
+- [x] Ten real questions on a big project, each answer checked against the code: every main answer was right. Some details were too general, mostly where one integration was taken for all of them, so the prompt now has a rule for that
+- [ ] Decide if merging, closing, and commenting on the web pages should need the project's own capabilities, as they do in the chat. Today every web member can, whatever their role on the project is
+
 ### Small ones
 
 - [x] **Fill project memory from past sessions** (2026-12-29): a model suggests notes, and a person keeps, edits, or rejects each one. The rule that made agents save nothing is changed too

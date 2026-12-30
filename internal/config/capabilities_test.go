@@ -138,3 +138,14 @@ func TestCanInvestigateShell(t *testing.T) {
 		t.Fatal("zero caps must not unlock shell")
 	}
 }
+
+func TestAsksOnly(t *testing.T) {
+	for name, want := range map[string]bool{"operator": true, "investigator": false, "builder": false, "approver": false, "admin": false} {
+		if got := BuiltinCapabilityTemplates[name].AsksOnly(); got != want {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+	if !(Capabilities{}).AsksOnly() || (Capabilities{Investigate: true, Merge: true}).AsksOnly() {
+		t.Error("only a role with nothing to act with is for questions")
+	}
+}

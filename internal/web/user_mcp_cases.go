@@ -1423,7 +1423,7 @@ func (s *Server) userMCPErrorGet(p userMCPPrincipal, args map[string]any) (map[s
 	if f := s.bot.ErrorWatch().Get(project).Find(errwatch.Tracked(got.Group)); f != nil {
 		out["watch"] = s.errorFoundJSON(*f)
 	}
-	if s.grokInvestigateLacksMCP(project, "") {
+	if s.grokInvestigateLacksMCP(project, p.ActorID, "") {
 		out["investigateNote"] = errorGrokBannerCopy(s.cfg.ResolveCapabilities(project, p.ActorID).CanShip())
 	}
 	return out, nil

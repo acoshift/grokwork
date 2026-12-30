@@ -79,8 +79,8 @@ func fillErrorOptsFromGroup(opts *bot.ErrorStartOpts, got errsrc.GroupDetail) {
 // grokInvestigateLacksMCP is true when an investigate run on this project would
 // not attach grokwork MCP because it is Grok and the project has not opted into
 // AgentMCPAlways (or the host kill switch is off).
-func (s *Server) grokInvestigateLacksMCP(project, reuseThread string) bool {
-	if s.cfg != nil && s.cfg.AgentMCPEnabled() && s.cfg.ProjectAgentMCPAlways(project) {
+func (s *Server) grokInvestigateLacksMCP(project, actorID, reuseThread string) bool {
+	if s.cfg != nil && s.cfg.AgentMCPEnabled() && s.cfg.AgentMCPAlwaysFor(project, actorID) {
 		return false
 	}
 	return s.errorInvestigateOnGrok(project, reuseThread)
@@ -115,7 +115,7 @@ func (s *Server) sessionErrorNotice(ent sessionstore.Entry, threadID, actorID st
 	if s.bot == nil || s.bot.ThreadAgent(threadID) != grokrun.AgentGrok {
 		return ""
 	}
-	if s.cfg == nil || s.cfg.AgentMCPEnabled() && s.cfg.ProjectAgentMCPAlways(ent.Project) {
+	if s.cfg == nil || s.cfg.AgentMCPEnabled() && s.cfg.AgentMCPAlwaysFor(ent.Project, actorID) {
 		return ""
 	}
 	return errorGrokBannerCopy(s.cfg.ResolveCapabilities(ent.Project, actorID).CanShip())

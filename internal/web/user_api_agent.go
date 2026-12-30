@@ -104,6 +104,9 @@ func (s *Server) userAPIProjectAgentJSON(project string, p userMCPPrincipal, all
 	if s.bot == nil {
 		return out
 	}
+	if err := s.bot.ProjectAgentAllowed(project, p.ActorID); err != nil && out["off"] == nil {
+		out["off"] = err.Error()
+	}
 	chatID := s.bot.FindProjectAgent(project, p.ActorID)
 	if chatID == "" {
 		return out

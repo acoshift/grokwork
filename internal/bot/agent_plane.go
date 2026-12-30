@@ -337,7 +337,7 @@ func mcpCapsForRun(agent grokrun.Agent, pol RunPolicy, always bool) (agentauth.C
 // MCPTool is what blocks ambient user-scope MCP, and dropping it would
 // attach every configured server. Claude can attach only our server via
 // --mcp-config + --strict-mcp-config, and agy may call only ours. always is the per-project
-// AgentMCPAlways opt-in (trusted teams); tools-off and explain still never
+// AgentMCPAlways opt-in (trusted teams), for an actor whose role has a shell here; tools-off and explain still never
 // attach. Operate attaches even for grok: the ops tools are the only
 // mutation path, and grok cannot allow one named server. Dropping --deny
 // MCPTool also attaches every ambient server in the operator's user config
@@ -380,7 +380,7 @@ func (b *Bot) prepareAgentMCP(threadID, project, actorID string, agent grokrun.A
 	if b == nil || b.agent == nil || b.cfg == nil || !b.cfg.AgentMCPEnabled() {
 		return "", "", false
 	}
-	caps, attach := mcpCapsForRun(agent, pol, b.cfg.ProjectAgentMCPAlways(project) && !pol.FilesOnly)
+	caps, attach := mcpCapsForRun(agent, pol, b.cfg.AgentMCPAlwaysFor(project, actorID) && !pol.FilesOnly)
 	if !attach {
 		return "", "", false
 	}
