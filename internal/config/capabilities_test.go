@@ -144,6 +144,9 @@ func TestAsksOnly(t *testing.T) {
 		if got := BuiltinCapabilityTemplates[name].AsksOnly(); got != want {
 			t.Errorf("%s: %v", name, got)
 		}
+		if got := BuiltinCapabilityTemplates[name].CanMergePRs(); got == want {
+			t.Errorf("%s may merge: %v", name, got)
+		}
 	}
 	if !(Capabilities{}).AsksOnly() || (Capabilities{Investigate: true, Merge: true}).AsksOnly() {
 		t.Error("only a role with nothing to act with is for questions")

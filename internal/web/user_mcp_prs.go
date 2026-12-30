@@ -951,6 +951,9 @@ func (s *Server) userMCPPRMerge(p userMCPPrincipal, args map[string]any) (map[st
 		})
 		return nil, err
 	}
+	if err := s.userMCPMayMerge(p, audit.ActionPRMerge, ref); err != nil {
+		return nil, err
+	}
 	method := ghpr.NormalizeMergeMethod(argString(args, "method"))
 	if strings.TrimSpace(argString(args, "method")) == "" {
 		method = ghpr.NormalizeMergeMethod(s.cfg.WebMergeMethodValue())
@@ -985,6 +988,17 @@ func (s *Server) userMCPPRMerge(p userMCPPrincipal, args map[string]any) (map[st
 	return out, nil
 }
 
+// userMCPMayMerge refuses a person whose role on the project only asks questions,
+// and records the refusal.
+func (s *Server) userMCPMayMerge(p userMCPPrincipal, action string, ref userMCPPRRef) error {
+	if s.cfg.ResolveCapabilities(ref.Project, p.ActorID).CanMergePRs() {
+		return nil
+	}
+	denied := errors.New("not allowed to merge pull requests for this project")
+	s.userMCPAuditPR(p, action, denied, userMCPPRDetailMap(ref.Owner, ref.Repo, ref.Number, ref.Project))
+	return denied
+}
+
 // userMCPPRMergeCancel takes a pull request out of the merge queue. Whoever may
 // merge may do it: the queue is shared, and one stuck merge holds up the rest.
 func (s *Server) userMCPPRMergeCancel(p userMCPPrincipal, args map[string]any) (map[string]any, error) {
@@ -1001,6 +1015,9 @@ func (s *Server) userMCPPRMergeCancel(p userMCPPrincipal, args map[string]any) (
 			"owner": argString(args, "owner"), "repo": argString(args, "repo"),
 			"number": userMCPPRInt(args, "number"), "project": argString(args, "project"),
 		})
+		return nil, err
+	}
+	if err := s.userMCPMayMerge(p, audit.ActionPRMergeCancel, ref); err != nil {
 		return nil, err
 	}
 	if s.bot == nil {

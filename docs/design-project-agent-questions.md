@@ -24,7 +24,9 @@ The role on the project decides, read again at every message and every tool call
 
 `Capabilities.AsksOnly()` is the first row: a role with no more than `investigate` and `draftCustomerReply`. A capability that it does not know counts as more. `!CanShip()` is the first two rows and picks the way of answering.
 
-The limit is for the chat only. What the same person can do on other pages follows the rules of those pages. **There, merging and closing a pull request, closing an issue, and commenting on either need only the web role member** and the server's feature flags, whatever the role on the project is.
+On the web pages and through the user MCP, the first row cannot merge a pull request either, or take one out of the merge queue (`Capabilities.CanMergePRs()`). The other rows can, with the web role member and `features.merge`. The `merge` capability is stricter and counts only in the chat, which merges without a confirm step: a builder does not have it, and merges from the page.
+
+The rest of the limit is for the chat only. **On the web pages, closing a pull request or an issue and commenting on either need only the web role member** and the server's feature flags, whatever the role on the project is.
 
 ## Finding the answer
 

@@ -36,6 +36,7 @@ export interface Caps {
 	approve?: boolean;
 	adminProject?: boolean;
 	canShip?: boolean;
+	canMergePRs?: boolean;
 }
 
 export interface ProjectList {

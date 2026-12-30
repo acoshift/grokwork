@@ -56,7 +56,7 @@
 							{#snippet button()}
 								<Btn confirm={{ title: `Merge ${r.ghRepo}#${r.number}?`, message: r.title, ok: 'Merge' }} done="Added to the merge queue." onclick={() => merge(r)}>Merge</Btn>
 							{/snippet}
-							<Row href={to(prPath(r.ghOwner!, r.ghRepo!, r.number!), { project: r.project })} title={r.title || r.goal || `#${r.number}`} sub={r.mergeJob?.phase ?? r.quickReview?.summary} end={me.canMerge && !r.mergeJob ? button : undefined}>
+							<Row href={to(prPath(r.ghOwner!, r.ghRepo!, r.number!), { project: r.project })} title={r.title || r.goal || `#${r.number}`} sub={r.mergeJob?.phase ?? r.quickReview?.summary} end={me.canMerge(r.project) && !r.mergeJob ? button : undefined}>
 								{#snippet meta()}
 									<span class="mono">{r.ghRepo}#{r.number}</span>
 									<Status text={r.checks} />

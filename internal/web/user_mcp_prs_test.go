@@ -284,6 +284,70 @@ func TestUserMCPPRMergeQueuesJob(t *testing.T) {
 	}
 }
 
+// An operator only asks questions: the page, the API, and the MCP tool all refuse
+// a merge, and nothing reaches GitHub. A builder has no merge flag and may merge.
+func TestMergeFollowsRoleOnProject(t *testing.T) {
+	for role, may := range map[string]bool{"operator": false, "investigator": true, "builder": true} {
+		t.Run(role, func(t *testing.T) {
+			srv, cfg, calls := userMCPWriteServer(t)
+			if err := cfg.SetProjectCapabilityByUser("proj", "member-1", role); err != nil {
+				t.Fatal(err)
+			}
+			web := webAPIAs(t, srv, "member-1", config.WebRoleMember)
+			who := web.get(t, "/whoami").want(t, 200)
+			caps, _ := who.body["capabilities"].(map[string]any)
+			proj, _ := caps["proj"].(map[string]any)
+			if proj["canMergePRs"] != may {
+				t.Fatalf("canMergePRs=%v want %v", proj["canMergePRs"], may)
+			}
+			pr := map[string]any{"project": "proj"}
+			if may {
+				web.post(t, "/prs/acme/app/9/merge", pr).want(t, 200)
+				if job := waitMergeJob(t, srv); job.Status != bot.MergeJobMerged {
+					t.Fatalf("job=%+v", job)
+				}
+				return
+			}
+			for _, path := range []string{"/prs/acme/app/9/merge", "/prs/acme/app/9/merge/cancel"} {
+				got := web.post(t, path, pr)
+				if got.code < 400 || !strings.Contains(got.raw, "not allowed to merge") {
+					t.Fatalf("%s: status=%d body=%s", path, got.code, got.raw)
+				}
+				// Without a project, the server picks one the person can open.
+				if got := web.post(t, path, nil); got.code < 400 {
+					t.Fatalf("%s without a project: status=%d", path, got.code)
+				}
+			}
+			secret := mintMemberLoginToken(t, srv)
+			args := map[string]any{"owner": "acme", "repo": "app", "number": 9, "project": "proj"}
+			for _, tool := range []string{"pr_merge", "pr_merge_cancel"} {
+				if out, isErr, _ := mcpTool(t, srv, secret, tool, args); !isErr {
+					t.Fatalf("%s: %v", tool, out)
+				}
+			}
+			if _, ok := srv.bot.MergeJobFor("acme", "app", 9); ok {
+				t.Fatal("a refused merge was queued")
+			}
+			if joined := strings.Join(*calls, " | "); isRESTPullMerge(joined) {
+				t.Fatalf("a refused merge reached GitHub: %s", joined)
+			}
+			evs, err := srv.audit.ReadDay(time.Now())
+			if err != nil {
+				t.Fatal(err)
+			}
+			refused := map[string]bool{}
+			for _, ev := range evs {
+				if !ev.OK {
+					refused[ev.Action] = true
+				}
+			}
+			if !refused[audit.ActionPRMerge] || !refused[audit.ActionPRMergeCancel] {
+				t.Fatalf("refusals are not in the audit log: %v", refused)
+			}
+		})
+	}
+}
+
 func TestUserMCPAddressCIStartsWebNative(t *testing.T) {
 	srv, b := addressEnabledServer(t)
 	t.Cleanup(func() { bot.WaitIdleForTest(b, 5*time.Second) })

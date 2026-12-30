@@ -165,7 +165,8 @@ In place of GitHub Actions for projects with many checks, and of self-hosted run
 - [x] `code_search` in every repository, and parts of a file with `code_read`
 - [x] The operator role: the chat only reads and opens cases, answers in plain words, and never runs on Grok
 - [x] Ten real questions on a big project, each answer checked against the code: every main answer was right. Some details were too general, mostly where one integration was taken for all of them, so the prompt now has a rule for that
-- [ ] Decide if merging, closing, and commenting on the web pages should need the project's own capabilities, as they do in the chat. Today every web member can, whatever their role on the project is
+- [x] An operator cannot merge on the web pages or through the user MCP either (2026-12-30)
+- [ ] Decide if closing and commenting on the web pages should need the project's own capabilities, as they do in the chat. Today every web member can, whatever their role on the project is
 
 ### Small ones
 

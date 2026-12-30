@@ -72,7 +72,7 @@ Web write features (host-level, fail-closed when OAuth is off):
 
 - `startSessions` — start tasks, case intake, session controls, case phase POSTs  
 - `githubWrites` — issue/PR comments and close  
-- `merge` — merge PR from web  
+- `merge` — merge PR from web, for every role on the project but **operator**  
 - `prReviews` — team PR review actions  
 
 Resolution order for an actor id: **admin list → member list → viewer list → membership of any project (`allowedUserIds` or a `teams.<key>.members` list) → deny**. `webAuth.adminDiscordIds` (and the member/viewer lists) accept namespaced actor ids; a bare snowflake still means Discord.
