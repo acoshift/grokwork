@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/acoshift/grokwork/internal/agentauth"
+	"github.com/acoshift/grokwork/internal/codetree"
 )
 
 func repoReadService(t *testing.T, dir string, caps agentauth.Caps) (*Service, string) {
@@ -98,7 +99,7 @@ func TestRepoListAndSearch(t *testing.T) {
 	if got := paths(all); got != "-odd name.txt:1 main.go:2 pkg/a.go:3 pkg/long.txt:1 pkg/long.txt:2" {
 		t.Errorf("matches=%s", got)
 	}
-	if n := len([]rune(all.Matches[3].Text)); n != repoSearchLineMax+1 {
+	if n := len([]rune(all.Matches[3].Text)); n != codetree.GrepLineMax+1 {
 		t.Errorf("a long line came back with %d characters", n)
 	}
 	if got := paths(search(`needle\(.*int`, "pkg", true)); got != "pkg/a.go:3" {

@@ -2370,6 +2370,10 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 	// Every start path checks this before it creates anything. It is checked again
 	// here for work that waited in the queue while config changed.
 	err := b.requireCanRun(threadID, proj.Name)
+	if err == nil && b.isProjectAgentUnit(threadID) {
+		// What this turn runs on: the move to the configured model can fail.
+		err = b.chatAllowedOn(b.threadCLI(threadID).Agent, proj.Name, actor.ID)
+	}
 	if err == nil && b.AutoPending(threadID) {
 		b.publishRunActivity(threadID, autoActivity, "")
 		if present {
@@ -2700,7 +2704,7 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 	case "operate":
 		prefix = operatePromptPrefix(wtBranch)
 	case "chat":
-		prefix = projectAgentPromptPrefix(agentCLI.Agent, proj.Name, actor) + b.projectAgentLimits(proj.Name, actor) + b.memoryPromptBlock(proj.Name, pol) +
+		prefix = projectAgentPromptPrefix(agentCLI.Agent, proj.Name, actor, b.cfg.ResolveCapabilities(proj.Name, actor.ID)) + b.projectAgentLimits(proj.Name, actor) + b.memoryPromptBlock(proj.Name, pol) +
 			b.projectAgentRecord(threadID) + b.agentTaskState(threadID)
 		if parsed.Kind == KindAgentReport {
 			prefix += agentReportPromptPrefix(actor)

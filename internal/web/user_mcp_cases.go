@@ -834,6 +834,14 @@ func (s *Server) userMCPIssueClose(p userMCPPrincipal, args map[string]any) (map
 	if err != nil {
 		return nil, err
 	}
+	if !s.userMCPMayClosePRs(p, project) {
+		if err := s.refusePRNumber(path, ref, n); err != nil {
+			s.auditUserP(p, audit.ActionIssueClose, err, map[string]any{
+				"project": project, "owner": ref.Owner, "repo": ref.Repo, "number": n,
+			})
+			return nil, err
+		}
+	}
 	body = s.userMCPCasesAttributeComment(p, body)
 	cErr := ghpr.CloseIssueWith(context.Background(), s.ghRun(), path, ref.Owner, ref.Repo, n, body)
 	s.auditUserP(p, audit.ActionIssueClose, cErr, map[string]any{
@@ -844,6 +852,21 @@ func (s *Server) userMCPIssueClose(p userMCPPrincipal, args map[string]any) (map
 	}
 	s.invalidateIssueListCache(project, ref.Owner, ref.Repo)
 	return map[string]any{"ok": true, "number": n, "owner": ref.Owner, "repo": ref.Repo}, nil
+}
+
+// refusePRNumber returns an error unless number n is an issue. Issues and pull
+// requests share their numbers, and `gh issue close` closes either, so without this
+// a person who may not close pull requests could do it as an issue. A failed read
+// refuses too.
+func (s *Server) refusePRNumber(path string, ref config.GitHubRepoRef, n int) error {
+	info, err := ghpr.ViewIssueWith(context.Background(), s.ghRun(), path, n, ref.Owner, ref.Repo)
+	if err != nil {
+		return fmt.Errorf("could not read issue #%d: %s", n, userFacingErr(err))
+	}
+	if !strings.HasSuffix(info.URL, fmt.Sprintf("/issues/%d", n)) {
+		return errUserMCPClosePR
+	}
+	return nil
 }
 
 // viewIssueToStart reads the issue a session is about to work on. A failed read
@@ -1423,7 +1446,7 @@ func (s *Server) userMCPErrorGet(p userMCPPrincipal, args map[string]any) (map[s
 	if f := s.bot.ErrorWatch().Get(project).Find(errwatch.Tracked(got.Group)); f != nil {
 		out["watch"] = s.errorFoundJSON(*f)
 	}
-	if s.grokInvestigateLacksMCP(project, "") {
+	if s.grokInvestigateLacksMCP(project, p.ActorID, "") {
 		out["investigateNote"] = errorGrokBannerCopy(s.cfg.ResolveCapabilities(project, p.ActorID).CanShip())
 	}
 	return out, nil

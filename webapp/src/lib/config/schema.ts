@@ -371,7 +371,7 @@ export const PROJECT: Pane[] = [
 			{
 				action: 'project-agent-mcp',
 				title: 'Tools while investigating',
-				foot: 'Grok can’t allow one tool server alone. This also gives it every server in the host’s Grok settings, so turn it on for trusted teams only.',
+				foot: 'Grok can’t allow one tool server alone. This also gives it every server in the host’s Grok settings, so turn it on for trusted teams only. It has no effect for people whose role has no commands on this server, such as Operators.',
 				fields: [{ key: 'enabled', label: 'Give Grok its tools when it only investigates', type: 'toggle', from: get('agentMCPAlways') }]
 			}
 		]

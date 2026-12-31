@@ -78,7 +78,10 @@ func (s *Server) callUserMCPBrowse(p userMCPPrincipal, name string, args map[str
 		out, err := s.userMCPCodeList(p, args)
 		return out, err, true
 	case usermcp.ToolCodeRead:
-		out, err := s.userMCPCodeRead(p, args)
+		out, err := s.userMCPCodeReadLines(p, args)
+		return out, err, true
+	case usermcp.ToolCodeSearch:
+		out, err := s.userMCPCodeSearch(p, args)
 		return out, err, true
 	case usermcp.ToolInboxList:
 		out, err := s.userMCPInboxList(p)
@@ -998,30 +1001,9 @@ func (s *Server) userMCPCodeOpen(p userMCPPrincipal, args map[string]any) (proje
 	if err != nil {
 		return
 	}
-	ctx := context.Background()
-	branches, _ := gitworktree.OriginTrackingRefs(ctx, repoPath)
-	tags, _ := codetree.TagRefs(ctx, s.codeRun(), repoPath)
-	fallback := gitworktree.ResolveCommitsRef(ctx, repoPath, "")
-	rev := pickCodeRef(branches, tags, strings.TrimSpace(argString(args, "ref")), fallback)
-	ref = rev.Ref
-	requested, cErr := normalizeCommit(argString(args, "commit"))
-	if cErr != nil {
-		err = cErr
+	ref, treeOID, err = s.codeCommit(context.Background(), repoPath, argString(args, "ref"), argString(args, "commit"))
+	if err != nil {
 		return
-	}
-	tipOID, tipErr := codetree.ResolveCommit(ctx, s.codeRun(), repoPath, rev.Qualified)
-	if tipErr != nil {
-		err = tipErr
-		return
-	}
-	treeOID = tipOID
-	if requested != "" {
-		oid, rErr := codetree.ResolveCommit(ctx, s.codeRun(), repoPath, requested)
-		if rErr != nil {
-			err = rErr
-			return
-		}
-		treeOID = oid
 	}
 	clean, pathErr := codetree.CleanPath(argString(args, "path"))
 	if pathErr != nil {
@@ -1029,6 +1011,24 @@ func (s *Server) userMCPCodeOpen(p userMCPPrincipal, args map[string]any) (proje
 		return
 	}
 	return
+}
+
+// codeCommit resolves a listed branch or tag, or else the repository's main branch
+// on origin, and the commit to read there: the one named, or the branch's newest.
+func (s *Server) codeCommit(ctx context.Context, repoPath, ref, commit string) (picked, oid string, err error) {
+	branches, _ := gitworktree.OriginTrackingRefs(ctx, repoPath)
+	tags, _ := codetree.TagRefs(ctx, s.codeRun(), repoPath)
+	fallback := gitworktree.ResolveCommitsRef(ctx, repoPath, "")
+	rev := pickCodeRef(branches, tags, strings.TrimSpace(ref), fallback)
+	requested, err := normalizeCommit(commit)
+	if err != nil {
+		return rev.Ref, "", err
+	}
+	oid, err = codetree.ResolveCommit(ctx, s.codeRun(), repoPath, rev.Qualified)
+	if err == nil && requested != "" {
+		oid, err = codetree.ResolveCommit(ctx, s.codeRun(), repoPath, requested)
+	}
+	return rev.Ref, oid, err
 }
 
 func (s *Server) userMCPCodeList(p userMCPPrincipal, args map[string]any) (map[string]any, error) {
@@ -1159,29 +1159,46 @@ func (s *Server) userMCPAttachCodePicker(out map[string]any, repoPath, ref, tree
 }
 
 func (s *Server) userMCPCodeRead(p userMCPPrincipal, args map[string]any) (map[string]any, error) {
+	out, body, err := s.userMCPCodeBody(p, args)
+	if err != nil || body == "" {
+		return out, err
+	}
+	parts, tooMany := splitCodeLines(body)
+	if tooMany {
+		out["tooMany"] = true
+		return out, nil
+	}
+	out["content"] = strings.Join(parts, "\n")
+	out["lines"] = len(parts)
+	return out, nil
+}
+
+// userMCPCodeBody describes one file and returns its text. The text is empty when
+// there is none to show, and out says why.
+func (s *Server) userMCPCodeBody(p userMCPPrincipal, args map[string]any) (map[string]any, string, error) {
 	project, active, repoPath, ref, treeOID, clean, err := s.userMCPCodeOpen(p, args)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if clean == "" {
-		return nil, errors.New("path is required")
+		return nil, "", errors.New("path is required")
 	}
 	node, readErr := codetree.Read(context.Background(), s.codeRun(), repoPath, treeOID, clean)
 	if readErr != nil {
 		if errors.Is(readErr, codetree.ErrNotFound) {
-			return nil, errUserMCPNotFound
+			return nil, "", errUserMCPNotFound
 		}
 		// git ls-tree -l prints BAD when the blob is not in this clone.
 		if strings.Contains(readErr.Error(), `parsing "BAD"`) {
 			return map[string]any{
 				"project": project, "owner": active.Owner, "repo": active.Repo,
 				"ref": ref, "commit": treeOID, "path": clean, "missingObject": true,
-			}, nil
+			}, "", nil
 		}
-		return nil, readErr
+		return nil, "", readErr
 	}
 	if node.Dir {
-		return nil, errors.New("not a file")
+		return nil, "", errors.New("not a file")
 	}
 	out := map[string]any{
 		"project":   project,
@@ -1197,20 +1214,20 @@ func (s *Server) userMCPCodeRead(p userMCPPrincipal, args map[string]any) (map[s
 		"submodule": node.Submodule,
 	}
 	if node.Submodule {
-		return out, nil
+		return out, "", nil
 	}
 	if node.Entry.Size > codetree.MaxBlobBytes {
 		out["tooBig"] = true
-		return out, nil
+		return out, "", nil
 	}
 	body, blobErr := codetree.ReadBlob(context.Background(), s.codeRun(), repoPath, node.Entry.OID, node.Entry.Size, codetree.MaxBlobBytes)
 	if errors.Is(blobErr, codetree.ErrTooBig) {
 		out["tooBig"] = true
-		return out, nil
+		return out, "", nil
 	}
 	if blobErr != nil {
 		out["missingObject"] = true
-		return out, nil
+		return out, "", nil
 	}
 	if node.Symlink {
 		if !codetree.Binary(body) {
@@ -1218,11 +1235,11 @@ func (s *Server) userMCPCodeRead(p userMCPPrincipal, args map[string]any) (map[s
 		} else {
 			out["binary"] = true
 		}
-		return out, nil
+		return out, "", nil
 	}
 	if codetree.Binary(body) {
 		out["binary"] = true
-		return out, nil
+		return out, "", nil
 	}
 	if codetree.LFSPointer(body) {
 		out["lfs"] = true
@@ -1230,16 +1247,9 @@ func (s *Server) userMCPCodeRead(p userMCPPrincipal, args map[string]any) (map[s
 	if len(body) == 0 {
 		out["empty"] = true
 		out["content"] = ""
-		return out, nil
+		return out, "", nil
 	}
-	parts, tooMany := splitCodeLines(string(body))
-	if tooMany {
-		out["tooMany"] = true
-		return out, nil
-	}
-	out["content"] = strings.Join(parts, "\n")
-	out["lines"] = len(parts)
-	return out, nil
+	return out, string(body), nil
 }
 
 // userMCPCodeRaw returns the blob a phone needs to render or save a file.

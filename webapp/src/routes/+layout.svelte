@@ -36,11 +36,23 @@
 	onNavigate((nav) => {
 		// After a deploy the running page's code is gone from the server. Moving on
 		// is the moment to pick up the new one.
-		if (updated.current && nav.to) location.href = nav.to.url.href;
+		if (updated.current && nav.to) {
+			if (nav.from && nav.type !== 'popstate') shell.went(nav.from.url, nav.to.url);
+			sessionStorage.setItem('moved', '1');
+			location.href = nav.to.url.href;
+		}
 	});
 	afterNavigate((nav) => {
 		shell.sidebar = false;
-		if (nav.from && nav.from.url.pathname !== nav.to?.url.pathname) shell.previous = nav.from.url.pathname;
+		if (!nav.to) return;
+		if (nav.type === 'enter') {
+			// A reload, or the one above, stays where it was. An address that somebody
+			// opens has no page before it.
+			const how = (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)?.type;
+			if (how !== 'navigate' || sessionStorage.getItem('moved')) shell.arrived(nav.to.url);
+			sessionStorage.removeItem('moved');
+		} else if (nav.type === 'popstate') shell.arrived(nav.to.url);
+		else if (nav.from) shell.went(nav.from.url, nav.to.url);
 	});
 
 	function key(ev: KeyboardEvent) {

@@ -411,7 +411,7 @@ func investigatePromptPrefix(branch string, shell bool) string {
 	lines := []string{
 		"You are investigating code on a shared workflow unit (Discord thread and/or web session).",
 		"Mode: INVESTIGATE — diagnosis only. Do NOT commit, push, open a pull request, or modify the remote.",
-		"Do NOT run `gh pr create`, do NOT push to main/master, and do NOT merge.",
+		"Do NOT run `gh pr create`, do NOT push to main/master, and do NOT merge or close a pull request.",
 	}
 	if shell {
 		lines = append(lines,

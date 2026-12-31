@@ -80,7 +80,7 @@
 						<Status text={pr.reviewDecision} />
 						<Status text={pr.checks} />
 					{/snippet}
-					{#if isOpen && me.canMerge && !merging}<Btn primary icon="ship" onclick={() => show('merge', pr.mergeMethod || 'merge')}>Merge…</Btn>{/if}
+					{#if isOpen && me.canMerge(pr.project) && !merging}<Btn primary icon="ship" onclick={() => show('merge', pr.mergeMethod || 'merge')}>Merge…</Btn>{/if}
 					<Btn icon="diff" href={to(at('diff'))}>
 						{plural(pr.changedFiles, 'file')} <span class="add nums">+{pr.additions ?? 0}</span> <span class="del nums">−{pr.deletions ?? 0}</span>
 					</Btn>
@@ -98,7 +98,7 @@
 						<span class="grow">{pr.mergeJob.phase || label(pr.mergeJob.status)}{pr.mergeJob.error ? `. ${pr.mergeJob.error}` : ''}</span>
 						{#if (pr.mergeJob.ahead ?? 0) > 1}<span class="sec">{pr.mergeJob.ahead} ahead</span>{/if}
 						{#if pr.mergeJob.fixThreadId}<Btn href={to(sessionPath(pr.mergeJob.fixThreadId))}>Open fix session</Btn>{/if}
-						{#if merging && me.canMerge && pr.mergeJob.status !== 'merging'}<Btn confirm={{ title: 'Stop this merge?', message: 'The pull request leaves the merge queue and stays open. A fix session that is running goes on.', ok: 'Stop merging' }} onclick={() => send(['merge', 'cancel'])}>Stop merging</Btn>{/if}
+						{#if merging && me.canMerge(pr.project) && pr.mergeJob.status !== 'merging'}<Btn confirm={{ title: 'Stop this merge?', message: 'The pull request leaves the merge queue and stays open. A fix session that is running goes on.', ok: 'Stop merging' }} onclick={() => send(['merge', 'cancel'])}>Stop merging</Btn>{/if}
 					</div>
 				{/if}
 				<div class="record-grid">

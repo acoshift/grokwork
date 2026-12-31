@@ -79,6 +79,23 @@ func (c Capabilities) CanInvestigateShell() bool {
 	return c.FileEscalation || c.SafeOps || c.CanShip()
 }
 
+// AsksOnly is true for a role that looks into things and drafts replies, and
+// nothing more: the builtin operator. In a chat with the project agent, such a
+// person asks questions and opens cases. A grant this does not know counts as more.
+func (c Capabilities) AsksOnly() bool {
+	c.Investigate, c.DraftCustomerReply, c.RequestChange = false, false, false
+	return c == Capabilities{}
+}
+
+// CanMergePRs is true when the user may merge a pull request, or take one out of
+// the merge queue: a role that writes to GitHub or has the Merge flag, so not the
+// builtin investigator and operator. The flag alone is what the project-agent chat
+// asks for, because it merges without a confirm step: the builder role lacks it,
+// and still merges from the pull request page. Closing one needs GithubWrites.
+func (c Capabilities) CanMergePRs() bool {
+	return c.GithubWrites || c.Merge
+}
+
 // CanStorageWrite is true when the user may upload to / delete from a project's
 // linked GCS bucket (the Files page). Same composition as CanInvestigateShell —
 // no builtin template grants SafeOps, so gating on SafeOps alone would refuse

@@ -48,6 +48,7 @@ var toolAnnotations = map[string]Annotations{
 	ToolCommitDiff:     readsLocal,
 	ToolCodeList:       readsLocal,
 	ToolCodeRead:       readsLocal,
+	ToolCodeSearch:     readsLocal,
 	ToolInboxList:      readsLocal,
 	ToolTodayList:      readsLocal,
 	ToolShipList:       readsLocal,

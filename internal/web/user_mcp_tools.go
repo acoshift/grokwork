@@ -199,6 +199,7 @@ func (s *Server) userMCPWhoami(p userMCPPrincipal) map[string]any {
 			"approve":            c.Approve,
 			"adminProject":       c.AdminProject,
 			"canShip":            c.CanShip(),
+			"canMergePRs":        c.CanMergePRs(),
 		}
 	}
 	return map[string]any{

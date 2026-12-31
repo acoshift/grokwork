@@ -65,7 +65,7 @@
 	// Back returns to the list as it was, filters and scroll included, when that
 	// is where the person came from.
 	function goBack(ev: MouseEvent) {
-		if (ev.metaKey || ev.ctrlKey || ev.shiftKey || shell.previous !== back) return;
+		if (ev.metaKey || ev.ctrlKey || ev.shiftKey || (shell.previous !== back && shell.previousURL !== back)) return;
 		ev.preventDefault();
 		history.back();
 	}

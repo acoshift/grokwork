@@ -357,6 +357,14 @@ func (s *Server) userMCPPRComment(p userMCPPrincipal, args map[string]any) (map[
 	return map[string]any{"ok": true, "owner": ref.Owner, "repo": ref.Repo, "number": ref.Number, "project": ref.Project}, nil
 }
 
+var errUserMCPClosePR = errors.New("not allowed to close pull requests for this project")
+
+// userMCPMayClosePRs says whether the person's role on the project may close a
+// pull request, on any surface.
+func (s *Server) userMCPMayClosePRs(p userMCPPrincipal, project string) bool {
+	return s.cfg.ResolveCapabilities(project, p.ActorID).GithubWrites
+}
+
 func (s *Server) userMCPPRClose(p userMCPPrincipal, args map[string]any) (map[string]any, error) {
 	ref, err := s.userMCPResolvePR(p, args)
 	if err != nil {
@@ -365,6 +373,10 @@ func (s *Server) userMCPPRClose(p userMCPPrincipal, args map[string]any) (map[st
 			"number": userMCPPRInt(args, "number"), "project": argString(args, "project"),
 		})
 		return nil, err
+	}
+	if !s.userMCPMayClosePRs(p, ref.Project) {
+		s.userMCPAuditPR(p, audit.ActionPRClose, errUserMCPClosePR, userMCPPRDetailMap(ref.Owner, ref.Repo, ref.Number, ref.Project))
+		return nil, errUserMCPClosePR
 	}
 	err = ghpr.ClosePRWith(context.Background(), s.ghRun(), ref.CWD, ref.Owner, ref.Repo, ref.Number)
 	s.userMCPAuditPR(p, audit.ActionPRClose, err, userMCPPRDetailMap(ref.Owner, ref.Repo, ref.Number, ref.Project))
@@ -951,6 +963,9 @@ func (s *Server) userMCPPRMerge(p userMCPPrincipal, args map[string]any) (map[st
 		})
 		return nil, err
 	}
+	if err := s.userMCPMayMerge(p, audit.ActionPRMerge, ref); err != nil {
+		return nil, err
+	}
 	method := ghpr.NormalizeMergeMethod(argString(args, "method"))
 	if strings.TrimSpace(argString(args, "method")) == "" {
 		method = ghpr.NormalizeMergeMethod(s.cfg.WebMergeMethodValue())
@@ -985,6 +1000,17 @@ func (s *Server) userMCPPRMerge(p userMCPPrincipal, args map[string]any) (map[st
 	return out, nil
 }
 
+// userMCPMayMerge refuses a person whose role on the project may not merge, and
+// records the refusal.
+func (s *Server) userMCPMayMerge(p userMCPPrincipal, action string, ref userMCPPRRef) error {
+	if s.cfg.ResolveCapabilities(ref.Project, p.ActorID).CanMergePRs() {
+		return nil
+	}
+	denied := errors.New("not allowed to merge pull requests for this project")
+	s.userMCPAuditPR(p, action, denied, userMCPPRDetailMap(ref.Owner, ref.Repo, ref.Number, ref.Project))
+	return denied
+}
+
 // userMCPPRMergeCancel takes a pull request out of the merge queue. Whoever may
 // merge may do it: the queue is shared, and one stuck merge holds up the rest.
 func (s *Server) userMCPPRMergeCancel(p userMCPPrincipal, args map[string]any) (map[string]any, error) {
@@ -1001,6 +1027,9 @@ func (s *Server) userMCPPRMergeCancel(p userMCPPrincipal, args map[string]any) (
 			"owner": argString(args, "owner"), "repo": argString(args, "repo"),
 			"number": userMCPPRInt(args, "number"), "project": argString(args, "project"),
 		})
+		return nil, err
+	}
+	if err := s.userMCPMayMerge(p, audit.ActionPRMergeCancel, ref); err != nil {
 		return nil, err
 	}
 	if s.bot == nil {

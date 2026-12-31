@@ -37,6 +37,9 @@ const (
 	needsMerge
 	// readsOnly tools change nothing. They are all that a report turn gets.
 	readsOnly
+	// opensCase is the one way to act that a person who only asks questions has
+	// (Capabilities.AsksOnly).
+	opensCase
 )
 
 // projectAgentTools is every tool the agent may call. A tool added to the user
@@ -69,6 +72,7 @@ var projectAgentTools = map[string]projectAgentNeed{
 	usermcp.ToolCommitDiff:    readsOnly,
 	usermcp.ToolCodeList:      readsOnly,
 	usermcp.ToolCodeRead:      readsOnly,
+	usermcp.ToolCodeSearch:    readsOnly,
 	usermcp.ToolTodayList:     readsOnly,
 	usermcp.ToolShipList:      readsOnly,
 	usermcp.ToolReviewsList:   readsOnly,
@@ -91,7 +95,7 @@ var projectAgentTools = map[string]projectAgentNeed{
 	usermcp.ToolSessionAnswer:      needsNothingMore,
 	usermcp.ToolSessionLabel:       needsNothingMore,
 	usermcp.ToolSessionGoal:        needsNothingMore,
-	usermcp.ToolCaseCreate:         needsNothingMore,
+	usermcp.ToolCaseCreate:         opensCase,
 	usermcp.ToolCaseEscalate:       needsNothingMore,
 	usermcp.ToolCaseAnswer:         needsNothingMore,
 	usermcp.ToolCaseClose:          needsNothingMore,
@@ -159,6 +163,8 @@ func (n projectAgentNeed) errFor(cred agentauth.Cred, caps config.Capabilities) 
 	switch {
 	case cred.Caps.ProjectAgentReadOnly && n != readsOnly:
 		return errors.New("this turn only reports on sessions that ended, so it can read but not change anything: suggest the next step instead")
+	case caps.AsksOnly() && n != readsOnly && n != opensCase:
+		return errors.New("your role on this project is for questions: here it can read and open a case, but not start or change anything else")
 	case n == needsMerge && !caps.Merge:
 		return errors.New("your role on this project does not include the merge capability")
 	case n == needsGitHubWrites && !caps.GithubWrites:

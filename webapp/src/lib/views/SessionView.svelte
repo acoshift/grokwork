@@ -8,6 +8,7 @@
 	import type { LiveRun, OpenQuestion, SessionDetail, Turn } from '#lib/types.ts';
 	import { Act, Btn, Composer, Empty, Field, FormSheet, Icon, Markdown, Menu, Page, Sheet, State, Status, type MenuItem } from '#lib/ui/index.ts';
 	import { act } from '#lib/ui/dialogs.svelte.ts';
+	import { shell } from '#lib/ui/shell.svelte.ts';
 	import type { Attachment } from '#lib/ui/files.ts';
 	import LiveTurn from './LiveTurn.svelte';
 	import SessionDetails from './SessionDetails.svelte';
@@ -143,7 +144,7 @@
 	inline
 	late
 	nested={!device.phone}
-	back={device.phone ? (project ? path('projects', project, 'sessions') : '/sessions') : undefined}
+	back={device.phone ? shell.cameTo(sessionPath(id, project)) || (project ? path('projects', project, 'sessions') : '/sessions') : undefined}
 	bind:scroller
 	inspector={info}
 	inspectorOpen={details && !!s}
