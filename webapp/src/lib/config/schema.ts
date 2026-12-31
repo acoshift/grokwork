@@ -212,6 +212,21 @@ export const GLOBAL: Pane[] = [
 			}
 		]
 	},
+	{
+		id: 'deploys',
+		title: 'Deploys',
+		icon: 'deploys',
+		forms: [
+			{
+				action: 'deploys',
+				title: 'Programs for deploys',
+				foot: 'For the deploys of every project, from the next one on. Agents and checks don’t use them.',
+				fields: [
+					{ key: 'path', label: 'Folders with extra programs, one per line', type: 'lines', mono: true, from: get('deployPath'), placeholder: '/Users/me/google-cloud-sdk/bin', help: 'Full paths on the server. Grok Work looks here for programs that it doesn’t find elsewhere, such as gcloud. A PATH variable in an environment’s settings replaces this.' }
+				]
+			}
+		]
+	},
 	{ id: 'storage', title: 'Storage', icon: 'folder', forms: [{ action: 'storage', title: 'Files', foot: 'Projects use this, each in its own folder, unless they set their own.', fields: storage((k) => 'storage.' + k),
 				// Without a kind the server guesses one from what is left in the other fields.
 				body: (b) => (b.backend ? b : { backend: '', gcsBucket: '', prefix: '', driveFolderId: '', credentialsFile: '' }) }] },

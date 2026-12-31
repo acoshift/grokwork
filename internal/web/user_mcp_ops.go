@@ -1629,6 +1629,7 @@ func (s *Server) userMCPConfigGet(p userMCPPrincipal, args map[string]any) (map[
 		"autoFixCI":              snap.AutoFixCI,
 		"autoFixCIMax":           snap.AutoFixCIMax,
 		"checks":                 s.checksSettingsJSON(),
+		"deployPath":             userMCPStringList(s.cfg.DeployPathValue()),
 		"boardStaleDays":         snap.BoardStaleDays,
 		"boardDigestChannel":     snap.BoardDigestChannel,
 		"notifyOnDone":           snap.NotifyOnDone,

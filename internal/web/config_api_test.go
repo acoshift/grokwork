@@ -111,6 +111,45 @@ func TestConfigAPIFigmaLabelKeepsTheKey(t *testing.T) {
 	assertAuditDetailOmits(t, srv, secret)
 }
 
+func TestConfigAPIDeployPath(t *testing.T) {
+	srv, cfg, _ := testServer(t)
+	c := signInOpen(t, srv)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	dir := filepath.Join(home, "sdk", "bin")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	program := filepath.Join(dir, "gcloud")
+	if err := os.WriteFile(program, nil, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	before := srv.fpConfig()
+	c.post("/config/deploys", map[string]any{"path": []string{dir + "/", "~/sdk/bin", " "}}).want(200)
+	if got := cfg.DeployPathValue(); !slices.Equal(got, []string{dir}) || srv.fpConfig() == before {
+		t.Fatalf("path = %q", got)
+	}
+	c.get("/config").want(200, dir)
+	for bad, why := range map[string]string{
+		program: "is a file", home + "/nope": "no folder", "sdk/bin": "full path", dir + ":/bin": "full path",
+	} {
+		c.post("/config/deploys", map[string]any{"path": []string{bad}}).want(400, why)
+	}
+	c.post("/config/deploys", nil).want(400)
+	if got := cfg.DeployPathValue(); !slices.Equal(got, []string{dir}) {
+		t.Fatalf("a refused write left %q", got)
+	}
+	// It has to survive a restart.
+	raw, err := os.ReadFile(cfg.ConfigPath)
+	if err != nil || !strings.Contains(string(raw), `"deployPath"`) {
+		t.Fatalf("not in config.json: %v", err)
+	}
+	c.post("/config/deploys", map[string]any{"path": []string{}}).want(200)
+	if got := cfg.DeployPathValue(); len(got) != 0 {
+		t.Fatalf("not cleared: %q", got)
+	}
+}
+
 // The value of a deploy variable goes in and never comes out, secret or not.
 func TestConfigAPIDeployVariables(t *testing.T) {
 	srv, cfg, _ := testServer(t)

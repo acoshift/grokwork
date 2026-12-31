@@ -176,3 +176,23 @@ func TestStopTellsAboutAnOpenBatch(t *testing.T) {
 		t.Fatalf("notices = %q", ch)
 	}
 }
+
+// A step finds a program that only the configured folder has.
+func TestStepsFindProgramsInDeployPath(t *testing.T) {
+	skipOnWindows(t)
+	eng, cfg, repo := testEngine(t, "version: 1\nenvironments: [dev]\nservices:\n  api: { steps: [{ name: go, run: gw-test-tool }] }\n")
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "gw-test-tool"), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.SetDeployPath([]string{dir}); err != nil {
+		t.Fatal(err)
+	}
+	runs, err := eng.TriggerAll(t.Context(), manyReq(repo), []string{"api"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := waitTerminal(t, eng, runs[0].ID); got.Status != StatusSucceeded {
+		t.Fatalf("%s %+v", got.Error, got.Steps)
+	}
+}

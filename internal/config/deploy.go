@@ -3,6 +3,8 @@ package config
 import (
 	"fmt"
 	"maps"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -467,6 +469,55 @@ func deployItems(d *ProjectDeployConfig) (enabled bool, manifestPath string, env
 		envs = append(envs, item)
 	}
 	return d.Enabled, d.ManifestPath, envs
+}
+
+// DeployPathValue returns the extra program folders of deploy steps.
+func (c *Config) DeployPathValue() []string {
+	if c == nil {
+		return nil
+	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return slices.Clone(c.DeployPath)
+}
+
+// SetDeployPath replaces the extra program folders of deploy steps. A folder that is
+// not there is refused: otherwise a typo shows only when a deploy cannot find its
+// program. "~/" is the home folder of the user that runs grokwork.
+func (c *Config) SetDeployPath(folders []string) error {
+	var out []string
+	for _, folder := range folders {
+		folder = strings.TrimSpace(folder)
+		if folder == "" {
+			continue
+		}
+		dir := folder
+		if rest, ok := strings.CutPrefix(dir, "~/"); ok {
+			home, err := os.UserHomeDir()
+			if err != nil {
+				return err
+			}
+			dir = filepath.Join(home, rest)
+		}
+		// A list separator in the name would make it two folders.
+		if !filepath.IsAbs(dir) || strings.ContainsRune(dir, os.PathListSeparator) {
+			return fmt.Errorf("write %q as the full path of one folder", folder)
+		}
+		dir = filepath.Clean(dir)
+		switch fi, err := os.Stat(dir); {
+		case err != nil:
+			return fmt.Errorf("the server has no folder %q", folder)
+		case !fi.IsDir():
+			return fmt.Errorf("%q is a file; give the folder it is in", folder)
+		}
+		if !slices.Contains(out, dir) {
+			out = append(out, dir)
+		}
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.DeployPath = out
+	return c.saveLocked()
 }
 
 // MaxConcurrentDeploysValue returns the host-wide cap (0 or unset → default).

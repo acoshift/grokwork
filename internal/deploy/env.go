@@ -48,6 +48,9 @@ type RunVars struct {
 	Actor string
 	// ToolDir is the run's own folder for the settings of command-line tools.
 	ToolDir string
+	// ExtraPath is folders searched for programs after those of the host's PATH, so
+	// that they add programs and replace none.
+	ExtraPath []string
 }
 
 // toolSettings points the tools that remember a target at the run's own folder.
@@ -100,6 +103,13 @@ func BuildEnv(vars RunVars, envMap map[string]string) []string {
 		if v, ok := os.LookupEnv(name); ok {
 			merged[name] = v
 		}
+	}
+	if len(vars.ExtraPath) > 0 {
+		dirs := vars.ExtraPath
+		if merged["PATH"] != "" {
+			dirs = slices.Concat([]string{merged["PATH"]}, dirs)
+		}
+		merged["PATH"] = strings.Join(dirs, string(os.PathListSeparator))
 	}
 	// Not inherited from the host: a deploy step is not interactive, and a
 	// leftover TERM makes tools emit escape codes into the log.

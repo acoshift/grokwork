@@ -49,6 +49,7 @@ func TestUserAPIConfigWritesAudit(t *testing.T) {
 		{"project-quick-review", `{"project":"proj","sensitivePaths":["**/pay/**","**/auth/**"]}`, audit.ActionConfigSetProjectQuickReview, map[string]any{"sensitivePaths": 2.0}},
 		{"project-merge", `{"project":"proj","retestBeforeMerge":true}`, audit.ActionConfigSetProjectMerge, map[string]any{"retestBeforeMerge": true}},
 		{"project-memory", `{"project":"proj","enabled":false}`, audit.ActionConfigSetProjectMemory, map[string]any{"enabled": false}},
+		{"deploys", `{"path":[]}`, settings, map[string]any{"section": "deploys", "n": 0.0}},
 		{"project-deploy-enabled", `{"project":"proj","enabled":true}`, "config.set_project_deploy_enabled", map[string]any{"enabled": true}},
 		{"project-deploy-env", `{"project":"proj","env":"prod","requireCapability":"approve","allowedRefs":["main"]}`, "config.set_project_deploy_env", map[string]any{"env": "prod", "requireCapability": "approve", "refs": 1.0}},
 		{"project-deploy-var", `{"project":"proj","env":"prod","key":"TOKEN","value":"SECRET","secret":true}`, "config.set_project_deploy_env_var", map[string]any{"env": "prod", "key": "TOKEN", "secret": true}},

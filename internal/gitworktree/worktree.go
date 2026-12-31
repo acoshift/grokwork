@@ -882,6 +882,9 @@ func deleteRemoteBranch(ctx context.Context, repo, branch string) error {
 }
 
 func runGit(ctx context.Context, dir string, args ...string) error {
+	if len(args) > 1 && args[0] == "worktree" {
+		defer lockWorktrees(dir, args[1])()
+	}
 	return runGitEnv(ctx, dir, nil, args...)
 }
 

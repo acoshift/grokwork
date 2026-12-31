@@ -225,6 +225,9 @@ type Config struct {
 	// DeployRunRetention is how many terminal deploy runs to keep per lane.
 	// nil/0 → DefaultDeployRunRetention.
 	DeployRunRetention *int `json:"deployRunRetention,omitempty"`
+	// DeployPath is folders with programs that deploy steps can use, after the ones
+	// in the host's PATH.
+	DeployPath []string `json:"deployPath,omitempty"`
 
 	NotifyOnDone string `json:"notifyOnDone,omitempty"`
 	// NotifyOnDoneLongMs is the elapsed threshold for long_only (default 300000 = 5m).
@@ -1091,6 +1094,7 @@ func (c *Config) saveLocked() error {
 		NotifyOnDoneLongMs     int                   `json:"notifyOnDoneLongMs,omitempty"`
 		MaxConcurrentDeploys   *int                  `json:"maxConcurrentDeploys,omitempty"`
 		DeployRunRetention     *int                  `json:"deployRunRetention,omitempty"`
+		DeployPath             []string              `json:"deployPath,omitempty"`
 		Storage                *StorageConfig        `json:"storage,omitempty"`
 	}{
 		QuickReviewModel:        c.QuickReviewModel,
@@ -1158,6 +1162,7 @@ func (c *Config) saveLocked() error {
 		NotifyOnDoneLongMs:     c.NotifyOnDoneLongMs,
 		MaxConcurrentDeploys:   cloneIntPtr(c.MaxConcurrentDeploys),
 		DeployRunRetention:     cloneIntPtr(c.DeployRunRetention),
+		DeployPath:             slices.Clone(c.DeployPath),
 		Storage:                cloneStorage(c.Storage),
 	}
 	raw, err := json.MarshalIndent(out, "", "  ")

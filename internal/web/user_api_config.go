@@ -332,6 +332,9 @@ func userAPIConfigAudit(action, project string, args map[string]any) (string, ma
 		return section("discordPRLink")
 	case "worktrees":
 		return section("worktree")
+	case "deploys":
+		detail["n"] = len(opsArgStringSlice(args, "path"))
+		return section(action)
 	case "agent", "resume", "ci", "board", "risky", "checks":
 		return section(action)
 	}

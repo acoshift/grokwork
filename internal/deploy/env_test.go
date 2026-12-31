@@ -94,6 +94,18 @@ func TestBuildEnvPerEnvironmentWins(t *testing.T) {
 	}
 }
 
+func TestBuildEnvExtraPath(t *testing.T) {
+	t.Setenv("PATH", "/usr/bin:/bin")
+	vars := RunVars{ExtraPath: []string{"/sdk/bin", "/opt/x"}}
+	// After the host's, so that nothing there can stand in for git or sh.
+	if got := envMap(t, BuildEnv(vars, nil))["PATH"]; got != "/usr/bin:/bin:/sdk/bin:/opt/x" {
+		t.Errorf("PATH = %q", got)
+	}
+	if got := envMap(t, BuildEnv(vars, map[string]string{"PATH": "/own"}))["PATH"]; got != "/own" {
+		t.Errorf("an environment's own PATH = %q", got)
+	}
+}
+
 func TestBuildEnvIsSorted(t *testing.T) {
 	env := BuildEnv(RunVars{Env: "dev"}, map[string]string{"Z": "1", "A": "2"})
 	if !slices.IsSorted(env) {

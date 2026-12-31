@@ -691,7 +691,7 @@ func (e *Engine) execute(ctx context.Context, run Run, lane, repoPath string) {
 		vars := RunVars{
 			Project: run.Project, Service: run.Service, Env: run.Env,
 			Ref: run.Ref, SHA: run.SHA, RunID: run.ID, Step: step.Name, Actor: run.ActorName,
-			ToolDir: toolDir,
+			ToolDir: toolDir, ExtraPath: e.cfg.DeployPathValue(),
 		}
 		res := RunStep(ctx, StepSpec{
 			Name:      step.Name,

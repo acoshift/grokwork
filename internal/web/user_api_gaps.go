@@ -843,6 +843,14 @@ func (s *Server) userAPIApplyConfig(p userMCPPrincipal, action string, args map[
 		item, _ := s.userMCPProjectConfigItem(project)
 		err := s.cfg.SetProjectChecks(project, argBoolOrStored(args, "enabled", item.Checks), argBoolOrStored(args, "report", item.ChecksReport))
 		return map[string]any{"ok": err == nil}, err
+	case "deploys":
+		if _, ok := args["path"]; !ok {
+			return nil, errors.New("path is required")
+		}
+		if err := s.cfg.SetDeployPath(opsArgStringSlice(args, "path")); err != nil {
+			return nil, err
+		}
+		return map[string]any{"path": userMCPStringList(s.cfg.DeployPathValue())}, nil
 	case "checks":
 		now := s.cfg.ChecksSettings()
 		err := s.cfg.SetChecksSettings(config.ChecksConfig{
