@@ -522,7 +522,7 @@ struct SessionDetailView: View {
                         .disabled(sending)
                         .accessibilityLabel("Fix and ship")
                 }
-                if SessionContinue.visible(canContinue: model.gates?.canContinue(project) == true, closed: detail.isClosedCase) {
+                if detail.isStored, SessionContinue.visible(canContinue: model.gates?.canContinue(project) == true, closed: detail.isClosedCase) {
                     let busy = live?.busy == true
                     Composer(
                         placeholder: busy ? "Queue a follow-up…" : "Follow up…",
@@ -551,7 +551,7 @@ struct SessionDetailView: View {
                 } else {
                     Button("Follow on Lock Screen", systemImage: "scope") { Task { await model.focusSession(sessionId) } }
                 }
-                if model.gates?.canWatch() == true {
+                if model.gates?.canWatch() == true, detail.isStored {
                     if detail.watching != true {
                         Button("Notify me", systemImage: "bell") { Task { await act("watch") } }
                     }
@@ -563,7 +563,7 @@ struct SessionDetailView: View {
                     Link(destination: link) { Label("Open in Discord", systemImage: "bubble.left") }
                 }
             }
-            if let project = detail.project, model.gates?.canControl(project) == true {
+            if let project = detail.project, model.gates?.canControl(project) == true, detail.isStored {
                 Section {
                     if SessionClaim.visible(label: detail.label) {
                         Button("Claim", systemImage: "hand.raised") { Task { await act("claim") } }
@@ -665,7 +665,7 @@ struct SessionDetailView: View {
     }
 
     private func canFixAndShip(_ detail: SessionDetail, project: String) -> Bool {
-        guard model.gates?.canStartFixMode(project) == true else { return false }
+        guard model.gates?.canStartFixMode(project) == true, detail.isStored, !detail.isClosedCase else { return false }
         let mode = (detail.mode ?? "").lowercased()
         let phase = (detail.phase ?? "").lowercased()
         return mode == "investigate" || phase == "investigate"
@@ -691,7 +691,10 @@ struct SessionDetailView: View {
     }
 
     private func act(_ name: String) async {
-        if name == "claim", case .loaded(let detail) = state, !SessionClaim.visible(label: detail.label) {
+        if name == "claim", case .loaded(let detail) = state, !detail.isStored || !SessionClaim.visible(label: detail.label) {
+            return
+        }
+        if (name == "watch" || name == "unwatch"), case .loaded(let detail) = state, !detail.isStored {
             return
         }
         if name == "reset", case .loaded(let detail) = state, !SessionAbandon.enabled(running: detail.running, label: detail.label) {

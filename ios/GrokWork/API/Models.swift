@@ -336,6 +336,8 @@ struct SessionDetail: Decodable, Hashable {
     var phase: String?
     var casePhase: String?
     var closed: Bool?
+    /// False when only history remains. Missing means the session is stored.
+    var stored: Bool?
     var watcherIds: [String]?
     var watching: Bool?
     var coOwnerIds: [String]?
@@ -400,6 +402,9 @@ struct SessionDetail: Decodable, Hashable {
         let value = (phase ?? casePhase ?? "").lowercased()
         return value == "closed"
     }
+
+    /// Web hides continue, watch, claim, label, and goal when `stored === false`.
+    var isStored: Bool { stored != false }
 
     /// The session GET holds only the newest turns. This is how many came before them.
     var earlierTurnCount: Int { max(0, (turns?.first?.n ?? 1) - 1) }

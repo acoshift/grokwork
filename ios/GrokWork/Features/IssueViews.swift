@@ -230,7 +230,7 @@ struct IssueDetailView: View {
                 }
                 if let items = issue.tasklist, !items.isEmpty {
                     Section(issue.breakdownHeading) {
-                        ForEach(items) { taskRow($0) }
+                        ForEach(items) { taskRow($0, open: (issue.state ?? "").uppercased() != "CLOSED") }
                     }
                 }
                 if let linked = issue.linkedPRs, !linked.isEmpty {
@@ -288,13 +288,13 @@ struct IssueDetailView: View {
         .task { await load() }
     }
 
-    private func taskRow(_ row: TasklistItem) -> some View {
+    private func taskRow(_ row: TasklistItem, open: Bool) -> some View {
         HStack {
             Label(row.text ?? row.rawLine ?? "", systemImage: row.checked == true ? "checkmark.circle.fill" : "circle")
             Spacer(minLength: 8)
             if let sessionId = row.sessionId, !sessionId.isEmpty {
                 Button("Session") { model.pendingRoute = .session(sessionId) }
-            } else if canStartFix, row.checked != true {
+            } else if canStartFix, open, row.checked != true {
                 Button("Start") { sheet = .item(row.rawLine ?? row.text ?? "") }
             }
         }
