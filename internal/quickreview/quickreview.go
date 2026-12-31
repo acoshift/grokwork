@@ -99,7 +99,8 @@ func Prompt(c Change) (prompt string, unread []string) {
 			}
 			text = text[:cut] + "\n[the rest of this file is left out]"
 		}
-		left -= len(text)
+		// The note of a file that was cut can be more than what was left.
+		left = max(left-len(text), 0)
 		patch.WriteString(strings.TrimRight(text, "\n"))
 		patch.WriteString("\n")
 	}

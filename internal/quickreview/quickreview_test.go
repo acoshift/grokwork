@@ -1,6 +1,7 @@
 package quickreview
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -119,5 +120,27 @@ func TestStoreKeepsRecordsAndUsage(t *testing.T) {
 	}
 	if len(turns) != 1 || turns[0].Project != "app" || turns[0].Model != "claude-haiku-5-5" || turns[0].Usage.InputTokens != 5 {
 		t.Fatalf("turns=%+v", turns)
+	}
+}
+
+// A file that is cut gets a note, which can take the last of the room. The files
+// after it are then left out, and must not make the room negative.
+func TestPromptWhenCutFileUsesAllRoom(t *testing.T) {
+	line := strings.Repeat("x", 99) + "\n"
+	var c Change
+	for i := range 5 {
+		c.Files = append(c.Files, File{Path: fmt.Sprintf("big%d.go", i), Patch: strings.Repeat(line, 1000)})
+	}
+	c.Files = append(c.Files, File{Path: "last.go", Patch: strings.Repeat(line, 20)})
+	// Every size of the first file, so that the room ends at each point of a line.
+	for n := range 200 {
+		c.Files[0].Patch = strings.Repeat("y", n) + "\n" + strings.Repeat(line, 100)
+		prompt, unread := Prompt(c)
+		if !slices.Contains(unread, "last.go") {
+			t.Fatalf("n=%d: unread=%v", n, unread)
+		}
+		if len(prompt) > maxPatchBytes+10<<10 {
+			t.Fatalf("n=%d: the prompt has %d bytes", n, len(prompt))
+		}
 	}
 }
