@@ -862,7 +862,7 @@ struct FilesView: View {
             Text(file.name ?? file.key ?? "")
         }
         .sheet(isPresented: $previewing) { previewSheet }
-        .fileImporter(isPresented: $importing, allowedContentTypes: [.item]) { result in
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             Task { await upload(result) }
         }
         .quickLookPreview($opened)
@@ -987,29 +987,32 @@ struct FilesView: View {
         await load()
     }
 
-    private func upload(_ result: Result<URL, Error>) async {
-        guard case .success(let url) = result else { return }
-        let accessed = url.startAccessingSecurityScopedResource()
-        defer { if accessed { url.stopAccessingSecurityScopedResource() } }
-        do {
-            let data = try Data(contentsOf: url)
-            if data.count > UserAPILimit.decodedUploadBytes {
-                message = "File exceeds the 50 MiB upload limit."
-                return
+    private func upload(_ result: Result<[URL], Error>) async {
+        guard case .success(let urls) = result else { return }
+        for url in urls {
+            let accessed = url.startAccessingSecurityScopedResource()
+            defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+            do {
+                let data = try Data(contentsOf: url)
+                if data.count > UserAPILimit.decodedUploadBytes {
+                    message = "File exceeds the 50 MiB upload limit."
+                    break
+                }
+                let encoded = data.base64EncodedString()
+                let key = [prefix, url.lastPathComponent].filter { !$0.isEmpty }.joined(separator: "/")
+                let body = FilesUpload.body(key: key, content: encoded, overwrite: overwrite)
+                let bodyBytes = (try? JSONSerialization.data(withJSONObject: body).count) ?? Int.max
+                if bodyBytes > UserAPILimit.uploadRequestBytes {
+                    message = "File exceeds the 50 MiB upload limit."
+                    break
+                }
+                _ = try await model.post(UserAPI.path("projects", project, "files", "upload"), body: body) as OKResponse
+            } catch {
+                message = error.localizedDescription
+                break
             }
-            let encoded = data.base64EncodedString()
-            let key = [prefix, url.lastPathComponent].filter { !$0.isEmpty }.joined(separator: "/")
-            let body = FilesUpload.body(key: key, content: encoded, overwrite: overwrite)
-            let bodyBytes = (try? JSONSerialization.data(withJSONObject: body).count) ?? Int.max
-            if bodyBytes > UserAPILimit.uploadRequestBytes {
-                message = "File exceeds the 50 MiB upload limit."
-                return
-            }
-            _ = try await model.post(UserAPI.path("projects", project, "files", "upload"), body: body) as OKResponse
-            await load()
-        } catch {
-            message = error.localizedDescription
         }
+        await load()
     }
 }
 

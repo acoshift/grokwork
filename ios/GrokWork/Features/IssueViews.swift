@@ -60,7 +60,7 @@ struct IssuesView: View {
                 }
             } else {
                 ToolbarItemGroup(placement: .topBarTrailing) {
-                    if model.gates?.canStart(project) == true {
+                    if model.gates?.canStartFixMode(project) == true {
                         Button("Select") { withAnimation { editMode = .active } }
                     }
                     FilterMenu(active: filter != IssueListFilter.default) {
@@ -212,6 +212,7 @@ struct IssueDetailView: View {
     @State private var sheet: IssueAction?
 
     private var canStart: Bool { model.gates?.canStart(project) == true }
+    private var canStartFix: Bool { model.gates?.canStartFixMode(project) == true }
     private var canWrite: Bool { model.gates?.canGitHubWrite(project) == true }
 
     var body: some View {
@@ -261,14 +262,16 @@ struct IssueDetailView: View {
                 }
             }
             .safeAreaBar(edge: .bottom, spacing: 0) {
-                if canStart || canWrite {
+                if canWrite || (canStart && issue.plan != true) || canStartFix {
                     ActionBar {
                         if canWrite { BarButton(title: "Comment", icon: "text.bubble") { sheet = .comment } }
-                        if canStart {
+                        if canStart, issue.plan != true {
+                            BarButton(title: "Plan", icon: "list.bullet.clipboard") { sheet = .plan }
+                        }
+                        if canStartFix {
                             if issue.plan == true {
                                 BarButton(title: "Implement", icon: "hammer", main: true) { sheet = .implement }
                             } else {
-                                BarButton(title: "Plan", icon: "list.bullet.clipboard") { sheet = .plan }
                                 BarButton(title: "Fix", icon: "wrench.and.screwdriver", main: true) { sheet = .fix }
                             }
                         }
@@ -291,7 +294,7 @@ struct IssueDetailView: View {
             Spacer(minLength: 8)
             if let sessionId = row.sessionId, !sessionId.isEmpty {
                 Button("Session") { model.pendingRoute = .session(sessionId) }
-            } else if canStart, row.checked != true {
+            } else if canStartFix, row.checked != true {
                 Button("Start") { sheet = .item(row.rawLine ?? row.text ?? "") }
             }
         }
@@ -490,7 +493,7 @@ struct TicketPage: View {
             BoundSessionsSection(sessions: sessions)
         }
         .safeAreaBar(edge: .bottom, spacing: 0) {
-            if model.gates?.canStart(project) == true {
+            if model.gates?.canStartFixMode(project) == true {
                 ActionBar { BarButton(title: "Fix", icon: "wrench.and.screwdriver", main: true) { fixing = true } }
             }
         }
