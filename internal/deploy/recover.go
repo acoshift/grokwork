@@ -78,16 +78,11 @@ func (e *Engine) RecoverAtStartup() (interrupted, cancelled, blocked int) {
 	return
 }
 
-// sweepOrphanCheckouts removes checkout directories with no live run.
+// sweepOrphanCheckouts removes checkout and tool settings directories with no live run.
 //
 // These live outside worktreesRoot precisely so the idle-worktree sweeper cannot
 // see them, which means nothing else would ever clean them up.
 func (e *Engine) sweepOrphanCheckouts() {
-	root := filepath.Join(e.root, "checkouts")
-	projects, err := os.ReadDir(root)
-	if err != nil {
-		return
-	}
 	live := map[string]bool{}
 	if runs, err := e.store.List(); err == nil {
 		for _, r := range runs {
@@ -96,11 +91,15 @@ func (e *Engine) sweepOrphanCheckouts() {
 			}
 		}
 	}
+	dirs := []string{filepath.Join(e.root, "tools")}
+	root := filepath.Join(e.root, "checkouts")
+	projects, _ := os.ReadDir(root)
 	for _, p := range projects {
-		if !p.IsDir() {
-			continue
+		if p.IsDir() {
+			dirs = append(dirs, filepath.Join(root, p.Name()))
 		}
-		dir := filepath.Join(root, p.Name())
+	}
+	for _, dir := range dirs {
 		entries, err := os.ReadDir(dir)
 		if err != nil {
 			continue
@@ -111,7 +110,7 @@ func (e *Engine) sweepOrphanCheckouts() {
 			}
 			path := filepath.Join(dir, ent.Name())
 			if err := os.RemoveAll(path); err != nil {
-				log.Printf("warn: deploy orphan checkout %s: %v", path, err)
+				log.Printf("warn: deploy orphan folder %s: %v", path, err)
 			}
 		}
 	}

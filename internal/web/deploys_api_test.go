@@ -1,7 +1,10 @@
 package web
 
 import (
+	"context"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -178,6 +181,61 @@ func TestDeploysAPIGatedEnvironment(t *testing.T) {
 	lastAuditRow(t, srv, "deploy.trigger", false)
 	if runs, _ := srv.Deploys().Store().List(); len(runs) != 0 {
 		t.Fatalf("runs = %+v", runs)
+	}
+}
+
+// Several services go out at one commit, each as its own run and audit row.
+func TestDeploysAPISeveralServices(t *testing.T) {
+	srv, cfg := deployFeatureServer(t)
+	cfg.MaxConcurrentDeploys = new(1)
+	// The engine reads the pipeline from git itself, so it needs a real commit. The
+	// steps here do run.
+	proj, _ := cfg.ProjectPath("proj")
+	file := filepath.Join(proj, deploy.DefaultManifestPath)
+	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte(`version: 1
+environments: [dev, prod]
+services:
+  api: { steps: [{ name: go, run: "true" }] }
+  web: { steps: [{ name: go, run: "true" }] }
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGitWeb(t, proj, "checkout", "-q", "-B", "main")
+	runGitWeb(t, proj, "add", "-A")
+	runGitWeb(t, proj, "commit", "-q", "-m", "pipeline")
+	t.Cleanup(func() { srv.Deploys().Stop(context.Background()) })
+	c := signIn(t, srv, "member-1", config.WebRoleMember)
+	args := func(services ...string) map[string]any {
+		return map[string]any{"services": services, "env": "dev", "ref": "main", "owner": "acme", "repo": "app"}
+	}
+	both := args("api")
+	both["service"] = "web"
+	c.post(deploysAPI, both).want(http.StatusBadRequest, "not both")
+	gated := args("api", "web")
+	gated["env"] = "prod"
+	c.post(deploysAPI, gated).want(http.StatusBadRequest, "expectSha")
+	c.post(deploysAPI, args("api", "nope")).want(http.StatusBadRequest, "nope")
+	if ev := lastAuditRow(t, srv, "deploy.trigger", false); ev.Detail["service"] != "api, nope" {
+		t.Fatalf("audit = %+v", ev)
+	}
+	if runs, _ := srv.Deploys().Store().List(); len(runs) != 0 {
+		t.Fatalf("%d runs after refusals", len(runs))
+	}
+
+	var got struct {
+		SHA  string
+		Runs []struct{ ID, Service, SHA string }
+	}
+	c.post(deploysAPI, args("api", "web")).want(http.StatusOK).json(&got)
+	if len(got.Runs) != 2 || got.Runs[0].Service != "api" || got.Runs[1].Service != "web" || got.SHA == "" ||
+		got.Runs[0].SHA != got.SHA || got.Runs[1].SHA != got.SHA {
+		t.Fatalf("got %+v", got)
+	}
+	if ev := lastAuditRow(t, srv, "deploy.trigger", true); ev.Detail["service"] != "web" || ev.Detail["runId"] != got.Runs[1].ID {
+		t.Fatalf("audit = %+v", ev)
 	}
 }
 

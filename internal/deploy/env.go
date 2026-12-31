@@ -1,7 +1,9 @@
 package deploy
 
 import (
+	"maps"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 )
@@ -16,8 +18,8 @@ import (
 // not heard of. Do not "unify" the two.
 //
 // Everything here is needed for a command to run at all: without PATH nothing
-// resolves, and without HOME docker, kubectl and gcloud cannot find their own
-// configuration.
+// resolves, and without HOME docker cannot find its own configuration. kubectl and
+// gcloud get settings of their own for each run (see toolSettings).
 var baseEnvNames = []string{
 	"PATH",
 	"HOME",
@@ -44,6 +46,25 @@ type RunVars struct {
 	// Actor is a display name. Never a Discord snowflake: step output can reach
 	// a log an operator reads, and an internal id there is noise at best.
 	Actor string
+	// ToolDir is the run's own folder for the settings of command-line tools.
+	ToolDir string
+}
+
+// toolSettings points the tools that remember a target at the run's own folder.
+//
+// With the host's settings, two deploys share one current cluster:
+// "gcloud container clusters get-credentials" in one of them, or an operator's own
+// kubectl, moves it for the other between two steps, which then changes the wrong
+// cluster. The folder starts empty, so a pipeline that selects no cluster, or does
+// not sign in, fails instead of using what the host has selected or its login.
+func (v RunVars) toolSettings() map[string]string {
+	if v.ToolDir == "" {
+		return nil
+	}
+	return map[string]string{
+		"KUBECONFIG":      filepath.Join(v.ToolDir, "kubeconfig"),
+		"CLOUDSDK_CONFIG": filepath.Join(v.ToolDir, "gcloud"),
+	}
 }
 
 // injected returns the GW_* pairs for a step.
@@ -65,9 +86,9 @@ func (v RunVars) injected() map[string]string {
 	}
 }
 
-// BuildEnv assembles a step's environment from three layers, in increasing
-// precedence: the host base allowlist, the injected run vars, then the
-// project's per-environment map.
+// BuildEnv assembles a step's environment from four layers, in increasing
+// precedence: the host base allowlist, the run's own tool settings, the injected
+// run vars, then the project's per-environment map.
 //
 // The per-environment map wins last on purpose: an environment may need to
 // point HOME or KUBECONFIG somewhere specific, and the operator who configured
@@ -83,12 +104,9 @@ func BuildEnv(vars RunVars, envMap map[string]string) []string {
 	// Not inherited from the host: a deploy step is not interactive, and a
 	// leftover TERM makes tools emit escape codes into the log.
 	merged["TERM"] = "dumb"
-	for k, v := range vars.injected() {
-		merged[k] = v
-	}
-	for k, v := range envMap {
-		merged[k] = v
-	}
+	maps.Copy(merged, vars.toolSettings())
+	maps.Copy(merged, vars.injected())
+	maps.Copy(merged, envMap)
 
 	out := make([]string, 0, len(merged))
 	for k, v := range merged {

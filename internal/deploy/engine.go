@@ -32,8 +32,6 @@ var (
 	ErrNotEnabled = errors.New("deploy: deploys are not enabled for this project")
 	// ErrForbidden reports a failed capability gate.
 	ErrForbidden = errors.New("deploy: you do not have permission to deploy to this environment")
-	// ErrTooManyRunning reports the host-wide concurrency cap.
-	ErrTooManyRunning = errors.New("deploy: too many deploys are already running")
 )
 
 // Actor identifies who triggered a deploy.
@@ -51,13 +49,22 @@ var ErrQueueFull = errors.New("deploy: too many deploys are already queued for t
 
 // laneState is one service+environment's in-memory claim.
 //
-// queued holds run ids waiting behind activeID, FIFO. Unlike the bot's social
-// queue this never replaces an entry by author: two deploys of one service at
-// different commits are not interchangeable.
+// queued holds runs waiting behind activeID, FIFO, or for a free slot on the
+// host when nothing is active. Unlike the bot's social queue this never replaces
+// an entry by author: two deploys of one service at different commits are not
+// interchangeable.
 type laneState struct {
 	activeID string
 	cancel   context.CancelFunc
-	queued   []string
+	queued   []queuedRun
+}
+
+// queuedRun is a run that waits. seq orders runs across lanes, and repoPath is
+// the checkout it deploys from.
+type queuedRun struct {
+	id       string
+	repoPath string
+	seq      uint64
 }
 
 // Engine owns deploy execution: policy, lane claims, and the run goroutines.
@@ -74,9 +81,11 @@ type Engine struct {
 
 	mu    sync.Mutex
 	lanes map[string]*laneState
-	// laneRepo remembers the checkout a lane deploys from, so a promoted run
-	// does not have to re-resolve it.
-	laneRepo map[string]string
+	seq   uint64
+
+	// batches has the runs of one TriggerAll that have not ended, by run id.
+	batchMu sync.Mutex
+	batches map[string]*batch
 
 	// rev advances on every durable transition so the SSE fingerprint changes
 	// even when a run starts and finishes inside one 2s tick — otherwise a
@@ -94,12 +103,12 @@ func NewEngine(cfg *config.Config, dataDir string) (*Engine, error) {
 	}
 	host, _ := os.Hostname()
 	return &Engine{
-		cfg:      cfg,
-		store:    store,
-		root:     filepath.Join(dataDir, "deploys"),
-		host:     host,
-		lanes:    map[string]*laneState{},
-		laneRepo: map[string]string{},
+		cfg:     cfg,
+		store:   store,
+		root:    filepath.Join(dataDir, "deploys"),
+		host:    host,
+		lanes:   map[string]*laneState{},
+		batches: map[string]*batch{},
 	}, nil
 }
 
@@ -137,276 +146,311 @@ type TriggerRequest struct {
 	ExpectSHA string
 }
 
-// Trigger validates and starts a deploy, returning the created run.
-func (e *Engine) Trigger(ctx context.Context, req TriggerRequest) (Run, error) {
+// admit checks that this actor may deploy to this environment at all.
+func (e *Engine) admit(req TriggerRequest) (*config.DeployEnvConfig, error) {
 	if e.stopping.Load() {
-		return Run{}, ErrShuttingDown
+		return nil, ErrShuttingDown
 	}
 	if !e.cfg.ProjectDeployEnabled(req.Project) {
-		return Run{}, ErrNotEnabled
+		return nil, ErrNotEnabled
 	}
 	envCfg, ok := e.cfg.ProjectDeployEnv(req.Project, req.Env)
 	if !ok {
-		return Run{}, fmt.Errorf("deploy: environment %q is not configured for %s", req.Env, req.Project)
+		return nil, fmt.Errorf("deploy: environment %q is not configured for %s", req.Env, req.Project)
 	}
 	if !CapabilityAllows(req.Caps, envCfg.RequireCapability) {
-		return Run{}, ErrForbidden
+		return nil, ErrForbidden
 	}
+	return envCfg, nil
+}
 
-	var (
-		sha     string
-		steps   []ResolvedStep
-		dir     string
-		waived  bool
-		srcRun  Run
-		hasSrc  bool
-		refUsed = strings.TrimSpace(req.Ref)
-	)
-
+// Trigger validates and starts a deploy of one service, returning the created run.
+func (e *Engine) Trigger(ctx context.Context, req TriggerRequest) (Run, error) {
+	var runs []Run
+	var err error
 	if req.RedeployOf != "" {
-		var err error
-		srcRun, hasSrc, err = e.store.Get(req.RedeployOf)
-		if err != nil || !hasSrc {
-			return Run{}, fmt.Errorf("deploy: cannot redeploy unknown run %q", req.RedeployOf)
-		}
-		// Replay exactly what ran, at the same commit. Re-resolving the manifest
-		// would defeat the point: the branch may have moved on.
-		sha, refUsed = srcRun.SHA, srcRun.Ref
-		steps = make([]ResolvedStep, 0, len(srcRun.Steps))
-		for _, s := range srcRun.Steps {
-			steps = append(steps, ResolvedStep{Name: s.Name, Command: s.Command, TimeoutMs: s.TimeoutMs})
-		}
-		waived = srcRun.Lane() == LaneKey(req.Project, req.Repo, req.Service, req.Env) && srcRun.Status == StatusSucceeded
-		if !waived {
-			if err := e.checkRef(ctx, req, refUsed); err != nil {
-				return Run{}, err
-			}
-		}
+		runs, err = e.redeploy(ctx, req)
 	} else {
-		// Fetch before resolving. PrimaryStartRef and a bare "main" both resolve
-		// through remote-tracking refs, which only move on fetch — so without
-		// this, "deploy main" deploys whatever the last background fetch saw.
-		// That is stale by up to repoFetchIntervalMinutes, and unbounded when an
-		// operator has set it to 0. Silent, and always wrong in the stale
-		// direction, which is the worst shape for a deploy.
-		//
-		// A failure is logged and not fatal: a rollback during a GitHub outage
-		// still needs to work, and the resolved SHA is recorded on the run
-		// either way. Redeploys skip this entirely — their SHA is pinned.
-		fetchOpts := gitworktree.FetchOpts{}
-		if e.cfg != nil {
-			g := e.cfg.ProjectGrokOriginSettings(req.Project)
-			fetchOpts.PreferGrokOrigin = g.Prefer
-			fetchOpts.GrokOriginRepo = g.Repo
-		}
-		if err := gitworktree.FetchOriginOpts(ctx, req.RepoPath, fetchOpts); err != nil {
-			log.Printf("warn: deploy fetch %s: %v", req.Project, err)
-		} else {
-			gitworktree.NoteFetched(req.RepoPath)
-		}
-		if refUsed == "" {
-			pref := ""
-			if e.cfg != nil {
-				pref = e.cfg.ProjectPrimaryBranch(req.Project)
-			}
-			refUsed = gitworktree.PrimaryStartRef(ctx, req.RepoPath, pref)
-		}
-		if err := e.checkRef(ctx, req, refUsed); err != nil {
-			return Run{}, err
-		}
-		var err error
-		sha, err = gitworktree.ResolveRefSHA(ctx, req.RepoPath, refUsed)
-		if err != nil {
-			return Run{}, fmt.Errorf("deploy: cannot resolve %s: %w", refUsed, err)
-		}
-		if err := checkExpectedSHA(envCfg, refUsed, sha, req.ExpectSHA); err != nil {
-			return Run{}, err
-		}
-		// The manifest is read straight from the commit — no checkout needed to
-		// know what would run, so a rejected request costs nothing on disk.
-		m, err := LoadAt(ctx, e.gitRunner(), req.RepoPath, sha, e.cfg.ProjectDeployManifestPath(req.Project))
-		if err != nil {
-			return Run{}, err
-		}
-		if !slices.Contains(m.Environments, req.Env) {
-			return Run{}, fmt.Errorf("deploy: the manifest at %s does not declare environment %q", shortRev(sha), req.Env)
-		}
-		steps, err = m.Resolve(req.Service, req.Env)
-		if err != nil {
-			return Run{}, err
-		}
-		dir = m.Dir(req.Service)
+		runs, err = e.TriggerAll(ctx, req, []string{req.Service})
 	}
+	if err != nil {
+		return Run{}, err
+	}
+	return runs[0], nil
+}
 
-	if len(steps) == 0 {
-		return Run{}, fmt.Errorf("deploy: nothing to run for %s/%s", req.Service, req.Env)
+// redeploy replays exactly what ran, at the same commit. Re-resolving the manifest
+// would defeat the point: the branch may have moved on. It never fetches, because
+// its SHA is pinned.
+func (e *Engine) redeploy(ctx context.Context, req TriggerRequest) ([]Run, error) {
+	envCfg, err := e.admit(req)
+	if err != nil {
+		return nil, err
 	}
-	// Honour the environment's ceiling over whatever the manifest asked for.
-	ceiling := envCfg.StepTimeoutMaxMsValue()
-	for i := range steps {
-		if steps[i].TimeoutMs > ceiling {
-			steps[i].TimeoutMs = ceiling
+	src, ok, err := e.store.Get(req.RedeployOf)
+	if err != nil || !ok {
+		return nil, fmt.Errorf("deploy: cannot redeploy unknown run %q", req.RedeployOf)
+	}
+	waived := src.Lane() == LaneKey(req.Project, req.Repo, req.Service, req.Env) && src.Status == StatusSucceeded
+	if !waived {
+		if err := e.checkRef(ctx, req, src.Ref); err != nil {
+			return nil, err
 		}
 	}
-
-	lane := LaneKey(req.Project, req.Repo, req.Service, req.Env)
-	if dup, ok := e.recentDuplicate(lane, sha); ok {
-		return dup, nil
+	steps := make([]ResolvedStep, 0, len(src.Steps))
+	for _, s := range src.Steps {
+		steps = append(steps, ResolvedStep{Name: s.Name, Command: s.Command, TimeoutMs: s.TimeoutMs})
 	}
-
-	run := Run{
-		ID:        NewRunID(),
-		Project:   req.Project,
-		Repo:      req.Repo,
-		Service:   req.Service,
-		Env:       req.Env,
-		Ref:       refUsed,
-		SHA:       sha,
-		ShortSHA:  shortSHAOf(sha),
-		Status:    StatusPending,
-		ActorID:   req.Actor.ID,
-		ActorName: req.Actor.Name,
-		QueuedAt:  nowStamp(),
-		Host:      e.host,
+	run, err := e.newRun(req, envCfg, req.Service, src.Ref, src.SHA, src.serviceDir(), steps)
+	if err != nil {
+		return nil, err
 	}
+	run.RedeployOf = req.RedeployOf
 	if waived {
 		run.RefCheck = "waived_redeploy"
 	}
-	if req.RedeployOf != "" {
-		run.RedeployOf = req.RedeployOf
-		if dir == "" {
-			dir = srcRun.serviceDir()
-		}
+	return e.submit([]Run{run}, req.RepoPath)
+}
+
+// TriggerAll deploys several services to one environment, all at the same commit.
+// req.Service is ignored. The ref is resolved once, so a push in between cannot
+// split the services over two commits, and nothing starts unless every service can
+// be deployed. Runs already created are returned beside an error.
+func (e *Engine) TriggerAll(ctx context.Context, req TriggerRequest, services []string) ([]Run, error) {
+	envCfg, err := e.admit(req)
+	if err != nil {
+		return nil, err
 	}
-	run.ServiceDir = dir
+	if len(services) == 0 {
+		return nil, errors.New("deploy: name at least one service")
+	}
+
+	// Fetch before resolving. PrimaryStartRef and a bare "main" both resolve
+	// through remote-tracking refs, which only move on fetch — so without
+	// this, "deploy main" deploys whatever the last background fetch saw.
+	// That is stale by up to repoFetchIntervalMinutes, and unbounded when an
+	// operator has set it to 0. Silent, and always wrong in the stale
+	// direction, which is the worst shape for a deploy.
+	//
+	// A failure is logged and not fatal: a rollback during a GitHub outage
+	// still needs to work, and the resolved SHA is recorded on the run
+	// either way.
+	g := e.cfg.ProjectGrokOriginSettings(req.Project)
+	fetchOpts := gitworktree.FetchOpts{PreferGrokOrigin: g.Prefer, GrokOriginRepo: g.Repo}
+	if err := gitworktree.FetchOriginOpts(ctx, req.RepoPath, fetchOpts); err != nil {
+		log.Printf("warn: deploy fetch %s: %v", req.Project, err)
+	} else {
+		gitworktree.NoteFetched(req.RepoPath)
+	}
+	ref := strings.TrimSpace(req.Ref)
+	if ref == "" {
+		ref = gitworktree.PrimaryStartRef(ctx, req.RepoPath, e.cfg.ProjectPrimaryBranch(req.Project))
+	}
+	if err := e.checkRef(ctx, req, ref); err != nil {
+		return nil, err
+	}
+	sha, err := gitworktree.ResolveRefSHA(ctx, req.RepoPath, ref)
+	if err != nil {
+		return nil, fmt.Errorf("deploy: cannot resolve %s: %w", ref, err)
+	}
+	if err := checkExpectedSHA(envCfg, ref, sha, req.ExpectSHA); err != nil {
+		return nil, err
+	}
+	// The manifest is read straight from the commit — no checkout needed to
+	// know what would run, so a rejected request costs nothing on disk.
+	m, err := LoadAt(ctx, e.gitRunner(), req.RepoPath, sha, e.cfg.ProjectDeployManifestPath(req.Project))
+	if err != nil {
+		return nil, err
+	}
+	if !slices.Contains(m.Environments, req.Env) {
+		return nil, fmt.Errorf("deploy: the manifest at %s does not declare environment %q", shortRev(sha), req.Env)
+	}
+	runs := make([]Run, 0, len(services))
+	for _, service := range services {
+		if slices.ContainsFunc(runs, func(r Run) bool { return r.Service == service }) {
+			continue
+		}
+		steps, err := m.Resolve(service, req.Env)
+		if err != nil {
+			return nil, err
+		}
+		run, err := e.newRun(req, envCfg, service, ref, sha, m.Dir(service), steps)
+		if err != nil {
+			return nil, err
+		}
+		runs = append(runs, run)
+	}
+	return e.submit(runs, req.RepoPath)
+}
+
+// newRun builds the record of a run that has not started.
+func (e *Engine) newRun(req TriggerRequest, envCfg *config.DeployEnvConfig, service, ref, sha, dir string, steps []ResolvedStep) (Run, error) {
+	if len(steps) == 0 {
+		return Run{}, fmt.Errorf("deploy: nothing to run for %s/%s", service, req.Env)
+	}
+	run := Run{
+		ID:         NewRunID(),
+		Project:    req.Project,
+		Repo:       req.Repo,
+		Service:    service,
+		Env:        req.Env,
+		Ref:        ref,
+		SHA:        sha,
+		ShortSHA:   shortSHAOf(sha),
+		ServiceDir: dir,
+		Status:     StatusPending,
+		ActorID:    req.Actor.ID,
+		ActorName:  req.Actor.Name,
+		QueuedAt:   nowStamp(),
+		Host:       e.host,
+	}
+	// Honour the environment's ceiling over whatever the manifest asked for.
+	ceiling := envCfg.StepTimeoutMaxMsValue()
 	for _, s := range steps {
 		run.Steps = append(run.Steps, StepRecord{
-			Name: s.Name, Command: s.Command, TimeoutMs: s.TimeoutMs, Status: StatusPending,
+			Name: s.Name, Command: s.Command, TimeoutMs: min(s.TimeoutMs, ceiling), Status: StatusPending,
 		})
 	}
-
-	runCtx, cancel := context.WithCancel(context.Background())
-	claimed, err := e.claimOrQueue(lane, run, cancel, req.RepoPath)
-	if err != nil {
-		cancel()
-		return Run{}, err
-	}
-	if !claimed {
-		// Queued: it will be promoted when the active run finishes. The cancel
-		// belongs to the promotion, not to this call.
-		cancel()
-		return run, nil
-	}
-
-	e.wg.Go(func() { e.execute(runCtx, run, lane, req.RepoPath) })
 	return run, nil
 }
 
-// claim takes a lane and persists the run inside the same lock.
+// submit queues runs and starts those that can start now. A run whose commit is
+// already on its way in the same lane is answered with that one.
 //
-// The durable write happens inside the RAM lock and a failed write rolls the
-// RAM change back, so a claim fails rather than leaving memory and disk
-// disagreeing — the same discipline as bot.claimOrEnqueueInternal.
-func (e *Engine) claimOrQueue(lane string, run Run, cancel context.CancelFunc, repoPath string) (bool, error) {
+// The durable write happens inside the lock and before the run is in memory, so a
+// failed write cannot leave the two disagreeing about what is queued.
+func (e *Engine) submit(runs []Run, repoPath string) ([]Run, error) {
+	out := slices.Clone(runs)
+	e.recentDuplicates(out)
+
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.stopping.Load() {
-		return false, ErrShuttingDown
+		return nil, ErrShuttingDown
 	}
-	if st, ok := e.lanes[lane]; ok && st.activeID != "" {
-		if len(st.queued) >= MaxQueuePerLane {
-			return false, ErrQueueFull
-		}
-		st.queued = append(st.queued, run.ID)
-		if err := e.store.Create(run); err != nil {
-			// Roll the RAM change back so a failed write cannot leave memory and
-			// disk disagreeing about what is queued.
-			st.queued = st.queued[:len(st.queued)-1]
-			return false, err
-		}
-		e.laneRepo[lane] = repoPath
-		e.bump()
-		return false, nil
-	}
-	if cap := e.cfg.MaxConcurrentDeploysValue(); cap > 0 {
-		running := 0
-		for _, st := range e.lanes {
-			if st.activeID != "" {
-				running++
-			}
-		}
-		if running >= cap {
-			return false, ErrTooManyRunning
+	for i, run := range runs {
+		if st := e.lanes[run.Lane()]; out[i].ID == run.ID && st != nil && len(st.queued) >= MaxQueuePerLane {
+			return nil, fmt.Errorf("%w (%s to %s)", ErrQueueFull, run.Service, run.Env)
 		}
 	}
-	prev := e.lanes[lane]
-	st := &laneState{activeID: run.ID, cancel: cancel}
-	if prev != nil {
-		st.queued = prev.queued
-	}
-	e.lanes[lane] = st
-	if err := e.store.Create(run); err != nil {
-		if prev != nil {
-			e.lanes[lane] = prev
-		} else {
-			delete(e.lanes, lane)
+	defer e.bump()
+	created := make([]string, 0, len(runs))
+	var err error
+	for i, run := range runs {
+		if out[i].ID != run.ID {
+			continue
 		}
-		return false, err
+		if err = e.store.Create(run); err != nil {
+			out = slices.DeleteFunc(out[:i], func(r Run) bool { return !slices.Contains(created, r.ID) })
+			break
+		}
+		st := e.lanes[run.Lane()]
+		if st == nil {
+			st = &laneState{}
+			e.lanes[run.Lane()] = st
+		}
+		e.seq++
+		st.queued = append(st.queued, queuedRun{id: run.ID, repoPath: repoPath, seq: e.seq})
+		created = append(created, run.ID)
 	}
-	e.laneRepo[lane] = repoPath
-	e.bump()
-	return true, nil
+	e.trackBatch(created)
+	e.dispatchLocked()
+	return out, err
 }
 
-// promoteNext starts the queue head, if any. Called when a run finishes.
-func (e *Engine) promoteNext(lane, finishedID string) {
-	e.mu.Lock()
-	st, ok := e.lanes[lane]
-	if !ok || st.activeID != finishedID {
-		e.mu.Unlock()
+// dispatchLocked starts waiting runs, oldest first, while the host has room. A run
+// waits while its own lane is busy, and over the host's cap it waits too: a release
+// of ten services must not be refused at the fifth. e.mu is held.
+func (e *Engine) dispatchLocked() {
+	if e.stopping.Load() {
 		return
 	}
-	repoPath := e.laneRepo[lane]
-	for {
-		if len(st.queued) == 0 || e.stopping.Load() {
-			delete(e.lanes, lane)
-			delete(e.laneRepo, lane)
-			e.mu.Unlock()
+	running := 0
+	for _, st := range e.lanes {
+		if st.activeID != "" {
+			running++
+		}
+	}
+	for limit := e.cfg.MaxConcurrentDeploysValue(); running < limit; {
+		lane := ""
+		for key, st := range e.lanes {
+			if st.activeID == "" && len(st.queued) > 0 &&
+				(lane == "" || st.queued[0].seq < e.lanes[lane].queued[0].seq) {
+				lane = key
+			}
+		}
+		if lane == "" {
 			return
 		}
-		nextID := st.queued[0]
+		st := e.lanes[lane]
+		next := st.queued[0]
 		st.queued = st.queued[1:]
-		next, found, err := e.store.Get(nextID)
-		if err != nil || !found || next.Status != StatusPending {
-			// A queued run cancelled while waiting is simply skipped.
+		run, found, err := e.store.Get(next.id)
+		if err != nil || !found || run.Status != StatusPending {
+			// Cancel marks a run before it takes the lock, so it can arrive to
+			// find the run gone from the queue. Ending it is then ours.
+			e.endUnstarted(next.id)
+			e.wg.Go(func() { e.settleBatch(next.id) })
+			if len(st.queued) == 0 {
+				delete(e.lanes, lane)
+			}
 			continue
 		}
 		ctx, cancel := context.WithCancel(context.Background())
-		st.activeID = nextID
-		st.cancel = cancel
-		e.mu.Unlock()
-		e.wg.Go(func() { e.execute(ctx, next, lane, repoPath) })
-		e.bump()
-		return
+		st.activeID, st.cancel = run.ID, cancel
+		running++
+		e.wg.Go(func() {
+			defer cancel()
+			e.execute(ctx, run, lane, next.repoPath)
+		})
 	}
 }
 
-// recentDuplicate returns an in-flight run of the same commit on the same lane.
-func (e *Engine) recentDuplicate(lane, sha string) (Run, bool) {
-	runs, err := e.store.ListForLane(lane, 5)
+// release frees a lane after its run and starts what waits.
+func (e *Engine) release(lane, finishedID string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	st, ok := e.lanes[lane]
+	if !ok || st.activeID != finishedID {
+		return
+	}
+	st.activeID, st.cancel = "", nil
+	if len(st.queued) == 0 {
+		delete(e.lanes, lane)
+	}
+	e.dispatchLocked()
+	e.bump()
+}
+
+// endUnstarted ends the record of a run that was cancelled while it waited.
+func (e *Engine) endUnstarted(runID string) {
+	_ = e.store.Update(runID, func(r *Run) error {
+		if r.Status.Terminal() {
+			return ErrSkipUpdate
+		}
+		r.Status = StatusCancelled
+		r.Error = "cancelled before it started"
+		r.EndedAt = nowStamp()
+		return nil
+	})
+}
+
+// recentDuplicates replaces each run whose commit is already in flight on the same
+// lane with that one.
+func (e *Engine) recentDuplicates(runs []Run) {
+	stored, err := e.store.List()
 	if err != nil {
-		return Run{}, false
+		return
 	}
 	cutoff := time.Now().UTC().Add(-dedupeWindow)
-	for _, r := range runs {
-		if r.SHA != sha || r.Status.Terminal() {
-			continue
-		}
-		if parseTime(r.QueuedAt).After(cutoff) {
-			return r, true
+	for i, run := range runs {
+		for _, r := range stored {
+			if r.SHA == run.SHA && r.Lane() == run.Lane() && !r.Status.Terminal() && parseTime(r.QueuedAt).After(cutoff) {
+				runs[i] = r
+				break
+			}
 		}
 	}
-	return Run{}, false
 }
 
 // checkRef enforces the per-environment ref allowlist. This is the control that
@@ -516,38 +560,35 @@ func (e *Engine) Cancel(runID string) error {
 		return err
 	}
 	e.mu.Lock()
+	waiting := false
 	for lane, st := range e.lanes {
 		if st.activeID == runID && st.cancel != nil {
 			st.cancel()
 		}
 		// A queued run has no goroutine to cancel: drop it from the lane and
-		// mark it terminal, or promoteNext would later start something the
-		// operator already stopped.
-		if i := slices.Index(st.queued, runID); i >= 0 {
+		// mark it terminal, or it would later start something the operator
+		// already stopped.
+		if i := slices.IndexFunc(st.queued, func(q queuedRun) bool { return q.id == runID }); i >= 0 {
+			waiting = true
 			st.queued = slices.Delete(st.queued, i, i+1)
-			e.lanes[lane] = st
-			e.mu.Unlock()
-			_ = e.store.Update(runID, func(r *Run) error {
-				if r.Status.Terminal() {
-					return ErrSkipUpdate
-				}
-				r.Status = StatusCancelled
-				r.Error = "cancelled before it started"
-				r.EndedAt = nowStamp()
-				return nil
-			})
-			e.bump()
-			return nil
+			if st.activeID == "" && len(st.queued) == 0 {
+				delete(e.lanes, lane)
+			}
+			break
 		}
 	}
 	e.mu.Unlock()
+	if waiting {
+		e.endUnstarted(runID)
+		e.settleBatch(runID)
+	}
 	e.bump()
 	return nil
 }
 
 // execute runs every step of a deploy, then cleans up.
 func (e *Engine) execute(ctx context.Context, run Run, lane, repoPath string) {
-	defer e.promoteNext(lane, run.ID)
+	defer e.release(lane, run.ID)
 	defer func() {
 		if r := recover(); r != nil {
 			log.Printf("error: panic in deploy %s: %v", run.ID, r)
@@ -557,11 +598,13 @@ func (e *Engine) execute(ctx context.Context, run Run, lane, repoPath string) {
 				rec.EndedAt = nowStamp()
 				return nil
 			})
+			e.settleBatch(run.ID)
 			e.bump()
 		}
 	}()
 
 	checkout := filepath.Join(e.root, "checkouts", sanitizeSegment(run.Project), run.ID)
+	toolDir, toolErr := e.newToolDir(run.ID)
 	// Context state first, exactly as in RunStep: a cancelled deploy kills
 	// whatever git or shell command was in flight, and reporting that command's
 	// failure would tell the operator the deploy broke when they stopped it.
@@ -570,6 +613,9 @@ func (e *Engine) execute(ctx context.Context, run Run, lane, repoPath string) {
 		if !cleaned {
 			cleaned = true
 			e.cleanupCheckout(repoPath, checkout)
+			if err := os.RemoveAll(toolDir); err != nil {
+				log.Printf("warn: deploy tool settings remove %s: %v", toolDir, err)
+			}
 		}
 	}
 	// Cleanup runs before the terminal status is written, so a run is never
@@ -593,6 +639,13 @@ func (e *Engine) execute(ctx context.Context, run Run, lane, repoPath string) {
 		return nil
 	})
 	e.bump()
+
+	// Without its own settings a run would share the host's, so it does not start.
+	if toolErr != nil {
+		e.skipFrom(run.ID, 0)
+		fail("tool settings: " + toolErr.Error())
+		return
+	}
 
 	// A fresh detached checkout per run: the shared main checkout is routinely
 	// dirty with other agents' edits, and a per-lane checkout reused across runs
@@ -638,6 +691,7 @@ func (e *Engine) execute(ctx context.Context, run Run, lane, repoPath string) {
 		vars := RunVars{
 			Project: run.Project, Service: run.Service, Env: run.Env,
 			Ref: run.Ref, SHA: run.SHA, RunID: run.ID, Step: step.Name, Actor: run.ActorName,
+			ToolDir: toolDir,
 		}
 		res := RunStep(ctx, StepSpec{
 			Name:      step.Name,
@@ -699,7 +753,9 @@ func (e *Engine) finishRun(runID string, status Status, msg string) {
 		if e.onFinished != nil {
 			e.onFinished(r)
 		}
-		e.notifyFinished(r)
+		if !e.settleBatch(runID) {
+			e.notifyFinished(r)
+		}
 	}
 }
 
@@ -778,6 +834,7 @@ func (e *Engine) Stop(ctx context.Context) {
 		log.Printf("warn: deploy shutdown timed out with runs in flight")
 	}
 	e.markInterrupted()
+	e.flushBatches()
 }
 
 // markInterrupted stamps non-terminal runs of this host. A deploy is never

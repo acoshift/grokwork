@@ -287,13 +287,19 @@ func (s *Server) followForChat(chatID, name string, args map[string]any, out any
 		s.bot.FollowMerge(argString(args, "owner"), argString(args, "repo"), userMCPPRInt(args, "number"), chatID)
 	case usermcp.ToolDeployTrigger, usermcp.ToolDeployRedeploy:
 		res, _ := out.(map[string]any)
-		id := argString(res, "id")
-		if id == "" {
-			return
+		started := []map[string]any{res}
+		if runs, ok := res["runs"].([]map[string]any); ok {
+			started = runs // several services at once
 		}
-		s.deployChats.Store(id, chatID)
-		if run, ok, err := s.deploys.Store().Get(id); err == nil && ok && run.Status.Terminal() {
-			s.tellDeployAsker(run) // it ended before this
+		for _, r := range started {
+			id := argString(r, "id")
+			if id == "" {
+				continue
+			}
+			s.deployChats.Store(id, chatID)
+			if run, ok, err := s.deploys.Store().Get(id); err == nil && ok && run.Status.Terminal() {
+				s.tellDeployAsker(run) // it ended before this
+			}
 		}
 	}
 }

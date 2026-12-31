@@ -100,6 +100,11 @@ func BuildManifestPrompt(opts ManifestPromptOpts) string {
 	b.WriteString("`$GW_PROJECT` `$GW_SERVICE` `$GW_ENV` `$GW_REF` `$GW_SHA` `$GW_SHORT_SHA` `$GW_RUN_ID` `$GW_STEP` `$GW_ACTOR`\n")
 	b.WriteString("Tag images with `$GW_SHA` so a deploy is traceable to its commit. Do not define these yourself — names starting with `GW_` are rejected.\n\n")
 
+	b.WriteString("### kubectl and gcloud start empty\n")
+	b.WriteString("Each run gets its own `$KUBECONFIG` and `$CLOUDSDK_CONFIG`, so it has no cluster and no Google sign-in from the host. ")
+	b.WriteString("A pipeline that uses them must sign in and select its cluster in its own steps. Later steps of the run keep both. For example, with the service account key in a variable:\n\n")
+	b.WriteString("```sh\nprintf '%s' \"$GCP_KEY\" > \"$CLOUDSDK_CONFIG/key.json\" && gcloud auth activate-service-account --key-file \"$CLOUDSDK_CONFIG/key.json\"\n```\n\n")
+
 	if req := truncateRunes(strings.TrimSpace(opts.Requirements), maxRequirementRunes); req != "" {
 		b.WriteString("### Additional requirements from the operator\n")
 		b.WriteString("These are specific instructions for this repo. Follow them over any general guidance above.\n\n")

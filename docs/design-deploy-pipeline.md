@@ -166,7 +166,9 @@ exactly three layers, in increasing precedence:
 
 1. a fixed base copied **by name** from the host: `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `LANG`,
    `LC_ALL`, `TZ`, `TMPDIR`, `SSH_AUTH_SOCK`, plus `TERM=dumb`. Without `PATH` and `HOME` nothing
-   resolves and `docker`/`kubectl`/`gcloud` cannot find their own configs.
+   resolves and `docker` cannot find its own config. `KUBECONFIG` and `CLOUDSDK_CONFIG` point into
+   `data/deploys/tools/<run>`, an empty private folder that goes when the run ends (added after
+   phase 1): with the host's, one deploy's `get-credentials` moves the current cluster of another.
 2. injected run vars: `GW_PROJECT`, `GW_SERVICE`, `GW_ENV`, `GW_REF`, `GW_SHA`, `GW_SHORT_SHA`,
    `GW_RUN_ID`, `GW_STEP`, `GW_ACTOR` (display name only, never a Discord snowflake). A manifest or
    env-map key starting with `GW_` or `GROK_WORK_` is rejected so identity cannot be forged.
@@ -328,7 +330,7 @@ Three details that are easy to get wrong:
 
 One active run per lane, FIFO queue behind it, cap 5 (mirroring `maxFollowupQueue`,
 `internal/bot/bot.go:31`), plus a global `maxConcurrentDeploys` (tri-state `*int`, nil = 4). Different
-services deploy in parallel, and the same service to dev and prod in parallel — different lanes,
+services deploy in parallel (over the global cap a run waits, it is not refused), and the same service to dev and prod in parallel — different lanes,
 intentional.
 
 Two patterns copied from `claimOrEnqueueInternal` (`internal/bot/bot.go:316`): the durable write

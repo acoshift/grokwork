@@ -1,11 +1,12 @@
 <script lang="ts">
 	import { path, post, withQuery } from '#lib/api.ts';
+	import { device } from '#lib/device.svelte.ts';
 	import { ago, person, plural, sha7 } from '#lib/format.ts';
 	import { me } from '#lib/me.svelte.ts';
 	import { open } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
-	import type { DeployList, DeployPipelineCell, DeployRun } from '#lib/types.ts';
-	import { Act, Btn, Field, FormSheet, KV, Row, Section, Sheet, type Col } from '#lib/ui/index.ts';
+	import type { DeployList, DeployPipelineCell, DeployPipelineRow, DeployRun } from '#lib/types.ts';
+	import { Act, Btn, Field, FormSheet, KV, Row, Section, Sheet, Toggle, type Col } from '#lib/ui/index.ts';
 	import DeployRunView from './DeployRunView.svelte';
 	import ModelField from './ModelField.svelte';
 	import RecordBoard from './RecordBoard.svelte';
@@ -64,6 +65,30 @@
 		if (r.runId) await open(path('projects', project, 'deploys', r.runId));
 	}
 
+	// Several services to one environment, all at the same commit.
+	const can = (r: DeployPipelineRow, e: string) => !!r.cells?.some((c) => c.env === e && c.deployable);
+	const targets = $derived(canTrigger ? (d?.environments ?? []).filter((e) => d?.canDeploy?.[e] && (d?.rows ?? []).filter((r) => can(r, e)).length > 1) : []);
+	let several = $state(false);
+	let picked = $state.raw<string[]>([]);
+	const choices = $derived((d?.rows ?? []).filter((r) => can(r, env)).map((r) => r.service));
+	const chosen = $derived(choices.filter((s) => picked.includes(s)));
+	function askSeveral() {
+		env = targets[0];
+		picked = [];
+		ref = d?.ref ?? '';
+		sha = d?.sha ?? '';
+		several = true;
+	}
+	const deploySeveral = () =>
+		post(base, {
+			services: chosen,
+			env,
+			ref: gated ? d?.ref : ref.trim(),
+			owner: d?.owner,
+			repo: d?.repo,
+			...(gated ? { expectSha: sha } : {})
+		});
+
 	let writing = $state(false);
 	let needs = $state('');
 	let model = $state('');
@@ -71,7 +96,18 @@
 
 {#snippet controls()}<RepoPick repos={d?.repos} shown={d?.owner ? `${d.owner}/${d.repo}` : ''} />{/snippet}
 {#snippet actions()}
+	{#if targets.length}<Act icon="deploys" label="Deploy several" onclick={askSeveral} />{/if}
 	{#if d?.canGenerate && me.canShip(project)}<Act icon="bolt" label={d.notConfigured ? 'Write pipeline' : 'Change pipeline'} quiet={!d.notConfigured} onclick={() => (writing = true)} />{/if}
+{/snippet}
+
+{#snippet cells(r: DeployPipelineRow)}
+	<div class="cells">
+		{#if r.cells?.some((c) => c.planned?.length)}<Btn onclick={() => ((plan = { service: r.service, dir: r.dir, cells: r.cells ?? [] }), (planning = true))}>Steps</Btn>{/if}
+		{#each r.cells ?? [] as c (c.env)}
+			{#if canTrigger && c.deployable && d?.canDeploy?.[c.env ?? '']}<Btn onclick={() => ask(r.service, c)}>{c.env}…</Btn>
+			{:else}<span class="sec small" title={c.reason}>{c.env}: {c.reason || plural(c.steps, 'step')}</span>{/if}
+		{/each}
+	</div>
 {/snippet}
 
 <RecordBoard title="Deploys" one="deploy" icon="deploys" {project} of={list} rows={(x) => x.runs} {cols} key={(r) => r.id} href={(r) => path('projects', project, 'deploys', r.id)} {controls} {actions} empty="Nothing has been deployed yet." min={820}>
@@ -84,17 +120,9 @@
 			{:else if x.rows?.length}
 				<Section title="Pipeline" foot={why(x)}>
 					{#each x.rows as r (r.service)}
-						<Row title={r.service} sub={r.dir}>
-							{#snippet end()}
-								<div class="cells">
-									{#if r.cells?.some((c) => c.planned?.length)}<Btn onclick={() => ((plan = { service: r.service, dir: r.dir, cells: r.cells ?? [] }), (planning = true))}>Steps</Btn>{/if}
-									{#each r.cells ?? [] as c (c.env)}
-										{#if canTrigger && c.deployable && d?.canDeploy?.[c.env ?? '']}<Btn onclick={() => ask(r.service, c)}>{c.env}…</Btn>
-										{:else}<span class="sec small" title={c.reason}>{c.env}: {c.reason || plural(c.steps, 'step')}</span>{/if}
-									{/each}
-								</div>
-							{/snippet}
-						</Row>
+						<!-- Beside the name there is no room for the buttons on a phone. -->
+						{#if device.ui === 'phone'}<Row title={r.service} sub={r.dir}>{@render cells(r)}</Row>
+						{:else}<Row title={r.service} sub={r.dir}>{#snippet end()}{@render cells(r)}{/snippet}</Row>{/if}
 					{/each}
 				</Section>
 			{/if}
@@ -102,9 +130,21 @@
 	{/snippet}
 </RecordBoard>
 
-<FormSheet title="Deploy {service} to {env}" ok="Deploy" bind:open={sheet} submit={deploy}>
+{#snippet what()}
 	{#if gated}<p>Deploys <span class="mono">{d?.ref}</span> at <span class="mono">{sha7(sha)}</span>. If the branch has moved since, the deploy is refused.</p>
 	{:else}<Field label="Branch, tag, or commit" mono bind:value={ref} />{/if}
+{/snippet}
+<FormSheet title="Deploy {service} to {env}" ok="Deploy" bind:open={sheet} submit={deploy}>{@render what()}</FormSheet>
+<FormSheet title="Deploy several services" ok={chosen.length ? `Deploy ${chosen.length} to ${env}` : 'Deploy'} disabled={!chosen.length} done="{plural(chosen.length, 'deploy')} started" bind:open={several} submit={deploySeveral}>
+	<Field label="Environment" options={targets} bind:value={env} />
+	{@render what()}
+	<div class="all">
+		<span class="sec">Services</span>
+		<Btn onclick={() => (picked = chosen.length === choices.length ? [] : choices)}>{chosen.length === choices.length ? 'None' : 'All'}</Btn>
+	</div>
+	{#each choices as s (s)}
+		<Toggle label={s} bind:checked={() => picked.includes(s), (on) => (picked = on ? [...picked, s] : picked.filter((x) => x !== s))} />
+	{/each}
 </FormSheet>
 <Sheet title="Steps for {plan?.service}" bind:open={planning}>
 	{#each plan?.cells ?? [] as c (c.env)}
@@ -132,10 +172,19 @@
 		align-items: center;
 		gap: 8px;
 	}
+	.all {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+	}
 	.top {
 		display: flex;
 		flex-direction: column;
 		gap: 12px;
+	}
+	:global([data-ui='phone']) .cells {
+		justify-content: flex-start;
+		padding-top: 6px;
 	}
 	:global([data-ui='mac']) .top {
 		padding: 16px 18px;

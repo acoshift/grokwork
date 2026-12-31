@@ -576,43 +576,72 @@ func (s *Server) userMCPDeployTrigger(p userMCPPrincipal, args map[string]any) (
 	}
 	env := strings.TrimSpace(argString(args, "env"))
 	service := strings.TrimSpace(argString(args, "service"))
+	services := opsArgStringSlice(args, "services")
+	if len(services) > 0 && service != "" {
+		return nil, errors.New("give service or services, not both")
+	}
 	ref := strings.TrimSpace(argString(args, "ref"))
 	expect := strings.TrimSpace(cmp.Or(argString(args, "expectSha"), argString(args, "expect_sha")))
 	if envCfg, ok := s.cfg.ProjectDeployEnv(project, env); ok && strings.TrimSpace(envCfg.RequireCapability) != "" && expect == "" {
 		denied := errors.New("gated environment requires expectSha")
-		s.auditUserP(p, "deploy.trigger", denied, map[string]any{
-			"project": project, "service": service, "env": env, "ref": ref,
-		})
+		s.auditUserP(p, "deploy.trigger", denied, deployTriggerDetail(project, service, services, env, ref))
 		return nil, denied
 	}
 	repoPath, slug, err := s.userMCPDeployRepo(p, project, argString(args, "owner"), argString(args, "repo"))
 	if err != nil {
-		s.auditUserP(p, "deploy.trigger", err, map[string]any{
-			"project": project, "service": service, "env": env, "ref": ref,
-		})
+		s.auditUserP(p, "deploy.trigger", err, deployTriggerDetail(project, service, services, env, ref))
 		return nil, err
 	}
 	if s.deploys == nil {
 		return nil, errors.New("deploy engine unavailable")
 	}
-	run, trigErr := s.deploys.Trigger(userMCPCtx(), deploy.TriggerRequest{
+	targets := services
+	if len(targets) == 0 {
+		targets = []string{service}
+	}
+	runs, trigErr := s.deploys.TriggerAll(userMCPCtx(), deploy.TriggerRequest{
 		Project: project, Repo: slug, RepoPath: repoPath,
-		Service: service, Env: env, Ref: ref,
+		Env: env, Ref: ref,
 		ExpectSHA: expect,
 		Actor:     deploy.Actor{ID: p.ActorID, Name: p.DisplayName},
 		Caps:      s.cfg.ResolveCapabilities(project, p.ActorID),
-	})
-	s.auditUserP(p, "deploy.trigger", trigErr, map[string]any{
-		"project": project, "service": service, "env": env, "ref": ref, "sha": run.SHA, "runId": run.ID,
-	})
+	}, targets)
+	// One row for each run, so a search for a service finds it whichever way it was
+	// started. Runs that began before an error are here too.
+	for _, run := range runs {
+		s.auditUserP(p, "deploy.trigger", nil, map[string]any{
+			"project": project, "service": run.Service, "env": env, "ref": ref, "sha": run.SHA, "runId": run.ID,
+		})
+	}
+	if trigErr != nil {
+		s.auditUserP(p, "deploy.trigger", trigErr, deployTriggerDetail(project, service, services, env, ref))
+	}
 	if errors.Is(trigErr, deploy.ErrNotEnabled) && p.isAgent() {
 		// Only agents read tool names; the apps show this error to a person.
 		return nil, fmt.Errorf("%w; it may deploy through GitHub Actions: see actions_list, and actions_dispatch if you have it", trigErr)
 	}
+	if trigErr != nil && len(runs) > 0 {
+		return nil, fmt.Errorf("only %d of %d deploys started: %w", len(runs), len(targets), trigErr)
+	}
 	if trigErr != nil {
 		return nil, trigErr
 	}
-	return userMCPDeployRunJSON(run), nil
+	if len(services) == 0 {
+		return userMCPDeployRunJSON(runs[0]), nil
+	}
+	rows := make([]map[string]any, 0, len(runs))
+	for _, run := range runs {
+		rows = append(rows, userMCPDeployRunJSON(run))
+	}
+	return map[string]any{"project": project, "env": env, "sha": runs[0].SHA, "runs": rows}, nil
+}
+
+func deployTriggerDetail(project, service string, services []string, env, ref string) map[string]any {
+	d := map[string]any{"project": project, "service": service, "env": env, "ref": ref}
+	if len(services) > 0 {
+		d["service"] = strings.Join(services, ", ")
+	}
+	return d
 }
 
 func (s *Server) userMCPDeployCancel(p userMCPPrincipal, args map[string]any) (map[string]any, error) {

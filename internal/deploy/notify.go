@@ -43,7 +43,15 @@ func (e *Engine) runURL(r Run) string {
 	if e.publicBase == "" {
 		return ""
 	}
-	return fmt.Sprintf("%s/projects/%s/deploys/%s", e.publicBase, r.Project, r.ID)
+	return e.projectURL(r) + "/" + r.ID
+}
+
+// projectURL returns a link to the deploys of a run's project, or "".
+func (e *Engine) projectURL(r Run) string {
+	if e.publicBase == "" {
+		return ""
+	}
+	return fmt.Sprintf("%s/projects/%s/deploys", e.publicBase, r.Project)
 }
 
 // notifyFinished posts one notice per terminal run.
@@ -77,18 +85,7 @@ func (e *Engine) notifyFinished(r Run) {
 
 // formatNotice builds the Discord message for a finished run.
 func (e *Engine) formatNotice(r Run) string {
-	icon := "✅"
-	headline := "deployed"
-	switch r.Status {
-	case StatusFailed:
-		icon, headline = "❌", "failed"
-	case StatusCancelled:
-		icon, headline = "🚫", "cancelled"
-	case StatusInterrupted:
-		icon, headline = "⚠️", "interrupted"
-	case StatusBlocked:
-		icon, headline = "⚠️", "blocked"
-	}
+	icon, headline := statusWords(r.Status)
 
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s **%s → %s** %s", icon, r.Service, r.Env, headline)
@@ -115,6 +112,20 @@ func (e *Engine) formatNotice(r Run) string {
 		}
 	}
 	return clampDiscord(b.String())
+}
+
+func statusWords(s Status) (icon, headline string) {
+	switch s {
+	case StatusFailed:
+		return "❌", "failed"
+	case StatusCancelled:
+		return "🚫", "cancelled"
+	case StatusInterrupted:
+		return "⚠️", "interrupted"
+	case StatusBlocked:
+		return "⚠️", "blocked"
+	}
+	return "✅", "deployed"
 }
 
 func failedStep(r Run) string {

@@ -244,6 +244,8 @@ Replaces GitHub Actions for **deploys only** (not CI). See `docs/design-deploy-p
 - [x] Trigger / cancel / run page / live log; `deploy` SSE domain
 - [x] FIFO queue per service+environment; restart recovery (never auto-resumed)
 - [x] Redeploy a past commit (the phase-1 rollback story); Discord notice with inbox fallback
+- [x] `kubectl` and `gcloud` settings of its own for each run, so that deploys cannot switch each other's cluster
+- [x] Several services at once, at one commit and with one notice; over the host's cap a deploy waits
 - [ ] Automatic triggers (push / cron / merge) — explicit non-goal for now
 
 ### 6. Safety beyond minimum
