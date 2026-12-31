@@ -1215,7 +1215,7 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertFalse(ClosedCaseGate.showClose(canClose: true, closed: closed.isClosed))
         XCTAssertTrue(ClosedCaseGate.showReopen(canReopen: true, closed: closed.isClosed))
         XCTAssertTrue(ClosedCaseGate.showLink(canLink: true))
-        XCTAssertFalse(ClosedCaseGate.showLabelGoal(canControl: true, closed: true))
+        XCTAssertTrue(ClosedCaseGate.showLabelGoal(canControl: true, closed: true))
         XCTAssertFalse(ClosedCaseGate.showDecisionAnswer(canAnswer: true, closed: true))
         XCTAssertTrue(ClosedCaseGate.showEscalate(canEscalate: true, closed: false, shipPhase: false))
         XCTAssertFalse(ClosedCaseGate.showEscalate(canEscalate: true, closed: false, shipPhase: true))

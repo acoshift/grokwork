@@ -2994,8 +2994,10 @@ enum ClosedCaseGate {
         canLink
     }
 
-    static func showLabelGoal(canControl: Bool, closed: Bool) -> Bool {
-        canControl && !closed
+    /// Web Label and Edit goal stay available on a closed case. History-only
+    /// sessions (`stored === false`) hide them at the call site.
+    static func showLabelGoal(canControl: Bool, closed _: Bool) -> Bool {
+        canControl
     }
 
     static func showDecisionAnswer(canAnswer: Bool, closed: Bool) -> Bool {
