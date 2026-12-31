@@ -645,12 +645,31 @@ final class ClientLogicTests: XCTestCase {
         )
         XCTAssertNil(unloadedAgent["grokBin"])
         XCTAssertNil(unloadedAgent["claudeBin"])
+        XCTAssertNil(unloadedAgent["agyBin"])
+        XCTAssertNil(unloadedAgent["autoStandard"])
         let loadedAgent = ConfigFieldSave.agent(
             model: "opus", summarizeModel: "haiku", reviewModel: "sonnet", askModel: "haiku", quickReviewModel: "haiku",
-            grokBin: "/opt/grok", grokBinLoaded: true, claudeBin: "", claudeBinLoaded: true
+            grokBin: "/opt/grok", grokBinLoaded: true, claudeBin: "", claudeBinLoaded: true,
+            projectAgentModel: "claude-sonnet-5-6-low", agyBin: "/opt/agy", agyBinLoaded: true,
+            autoLight: "haiku", autoStandard: "opus\ngrok", autoHard: "", autoClassifierModel: "haiku",
+            autoMaxUsedPercent: "70",
+            quickReviewBackupModels: "haiku", reviewBackupModels: "sonnet", askBackupModels: "", summarizeBackupModels: "haiku"
         )
         XCTAssertEqual(loadedAgent["grokBin"] as? String, "/opt/grok")
         XCTAssertEqual(loadedAgent["claudeBin"] as? String, "")
+        XCTAssertEqual(loadedAgent["agyBin"] as? String, "/opt/agy")
+        XCTAssertEqual(loadedAgent["projectAgentModel"] as? String, "claude-sonnet-5-6-low")
+        XCTAssertEqual(loadedAgent["reviewBackupModels"] as? [String], ["sonnet"])
+        XCTAssertNil(loadedAgent["autoStandard"])
+        let autoAgent = ConfigFieldSave.agent(
+            model: "auto", summarizeModel: "", reviewModel: "", askModel: "", quickReviewModel: "",
+            grokBin: "", grokBinLoaded: false, claudeBin: "", claudeBinLoaded: false,
+            autoLight: "haiku", autoStandard: "opus\ngrok", autoHard: "", autoClassifierModel: "haiku",
+            autoMaxUsedPercent: "70"
+        )
+        XCTAssertEqual(autoAgent["autoStandard"] as? [String], ["opus", "grok"])
+        XCTAssertEqual(autoAgent["autoLight"] as? [String], ["haiku"])
+        XCTAssertEqual(autoAgent["autoMaxUsedPercent"] as? Int, 70)
 
         let unloadedStorage = ConfigFieldSave.storage(
             backend: "gcs", bucket: "b", prefix: "p", folderId: "",

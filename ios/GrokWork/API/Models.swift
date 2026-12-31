@@ -364,6 +364,36 @@ struct SessionDetail: Decodable, Hashable {
     var worktreeCleaned: Bool?
     var labelManual: Bool?
     var issues: [BoundIssue]?
+    /// Auto has still to choose the model.
+    var autoPending: Bool?
+    var autoReason: String?
+    /// Other sessions that change the same files, the ones that conflict first.
+    var overlaps: [SessionOverlap]?
+    /// What started it, when nobody did.
+    var schedule: SessionSchedule?
+    var notice: String?
+
+    /// Files that both changed and that merge cleanly need nobody's attention.
+    var overlapWarnings: [SessionOverlap] {
+        (overlaps ?? []).filter { $0.state != "clean" }
+    }
+
+    var overlapWarning: String? {
+        let warn = overlapWarnings
+        guard !warn.isEmpty else { return nil }
+        let conflicts = warn.filter { $0.state == "conflict" }.count
+        var text = "\(warn.count) other session\(warn.count == 1 ? "" : "s") \(warn.count == 1 ? "changes" : "change") the same files as this one"
+        if conflicts > 0 {
+            if conflicts == warn.count {
+                text += conflicts == 1 ? ", and it conflicts" : ", and they conflict"
+            } else if conflicts == 1 {
+                text += ", and 1 of them conflicts"
+            } else {
+                text += ", and \(conflicts) of them conflict"
+            }
+        }
+        return text + "."
+    }
 
     var isClosedCase: Bool {
         if closed == true { return true }
@@ -524,6 +554,49 @@ struct SessionCompletion: Decodable, Hashable {
     var deletions: Int?
     var uncommitted: Bool?
     var risky: [String]?
+    var projectFiles: [String]?
+    var projectFilesShared: Bool?
+}
+
+struct SessionOverlap: Decodable, Hashable, Identifiable {
+    var sessionId: String
+    var goal: String?
+    var ownerId: String?
+    var ownerName: String?
+    var running: Bool?
+    /// unknown is for changes that are not committed yet.
+    var state: String?
+    var files: [String]?
+    var fileCount: Int?
+    var pr: SessionOverlapPR?
+    var id: String { sessionId }
+
+    var stateLabel: String {
+        switch state {
+        case "conflict": "Conflicts"
+        case "clean": "Merges cleanly"
+        default: "Not committed yet"
+        }
+    }
+
+    var filesLine: String {
+        let names = files ?? []
+        let shown = names.prefix(5).joined(separator: ", ")
+        let extra = (fileCount ?? names.count) - min(5, names.count)
+        if extra > 0 { return shown + " and \(extra) more" }
+        return shown
+    }
+}
+
+struct SessionOverlapPR: Decodable, Hashable {
+    var owner: String?
+    var repo: String?
+    var number: Int?
+}
+
+struct SessionSchedule: Decodable, Hashable {
+    var id: String
+    var name: String
 }
 
 struct LastVerify: Decodable, Hashable {
@@ -2152,6 +2225,15 @@ struct ConfigSnapshot: Decodable {
     var autoFixCIMax: Int?
     var grokBin: String?
     var claudeBin: String?
+    var agyBin: String?
+    var projectAgentModel: String?
+    var projectAgentRuns: String?
+    var autoModel: ConfigAutoModel?
+    var quickReviewBackupModels: [String]?
+    var reviewBackupModels: [String]?
+    var askBackupModels: [String]?
+    var summarizeBackupModels: [String]?
+    var quotas: [ConfigQuota]?
     var features: WhoAmI.Features?
     var storage: ConfigStorage?
     var projects: [JSONValue]?
@@ -2164,6 +2246,47 @@ struct ConfigSnapshot: Decodable {
     var apns: ConfigAPNs?
     var checks: ConfigChecks?
     var githubApp: ConfigGitHubApp?
+}
+
+struct ConfigAutoModel: Decodable, Hashable {
+    var classifierModel: String?
+    var maxUsedPercent: Int?
+    var light: [String]?
+    var standard: [String]?
+    var hard: [String]?
+}
+
+struct ConfigQuota: Decodable, Hashable, Identifiable {
+    var account: String
+    var agent: String?
+    var projects: [String]?
+    var windows: [ConfigQuotaWindow]?
+    var observedAt: String?
+    var blocked: Bool?
+    var blockedUntil: String?
+    var signedOut: Bool?
+    var down: Bool?
+    var id: String { account }
+
+    var title: String {
+        let names = (projects ?? []).filter { !$0.isEmpty }
+        let agent = agent ?? ""
+        if names.isEmpty { return agent }
+        return "\(agent) account of \(names.joined(separator: ", "))"
+    }
+
+    var status: String? {
+        if signedOut == true { return "not signed in" }
+        if blocked == true { return "limit reached" }
+        if down == true { return "not reachable" }
+        return nil
+    }
+}
+
+struct ConfigQuotaWindow: Decodable, Hashable {
+    var name: String?
+    var usedPercent: Double?
+    var resetsAt: String?
 }
 
 struct ConfigGitHubApp: Decodable, Hashable {
@@ -2327,7 +2450,19 @@ enum ConfigFieldSave {
         grokBin: String,
         grokBinLoaded: Bool,
         claudeBin: String,
-        claudeBinLoaded: Bool
+        claudeBinLoaded: Bool,
+        projectAgentModel: String = "",
+        agyBin: String = "",
+        agyBinLoaded: Bool = false,
+        autoLight: String = "",
+        autoStandard: String = "",
+        autoHard: String = "",
+        autoClassifierModel: String = "",
+        autoMaxUsedPercent: String = "",
+        quickReviewBackupModels: String = "",
+        reviewBackupModels: String = "",
+        askBackupModels: String = "",
+        summarizeBackupModels: String = ""
     ) -> [String: Any] {
         var body: [String: Any] = [
             "model": model,
@@ -2335,10 +2470,30 @@ enum ConfigFieldSave {
             "reviewModel": reviewModel,
             "askModel": askModel,
             "quickReviewModel": quickReviewModel,
+            "projectAgentModel": projectAgentModel,
+            "quickReviewBackupModels": modelList(quickReviewBackupModels),
+            "reviewBackupModels": modelList(reviewBackupModels),
+            "askBackupModels": modelList(askBackupModels),
+            "summarizeBackupModels": modelList(summarizeBackupModels),
         ]
         put(&body, key: "grokBin", value: grokBin, loaded: grokBinLoaded)
         put(&body, key: "claudeBin", value: claudeBin, loaded: claudeBinLoaded)
+        put(&body, key: "agyBin", value: agyBin, loaded: agyBinLoaded)
+        // The web form hides Auto fields while Auto is off, and then they stay as stored.
+        if model == "auto" {
+            body["autoLight"] = modelList(autoLight)
+            body["autoStandard"] = modelList(autoStandard)
+            body["autoHard"] = modelList(autoHard)
+            body["autoClassifierModel"] = autoClassifierModel
+            let typed = autoMaxUsedPercent.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let n = Int(typed) { body["autoMaxUsedPercent"] = n }
+        }
         return body
+    }
+
+    /// One model per line, as the web Agent form sends a models list.
+    static func modelList(_ text: String) -> [String] {
+        text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
     }
 
     static func storage(

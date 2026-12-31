@@ -4,6 +4,7 @@ struct ConfigLabeledField: View {
     var title: String
     @Binding var text: String
     var secure = false
+    var lines = 1
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -14,7 +15,8 @@ struct ConfigLabeledField: View {
                 SecureField(title, text: $text)
                     .accessibilityLabel(title)
             } else {
-                TextField(title, text: $text)
+                TextField(title, text: $text, axis: lines > 1 ? .vertical : .horizontal)
+                    .lineLimit(lines > 1 ? lines : 1)
                     .accessibilityLabel(title)
             }
         }
@@ -107,6 +109,18 @@ struct ConfigView: View {
     @State private var grokBinLoaded = false
     @State private var claudeBin = ""
     @State private var claudeBinLoaded = false
+    @State private var agyBin = ""
+    @State private var agyBinLoaded = false
+    @State private var projectAgentModel = ""
+    @State private var autoLight = ""
+    @State private var autoStandard = ""
+    @State private var autoHard = ""
+    @State private var autoClassifierModel = ""
+    @State private var autoMaxUsedPercent = ""
+    @State private var quickReviewBackupModels = ""
+    @State private var reviewBackupModels = ""
+    @State private var askBackupModels = ""
+    @State private var summarizeBackupModels = ""
     @State private var storageBucket = ""
     @State private var storagePrefix = ""
     @State private var storageFolder = ""
@@ -156,16 +170,97 @@ struct ConfigView: View {
                             Toggle("User MCP", isOn: $userMCP)
                             Button("Save user MCP") { Task { await saveUserMCP() } }
                         }
-                        Section("Agent and models") {
-                            ConfigLabeledField(title: "Model", text: $modelName)
-                            ConfigLabeledField(title: "Summarize model", text: $summarizeModel)
-                            ConfigLabeledField(title: "Review model", text: $reviewModel)
-                            ConfigLabeledField(title: "Ask model", text: $askModel)
-                            ConfigLabeledField(title: "Quick review model", text: $quickReviewModel)
-                            ConfigLabeledField(title: "Grok binary", text: $grokBin)
-                            ConfigLabeledField(title: "Claude binary", text: $claudeBin)
+                        Section {
+                            ConfigLabeledField(title: "Tasks", text: $modelName)
+                            Text("Required. New sessions run on this model unless a person picks another, and it decides whether they use Grok, Claude, or Gemini. Auto picks a model for each session, by how hard the task is and how much of each plan is left.")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                            if modelName == "auto" {
+                                ConfigLabeledField(title: "Auto: standard tasks", text: $autoStandard, lines: 3)
+                                Text("Required. The first model whose plan has room is used. Work that Auto doesn’t judge, such as reviews with no model of their own, uses the first one.")
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                                ConfigLabeledField(title: "Auto: light tasks", text: $autoLight, lines: 3)
+                                Text("Questions and small, obvious changes. Empty uses the standard models.")
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                                ConfigLabeledField(title: "Auto: hard tasks", text: $autoHard, lines: 3)
+                                Text("Unclear causes, design, security, races, data migrations. Empty uses the standard models.")
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                                ConfigLabeledField(title: "Auto: model that judges the task", text: $autoClassifierModel)
+                                Text("A small, fast one is enough. Default is the session titles model, then the first standard model, which are also its backups. If none answers, the task counts as standard.")
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                                ConfigLabeledField(title: "Auto: pass over a plan that is this full (%)", text: $autoMaxUsedPercent)
+                                Text("If every plan is fuller, the one with the most left is used. Auto never goes past 100%, even if the plan can go on for extra money. It uses a Gemini model only while the Antigravity CLI reports plan limits.")
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                            }
+                            ConfigLabeledField(title: "Quick reviews", text: $quickReviewModel)
+                            Text("Looks at every pull request in projects that turn quick reviews on. Choose a small, fast, cheap one: it runs again on each new commit.")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                            ConfigLabeledField(title: "Quick reviews: backup", text: $quickReviewBackupModels, lines: 3)
+                            Text("Used in this order while the model above is over its limit or its provider is down. The Tasks models are never used.")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                            ConfigLabeledField(title: "Deep reviews", text: $reviewModel)
+                            Text("Reviews that a person starts, for code that must not go wrong. Choose a strong model with high effort.")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                            ConfigLabeledField(title: "Deep reviews: backup", text: $reviewBackupModels, lines: 3)
+                            Text("Used in this order for new work while the model above is over its limit or its provider is down. The Tasks models come last.")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                            ConfigLabeledField(title: "Questions on a pull request", text: $askModel)
+                            ConfigLabeledField(title: "Questions on a pull request: backup", text: $askBackupModels, lines: 3)
+                            Text("Used in this order for new work while the model above is over its limit or its provider is down. The Tasks models come last. The review models come before those.")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                            ConfigLabeledField(title: "Project agent", text: $projectAgentModel)
+                            if (snap.projectAgentRuns ?? "").hasPrefix("grok") {
+                                Text("Chats run on Grok now. Grok can’t attach one tool server alone, so a chat also reaches every server in the host’s Grok login. A Claude model keeps chats to Grok Work’s own tools.")
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                            }
+                            ConfigLabeledField(title: "Session titles", text: $summarizeModel)
+                            ConfigLabeledField(title: "Session titles: backup", text: $summarizeBackupModels, lines: 3)
+                            Text("Used in this order for new work while the model above is over its limit or its provider is down. The Tasks models come last.")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                            ConfigLabeledField(title: "Grok program", text: $grokBin)
+                            ConfigLabeledField(title: "Claude program", text: $claudeBin)
+                            ConfigLabeledField(title: "Gemini program", text: $agyBin)
+                            Text("The Antigravity CLI, agy. It uses the account and plan it is signed in to on this server, and everyone here shares them.")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
                             Button("Save agent") { Task { await saveAgent() } }
                                 .accessibilityLabel("Save agent and models")
+                        } header: {
+                            Text("Agent and models")
+                        } footer: {
+                            Text("A session keeps the agent and model it began with. The project agent’s chat is the exception: it moves on its next message.")
+                        }
+                        Section {
+                            ForEach(snap.quotas ?? []) { quota in
+                                VStack(alignment: .leading, spacing: 4) {
+                                    HStack {
+                                        Text(quota.title)
+                                        Spacer()
+                                        if let status = quota.status {
+                                            Text(status).foregroundStyle(.red)
+                                        }
+                                    }
+                                    ForEach(quotaLimitLines(quota), id: \.self) { line in
+                                        Text(line).font(.footnote).foregroundStyle(.secondary)
+                                    }
+                                }
+                            }
+                        } header: {
+                            Text("Plan limits")
+                        } footer: {
+                            Text("Claude reports its limits as it runs. Grok is asked every 5 minutes while a model setting uses it, and Gemini while its CLI is installed and one of its models is on. Gemini has no limits to show when it is paid by use.")
                         }
                         Section("Notifications") {
                             Picker("Notify when done", selection: $notify) {
@@ -501,6 +596,23 @@ struct ConfigView: View {
                 claudeBinLoaded = false
                 claudeBin = ""
             }
+            if let bin = snap.agyBin {
+                agyBinLoaded = true
+                agyBin = bin
+            } else {
+                agyBinLoaded = false
+                agyBin = ""
+            }
+            projectAgentModel = snap.projectAgentModel ?? ""
+            autoLight = (snap.autoModel?.light ?? []).joined(separator: "\n")
+            autoStandard = (snap.autoModel?.standard ?? []).joined(separator: "\n")
+            autoHard = (snap.autoModel?.hard ?? []).joined(separator: "\n")
+            autoClassifierModel = snap.autoModel?.classifierModel ?? ""
+            autoMaxUsedPercent = snap.autoModel?.maxUsedPercent.map(String.init) ?? ""
+            quickReviewBackupModels = (snap.quickReviewBackupModels ?? []).joined(separator: "\n")
+            reviewBackupModels = (snap.reviewBackupModels ?? []).joined(separator: "\n")
+            askBackupModels = (snap.askBackupModels ?? []).joined(separator: "\n")
+            summarizeBackupModels = (snap.summarizeBackupModels ?? []).joined(separator: "\n")
             prLink = snap.discordPRLink ?? ""
             storageBackend = snap.storage?.backend ?? ""
             storageBucket = snap.storage?.bucket ?? ""
@@ -566,6 +678,41 @@ struct ConfigView: View {
         await load()
     }
 
+    private func quotaLimitLines(_ quota: ConfigQuota) -> [String] {
+        var out: [String] = []
+        if quota.signedOut == true {
+            out.append("Run “agy login” on the server, as the user that runs Grok Work. After a sign-in over SSH, see “Gemini models” in the README.")
+        }
+        let windows = quota.windows ?? []
+        if windows.isEmpty {
+            out.append("Use not known yet")
+        } else {
+            for window in windows {
+                let name: String = switch window.name {
+                case "five_hour": "5 hours"
+                case "seven_day": "7 days"
+                case "weekly": "Week"
+                case "monthly": "Month"
+                default: window.name ?? ""
+                }
+                let used = window.usedPercent ?? 0
+                let shown = used == used.rounded() ? String(Int(used)) : String(format: "%.1f", used)
+                var line = "\(name): \(shown)% used"
+                if let resets = window.resetsAt, !resets.isEmpty {
+                    line += ", resets \(DisplayDate.exact(resets))"
+                }
+                out.append(line)
+            }
+        }
+        if let until = quota.blockedUntil, !until.isEmpty, !windows.contains(where: { $0.resetsAt == until }) {
+            out.append("Refused until \(DisplayDate.exact(until))")
+        }
+        if let observed = quota.observedAt, !observed.isEmpty {
+            out.append("Read \(DisplayDate.text(observed))")
+        }
+        return out
+    }
+
     private func saveAgent() async {
         await model.send(UserAPI.path("config", "agent"), body: ConfigFieldSave.agent(
             model: modelName,
@@ -576,7 +723,19 @@ struct ConfigView: View {
             grokBin: grokBin,
             grokBinLoaded: grokBinLoaded,
             claudeBin: claudeBin,
-            claudeBinLoaded: claudeBinLoaded
+            claudeBinLoaded: claudeBinLoaded,
+            projectAgentModel: projectAgentModel,
+            agyBin: agyBin,
+            agyBinLoaded: agyBinLoaded,
+            autoLight: autoLight,
+            autoStandard: autoStandard,
+            autoHard: autoHard,
+            autoClassifierModel: autoClassifierModel,
+            autoMaxUsedPercent: autoMaxUsedPercent,
+            quickReviewBackupModels: quickReviewBackupModels,
+            reviewBackupModels: reviewBackupModels,
+            askBackupModels: askBackupModels,
+            summarizeBackupModels: summarizeBackupModels
         ))
         await load()
     }

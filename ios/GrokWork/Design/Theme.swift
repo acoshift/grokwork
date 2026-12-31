@@ -279,6 +279,12 @@ enum DisplayDate {
     static func parse(_ raw: String) -> Date? {
         (try? Date(raw, strategy: .iso8601)) ?? (try? Date(raw, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)))
     }
+
+    /// Date and time, as the web plan-limits lines print a reset.
+    static func exact(_ raw: String) -> String {
+        guard let date = parse(raw) else { return raw }
+        return date.formatted(date: .abbreviated, time: .shortened)
+    }
 }
 
 // MARK: Actions

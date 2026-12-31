@@ -352,6 +352,23 @@ struct SessionDetailView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
                     header(detail)
+                    if let notice = detail.notice, !notice.isEmpty {
+                        Text(notice)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                    if let warning = detail.overlapWarning {
+                        HStack(alignment: .top, spacing: 8) {
+                            Image(systemName: "exclamationmark.triangle")
+                            Text(warning)
+                                .font(.footnote)
+                            Spacer(minLength: 0)
+                            Button("Show") { showingDetails = true }
+                                .buttonStyle(.bordered)
+                                .buttonBorderShape(.capsule)
+                                .controlSize(.small)
+                        }
+                    }
                     if earlier.isEmpty, detail.earlierTurnCount > 0 {
                         Button { Task { await loadEarlier() } } label: {
                             Label("Show \(detail.earlierTurnCount) earlier turn\(detail.earlierTurnCount == 1 ? "" : "s")", systemImage: "clock.arrow.circlepath")
@@ -429,7 +446,7 @@ struct SessionDetailView: View {
     private func header(_ detail: SessionDetail) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(SessionTitle.display(detail.goal, fallback: detail.caseKey ?? "Session")).font(.title3.weight(.semibold))
-            Text(FactLine.text(states: detail.states, facts: [detail.ownerName, detail.model ?? detail.agent]))
+            Text(FactLine.text(states: detail.states, facts: [detail.ownerName, detail.autoPending == true ? "Auto" : (detail.model ?? detail.agent)]))
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         }
@@ -927,6 +944,14 @@ struct LastRunCard: View {
             if let risky = completion.risky, !risky.isEmpty {
                 Text("Risky paths: \(risky.joined(separator: ", "))").font(.caption.monospaced()).foregroundStyle(.secondary)
             }
+            if let files = completion.projectFiles, !files.isEmpty {
+                Text("Project files: \(files.joined(separator: ", "))").font(.caption.monospaced()).foregroundStyle(.secondary)
+                if completion.projectFilesShared == true {
+                    Text("Another session was running too, so some of these changes may be its own.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
         }
         .padding(14)
         .background(Theme.card, in: .rect(cornerRadius: 18))
@@ -973,6 +998,53 @@ struct SessionDetailsSheet: View {
                             BoundIssueRow(project: shown.project, issue: issue) { route in
                                 dismiss()
                                 model.pendingRoute = route
+                            }
+                        }
+                    }
+                }
+                if let overlaps = shown.overlaps, !overlaps.isEmpty {
+                    Section {
+                        ForEach(overlaps) { overlap in
+                            Button {
+                                dismiss()
+                                model.pendingRoute = .session(overlap.sessionId)
+                            } label: {
+                                RecordRow(
+                                    title: SessionTitle.display(overlap.goal, fallback: overlap.sessionId),
+                                    detail: overlap.filesLine,
+                                    states: [overlap.stateLabel, overlap.running == true ? "running" : nil],
+                                    facts: [
+                                        overlap.pr.flatMap { pr in
+                                            guard let repo = pr.repo, let number = pr.number else { return nil }
+                                            return "\(repo)#\(number)"
+                                        },
+                                        overlap.ownerName ?? overlap.ownerId
+                                    ]
+                                )
+                            }
+                        }
+                    } header: {
+                        Text("Same files in other sessions")
+                    } footer: {
+                        Text("Checked every minute. The one that merges first is not affected.")
+                    }
+                }
+                if let completion = shown.completion, completion.status != nil || (completion.fileCount ?? 0) > 0 || !(completion.projectFiles ?? []).isEmpty {
+                    Section("Last run") {
+                        if let status = completion.status, !status.isEmpty { LabeledContent("Result", value: StatusStyle.label(status)) }
+                        if let files = completion.fileCount, files > 0 {
+                            LabeledContent("Changes", value: "\(files) file\(files == 1 ? "" : "s") +\(completion.insertions ?? 0) −\(completion.deletions ?? 0)")
+                        }
+                        if completion.uncommitted == true { LabeledContent("Worktree", value: "Uncommitted changes") }
+                        if let risky = completion.risky, !risky.isEmpty {
+                            LabeledContent("Risky paths", value: risky.joined(separator: ", "))
+                        }
+                        if let files = completion.projectFiles, !files.isEmpty {
+                            LabeledContent("Project files", value: files.joined(separator: ", "))
+                            if completion.projectFilesShared == true {
+                                Text("Another session was running too, so some of these changes may be its own.")
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
                             }
                         }
                     }
@@ -1032,7 +1104,16 @@ struct SessionDetailsSheet: View {
                     }
                     if let mode = shown.mode, !mode.isEmpty { LabeledContent("Mode", value: StatusStyle.label(mode)) }
                     if let agent = shown.agent, !agent.isEmpty { LabeledContent("Agent", value: agent) }
-                    if let name = shown.model, !name.isEmpty { LabeledContent("Model", value: name) }
+                    LabeledContent("Model", value: shown.autoPending == true ? "Auto" : (shown.model ?? shown.agent ?? "—"))
+                    if let schedule = shown.schedule, let project = shown.project, !project.isEmpty {
+                        Button {
+                            dismiss()
+                            model.pendingRoute = .schedule(project, schedule.id)
+                        } label: {
+                            LabeledContent("Schedule", value: schedule.name)
+                        }
+                    }
+                    if let reason = shown.autoReason, !reason.isEmpty { LabeledContent("Auto", value: reason) }
                     if let started = shown.startedAt, !started.isEmpty { LabeledContent("Started", value: DisplayDate.text(started)) }
                     if let origin = shown.origin, !origin.isEmpty { LabeledContent("Started from", value: StatusStyle.label(origin)) }
                     if shown.worktreeCleaned == true || shown.hasWorktree == false { LabeledContent("Worktree", value: "Removed") }
