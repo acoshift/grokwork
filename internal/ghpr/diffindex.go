@@ -89,6 +89,8 @@ func WorktreeDiffIndexWith(ctx context.Context, run Runner, cwd, baseRef string)
 
 // PRPatchWith fetches the raw unified patch for a PR (gh pr diff has no stat
 // or per-file mode — callers slice it with StatPatch / ExtractFilePatch).
+// GitHub makes no diff of a very large PR, and then the patch is put together from
+// its list of files.
 func PRPatchWith(ctx context.Context, run Runner, repoDir, selector string) ([]byte, error) {
 	if run == nil {
 		run = defaultRunner
@@ -97,7 +99,19 @@ func PRPatchWith(ctx context.Context, run Runner, repoDir, selector string) ([]b
 	if selector == "" {
 		return nil, fmt.Errorf("empty PR selector")
 	}
-	return run(ctx, repoDir, "gh", "pr", "diff", selector)
+	raw, err := run(ctx, repoDir, "gh", "pr", "diff", selector)
+	if !diffTooLarge(err) {
+		return raw, err
+	}
+	owner, repo, number := parsePRSelector(selector)
+	if owner == "" || repo == "" || number <= 0 {
+		return nil, err
+	}
+	files, ferr := prFilesPatch(ctx, run, repoDir, owner, repo, number)
+	if ferr != nil {
+		return nil, fmt.Errorf("the diff is too large for GitHub, and its list of files failed too: %w", ferr)
+	}
+	return files, nil
 }
 
 func buildIndex(numstat, nameStatus []byte) DiffIndex {
