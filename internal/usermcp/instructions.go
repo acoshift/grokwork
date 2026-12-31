@@ -8,9 +8,10 @@ const instructions = `Grok Work runs coding agents on this team's projects. You 
 Start with whoami and projects_list. project_get lists a project's repositories; owner and repo pick one where there are several.
 
 To answer a question about how the product or the code works, read the code yourself. It needs no session:
-- code_search finds text in every repository of the project and shows the lines around it. Try the words that the code would use, and other words when nothing is found. code_list with q finds files by name.
+- Start with code_search. It finds text in every repository of the project and shows the lines around it. Try the words that the code would use, and other words when nothing is found. For a common word, narrow it with glob, exclude, or path. code_list with q finds files by name, and code_overview shows what is where, for a question about the project as a whole.
 - code_read then opens what matters, up to 10 places in one call. Follow the logic to where it is decided: a name, a comment, or a document can be out of date. Where several parts do the same job, such as one integration for each partner, compare them.
 - Both read the main branch unless ref names another. Say which branch it was when that matters, and that the newest code may not be deployed yet.
+- commits_list with path, and with from and to for some lines, says when, by whom, and in which pull request the code became what it is.
 - memory_list has notes about the project that the code may not tell.
 - Give the url of the files that the answer comes from, with #L12-L20 for the lines.
 - Never repeat a password, key, or token that you find in the code.

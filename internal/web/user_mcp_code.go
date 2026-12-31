@@ -67,6 +67,13 @@ func (s *Server) userMCPCodeSearch(p userMCPPrincipal, args map[string]any) (map
 		return nil, errors.New("context is a number of lines")
 	}
 	regex, _ := opsArgBool(args, "regex")
+	matchCase, _ := opsArgBool(args, "matchCase")
+	filesOnly, _ := opsArgBool(args, "filesOnly")
+	only, except, err := codeGlobs(argString(args, "glob"), argString(args, "exclude"))
+	if err != nil {
+		return nil, err
+	}
+	after := strings.TrimSpace(argString(args, "after"))
 	ctx, cancel := context.WithTimeout(context.Background(), codeSearchTimeout)
 	defer cancel()
 
@@ -74,7 +81,7 @@ func (s *Server) userMCPCodeSearch(p userMCPPrincipal, args map[string]any) (map
 	// refused, here and again in userMCPBrowseRepo.
 	ref := strings.TrimSpace(argString(args, "ref"))
 	repos := []config.GitHubRepoRef{{Owner: strings.TrimSpace(argString(args, "owner")), Repo: strings.TrimSpace(argString(args, "repo"))}}
-	if ref != "" {
+	if ref != "" || after != "" {
 		if err := s.agentMustNameRepo(project, repos[0].Owner, repos[0].Repo); err != nil {
 			return nil, err
 		}
@@ -89,9 +96,10 @@ func (s *Server) userMCPCodeSearch(p userMCPPrincipal, args map[string]any) (map
 		}
 	}
 	search := codeSearch{
-		project: project, ref: ref, around: min(around, codeSearchContextMax),
+		project: project, ref: ref, around: min(around, codeSearchContextMax), filesOnly: filesOnly,
 		grep: codetree.GrepOpts{
-			Query: query, Regex: regex, Path: dir, PerFile: codeSearchPerFile,
+			Query: query, Regex: regex, MatchCase: matchCase, Path: dir, PerFile: codeSearchPerFile,
+			Only: only, Except: except, After: after,
 			Max: max(codeSearchMax/len(repos), codeSearchMinPerRepo),
 		},
 	}
@@ -108,12 +116,29 @@ func (s *Server) userMCPCodeSearch(p userMCPPrincipal, args map[string]any) (map
 			// Said, not skipped: "nothing found" would read as an answer.
 			rows = append(rows, map[string]any{"owner": want.Owner, "repo": want.Repo, "error": "this repository could not be searched"})
 			log.Printf("warn: code search project=%s repo=%s/%s: %v", project, want.Owner, want.Repo, err)
-		case len(hits.files) == 0 && len(repos) > 1:
+		case len(hits.files)+len(hits.counts) == 0 && len(repos) > 1:
 			without = append(without, want.Owner+"/"+want.Repo)
 		default:
 			found = append(found, hits)
 			rows = append(rows, hits.row)
 		}
+	}
+	out := map[string]any{"project": project, "query": query, "repos": rows}
+	if len(without) > 0 {
+		out["noMatchIn"] = without
+	}
+	if filesOnly {
+		truncated := false
+		shareCodeHits(found, codeSearchMaxBytes)
+		for _, h := range found {
+			h.row["files"], h.row["truncated"] = h.counts, h.more
+			if h.more && len(h.counts) > 0 {
+				h.row["next"] = h.counts[len(h.counts)-1].Path
+			}
+			truncated = truncated || h.more
+		}
+		out["truncated"] = truncated
+		return out, nil
 	}
 	total := 0
 	for _, h := range found {
@@ -140,13 +165,32 @@ func (s *Server) userMCPCodeSearch(p userMCPPrincipal, args map[string]any) (map
 		if len(h.alsoIn) > 0 {
 			h.row["alsoIn"] = h.alsoIn
 		}
+		if h.more {
+			h.row["next"] = h.next()
+		}
 		truncated = truncated || h.more
 	}
-	out := map[string]any{"project": project, "query": query, "context": min(around, codeSearchContextMax), "repos": rows, "truncated": truncated}
-	if len(without) > 0 {
-		out["noMatchIn"] = without
-	}
+	out["context"], out["truncated"] = min(around, codeSearchContextMax), truncated
 	return out, nil
+}
+
+// codeGlobs reads the two lists of file patterns. One in glob that starts with "!" is
+// a pattern to leave out, as other search tools have it.
+func codeGlobs(glob, exclude string) (only, except []string, err error) {
+	if only, err = codetree.GlobList(glob); err != nil {
+		return nil, nil, err
+	}
+	if except, err = codetree.GlobList(exclude); err != nil {
+		return nil, nil, err
+	}
+	only = slices.DeleteFunc(only, func(g string) bool {
+		g, not := strings.CutPrefix(g, "!")
+		if not {
+			except = append(except, strings.TrimPrefix(g, "/"))
+		}
+		return not
+	})
+	return only, except, nil
 }
 
 // codeSearch is one search, the same for every repository.
@@ -155,14 +199,20 @@ type codeSearch struct {
 	ref     string // as the caller gave it, empty for the main branch
 	around  int
 	grep    codetree.GrepOpts
+	// filesOnly asks for the names of the files, not for their lines.
+	filesOnly bool
 }
 
 // codeHits is what a search found in one repository.
 type codeHits struct {
 	row    map[string]any
 	files  []codeFileHits
-	alsoIn []string // files with matches that had no room
-	more   bool     // matches that are not in files
+	counts []codetree.FileCount // in place of files, when only names were asked for
+	alsoIn []string             // files with matches that had no room
+	more   bool                 // matches that are not in files or counts
+	// partial says that the last of files has matches that were left out because the
+	// answer was full.
+	partial bool
 
 	repoPath, commit string
 	matches          []codetree.Match
@@ -204,7 +254,22 @@ func (h *codeHits) setFiles(ctx context.Context, around int) error {
 	return nil
 }
 
+// next is where to go on: the last file that needs no second look.
+func (h *codeHits) next() string {
+	i := len(h.files) - 1
+	if h.partial && i > 0 {
+		i--
+	}
+	if i < 0 {
+		return ""
+	}
+	return h.files[i].Path
+}
+
 func (h *codeHits) size() (n int) {
+	for _, f := range h.counts {
+		n += len(f.Path) + 24
+	}
 	for _, f := range h.files {
 		n += f.size()
 	}
@@ -249,6 +314,14 @@ func (s *Server) codeSearchRepo(ctx context.Context, search codeSearch, want con
 		return nil, err
 	}
 	search.grep.Commit = oid
+	row := map[string]any{"owner": active.Owner, "repo": active.Repo, "ref": ref, "commit": oid}
+	if search.filesOnly {
+		counts, more, err := codetree.GrepFiles(ctx, repoPath, search.grep)
+		if counts == nil {
+			counts = []codetree.FileCount{}
+		}
+		return &codeHits{row: row, counts: counts, more: more}, err
+	}
 	matches, more, err := codetree.Grep(ctx, repoPath, search.grep)
 	if err != nil {
 		return nil, err
@@ -258,8 +331,7 @@ func (s *Server) codeSearchRepo(ctx context.Context, search codeSearch, want con
 		at = codeAt{ref: ref, commit: oid}
 	}
 	out := &codeHits{
-		row:  map[string]any{"owner": active.Owner, "repo": active.Repo, "ref": ref, "commit": oid},
-		more: more, matches: matches, repoPath: repoPath, commit: oid,
+		row: row, more: more, partial: more, matches: matches, repoPath: repoPath, commit: oid,
 		url: func(file string) string { return s.codePublicURL(search.project, active, file, at) },
 	}
 	return out, out.setFiles(ctx, search.around)
@@ -278,6 +350,12 @@ func shareCodeHits(found []*codeHits, most int) {
 
 // cut keeps the first blocks that fit in most bytes, and always a part of the first.
 func (h *codeHits) cut(most int) {
+	for i, f := range h.counts {
+		if most -= len(f.Path) + 24; most < 0 {
+			h.counts, h.more = h.counts[:max(i, 1)], true
+			return
+		}
+	}
 	for i := range h.files {
 		f := &h.files[i]
 		most -= len(f.Path) + len(f.URL) + 40
@@ -297,6 +375,7 @@ func (h *codeHits) cut(most int) {
 				j = 1
 			}
 			f.Blocks = f.Blocks[:j]
+			h.partial = j > 0
 			if j > 0 {
 				i++
 			}

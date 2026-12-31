@@ -81,6 +81,9 @@ func (s *Server) callUserMCPBrowse(p userMCPPrincipal, name string, args map[str
 	case usermcp.ToolCodeRead:
 		out, err := s.userMCPCodeReadLines(p, args)
 		return out, err, true
+	case usermcp.ToolCodeOverview:
+		out, err := s.userMCPCodeOverview(p, args)
+		return out, err, true
 	case usermcp.ToolCodeSearch:
 		out, err := s.userMCPCodeSearch(p, args)
 		return out, err, true
@@ -752,11 +755,20 @@ func (s *Server) userMCPCommitsList(p userMCPPrincipal, args map[string]any) (ma
 	if err := s.userMCPBrowseEnsureProject(p, project); err != nil {
 		return nil, err
 	}
+	want := argString(args, "ref")
+	history, err := codeHistoryArgs(args)
+	if err != nil {
+		return nil, err
+	}
+	if p.isAgent() && (want != "" || history.path != "") {
+		if err := s.agentMustNameRepo(project, argString(args, "owner"), argString(args, "repo")); err != nil {
+			return nil, err
+		}
+	}
 	active, repoPath, err := s.userMCPBrowseRepo(project, argString(args, "owner"), argString(args, "repo"))
 	if err != nil {
 		return nil, err
 	}
-	want := argString(args, "ref")
 	if p.isAgent() {
 		branch, commit, err := s.agentCodeRef(context.Background(), repoPath, want, "")
 		if err != nil {
@@ -771,11 +783,21 @@ func (s *Server) userMCPCommitsList(p userMCPPrincipal, args map[string]any) (ma
 		page = n
 	}
 	skip := (page - 1) * pageSize
-	list, listErr := ghpr.ListCommitsWith(context.Background(), s.ghRun(), repoPath, ghpr.CommitListOpts{
+	ctx, cancel := context.WithTimeout(context.Background(), codeHistoryTimeout)
+	defer cancel()
+	list, listErr := ghpr.ListCommitsWith(ctx, s.ghRun(), repoPath, ghpr.CommitListOpts{
 		Ref:   ref,
 		Limit: pageSize + 1,
 		Skip:  skip,
+		Path:  history.path,
+		From:  history.from,
+		To:    history.to,
 	})
+	if history.path != "" {
+		if err := history.check(ctx, listErr, len(list)+skip); err != nil {
+			return nil, err
+		}
+	}
 	hasNext := false
 	if len(list) > pageSize {
 		hasNext = true
@@ -797,6 +819,12 @@ func (s *Server) userMCPCommitsList(p userMCPPrincipal, args map[string]any) (ma
 	}
 	if listErr != nil {
 		out["error"] = listErr.Error()
+	}
+	if history.path != "" {
+		// The rest is for moving commits between branches, and is long.
+		delete(out, "refs")
+		out["path"] = history.path
+		return out, nil
 	}
 	targets := s.userMCPPickableTargets(p, project, repoPath)
 	out["cherryPickTargets"] = targets
@@ -1708,6 +1736,9 @@ func userMCPCommitJSON(c ghpr.CommitSummary) map[string]any {
 	}
 	if !c.AuthorDate.IsZero() {
 		out["authorDate"] = c.AuthorDate.UTC().Format(time.RFC3339)
+	}
+	if n := prInSubject(c.Subject); n > 0 {
+		out["pullRequest"] = n
 	}
 	return out
 }

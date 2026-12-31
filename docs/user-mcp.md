@@ -80,13 +80,17 @@ This is not access control: it only changes what is listed.
 
 To answer a question about the code, no session is needed.
 
+- `code_overview` is a first look: for each repository the number of files in its main folders, the most common file types, and the files that explain it. With `owner` and `repo` it says more about that one, with the start of its README.
 - `code_search` finds text inside the files of a project: in every repository, or in the one that `owner` and `repo` name. Letter case does not matter, and `regex` takes an extended regular expression.
   - Each match comes in a block with the lines around it: `12:` is a line that matched and `11-` is one beside it. `context` sets how many, at most 10. By default it is 2, or 0 when the answer would not fit. `in` is the function, class, or section, when it starts above the block. It is the nearest line that starts in the first column, so in Java or TypeScript it can be the class only.
   - At most 10 matches of one file are shown, or 3, without links, when a search finds more than fits, and `moreInFile` counts the rest. Name the file in `path` to see them all.
-  - `truncated` says that there are more matches than the answer has room for, and `alsoIn` names up to 60 more files in each repository. `noMatchIn` lists the repositories without a match, and one with an `error` was not searched.
+  - `truncated` says that there are more matches than the answer has room for, and `alsoIn` names up to 60 more files in each repository. To see the rest, name the repository and send its `next` as `after`. A file that was cut off comes again. `noMatchIn` lists the repositories without a match, and one with an `error` was not searched.
+  - `glob` leaves only files like `*.go`, `*.{ts,svelte}`, or `web/**/*.ts`, and `exclude` leaves out files and folders, such as `*_test.go,vendor`. Both take several, with commas. `matchCase` makes letter case count.
+  - `filesOnly` lists the files and how many lines match in each, without the lines.
 - `code_read` returns at most 1000 lines of a file and 60 KB at once. `lines` is the whole file's count, and `clipped` says that there is more: read on with `from`. Put `#L12-L20` after `url` to link to lines.
   - `files` reads up to 10 places in one call, each with its own `path`, `from`, `to`, and, where needed, `owner`, `repo`, `ref`, and `commit`. They share the 60 KB in the order given. One that does not fit has `clipped` and no `content`, and one that cannot be read has an `error`.
 - `code_list` lists a folder, and `q` finds files by path.
+- `commits_list` with `path` lists only the commits that changed that file or folder, and with `from` and `to` only those that changed these lines, also under an earlier name of the file. `pullRequest` is the number that the commit's subject gives.
 
 All of them read the main branch, as of the last fetch, unless `ref` names a branch or tag. `main` and `origin/main` are the same. A `ref` that does not exist is refused, and so is a call that leaves open which of several repositories it is about.
 

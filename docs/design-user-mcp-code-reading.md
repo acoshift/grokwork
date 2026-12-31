@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| **Status** | Steps 1 and 2 built. Step 3 planned |
+| **Status** | Built |
 | **Date** | 2026-12-31 |
 
 ## Goal
@@ -65,11 +65,13 @@ It limits what the agent can do, not what it can read: sessions, cases, logs, an
 
 ## Step 3: better answers to harder questions
 
-- **`code_search` filters**: `glob` (`*.go`), `exclude`, `matchCase`, `filesOnly` (paths and counts), and `after` for the next page.
-- **`code_overview`**, a new tool: for each repository its main branch and commit, the folders at the top with their number of files, and where the README and `AGENTS.md` files are, with the start of the main one.
-- **History**: `commits_list` takes `path`, and with it `from` and `to` for some lines only. It answers when, by whom, and with which pull request, where the commit's subject names one. `git log -L` took under 0.1 s on this repository, but gets a time limit, because it reads the whole history.
+- **`code_search` filters**: `glob` (`*.go`), `exclude`, `matchCase`, `filesOnly` (paths and counts), and `after` for the next page, which is the path in `next` of the last answer. git sorts files by path, so no list has to be kept between calls. git knows no `{a,b}` in a pattern, so `codetree.GlobList` writes such a pattern out.
+- **`code_overview`**, a new tool: for each repository its main branch and commit, the biggest folders with their number of files, the common file types, and where the README and `AGENTS.md` files are. For one repository it also gives the start of the main one, and looks one level deeper into big folders.
+- **History**: `commits_list` takes `path`, and with it `from` and `to` for some lines only. It answers when, by whom, and with which pull request, where the commit's subject names one. It has a time limit of 20 seconds, because git reads the whole history for some lines.
 
-Build this after the first two steps have been used for a while. The log already has a line for every call, with the tool, the time, and the size but never what was asked, and shows what is missing.
+**Tool descriptions steer agents, so measure them.** The first texts said to begin with `code_overview` and to list the files first with `filesOnly`. The 10 questions below then took 22.5 to 23.5 calls for the one in the middle (three rounds), against 16 to 17 with step 1 alone (three rounds). With texts that say what each is for, and that a search for lines comes first, it is 17 to 18.5 (two rounds). So step 3 does not make these questions faster. It answers others: where every use of something is, what a project looks like, and why a line is as it is.
+
+The log has a line for every call, with the tool, the time, and the size but never what was asked, and shows what is missing.
 
 ## How to know that it works
 
@@ -78,6 +80,18 @@ Before step 1, and again after it: the same 10 real questions, on a project with
 - No answer gets worse.
 - Half as many calls in the middle case.
 - Every answer links to lines that say what it claims.
+
+**Result** (2026-12-31, project agent on Claude Opus, one big repository):
+
+| Version | Rounds | Calls for the question in the middle | Calls for all 10 |
+|---|---|---|---|
+| Before | 1 | 33 | 328 |
+| Step 1 | 3 | 16 to 17 | 175 to 198 |
+| All steps | 2 | 17 to 18.5 | 191 to 196 |
+
+The answers together are about as long as before. A reader who did not know which version wrote which answer checked those of step 1 against the code. Every main answer was right on both sides. Two were better before and two after, and six were the same. One left out an exception that the answer before had. Asked five more times on each version, the old one never found that exception and the new one found it once, so this was chance. The answers with all steps were not checked like this.
+
+The first try at step 1 had only the lines around each match, and took 21.5 calls: wide searches filled up with the files that come first in the alphabet. Showing fewer lines of more files, and naming the rest, made the difference.
 
 Tests: a match on the first and the last line, blocks that touch, a file without a newline at its end, very long lines, binary files, the 40 KB limit, a repository that cannot be searched, an unknown `ref`, and `files` with one bad path. For tokens: every tool that is not a read is refused, for the token of an admin too, `/login` and `/api/user/v1` refuse it, and a download does not bring the role back.
 

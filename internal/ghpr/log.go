@@ -44,6 +44,11 @@ type CommitListOpts struct {
 	Limit int
 	// Skip is how many commits to skip from the start of the log (pagination).
 	Skip int
+	// Path leaves only the commits that touch this file or folder of the repository
+	// that cwd is the top of. With From, only those that touch lines From to To of the
+	// file as it is at Ref, renames included.
+	Path     string
+	From, To int
 }
 
 // Fetch updates remote-tracking branches in cwd (git fetch --all --prune).
@@ -123,10 +128,16 @@ func ListCommitsWith(ctx context.Context, run Runner, cwd string, opts CommitLis
 	if skip > 0 {
 		args = append(args, "--skip", strconv.Itoa(skip))
 	}
+	if opts.Path != "" && opts.From > 0 {
+		args = append(args, "-s", fmt.Sprintf("-L%d,%d:%s", opts.From, max(opts.To, opts.From), opts.Path))
+	}
 	// --end-of-options keeps a caller-supplied ref from being parsed as a
 	// log option (`--output=`, `--ext-diff`). A bare "--" would make the
 	// ref a pathspec and return no commits.
 	args = append(args, "--end-of-options", ref)
+	if opts.Path != "" && opts.From <= 0 {
+		args = append(args, "--", ":(literal)"+opts.Path)
+	}
 	raw, err := run(ctx, cwd, "git", args...)
 	if err != nil {
 		return nil, err

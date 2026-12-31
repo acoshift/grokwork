@@ -45,6 +45,7 @@ func commitFiles(t *testing.T, dir string, files map[string]string) {
 func codeSearchFixture(t *testing.T) (f *authFixture, call func(tool string, args map[string]any) (map[string]any, error)) {
 	t.Helper()
 	f = projectAgentFixture(t)
+	f.srv.ghRunner = nil // the real git
 	pc := f.cfg.Projects["proj"]
 	pc.GitHub = &config.ProjectGitHubConfig{Repos: []config.GitHubRepoRef{{Owner: "acme", Repo: "app"}, {Owner: "acme", Repo: "web"}}}
 	f.cfg.Projects["proj"] = pc

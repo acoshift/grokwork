@@ -149,3 +149,102 @@ func TestBlocksShowTheLinesAroundAMatch(t *testing.T) {
 		t.Errorf("bare: %v err=%v", bare, err)
 	}
 }
+
+func TestGlobList(t *testing.T) {
+	for in, want := range map[string]string{
+		"":                           "",
+		"*.go":                       "*.go",
+		"*.ts, *.svelte ,":           "*.ts|*.svelte",
+		"*.{ts,svelte}":              "*.ts|*.svelte",
+		"{web,api}/**/*.{ts,go},x":   "web/**/*.ts|web/**/*.go|api/**/*.ts|api/**/*.go|x",
+		"./web/*.ts,/api/x.go,docs/": "web/*.ts|api/x.go|docs",
+		"a{b,c{d,e}}":                "ab|acd|ace",
+	} {
+		if got, err := GlobList(in); err != nil || strings.Join(got, "|") != want {
+			t.Errorf("%q: %q err=%v", in, got, err)
+		}
+	}
+	for _, bad := range []string{"../x", "a/../../b", "a{b", "a}b", "a\nb", "{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}", strings.Repeat("x,", 41)} {
+		if got, err := GlobList(bad); err == nil {
+			t.Errorf("%q was accepted: %q", bad, got)
+		}
+	}
+}
+
+func TestGrepFilters(t *testing.T) {
+	dir := t.TempDir()
+	run := func(args ...string) string {
+		t.Helper()
+		out, err := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com"}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	run("init", "-q")
+	for _, name := range []string{"a.go", "a_test.go", "a/x.go", "vendor/v.go", "web/[id]/p.ts", "web/[id]/p.go", "web/i/p.ts", "web/vendor/q.ts"} {
+		p := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("Fee\nfee\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run("add", ".")
+	run("commit", "-qm", "one")
+	oid := run("rev-parse", "HEAD")
+	for _, tt := range []struct {
+		name string
+		opts GrepOpts
+		want string
+		more bool
+	}{
+		{"all, in the order of paths", GrepOpts{Max: 99}, "a.go a/x.go a_test.go vendor/v.go web/[id]/p.go web/[id]/p.ts web/i/p.ts web/vendor/q.ts", false},
+		{"file name in any folder", GrepOpts{Max: 99, Only: []string{"*.go"}}, "a.go a/x.go a_test.go vendor/v.go web/[id]/p.go", false},
+		{"without some", GrepOpts{Max: 99, Only: []string{"*.go"}, Except: []string{"*_test.go", "vendor"}}, "a.go a/x.go web/[id]/p.go", false},
+		{"in a folder with a pattern's signs", GrepOpts{Max: 99, Path: "web/[id]", Only: []string{"*.ts"}}, "web/[id]/p.ts", false},
+		{"path from the top", GrepOpts{Max: 99, Only: []string{"web/**/*.ts"}, Except: []string{"web/vendor"}}, "web/[id]/p.ts web/i/p.ts", false},
+		{"a named file and a pattern it fits", GrepOpts{Max: 99, Path: "a.go", Only: []string{"*.go"}}, "a.go", false},
+		{"page one", GrepOpts{Max: 2}, "a.go a/x.go", true},
+		{"page two", GrepOpts{Max: 2, After: "a/x.go"}, "a_test.go vendor/v.go", true},
+		{"last page", GrepOpts{Max: 9, After: "web/i/p.ts"}, "web/vendor/q.ts", false},
+	} {
+		o := tt.opts
+		o.Commit, o.Query = oid, "fee"
+		files, more, err := GrepFiles(t.Context(), dir, o)
+		var names []string
+		for _, f := range files {
+			names = append(names, f.Path)
+			if f.Lines != 2 {
+				t.Errorf("%s: %s has %d lines", tt.name, f.Path, f.Lines)
+			}
+		}
+		if got := strings.Join(names, " "); err != nil || got != tt.want || more != tt.more {
+			t.Errorf("%s: %q more=%v err=%v", tt.name, got, more, err)
+		}
+		if tt.more {
+			continue
+		}
+		// The search for lines agrees.
+		o.PerFile = 1
+		matches, _, err := Grep(t.Context(), dir, o)
+		names = nil
+		for _, m := range matches {
+			names = append(names, m.Path)
+		}
+		if got := strings.Join(slices.Compact(names), " "); err != nil || got != tt.want {
+			t.Errorf("%s, lines: %q err=%v", tt.name, got, err)
+		}
+	}
+	files, _, err := GrepFiles(t.Context(), dir, GrepOpts{Commit: oid, Query: "Fee", MatchCase: true, Path: "a.go", Max: 9})
+	if err != nil || len(files) != 1 || files[0].Lines != 1 {
+		t.Errorf("letter case: %v err=%v", files, err)
+	}
+	if files, more, err := GrepFiles(t.Context(), dir, GrepOpts{Commit: oid, Query: "nothing", Max: 9}); err != nil || more || len(files) != 0 {
+		t.Errorf("nothing: %v err=%v", files, err)
+	}
+	if _, _, err := GrepFiles(t.Context(), dir, GrepOpts{Commit: oid, Query: "(", Regex: true, Max: 9}); !errors.Is(err, ErrBadPattern) {
+		t.Errorf("bad pattern: %v", err)
+	}
+}

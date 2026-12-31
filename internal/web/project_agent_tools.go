@@ -73,6 +73,7 @@ var projectAgentTools = map[string]projectAgentNeed{
 	usermcp.ToolCodeList:      readsOnly,
 	usermcp.ToolCodeRead:      readsOnly,
 	usermcp.ToolCodeSearch:    readsOnly,
+	usermcp.ToolCodeOverview:  readsOnly,
 	usermcp.ToolTodayList:     readsOnly,
 	usermcp.ToolShipList:      readsOnly,
 	usermcp.ToolReviewsList:   readsOnly,
