@@ -714,6 +714,10 @@ struct ConfigView: View {
     }
 
     private func saveAgent() async {
+        if modelName == "auto", let refusal = ConfigFieldSave.autoMaxUsedRefusal(autoMaxUsedPercent) {
+            model.refusal = refusal
+            return
+        }
         await model.send(UserAPI.path("config", "agent"), body: ConfigFieldSave.agent(
             model: modelName,
             summarizeModel: summarizeModel,

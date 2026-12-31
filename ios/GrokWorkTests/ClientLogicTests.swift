@@ -670,6 +670,12 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertEqual(autoAgent["autoStandard"] as? [String], ["opus", "grok"])
         XCTAssertEqual(autoAgent["autoLight"] as? [String], ["haiku"])
         XCTAssertEqual(autoAgent["autoMaxUsedPercent"] as? Int, 70)
+        XCTAssertEqual(ConfigFieldSave.autoMaxUsedRefusal(""), "Auto: pass over a plan that is this full (%) can’t be empty.")
+        XCTAssertEqual(ConfigFieldSave.autoMaxUsedRefusal("  "), "Auto: pass over a plan that is this full (%) can’t be empty.")
+        XCTAssertEqual(ConfigFieldSave.autoMaxUsedRefusal("-1"), "Auto: pass over a plan that is this full (%) must be a number, 0 or more.")
+        XCTAssertEqual(ConfigFieldSave.autoMaxUsedRefusal("nope"), "Auto: pass over a plan that is this full (%) must be a number, 0 or more.")
+        XCTAssertNil(ConfigFieldSave.autoMaxUsedRefusal("70"))
+        XCTAssertEqual(try? ConfigFieldSave.autoMaxUsedPercentValue("70.4").get(), 70)
 
         let unloadedStorage = ConfigFieldSave.storage(
             backend: "gcs", bucket: "b", prefix: "p", folderId: "",

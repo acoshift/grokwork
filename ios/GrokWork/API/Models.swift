@@ -2408,6 +2408,18 @@ enum DiscordInvite {
     }
 }
 
+enum AutoMaxUsedRefusal: Error, Equatable {
+    case empty
+    case notANumber
+
+    var message: String {
+        switch self {
+        case .empty: "Auto: pass over a plan that is this full (%) can’t be empty."
+        case .notANumber: "Auto: pass over a plan that is this full (%) must be a number, 0 or more."
+        }
+    }
+}
+
 enum ConfigFieldSave {
     /// Send a field the web form writes. Omit a blank value that config GET never returned.
     static func put(_ body: inout [String: Any], key: String, value: String, loaded: Bool) {
@@ -2485,10 +2497,27 @@ enum ConfigFieldSave {
             body["autoStandard"] = modelList(autoStandard)
             body["autoHard"] = modelList(autoHard)
             body["autoClassifierModel"] = autoClassifierModel
-            let typed = autoMaxUsedPercent.trimmingCharacters(in: .whitespacesAndNewlines)
-            if let n = Int(typed) { body["autoMaxUsedPercent"] = n }
+            if case .success(let n) = autoMaxUsedPercentValue(autoMaxUsedPercent) {
+                body["autoMaxUsedPercent"] = n
+            }
         }
         return body
+    }
+
+    /// Same number rules as the web Agent form: blank is refused, a value below
+    /// zero is refused, and a finite number is rounded.
+    static func autoMaxUsedPercentValue(_ raw: String) -> Result<Int, AutoMaxUsedRefusal> {
+        let typed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if typed.isEmpty { return .failure(.empty) }
+        guard let n = Double(typed), n.isFinite, n >= 0 else { return .failure(.notANumber) }
+        return .success(Int(n.rounded()))
+    }
+
+    static func autoMaxUsedRefusal(_ raw: String) -> String? {
+        switch autoMaxUsedPercentValue(raw) {
+        case .success: nil
+        case .failure(let refusal): refusal.message
+        }
     }
 
     /// One model per line, as the web Agent form sends a models list.
