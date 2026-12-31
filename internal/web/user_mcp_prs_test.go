@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"strings"
@@ -284,10 +285,10 @@ func TestUserMCPPRMergeQueuesJob(t *testing.T) {
 	}
 }
 
-// An operator only asks questions: the page, the API, and the MCP tool all refuse
-// a merge, and nothing reaches GitHub. A builder has no merge flag and may merge.
+// Operators and investigators do not merge: the page, the API, and the MCP tool all
+// refuse, and nothing reaches GitHub. A builder has no merge flag and may merge.
 func TestMergeFollowsRoleOnProject(t *testing.T) {
-	for role, may := range map[string]bool{"operator": false, "investigator": true, "builder": true} {
+	for role, may := range map[string]bool{"operator": false, "investigator": false, "builder": true} {
 		t.Run(role, func(t *testing.T) {
 			srv, cfg, calls := userMCPWriteServer(t)
 			if err := cfg.SetProjectCapabilityByUser("proj", "member-1", role); err != nil {
@@ -344,6 +345,81 @@ func TestMergeFollowsRoleOnProject(t *testing.T) {
 			if !refused[audit.ActionPRMerge] || !refused[audit.ActionPRMergeCancel] {
 				t.Fatalf("refusals are not in the audit log: %v", refused)
 			}
+		})
+	}
+}
+
+// Closing follows the role in the same way, also through the issue tool, because
+// `gh issue close` closes a pull request when it gets the number of one.
+func TestClosePRFollowsRoleOnProject(t *testing.T) {
+	for role, may := range map[string]bool{"operator": false, "investigator": false, "builder": true} {
+		t.Run(role, func(t *testing.T) {
+			srv, cfg, calls := userMCPWriteServer(t)
+			if err := cfg.SetProjectCapabilityByUser("proj", "member-1", role); err != nil {
+				t.Fatal(err)
+			}
+			run := srv.ghRunner
+			srv.ghRunner = func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
+				switch joined := strings.Join(args, " "); {
+				case strings.HasPrefix(joined, "issue view 9 "):
+					return []byte(`{"number":9,"url":"https://github.com/acme/app/pull/9","title":"T","state":"OPEN"}`), nil
+				case strings.HasPrefix(joined, "issue view 8 "):
+					return nil, errors.New("no answer")
+				}
+				return run(ctx, dir, name, args...)
+			}
+			web := webAPIAs(t, srv, "member-1", config.WebRoleMember)
+			secret := mintMemberLoginToken(t, srv)
+			issue := map[string]any{"owner": "acme", "repo": "app", "body": "hello issue"}
+			if may {
+				web.post(t, "/prs/acme/app/9/close", map[string]any{"project": "proj"}).want(t, 200)
+				if joined := strings.Join(*calls, " | "); !strings.Contains(joined, "pr close 9") {
+					t.Fatalf("calls=%s", joined)
+				}
+				return
+			}
+			for path, body := range map[string]map[string]any{
+				"/prs/acme/app/9/close":         {"project": "proj"},
+				"/projects/proj/issues/9/close": issue,
+			} {
+				got := web.post(t, path, body)
+				if got.code < 400 || !strings.Contains(got.raw, "not allowed to close pull requests") {
+					t.Fatalf("%s: status=%d body=%s", path, got.code, got.raw)
+				}
+			}
+			// An issue that cannot be read could be a pull request.
+			if got := web.post(t, "/projects/proj/issues/8/close", issue); got.code < 400 {
+				t.Fatalf("unread issue: status=%d", got.code)
+			}
+			for tool, args := range map[string]map[string]any{
+				"pr_close":    {"owner": "acme", "repo": "app", "number": 9, "project": "proj"},
+				"issue_close": {"owner": "acme", "repo": "app", "number": 9, "project": "proj", "body": "hello issue"},
+			} {
+				if out, isErr, _ := mcpTool(t, srv, secret, tool, args); !isErr {
+					t.Fatalf("%s: %v", tool, out)
+				}
+			}
+			joined := strings.Join(*calls, " | ")
+			for _, write := range []string{"pr close", "issue close", "issue comment"} {
+				if strings.Contains(joined, write) {
+					t.Fatalf("a refused close reached GitHub: %s", joined)
+				}
+			}
+			evs, err := srv.audit.ReadDay(time.Now())
+			if err != nil {
+				t.Fatal(err)
+			}
+			refused := map[string]bool{}
+			for _, ev := range evs {
+				if !ev.OK {
+					refused[ev.Action] = true
+				}
+			}
+			if !refused[audit.ActionPRClose] || !refused[audit.ActionIssueClose] {
+				t.Fatalf("refusals are not in the audit log: %v", refused)
+			}
+			// A real issue still closes.
+			web.post(t, "/projects/proj/issues/7/close", issue).want(t, 200)
 		})
 	}
 }

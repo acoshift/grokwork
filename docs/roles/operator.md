@@ -37,7 +37,7 @@ Still requires project Discord allowlist + mapped channel.
 | `/escalate` | **Denied** — need `fileEscalation` or builder-class (`startSessions` / `githubWrites`) |
 | Ship / open PR / direct-ship | Coerced to investigate or denied |
 | Host shell on investigate (`psql`, logs via CLI, …) | **Denied** — need investigator+ (`fileEscalation`), `safeOps`, or builder-class |
-| Merge a pull request, or stop a merge (web, project agent, user MCP) | **Denied** |
+| Merge or close a pull request, or stop a merge (web, project agent, user MCP) | **Denied** |
 | `/start fix` as shipping | Not available |
 | Escalate via web case panel | Escalate control hidden/denied without escalate caps |
 
@@ -45,7 +45,7 @@ Compared to **investigator**: same investigate + draft surface, **minus escalate
 
 Compared to **builder**: no ship path; freeform stays non-shipping.
 
-**Not limited by this role:** on the web pages, closing a pull request or an issue, and commenting on either. Those need the web role member and the server's feature flags.
+**Hidden but not refused:** the web pages do not offer closing an issue, or commenting on an issue or a pull request. The API and the user MCP still accept these from any web member, with the server's feature flags on.
 
 ---
 

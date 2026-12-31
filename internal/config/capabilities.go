@@ -88,11 +88,12 @@ func (c Capabilities) AsksOnly() bool {
 }
 
 // CanMergePRs is true when the user may merge a pull request, or take one out of
-// the merge queue: everyone but a role that only asks questions. The Merge flag is
-// stricter and is for the project-agent chat, which merges without a confirm step:
-// the builder role lacks it, and still merges from the pull request page.
+// the merge queue: a role that writes to GitHub or has the Merge flag, so not the
+// builtin investigator and operator. The flag alone is what the project-agent chat
+// asks for, because it merges without a confirm step: the builder role lacks it,
+// and still merges from the pull request page. Closing one needs GithubWrites.
 func (c Capabilities) CanMergePRs() bool {
-	return !c.AsksOnly()
+	return c.GithubWrites || c.Merge
 }
 
 // CanStorageWrite is true when the user may upload to / delete from a project's

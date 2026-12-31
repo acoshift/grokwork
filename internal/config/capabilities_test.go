@@ -139,13 +139,24 @@ func TestCanInvestigateShell(t *testing.T) {
 	}
 }
 
+func TestCanMergePRs(t *testing.T) {
+	for name, want := range map[string]bool{"operator": false, "investigator": false, "builder": true, "approver": true, "admin": true} {
+		if got := BuiltinCapabilityTemplates[name].CanMergePRs(); got != want {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+	if (Capabilities{}).CanMergePRs() || (Capabilities{Investigate: true, SafeOps: true, StartSessions: true}).CanMergePRs() {
+		t.Error("a role without GitHub writes or merge may merge")
+	}
+	if !(Capabilities{Merge: true}).CanMergePRs() {
+		t.Error("the merge flag does not let a role merge")
+	}
+}
+
 func TestAsksOnly(t *testing.T) {
 	for name, want := range map[string]bool{"operator": true, "investigator": false, "builder": false, "approver": false, "admin": false} {
 		if got := BuiltinCapabilityTemplates[name].AsksOnly(); got != want {
 			t.Errorf("%s: %v", name, got)
-		}
-		if got := BuiltinCapabilityTemplates[name].CanMergePRs(); got == want {
-			t.Errorf("%s may merge: %v", name, got)
 		}
 	}
 	if !(Capabilities{}).AsksOnly() || (Capabilities{Investigate: true, Merge: true}).AsksOnly() {

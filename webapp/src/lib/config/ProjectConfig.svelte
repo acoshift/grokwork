@@ -85,17 +85,17 @@
 	};
 
 	const ships = (can: string[] = []) => can.includes('sessions') && can.includes('github');
-	/** As Capabilities.AsksOnly on the server. */
-	const asksOnly = (can: string[]) => can.every((c) => c === 'investigate' || c === 'draft reply');
+	/** As Capabilities.CanMergePRs on the server. Closing one needs `github`. */
+	const noMerge = (can: string[]) => (can.includes('github') || can.includes('merge') ? '' : ', or merge or close pull requests');
 	/** What a role means for the person. It reads the capabilities, because a project
 	 * can give a built-in name other ones. */
 	const means = (can: string[] = []) =>
 		ships(can)
 			? 'Starts work that changes code.'
 			: can.includes('escalate') || can.includes('safe ops')
-				? 'Asks questions and investigates, also with commands on this server. Cannot start work that changes code.'
+				? `Asks questions and investigates, also with commands on this server. Cannot start work that changes code${noMerge(can)}.`
 				: can.includes('investigate')
-					? `Asks questions and opens cases. Cannot start work that changes code${asksOnly(can) ? ' or merge pull requests' : ''}.`
+					? `Asks questions and opens cases. Cannot start work that changes code${noMerge(can)}.`
 					: 'Reads the project.';
 	const standardShips = (c: Conf) => ships(access(c).templates?.find((t) => t.name === access(c).defaultTemplate)?.can);
 

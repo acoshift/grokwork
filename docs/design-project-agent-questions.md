@@ -24,9 +24,9 @@ The role on the project decides, read again at every message and every tool call
 
 `Capabilities.AsksOnly()` is the first row: a role with no more than `investigate` and `draftCustomerReply`. A capability that it does not know counts as more. `!CanShip()` is the first two rows and picks the way of answering.
 
-On the web pages and through the user MCP, the first row cannot merge a pull request either, or take one out of the merge queue (`Capabilities.CanMergePRs()`). The other rows can, with the web role member and `features.merge`. The `merge` capability is stricter and counts only in the chat, which merges without a confirm step: a builder does not have it, and merges from the page.
+On the web pages and through the user MCP, the first two rows cannot merge a pull request either, take one out of the merge queue (`Capabilities.CanMergePRs()`), or close one (`githubWrites`). The last row can, with the web role member and the server's feature flags. The `merge` capability alone counts only in the chat, which merges without a confirm step: a builder does not have it, and merges from the page.
 
-The rest of the limit is for the chat only. **On the web pages, closing a pull request or an issue and commenting on either need only the web role member** and the server's feature flags, whatever the role on the project is.
+The rest of the limit is for the chat only. The web pages offer closing an issue, and commenting on an issue or a pull request, only to a role with `githubWrites`, but **the API and the user MCP accept these from any web member**, whatever the role on the project is.
 
 ## Finding the answer
 

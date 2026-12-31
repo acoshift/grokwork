@@ -48,7 +48,7 @@ class Me {
 	get canMirrorReview() {
 		return this.isMember && !!this.#features?.githubWrites;
 	}
-	/** Everyone but a role that only asks questions, as the merge endpoint allows.
+	/** A role that writes to GitHub or has `merge`, as the merge endpoint allows.
 	 * The project `merge` capability gates only the project agent's merges, so do
 	 * not ask for it here. */
 	canMerge = (p?: string) => this.isMember && !!this.#features?.merge && !!this.#caps(p).canMergePRs;

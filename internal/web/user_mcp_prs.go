@@ -357,6 +357,14 @@ func (s *Server) userMCPPRComment(p userMCPPrincipal, args map[string]any) (map[
 	return map[string]any{"ok": true, "owner": ref.Owner, "repo": ref.Repo, "number": ref.Number, "project": ref.Project}, nil
 }
 
+var errUserMCPClosePR = errors.New("not allowed to close pull requests for this project")
+
+// userMCPMayClosePRs says whether the person's role on the project may close a
+// pull request, on any surface.
+func (s *Server) userMCPMayClosePRs(p userMCPPrincipal, project string) bool {
+	return s.cfg.ResolveCapabilities(project, p.ActorID).GithubWrites
+}
+
 func (s *Server) userMCPPRClose(p userMCPPrincipal, args map[string]any) (map[string]any, error) {
 	ref, err := s.userMCPResolvePR(p, args)
 	if err != nil {
@@ -365,6 +373,10 @@ func (s *Server) userMCPPRClose(p userMCPPrincipal, args map[string]any) (map[st
 			"number": userMCPPRInt(args, "number"), "project": argString(args, "project"),
 		})
 		return nil, err
+	}
+	if !s.userMCPMayClosePRs(p, ref.Project) {
+		s.userMCPAuditPR(p, audit.ActionPRClose, errUserMCPClosePR, userMCPPRDetailMap(ref.Owner, ref.Repo, ref.Number, ref.Project))
+		return nil, errUserMCPClosePR
 	}
 	err = ghpr.ClosePRWith(context.Background(), s.ghRun(), ref.CWD, ref.Owner, ref.Repo, ref.Number)
 	s.userMCPAuditPR(p, audit.ActionPRClose, err, userMCPPRDetailMap(ref.Owner, ref.Repo, ref.Number, ref.Project))
@@ -988,8 +1000,8 @@ func (s *Server) userMCPPRMerge(p userMCPPrincipal, args map[string]any) (map[st
 	return out, nil
 }
 
-// userMCPMayMerge refuses a person whose role on the project only asks questions,
-// and records the refusal.
+// userMCPMayMerge refuses a person whose role on the project may not merge, and
+// records the refusal.
 func (s *Server) userMCPMayMerge(p userMCPPrincipal, action string, ref userMCPPRRef) error {
 	if s.cfg.ResolveCapabilities(ref.Project, p.ActorID).CanMergePRs() {
 		return nil
