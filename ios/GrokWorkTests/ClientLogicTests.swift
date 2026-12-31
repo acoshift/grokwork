@@ -1015,6 +1015,7 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertEqual(UserAPILimit.bodyLimit(for: "/api/user/v1/sessions/w_1/continue"), UserAPILimit.uploadRequestBytes)
         XCTAssertEqual(UserAPILimit.bodyLimit(for: "/api/user/v1/projects/app/cases"), UserAPILimit.uploadRequestBytes)
         XCTAssertEqual(UserAPILimit.bodyLimit(for: "/api/user/v1/projects/app/files/upload"), UserAPILimit.uploadRequestBytes)
+        XCTAssertEqual(UserAPILimit.bodyLimit(for: "/api/user/v1/projects/app/folder/upload"), UserAPILimit.uploadRequestBytes)
         XCTAssertEqual(UserAPILimit.bodyLimit(for: "/api/user/v1/projects/app/issues"), UserAPILimit.requestBytes)
     }
 
@@ -1986,5 +1987,20 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertEqual(past.changes.first?.by, "mint")
         XCTAssertEqual(past.changes.first?.deleted("spec.md"), true)
         XCTAssertEqual(past.changes.first?.deleted("other.md"), false)
+        XCTAssertEqual(past.changes.first?.filesTitle, "spec.md")
+    }
+
+    func testFolderUploadTrimsSlashesAndNamesTheDestination() throws {
+        XCTAssertEqual(FolderUpload.into(""), "")
+        XCTAssertEqual(FolderUpload.into("  /design-spec/  "), "design-spec")
+        XCTAssertEqual(FolderUpload.into("//a/b//"), "a/b")
+        XCTAssertEqual(FolderUpload.path(folder: "", name: "cart.md"), "cart.md")
+        XCTAssertEqual(FolderUpload.path(folder: " /spec/ ", name: "cart.md"), "spec/cart.md")
+        XCTAssertEqual(FolderUpload.title(for: ["cart.md"]), "Upload cart.md")
+        XCTAssertEqual(FolderUpload.title(for: ["a.md", "b.md"]), "Upload 2 files")
+        XCTAssertEqual(FolderUpload.replaceMessage(noHistory: false), "Sessions see the new file at once. The old version stays in the history.")
+        XCTAssertEqual(FolderUpload.replaceMessage(noHistory: true), "Sessions see the new file at once. The old one is too large for the history, so it is lost.")
+        let many = try JSONDecoder().decode(FolderChange.self, from: Data(#"{"id":"a","files":[{"path":"a.md","status":"changed"},{"path":"b.md","status":"added"}]}"#.utf8))
+        XCTAssertEqual(many.filesTitle, "2 files")
     }
 }

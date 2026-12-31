@@ -1689,7 +1689,7 @@ enum UserAPILimit {
     /// Start, continue, and case create may carry the same staged attachments as
     /// the web multipart forms, so those writes use the upload body limit.
     static func bodyLimit(for path: String) -> Int {
-        if path.hasSuffix("/files/upload") { return uploadRequestBytes }
+        if path.hasSuffix("/files/upload") || path.hasSuffix("/folder/upload") { return uploadRequestBytes }
         if path.hasSuffix("/continue") { return uploadRequestBytes }
         if path.contains("/projects/") && (path.hasSuffix("/sessions") || path.hasSuffix("/cases")) {
             return uploadRequestBytes
@@ -3396,9 +3396,10 @@ struct FolderBody: Decodable {
 }
 
 struct FolderChange: Decodable, Hashable, Identifiable {
-    struct File: Decodable, Hashable {
+    struct File: Decodable, Hashable, Identifiable {
         var path: String
         var status: String?
+        var id: String { path }
     }
     var id: String
     var at: String?
@@ -3419,6 +3420,11 @@ struct FolderChange: Decodable, Hashable, Identifiable {
     }
 
     func deleted(_ path: String) -> Bool { files.contains { $0.path == path && $0.status == "deleted" } }
+
+    /// One path, or how many files, as the web History board writes it.
+    var filesTitle: String {
+        files.count == 1 ? files[0].path : "\(files.count) files"
+    }
 }
 
 struct FolderHistory: Decodable {
@@ -3428,6 +3434,33 @@ struct FolderHistory: Decodable {
 struct FolderDiffText: Decodable {
     var diff: String?
     var clipped: Bool?
+}
+
+/// Where an upload lands, matching the web Folder field.
+enum FolderUpload {
+    /// Trim spaces, then leading and trailing slashes. Empty is the top of the folder.
+    static func into(_ folder: String) -> String {
+        var into = folder.trimmingCharacters(in: .whitespacesAndNewlines)
+        while into.hasPrefix("/") { into.removeFirst() }
+        while into.hasSuffix("/") { into.removeLast() }
+        return into
+    }
+
+    static func path(folder: String, name: String) -> String {
+        let into = into(folder)
+        return into.isEmpty ? name : "\(into)/\(name)"
+    }
+
+    static func title(for names: [String]) -> String {
+        if names.count == 1 { return "Upload \(names[0])" }
+        return "Upload \(names.count) files"
+    }
+
+    static func replaceMessage(noHistory: Bool) -> String {
+        noHistory
+            ? "Sessions see the new file at once. The old one is too large for the history, so it is lost."
+            : "Sessions see the new file at once. The old version stays in the history."
+    }
 }
 
 struct ServerCheck: Decodable, Hashable, Identifiable {
