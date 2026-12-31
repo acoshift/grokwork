@@ -26,7 +26,7 @@ The role on the project decides, read again at every message and every tool call
 
 On the web pages and through the user MCP, the first two rows cannot merge a pull request either, take one out of the merge queue (`Capabilities.CanMergePRs()`), or close one (`githubWrites`). The last row can, with the web role member and the server's feature flags. The `merge` capability alone counts only in the chat, which merges without a confirm step: a builder does not have it, and merges from the page.
 
-The rest of the limit is for the chat only. The web pages offer closing an issue, and commenting on an issue or a pull request, only to a role with `githubWrites`, but **the API and the user MCP accept these from any web member**, whatever the role on the project is.
+Creating, commenting on, and closing issues, and commenting on pull requests, need `githubWrites` in the same way, on every surface. The rest of the limit is for the chat only.
 
 ## Finding the answer
 

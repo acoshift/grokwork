@@ -417,7 +417,7 @@ struct PRDetailView: View {
         case .comment:
             PRCommentSheet { try await post("comments", ["body": $0]) }
         case .teamReview:
-            TeamReviewSheet(canMirror: model.gates?.canMirrorTeamReview() == true) { verdict, text, mirror in
+            TeamReviewSheet(canMirror: pr.project.map { model.gates?.canGitHubWrite($0) == true } ?? false) { verdict, text, mirror in
                 try await post("reviews", TeamReviewPost.verdictBody(verdict: verdict, text: text, mirror: mirror, headSha: seenHead))
             }
         case .githubReview:

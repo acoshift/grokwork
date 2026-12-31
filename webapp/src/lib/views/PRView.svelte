@@ -195,11 +195,11 @@
 			note={moved ? 'New commits were pushed since you opened this. Your verdict is for the commit you saw.' : 'Grokwork-local verdict. This is not a GitHub approval.'}
 			disabled={choice !== 'approve' && !text.trim()}
 			bind:open={is('team'), shut}
-			submit={() => send(['reviews'], { verdict: choice, body: text.trim(), headSha: seen, ...(me.canMirrorReview ? { mirror } : {}) })}
+			submit={() => send(['reviews'], { verdict: choice, body: text.trim(), headSha: seen, ...(me.canGitHub(pr.project) ? { mirror } : {}) })}
 		>
 			<Field label="Verdict" bind:value={choice} options={[{ value: 'approve', label: 'Approve' }, { value: 'changes_requested', label: 'Request changes' }, { value: 'commented', label: 'Comment only' }]} />
 			<Field label="Message" rows={5} bind:value={text} />
-			{#if me.canMirrorReview}<Toggle label="Also post it as a comment on GitHub" bind:checked={mirror} />{/if}
+			{#if me.canGitHub(pr.project)}<Toggle label="Also post it as a comment on GitHub" bind:checked={mirror} />{/if}
 		</FormSheet>
 		<FormSheet
 			title="GitHub review"

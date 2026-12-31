@@ -626,8 +626,11 @@ func agentMCPPromptContract(caps agentauth.Caps, figmaAccount string) string {
 	return strings.Join(lines, "\n")
 }
 
-// ShutdownAgentPlane stops the UDS bridge (optional at process exit).
+// ShutdownAgentPlane stops the UDS bridge and the GitHub reader (optional at process exit).
 func (b *Bot) ShutdownAgentPlane(ctx context.Context) {
+	if b != nil && b.ghRead != nil {
+		b.ghRead.Close()
+	}
 	if b == nil || b.agent == nil || b.agent.Bridge == nil {
 		return
 	}

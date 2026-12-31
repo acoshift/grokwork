@@ -206,7 +206,7 @@ func TestProjectAgentRunIsConfinedAndResumes(t *testing.T) {
 	if strings.Contains(args, "bypassPermissions") {
 		t.Fatal("the chat must not bypass permissions")
 	}
-	if got := readChatFile(t, dir, "env.1"); strings.TrimSpace(got) != "gh=" {
+	if got := readChatFile(t, dir, "env.1"); strings.Contains(got, "secret-gh") || !strings.HasPrefix(got, "gh=") {
 		t.Fatal("the chat was given a GitHub token")
 	}
 	cwd := strings.TrimSpace(readChatFile(t, dir, "cwd.1"))

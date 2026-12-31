@@ -392,6 +392,31 @@ func TestWebAPITeamReviewIsMirrored(t *testing.T) {
 	}
 }
 
+// Someone who may not comment on GitHub still gives a team verdict, which stays here.
+func TestWebAPITeamReviewWithoutGitHubWritesStaysLocal(t *testing.T) {
+	srv, cfg := reviewEnabledServer(t)
+	if err := cfg.SetProjectCapabilityByUser("proj", "member-1", "investigator"); err != nil {
+		t.Fatal(err)
+	}
+	run := srv.ghRunner
+	srv.ghRunner = func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
+		if strings.Contains(strings.Join(args, " "), "pr comment") {
+			t.Error("commented on GitHub")
+		}
+		return run(ctx, dir, name, args...)
+	}
+	c := webAPIAs(t, srv, "member-1", config.WebRoleMember)
+	got := c.post(t, apiPR+"/reviews", map[string]any{
+		"project": "proj", "verdict": "approved", "body": "lgtm", "headSha": "abc1234", "mirror": true,
+	}).want(t, http.StatusOK)
+	if !strings.Contains(got.raw, `"mirrored":false`) {
+		t.Errorf("body=%s", got.raw)
+	}
+	if reviews := srv.bot.Reviews().ListForPR("acme", "app", 9).Reviews; len(reviews) != 1 {
+		t.Errorf("reviews=%+v", reviews)
+	}
+}
+
 func TestWebAPIReviewRequests(t *testing.T) {
 	srv, cfg := reviewEnabledServer(t)
 	if err := cfg.AddProjectAllowedUser("proj", "google:alice"); err != nil {

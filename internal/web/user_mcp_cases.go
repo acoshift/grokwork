@@ -776,10 +776,9 @@ func (s *Server) userMCPIssueCreate(p userMCPPrincipal, args map[string]any) (ma
 		return nil, err
 	}
 	detail := map[string]any{"project": project, "owner": ref.Owner, "repo": ref.Repo, "kind": kind}
-	if !s.cfg.ResolveCapabilities(project, p.ActorID).GithubWrites {
-		denied := errors.New("not allowed to create GitHub issues for this project")
-		s.auditUserP(p, audit.ActionIssueCreate, denied, detail)
-		return nil, denied
+	if err := s.userMCPMayWriteGitHub(p, project, "create GitHub issues"); err != nil {
+		s.auditUserP(p, audit.ActionIssueCreate, err, detail)
+		return nil, err
 	}
 	body := s.userMCPCasesAttributeComment(p, argString(args, "body"))
 	n, url, createErr := ghpr.CreateIssueWith(context.Background(), s.ghRun(), cwd, ref.Owner, ref.Repo, ghpr.CreateIssueOpts{
@@ -808,6 +807,12 @@ func (s *Server) userMCPIssueComment(p userMCPPrincipal, args map[string]any) (m
 	if err != nil {
 		return nil, err
 	}
+	if err := s.userMCPMayWriteGitHub(p, project, "comment on GitHub issues"); err != nil {
+		s.auditUserP(p, audit.ActionIssueComment, err, map[string]any{
+			"project": project, "owner": ref.Owner, "repo": ref.Repo, "number": n,
+		})
+		return nil, err
+	}
 	body = s.userMCPCasesAttributeComment(p, body)
 	cErr := ghpr.CommentIssueWith(context.Background(), s.ghRun(), path, ref.Owner, ref.Repo, n, body)
 	s.auditUserP(p, audit.ActionIssueComment, cErr, map[string]any{
@@ -834,13 +839,12 @@ func (s *Server) userMCPIssueClose(p userMCPPrincipal, args map[string]any) (map
 	if err != nil {
 		return nil, err
 	}
-	if !s.userMCPMayClosePRs(p, project) {
-		if err := s.refusePRNumber(path, ref, n); err != nil {
-			s.auditUserP(p, audit.ActionIssueClose, err, map[string]any{
-				"project": project, "owner": ref.Owner, "repo": ref.Repo, "number": n,
-			})
-			return nil, err
-		}
+	// It also closes a pull request with that number: both share their numbers.
+	if err := s.userMCPMayWriteGitHub(p, project, "close issues"); err != nil {
+		s.auditUserP(p, audit.ActionIssueClose, err, map[string]any{
+			"project": project, "owner": ref.Owner, "repo": ref.Repo, "number": n,
+		})
+		return nil, err
 	}
 	body = s.userMCPCasesAttributeComment(p, body)
 	cErr := ghpr.CloseIssueWith(context.Background(), s.ghRun(), path, ref.Owner, ref.Repo, n, body)
@@ -852,21 +856,6 @@ func (s *Server) userMCPIssueClose(p userMCPPrincipal, args map[string]any) (map
 	}
 	s.invalidateIssueListCache(project, ref.Owner, ref.Repo)
 	return map[string]any{"ok": true, "number": n, "owner": ref.Owner, "repo": ref.Repo}, nil
-}
-
-// refusePRNumber returns an error unless number n is an issue. Issues and pull
-// requests share their numbers, and `gh issue close` closes either, so without this
-// a person who may not close pull requests could do it as an issue. A failed read
-// refuses too.
-func (s *Server) refusePRNumber(path string, ref config.GitHubRepoRef, n int) error {
-	info, err := ghpr.ViewIssueWith(context.Background(), s.ghRun(), path, n, ref.Owner, ref.Repo)
-	if err != nil {
-		return fmt.Errorf("could not read issue #%d: %s", n, userFacingErr(err))
-	}
-	if !strings.HasSuffix(info.URL, fmt.Sprintf("/issues/%d", n)) {
-		return errUserMCPClosePR
-	}
-	return nil
 }
 
 // viewIssueToStart reads the issue a session is about to work on. A failed read

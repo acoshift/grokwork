@@ -19,6 +19,7 @@ import (
 
 	"github.com/bwmarrin/discordgo"
 
+	"github.com/acoshift/grokwork/internal/agentmcp"
 	"github.com/acoshift/grokwork/internal/audit"
 	"github.com/acoshift/grokwork/internal/checks"
 	"github.com/acoshift/grokwork/internal/config"
@@ -27,6 +28,7 @@ import (
 	"github.com/acoshift/grokwork/internal/errwatch"
 	"github.com/acoshift/grokwork/internal/ghapp"
 	"github.com/acoshift/grokwork/internal/ghpr"
+	"github.com/acoshift/grokwork/internal/ghread"
 	"github.com/acoshift/grokwork/internal/gitworktree"
 	"github.com/acoshift/grokwork/internal/grokrun"
 	"github.com/acoshift/grokwork/internal/history"
@@ -186,6 +188,8 @@ type Bot struct {
 
 	// agent is the in-session MCP control plane (nil when DataDir unavailable).
 	agent *agentPlane
+	// ghRead lets runs that may not write to GitHub read it.
+	ghRead *ghread.Server
 	// deploys is the web server's engine, installed after web.New. Operate
 	// tools read it at call time.
 	deploys *deploy.Engine
@@ -409,6 +413,8 @@ func New(cfg *config.Config, sessions *sessionstore.Store, hist *history.Store) 
 			log.Printf("warn: clear web attachment staging: %v", err)
 		}
 		b.initAgentPlane()
+		b.ghRead = ghread.New(filepath.Join(cfg.DataDir, "gh-read"), agentmcp.ShortUnixPath(filepath.Join(cfg.DataDir, "gh-read.sock")),
+			func(ctx context.Context) (string, error) { return ghpr.AuthToken(ctx, b.ghRun()) })
 	}
 	if host, err := os.Hostname(); err == nil {
 		b.hostname = host
@@ -2804,6 +2810,13 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 		}
 	}
 	childEnv, droppedEnv := grokrun.FilterChildEnv(baseEnv, envPol)
+	if !envPol.IncludeGHToken && b.ghRead != nil {
+		// Without GH_TOKEN gh would still find the login that the host has stored.
+		if err := b.ghRead.Start(); err != nil {
+			log.Printf("warn: github reader: %v (this run cannot read GitHub with gh)", err)
+		}
+		childEnv = b.ghRead.Env(childEnv)
+	}
 	if len(droppedEnv) > 0 {
 		log.Printf("task: child env dropped names=%v includeGH=%v projectClaude=%v includeAgent=%v",
 			droppedEnv, envPol.IncludeGHToken, envPol.ClaudeToken != "", envPol.IncludeAgentToken)

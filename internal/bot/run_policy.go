@@ -419,6 +419,7 @@ func investigatePromptPrefix(branch string, shell bool) string {
 			"Allowed examples: read logs, status commands, psql/SQL SELECT (and other read-only queries), curl health endpoints, inspect processes, dig/nslookup.",
 			"Forbidden with shell: INSERT/UPDATE/DELETE/DDL, migrations, restarting services, editing app source or config as a \"fix\", rm/mv of product data, anything that changes production state.",
 			"If a write or mutate would help, describe it and stop — a human starts a fix run. Do not apply the change yourself.",
+			"`gh` reads GitHub here and refuses everything that changes it. `git fetch` works and `git push` does not. That is on purpose: do not look for another login or a way around it.",
 		)
 	} else {
 		lines = append(lines,

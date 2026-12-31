@@ -45,9 +45,6 @@ class Me {
 	get canTeamReview() {
 		return this.isMember && !!this.#features?.prReviews;
 	}
-	get canMirrorReview() {
-		return this.isMember && !!this.#features?.githubWrites;
-	}
 	/** A role that writes to GitHub or has `merge`, as the merge endpoint allows.
 	 * The project `merge` capability gates only the project agent's merges, so do
 	 * not ask for it here. */
@@ -58,7 +55,7 @@ class Me {
 	canShip = (p?: string) => !!this.#caps(p).canShip;
 	canStart = (p?: string) => this.canControl && !!this.#caps(p).startSessions;
 	canStartFix = (p?: string) => this.canStart(p) && this.canShip(p);
-	canGitHub = (p?: string) => this.canMirrorReview && !!this.#caps(p).githubWrites;
+	canGitHub = (p?: string) => this.isMember && !!this.#features?.githubWrites && !!this.#caps(p).githubWrites;
 	canPick = (p?: string) => this.isMember && this.canShip(p);
 	canStore = (p?: string) => {
 		const c = this.#caps(p);

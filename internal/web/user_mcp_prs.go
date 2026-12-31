@@ -348,6 +348,10 @@ func (s *Server) userMCPPRComment(p userMCPPrincipal, args map[string]any) (map[
 		s.userMCPAuditPR(p, audit.ActionPRComment, err, userMCPPRDetailMap(ref.Owner, ref.Repo, ref.Number, ref.Project))
 		return nil, err
 	}
+	if err := s.userMCPMayWriteGitHub(p, ref.Project, "comment on pull requests"); err != nil {
+		s.userMCPAuditPR(p, audit.ActionPRComment, err, userMCPPRDetailMap(ref.Owner, ref.Repo, ref.Number, ref.Project))
+		return nil, err
+	}
 	body = s.userMCPPRAttributeComment(p, body)
 	err = ghpr.CommentPRWith(context.Background(), s.ghRun(), ref.CWD, ref.Owner, ref.Repo, ref.Number, body)
 	s.userMCPAuditPR(p, audit.ActionPRComment, err, userMCPPRDetailMap(ref.Owner, ref.Repo, ref.Number, ref.Project))
@@ -357,12 +361,15 @@ func (s *Server) userMCPPRComment(p userMCPPrincipal, args map[string]any) (map[
 	return map[string]any{"ok": true, "owner": ref.Owner, "repo": ref.Repo, "number": ref.Number, "project": ref.Project}, nil
 }
 
-var errUserMCPClosePR = errors.New("not allowed to close pull requests for this project")
-
-// userMCPMayClosePRs says whether the person's role on the project may close a
-// pull request, on any surface.
-func (s *Server) userMCPMayClosePRs(p userMCPPrincipal, project string) bool {
-	return s.cfg.ResolveCapabilities(project, p.ActorID).GithubWrites
+// userMCPMayWriteGitHub refuses a person whose role on the project may not write to
+// GitHub. The feature flag and the web role say nothing about the project, so every
+// write with the host's login asks this. what completes "not allowed to … for this
+// project".
+func (s *Server) userMCPMayWriteGitHub(p userMCPPrincipal, project, what string) error {
+	if s.cfg.ResolveCapabilities(project, p.ActorID).GithubWrites {
+		return nil
+	}
+	return fmt.Errorf("not allowed to %s for this project", what)
 }
 
 func (s *Server) userMCPPRClose(p userMCPPrincipal, args map[string]any) (map[string]any, error) {
@@ -374,9 +381,9 @@ func (s *Server) userMCPPRClose(p userMCPPrincipal, args map[string]any) (map[st
 		})
 		return nil, err
 	}
-	if !s.userMCPMayClosePRs(p, ref.Project) {
-		s.userMCPAuditPR(p, audit.ActionPRClose, errUserMCPClosePR, userMCPPRDetailMap(ref.Owner, ref.Repo, ref.Number, ref.Project))
-		return nil, errUserMCPClosePR
+	if err := s.userMCPMayWriteGitHub(p, ref.Project, "close pull requests"); err != nil {
+		s.userMCPAuditPR(p, audit.ActionPRClose, err, userMCPPRDetailMap(ref.Owner, ref.Repo, ref.Number, ref.Project))
+		return nil, err
 	}
 	err = ghpr.ClosePRWith(context.Background(), s.ghRun(), ref.CWD, ref.Owner, ref.Repo, ref.Number)
 	s.userMCPAuditPR(p, audit.ActionPRClose, err, userMCPPRDetailMap(ref.Owner, ref.Repo, ref.Number, ref.Project))
@@ -433,14 +440,15 @@ func (s *Server) userMCPPRTeamReview(p userMCPPrincipal, args map[string]any) (m
 		s.userMCPAuditPR(p, audit.ActionPRReviewSubmit, err, detail)
 		return nil, err
 	}
-	wantMirror := mirror && s.cfg.FeatureGitHubWrites()
+	// The verdict counts here without the comment on GitHub, so it is kept.
+	wantMirror := mirror && s.cfg.FeatureGitHubWrites() && s.userMCPMayWriteGitHub(p, ref.Project, "comment on pull requests") == nil
 	detail["mirrorRequested"] = wantMirror
 	s.userMCPAuditPR(p, audit.ActionPRReviewSubmit, nil, detail)
 	if wantMirror {
 		go s.mirrorTeamReviewToGitHub(ref.CWD, ref.Owner, ref.Repo, ref.Number, saved)
 	}
 	return map[string]any{
-		"ok": true, "reviewId": saved.ID, "verdict": string(verdict),
+		"ok": true, "reviewId": saved.ID, "verdict": string(verdict), "mirrored": wantMirror,
 		"owner": ref.Owner, "repo": ref.Repo, "number": ref.Number, "project": ref.Project,
 	}, nil
 }
@@ -457,10 +465,9 @@ func (s *Server) userMCPPRGitHubReview(p userMCPPrincipal, args map[string]any) 
 	verdict := ghpr.NormalizeReviewVerdict(argString(args, "verdict"))
 	detail := userMCPPRDetailMap(ref.Owner, ref.Repo, ref.Number, ref.Project)
 	detail["verdict"] = string(verdict)
-	if !s.cfg.ResolveCapabilities(ref.Project, p.ActorID).GithubWrites {
-		denied := errors.New("not allowed to submit GitHub reviews for this project")
-		s.userMCPAuditPR(p, audit.ActionPRReviewGitHub, denied, detail)
-		return nil, denied
+	if err := s.userMCPMayWriteGitHub(p, ref.Project, "submit GitHub reviews"); err != nil {
+		s.userMCPAuditPR(p, audit.ActionPRReviewGitHub, err, detail)
+		return nil, err
 	}
 	if verdict == "" {
 		bad := errors.New("invalid review verdict")

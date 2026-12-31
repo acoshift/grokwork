@@ -41,7 +41,8 @@ Built-in: **no** `startSessions` / `githubWrites` — fix freeform is coerced to
 | Open a PR / push fix branch as ship policy | Blocked / coerced to investigate |
 | `/start fix …` shipping run | Denied or coerced (no ship) |
 | Direct-ship to primary | Not available |
-| Merge or close a pull request, or stop a merge (web, project agent, user MCP) | **Denied**. An investigation has a shell on the host, and only its instructions keep it from doing this with `gh` |
+| Merge or close a pull request, or stop a merge (web, project agent, user MCP) | **Denied**. In an investigation with a shell, `gh` only reads and `git push` is off |
+| Create, comment on, or close a GitHub issue, or comment on a pull request | **Denied** (web, API, project agent, user MCP) |
 | Reopen via `/case` on a closed thread | Refused — use `/reopen` (or open a **new** `/case`) |
 
 Escalate does **not** make the investigator a builder: eng with ship caps continues in the same case thread.

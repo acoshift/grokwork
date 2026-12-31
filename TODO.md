@@ -166,8 +166,8 @@ In place of GitHub Actions for projects with many checks, and of self-hosted run
 - [x] The operator role: the chat only reads and opens cases, answers in plain words, and never runs on Grok
 - [x] Ten real questions on a big project, each answer checked against the code: every main answer was right. Some details were too general, mostly where one integration was taken for all of them, so the prompt now has a rule for that
 - [x] Operators and investigators cannot merge or close a pull request on the web pages or through the user MCP either (2026-12-31)
-- [ ] Decide if the server should also refuse closing an issue and commenting without `githubWrites` on the project. The pages hide both, but the API and the user MCP accept them from every web member
-- [ ] Decide if an investigation with a shell should lose the host's `gh` login. Only its instructions keep it from merging or closing a pull request
+- [x] The server refuses creating, commenting on, and closing issues, and commenting on pull requests, without `githubWrites` on the project (2026-12-31)
+- [x] Runs that may not write to GitHub read it with `gh` through grokwork, without the host's login, and cannot push (2026-12-31)
 
 ### N9. Agents from outside read the code — **built 2026-12-31**
 

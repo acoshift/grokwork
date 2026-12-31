@@ -322,7 +322,7 @@ func (a Agent) ShellInvestigateTool() string {
 
 // InvestigateTools returns the investigate allowlist for this agent.
 // When shell is true, the diagnostic shell tool is included (not a sandbox —
-// mutate intent stays prompt-enforced; GH_TOKEN is still omitted by policy).
+// mutate intent stays prompt-enforced, apart from GitHub: see internal/ghread).
 func (a Agent) InvestigateTools(shell bool) string {
 	base := a.DefaultInvestigateTools()
 	if !shell {
