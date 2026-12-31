@@ -336,6 +336,8 @@ struct SessionDetail: Decodable, Hashable {
     var phase: String?
     var casePhase: String?
     var closed: Bool?
+    /// False when only history remains. Missing means the session is stored.
+    var stored: Bool?
     var watcherIds: [String]?
     var watching: Bool?
     var coOwnerIds: [String]?
@@ -400,6 +402,9 @@ struct SessionDetail: Decodable, Hashable {
         let value = (phase ?? casePhase ?? "").lowercased()
         return value == "closed"
     }
+
+    /// Web hides continue, watch, claim, label, goal, Cancel, and Abandon when `stored === false`.
+    var isStored: Bool { stored != false }
 
     /// The session GET holds only the newest turns. This is how many came before them.
     var earlierTurnCount: Int { max(0, (turns?.first?.n ?? 1) - 1) }
@@ -1801,6 +1806,28 @@ enum DeployListChrome {
         canDeploy && deployEnabled == true && notConfigured != true
     }
 
+    /// Web project Deploys draws Deploy only when canTrigger, the cell is deployable, and canDeploy[env].
+    static func showCellDeploy(canTrigger: Bool, deployable: Bool?, env: String?, canDeploy: [String: Bool]?) -> Bool {
+        canTrigger && deployable == true && canDeploy?[env ?? ""] == true
+    }
+
+    /// Environments the signed-in web would offer a Deploy button for.
+    static func triggerEnvironments(canTrigger: Bool, rows: [DeployPipelineRow]?, canDeploy: [String: Bool]?) -> [String] {
+        var seen = Set<String>()
+        var out: [String] = []
+        for row in rows ?? [] {
+            for cell in row.cells ?? [] {
+                let env = cell.env ?? ""
+                if env.isEmpty || seen.contains(env) { continue }
+                if showCellDeploy(canTrigger: canTrigger, deployable: cell.deployable, env: env, canDeploy: canDeploy) {
+                    seen.insert(env)
+                    out.append(env)
+                }
+            }
+        }
+        return out
+    }
+
     static func stepCountLabel(_ steps: Int?) -> String {
         let n = steps ?? 0
         return n == 1 ? "1 step" : "\(n) steps"
@@ -1841,6 +1868,7 @@ struct DeployList: Decodable {
     var sha: String?
     var ref: String?
     var canGenerate: Bool?
+    var canDeploy: [String: Bool]?
     var notConfigured: Bool?
     var pipelineError: String?
     var manifestPath: String?
@@ -1897,6 +1925,7 @@ struct DeployRun: Decodable, Hashable, Identifiable {
     var refCheck: String?
     var queuedAt: String?
     var supersededBy: String?
+    var canDeploy: Bool?
 
     var displayTitle: String {
         let trimmed = (subject ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -2989,8 +3018,10 @@ enum ClosedCaseGate {
         canLink
     }
 
-    static func showLabelGoal(canControl: Bool, closed: Bool) -> Bool {
-        canControl && !closed
+    /// Web Label and Edit goal stay available on a closed case. History-only
+    /// sessions (`stored === false`) hide them at the call site.
+    static func showLabelGoal(canControl: Bool, closed _: Bool) -> Bool {
+        canControl
     }
 
     static func showDecisionAnswer(canAnswer: Bool, closed: Bool) -> Bool {
@@ -3013,6 +3044,13 @@ enum SessionTerminal {
 enum SessionClaim {
     static func visible(label: String?) -> Bool {
         !SessionTerminal.isTerminal(label)
+    }
+}
+
+enum SessionStop {
+    /// Web Cancel and Abandon require `controls`, which needs `stored !== false`.
+    static func visible(canControl: Bool, stored: Bool) -> Bool {
+        canControl && stored
     }
 }
 
@@ -3064,6 +3102,15 @@ enum PRWriteGate {
     static func isOpen(_ state: String?) -> Bool {
         (state ?? "").trimmingCharacters(in: .whitespacesAndNewlines).uppercased() == "OPEN"
     }
+
+    /// Web Dispatch shows Deep review whenever `canStart`. Address CI, Address review, and Resolve conflicts stay open-only.
+    static func showDeepReview(canStart: Bool) -> Bool {
+        canStart
+    }
+
+    static func showOpenAgentAction(canStart: Bool, state: String?) -> Bool {
+        canStart && isOpen(state)
+    }
 }
 
 enum UpdateBranchPost {
@@ -3090,8 +3137,22 @@ enum DeployRunGate {
         canDeploy && !terminal(status)
     }
 
-    static func showRedeploy(canDeploy: Bool, status: String?) -> Bool {
-        canDeploy && terminal(status)
+    /// Web Redeploy also requires the run GET `canDeploy` for that environment.
+    static func showRedeploy(canDeploy: Bool, status: String?, runCanDeploy: Bool?) -> Bool {
+        canDeploy && terminal(status) && runCanDeploy == true
+    }
+}
+
+enum CherryPickGate {
+    /// Web Continue and the conflict-file editors show only when status is conflict and canPick.
+    static func mayEdit(canPick: Bool, status: String?) -> Bool {
+        canPick && (status ?? "") == "conflict"
+    }
+
+    /// Web Abort shows only when canPick and the job is conflict or failed.
+    static func showAbort(canPick: Bool, status: String?) -> Bool {
+        let value = status ?? ""
+        return canPick && (value == "conflict" || value == "failed")
     }
 }
 
