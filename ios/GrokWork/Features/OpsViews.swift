@@ -12,6 +12,7 @@ struct DeploysView: View {
     @State private var owner = ""
     @State private var repo = ""
     @State private var environments: [String] = []
+    @State private var canDeployByEnv: [String: Bool] = [:]
     @State private var gated: [String: Bool] = [:]
     @State private var repos: [GitHubRepoRef] = []
     @State private var rows: [DeployPipelineRow] = []
@@ -134,7 +135,7 @@ struct DeploysView: View {
                         Button("Generate pipeline", systemImage: "sparkles") { generating = true }
                     }
                 }
-                if canTrigger {
+                if canTrigger, !triggerEnvironments.isEmpty {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button("Deploy", systemImage: "paperplane") { openTrigger() }
                     }
@@ -212,6 +213,7 @@ struct DeploysView: View {
                     return
                 }
                 environments = list.environments ?? []
+                canDeployByEnv = list.canDeploy ?? [:]
                 repos = list.repos ?? []
                 rows = list.rows ?? []
                 shownSha = list.sha ?? ""
@@ -225,7 +227,8 @@ struct DeploysView: View {
                 if expectSha.isEmpty { expectSha = shownSha }
                 if service.isEmpty || (!rows.isEmpty && !rows.contains { $0.service == service }) { service = rows.first?.service ?? "" }
                 gated = list.gated ?? [:]
-                if env.isEmpty || (!environments.isEmpty && !environments.contains(env)) { env = environments.first ?? "" }
+                let allowed = DeployListChrome.triggerEnvironments(canTrigger: canTrigger, rows: rows, canDeploy: canDeployByEnv)
+                if env.isEmpty || (!allowed.isEmpty && !allowed.contains(env)) { env = allowed.first ?? "" }
                 projectState = .loaded(list)
             } else {
                 if !silent { globalState.begin() }
@@ -264,6 +267,10 @@ struct DeploysView: View {
         DeployListChrome.showTrigger(canDeploy: model.gates?.canDeploy() == true, deployEnabled: deployEnabled, notConfigured: notConfigured)
     }
 
+    private var triggerEnvironments: [String] {
+        DeployListChrome.triggerEnvironments(canTrigger: canTrigger, rows: rows, canDeploy: canDeployByEnv)
+    }
+
     private func openTrigger(service: String? = nil, env: String? = nil) {
         if let service { self.service = service }
         if let env { self.env = env }
@@ -289,7 +296,7 @@ struct DeploysView: View {
                 .labelStyle(.iconOnly)
                 .buttonStyle(.borderless)
             }
-            if canTrigger, cell.deployable == true {
+            if DeployListChrome.showCellDeploy(canTrigger: canTrigger, deployable: cell.deployable, env: cell.env, canDeploy: canDeployByEnv) {
                 Button("Deploy") { openTrigger(service: service, env: cell.env) }
                     .buttonStyle(.bordered)
                     .buttonBorderShape(.capsule)
@@ -303,12 +310,8 @@ struct DeploysView: View {
         NavigationStack {
             Form {
                 Section {
-                    if environments.isEmpty {
-                        TextField("Environment", text: $env)
-                    } else {
-                        Picker("Environment", selection: $env) {
-                            ForEach(environments, id: \.self) { Text($0).tag($0) }
-                        }
+                    Picker("Environment", selection: $env) {
+                        ForEach(triggerEnvironments, id: \.self) { Text($0).tag($0) }
                     }
                     if rows.isEmpty {
                         TextField("Service", text: $service)
@@ -460,7 +463,7 @@ struct DeployDetailView: View {
                                 Task { await cancel() }
                             }
                         }
-                        if DeployRunGate.showRedeploy(canDeploy: true, status: run.status) {
+                        if DeployRunGate.showRedeploy(canDeploy: true, status: run.status, runCanDeploy: run.canDeploy) {
                             ConfirmButton(title: "Redeploy", message: "Redeploy this run's pinned commit?", role: nil, icon: "arrow.clockwise") {
                                 Task { await redeploy() }
                             }

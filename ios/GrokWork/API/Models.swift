@@ -1806,6 +1806,28 @@ enum DeployListChrome {
         canDeploy && deployEnabled == true && notConfigured != true
     }
 
+    /// Web project Deploys draws Deploy only when canTrigger, the cell is deployable, and canDeploy[env].
+    static func showCellDeploy(canTrigger: Bool, deployable: Bool?, env: String?, canDeploy: [String: Bool]?) -> Bool {
+        canTrigger && deployable == true && canDeploy?[env ?? ""] == true
+    }
+
+    /// Environments the signed-in web would offer a Deploy button for.
+    static func triggerEnvironments(canTrigger: Bool, rows: [DeployPipelineRow]?, canDeploy: [String: Bool]?) -> [String] {
+        var seen = Set<String>()
+        var out: [String] = []
+        for row in rows ?? [] {
+            for cell in row.cells ?? [] {
+                let env = cell.env ?? ""
+                if env.isEmpty || seen.contains(env) { continue }
+                if showCellDeploy(canTrigger: canTrigger, deployable: cell.deployable, env: env, canDeploy: canDeploy) {
+                    seen.insert(env)
+                    out.append(env)
+                }
+            }
+        }
+        return out
+    }
+
     static func stepCountLabel(_ steps: Int?) -> String {
         let n = steps ?? 0
         return n == 1 ? "1 step" : "\(n) steps"
@@ -1846,6 +1868,7 @@ struct DeployList: Decodable {
     var sha: String?
     var ref: String?
     var canGenerate: Bool?
+    var canDeploy: [String: Bool]?
     var notConfigured: Bool?
     var pipelineError: String?
     var manifestPath: String?
@@ -1902,6 +1925,7 @@ struct DeployRun: Decodable, Hashable, Identifiable {
     var refCheck: String?
     var queuedAt: String?
     var supersededBy: String?
+    var canDeploy: Bool?
 
     var displayTitle: String {
         let trimmed = (subject ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -3113,8 +3137,22 @@ enum DeployRunGate {
         canDeploy && !terminal(status)
     }
 
-    static func showRedeploy(canDeploy: Bool, status: String?) -> Bool {
-        canDeploy && terminal(status)
+    /// Web Redeploy also requires the run GET `canDeploy` for that environment.
+    static func showRedeploy(canDeploy: Bool, status: String?, runCanDeploy: Bool?) -> Bool {
+        canDeploy && terminal(status) && runCanDeploy == true
+    }
+}
+
+enum CherryPickGate {
+    /// Web Continue and the conflict-file editors show only when status is conflict and canPick.
+    static func mayEdit(canPick: Bool, status: String?) -> Bool {
+        canPick && (status ?? "") == "conflict"
+    }
+
+    /// Web Abort shows only when canPick and the job is conflict or failed.
+    static func showAbort(canPick: Bool, status: String?) -> Bool {
+        let value = status ?? ""
+        return canPick && (value == "conflict" || value == "failed")
     }
 }
 

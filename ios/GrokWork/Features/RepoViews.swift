@@ -448,7 +448,7 @@ struct CherryPickView: View {
                         }
                     }
                 }
-                if model.gates?.canCherryPick(project) == true {
+                if CherryPickGate.mayEdit(canPick: model.gates?.canCherryPick(project) == true, status: job.status) {
                     if !path.isEmpty {
                         Section(path) {
                             TextField("File content", text: $content, axis: .vertical)
@@ -461,6 +461,8 @@ struct CherryPickView: View {
                             Button { Task { await post("suggest", ["path": path]) } } label: { Label("Suggest a fix", systemImage: "sparkles") }
                         }
                     }
+                }
+                if CherryPickGate.showAbort(canPick: model.gates?.canCherryPick(project) == true, status: job.status) {
                     Section {
                         ConfirmButton(title: "Abort cherry-pick", message: "Abort this cherry-pick?", icon: "xmark.circle") {
                             Task { await post("abort") }
@@ -473,7 +475,7 @@ struct CherryPickView: View {
         .navigationTitle("Cherry-pick")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if model.gates?.canCherryPick(project) == true {
+            if case .loaded(let job) = state, CherryPickGate.mayEdit(canPick: model.gates?.canCherryPick(project) == true, status: job.status) {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Continue") { Task { await post("continue") } }
                 }
