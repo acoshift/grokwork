@@ -403,7 +403,7 @@ struct SessionDetail: Decodable, Hashable {
         return value == "closed"
     }
 
-    /// Web hides continue, watch, claim, label, and goal when `stored === false`.
+    /// Web hides continue, watch, claim, label, goal, Cancel, and Abandon when `stored === false`.
     var isStored: Bool { stored != false }
 
     /// The session GET holds only the newest turns. This is how many came before them.
@@ -3020,6 +3020,13 @@ enum SessionTerminal {
 enum SessionClaim {
     static func visible(label: String?) -> Bool {
         !SessionTerminal.isTerminal(label)
+    }
+}
+
+enum SessionStop {
+    /// Web Cancel and Abandon require `controls`, which needs `stored !== false`.
+    static func visible(canControl: Bool, stored: Bool) -> Bool {
+        canControl && stored
     }
 }
 

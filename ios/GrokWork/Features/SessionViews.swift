@@ -582,7 +582,7 @@ struct SessionDetailView: View {
                     }
                 }
             }
-            if canControl(detail) {
+            if SessionStop.visible(canControl: canControl(detail), stored: detail.isStored) {
                 Section {
                     Button("Stop run", systemImage: "stop.circle", role: .destructive) { confirmingCancel = true }
                         .disabled(detail.running != true && (detail.queueLen ?? 0) == 0)
@@ -695,6 +695,9 @@ struct SessionDetailView: View {
             return
         }
         if (name == "watch" || name == "unwatch"), case .loaded(let detail) = state, !detail.isStored {
+            return
+        }
+        if (name == "cancel" || name == "reset"), case .loaded(let detail) = state, !detail.isStored {
             return
         }
         if name == "reset", case .loaded(let detail) = state, !SessionAbandon.enabled(running: detail.running, label: detail.label) {
