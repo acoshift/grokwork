@@ -73,12 +73,12 @@ struct FolderView: View {
             confirm: "Upload",
             note: "Empty is the top of the project folder. Each file can be up to 20 MB."
         ) {
+            startUpload = true
+        } fields: {
             TextField("Folder", text: $folder)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .font(.body.monospaced())
-        } submit: {
-            startUpload = true
         }
     }
 
