@@ -87,7 +87,7 @@ func TestWebAPIHiddenReadsListIsComplete(t *testing.T) {
 	}
 	seen := 0
 	for _, m := range regexp.MustCompile(`"GET (/[^"]*\{[^"]*)"`).FindAllStringSubmatch(string(src), -1) {
-		if strings.HasPrefix(m[1], "/config/") { // admin only
+		if strings.HasPrefix(m[1], "/config/") || strings.HasPrefix(m[1], "/audit/") { // admin only
 			continue
 		}
 		seen++

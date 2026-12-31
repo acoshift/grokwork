@@ -120,6 +120,7 @@ While the process runs it also serves an admin UI, a single-page app over the JS
 | `/deploys` | Cross-project deploy board — one row per project × service × environment: what is live, how old, and what has happened since. A pure read of the run store (no manifest is opened), bounded to the most recently touched runs and it says so when the scan clipped |
 | `/spend` · `/projects/{project}/spend` | What the agent runs cost, by project, actor and session. Tokens always; dollars only for models `modelRates` fully covers, otherwise `≥ $X` plus the unpriced models named |
 | `/config` | Create projects from a Git URL or empty, add folders of the host, remove projects, channel→project map, allowed users and teams, Linear/GitHub project fields, worktree idle TTL, concurrency caps, team board digest, CI auto-fix, completion risk globs |
+| `/audit` · `/audit/{id}` | Audit log (admin) — who did what, newest first, with refusals. Filter by person, project, kind of action, result, and dates. Read-only |
 | `/config?pane=prices` | Per-model token prices behind `/spend` (admin) |
 | `/login` | OAuth login — one button per **configured** provider (only when `webAuth.enabled`) |
 | `/projects/{project}/agent` | Your private chat with the project's agent, and the sessions it started (when `webAuth.features.projectAgent` is on) |
@@ -321,6 +322,8 @@ Project is chosen **only** from `channels` config (parent channel when inside a 
 **Thread ownership:** the first `@Grok` author on a thread becomes **owner** (stored on the session). Anyone on the allowlist may still queue tasks (soft open). `@Grok /cancel` and `@Grok /reset` require the owner, a co-owner, or a project admin (a member of a team whose capability template grants `adminProject`). Discord channel permissions no longer grant anything — authorization is per project, not per guild. `@Grok /claim` takes primary ownership (previous owner stays as co-owner). `@Grok /hand-off @user` transfers ownership and posts a short card (goal, status, PR, queue). Unowned legacy sessions stay open for cancel/reset until someone claims or the next task sets an owner.
 
 **Audit:** both surfaces write the same JSONL records under `data/audit/<date>.jsonl`. The web UI logs its mutations; the Discord command surface logs every mutating command **and every refusal**, since a refused `/reset` is exactly what an operator goes looking for. `detail.source` names which surface produced a row, and run dispatches record which affordance started them (a thread task, a completion-card button, `/fix-ci`, `/address`, a decision card) — the action name alone cannot tell them apart. Two things never reach the log on the Discord side: message content and prompts (a task or a customer update can carry customer data — free-text arguments like a checkpoint label are dropped, not trimmed), and local filesystem paths, which are stripped centrally because most strings that land there are git/gh stderr nobody controls.
+
+Web admins read it at `/audit` (**More → Audit log** on a phone, the sidebar elsewhere). The filters are in the address, so a link shows the same rows. One request reads at most about 8 MB of the log; when a search stops there, the page says how far back it looked and offers to go on. Damaged lines are skipped and counted. Local paths are removed again on reading, because old rows can be from before that rule. Nothing on the page changes the log, and no MCP tool, project agent, or read-only token reads it.
 
 **Continuity brief:** each thread keeps **one editable (and preferably pinned) brief card** with sticky goal, recent done turns, what’s left (queue/CI/PR), branch, PR links, key changed files, and open questions scraped from the last assistant reply. It refreshes after each non-cancelled run, on `@Grok /hand-off`, and on `@Grok /brief`. Goal defaults to the first task prompt; override with `@Grok /brief goal <text>`. Pinning needs **Pin Messages** for the bot (card still updates without pin). Manage Messages alone is not enough — Discord split pin into its own permission.
 
@@ -572,6 +575,6 @@ internal/history/      # per-turn conversation log + token usage for the web UI
 internal/spend/        # folds history turns into a cost report against modelRates
 internal/ghpr/         # gh CLI wrapper (PR/issue state, checks, writes)
 internal/linear/       # Linear GraphQL client
-internal/audit/        # write audit log under data/audit/ (web *and* Discord commands)
+internal/audit/        # write and read the audit log under data/audit/ (web *and* Discord commands)
 config.example.json
 ```

@@ -20,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/acoshift/grokwork/internal/audit"
 	"github.com/acoshift/grokwork/internal/bot"
 	"github.com/acoshift/grokwork/internal/checks"
 	"github.com/acoshift/grokwork/internal/config"
@@ -549,6 +550,7 @@ func TestPreviewServer(t *testing.T) {
 	seedPreviewSchedules(t, srv)
 	seedPreviewErrors(t, srv)
 	seedPreviewChecks(t, srv)
+	seedPreviewAudit(t, srv)
 	bot.SetOverlapsForTest(srv.bot, map[string][]bot.Overlap{"1390000000000000001": {
 		{ThreadID: "w_preview_ready_149", State: bot.OverlapConflict, Files: []string{"internal/checkout/total.go", "internal/checkout/discount.go"}},
 		{ThreadID: "1390000000000000022", State: bot.OverlapUnknown, Files: []string{"internal/checkout/total.go"}},
@@ -586,6 +588,38 @@ func TestPreviewServer(t *testing.T) {
 		return
 	}
 	if err := srv.App().Serve(ln); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// seedPreviewAudit fills three pages of the audit log, with every outcome, an action
+// that has no label, a person nobody knows, and a damaged line.
+func seedPreviewAudit(t *testing.T, srv *Server) {
+	t.Helper()
+	const mint, poon = "111111111111111111", "222222222222222222"
+	rows := []audit.Event{
+		{Action: audit.ActionPRMerge, Actor: mint, Role: "admin", OK: true, Detail: map[string]any{"project": "webapp", "owner": "acme", "repo": "webapp", "number": 128, "method": "squash", "source": "web-app"}},
+		{Action: audit.ActionSessionReset, Actor: poon, Error: "forbidden: not thread owner, co-owner, or project admin", Detail: map[string]any{"project": "webapp", "threadId": "1390000000000000001", "source": "discord"}},
+		{Action: "deploy.trigger", Actor: mint, Role: "admin", OK: true, Detail: map[string]any{"project": "api", "service": "api", "env": "production", "ref": "main", "source": "web-app"}},
+		{Action: audit.ActionConfigAddTeamMember, Actor: mint, Role: "admin", OK: true, Detail: map[string]any{"project": "webapp", "key": "eng", "id": "discord:555555555555555555", "source": "web-app"}},
+		{Action: audit.ActionLoginFail, Actor: "github:4815162342", Error: "not authorized"},
+		{Action: audit.ActionGitCherryPick, Actor: poon, Role: "member", Error: "git push: remote rejected the branch staging, which moved while the commits were copied", Detail: map[string]any{"project": "webapp", "target": "staging", "shas": []string{"4f2c9ae", "b7d21c3"}, "source": "web-app"}},
+		{Action: audit.ActionSessionStart, Actor: poon, Role: "member", OK: true, Detail: map[string]any{"project": "webapp", "kind": "fix", "threadId": "1390000000000000022", "source": "discord", "origin": "discord"}},
+		{Action: audit.ActionAccessDeny, Actor: audit.ActorAnonymous, Error: "bad_token", Detail: map[string]any{"reason": "bad_token", "source": "user-api"}},
+		{Action: "future.action", Actor: mint, Role: "admin", OK: true, Detail: map[string]any{"text": "<b>shown as text</b> [not a link](https://example.com)"}},
+		{Action: audit.ActionAgentMemoryWrite, Actor: poon, OK: true, Detail: map[string]any{"project": "webapp", "name": "payment-retries", "source": "agent"}},
+		{Action: audit.ActionConfigSettings, Actor: mint, Role: "admin", OK: true, Detail: map[string]any{"section": "notify", "longMs": 60000, "source": "web-app"}},
+	}
+	now := time.Now().UTC().Truncate(time.Second)
+	for i := 129; i >= 0; i-- {
+		ev := rows[i%len(rows)]
+		ev.Time = now.Add(-time.Duration(i) * 47 * time.Minute)
+		if err := srv.audit.Append(ev); err != nil {
+			t.Fatal(err)
+		}
+	}
+	torn := filepath.Join(srv.audit.Dir(), now.AddDate(0, 0, -30).Format("2006-01-02")+".jsonl")
+	if err := os.WriteFile(torn, []byte(`{"time":"2026-01-01T10:00:00Z","action":"pr.me`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 }

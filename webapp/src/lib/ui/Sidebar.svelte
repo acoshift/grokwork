@@ -42,6 +42,7 @@
 		{@render item('/deploys', 'deploys', 'Deploys')}
 		{@render item('/spend', 'spend', 'Spend')}
 		{@render item('/worktrees', 'worktrees', 'Worktrees')}
+		{#if me.isAdmin}{@render item('/audit', 'list', 'Audit log')}{/if}
 		<h2>Projects</h2>
 		{#each active as p (p.name)}
 			<SidebarProject {p} current={inProject && project === p.name} />

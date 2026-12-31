@@ -1586,3 +1586,35 @@ export interface LiveRun {
 	liveText?: string;
 	turns?: Turn[];
 }
+
+/** One line of the audit log. */
+export interface AuditRow {
+	id: string;
+	time: string;
+	action: string;
+	label: string;
+	outcome: 'ok' | 'refused' | 'failed';
+	actor: string;
+	actorName?: string;
+	project?: string;
+	about?: string;
+}
+
+export interface AuditRecord extends AuditRow {
+	role?: string;
+	error?: string;
+	sessionId?: string;
+	details: { name: string; value: string }[];
+	detailsCut?: boolean;
+}
+
+export interface AuditPage {
+	rows: AuditRow[];
+	next?: string;
+	/** The server stopped before it had read everything that could match. */
+	limited: boolean;
+	reached?: string;
+	unreadable: number;
+	kinds: { key: string; label: string }[];
+	people: { id: string; name: string }[];
+}

@@ -20,6 +20,9 @@
 	</Section>
 	<Section>
 		<Row icon="account" title="Account" sub={me.who?.displayName} href={to('/account')} />
-		{#if me.isAdmin}<Row icon="config" title="Config" href={to('/config')} />{/if}
+		{#if me.isAdmin}
+			<Row icon="config" title="Config" href={to('/config')} />
+			<Row icon="list" title="Audit log" href={to('/audit')} />
+		{/if}
 	</Section>
 </Page>

@@ -23,6 +23,7 @@ Listed in `webAuth.adminDiscordIds`. Resolution prefers admin over member/viewer
 - **Config** hub (`/config`) and per-project settings (`/projects/{name}/settings`)  
 - Safe Team Mode toggles, default template/mode, capability maps (user/role → template)  
 - Global bot settings exposed in the config UI  
+- **Audit log** (`/audit`): who did what in every project, and what was refused  
 
 When OAuth is **disabled**, the UI treats the connection as admin-equivalent for chrome, but **write features stay off** (fail-closed).
 

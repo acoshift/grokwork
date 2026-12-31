@@ -77,7 +77,8 @@ Order is suggested priority, not a commitment. **Code on `main` wins** if this f
 - [x] **Spend** (`/spend`, `/projects/{p}/spend`, session strip) from per-turn token usage in `internal/history`, priced against `config.modelRates` — tokens always, dollars only where the rate table is complete
 - [x] **Cross-project deploy board** (`/deploys`) — pure read of the run store, bounded scan, says so when clipped
 - [x] **Real GitHub reviews** (`POST /prs/…/github-reviews` → `gh pr review`), kept a separate route and rail action from the grokwork-local team verdict and the agentic review
-- [ ] **Audit reader UI** — the log exists for both surfaces but there is no page over it
+- [x] **Audit reader UI** (`/audit`, web admins only) — newest first, with filters by person, project, kind of action, result, and dates; bounded reads that say when a search stopped early
+  - [ ] No audit page in the iOS app. `GET /api/user/v1/audit` is there for it
 - [ ] **Spend budgets / alerts** — `/spend` reports, it does not enforce; no per-project cap, no warning when a rate is missing until someone opens the page
 
 ### Linear L1
@@ -214,7 +215,7 @@ See `docs/design-per-user-github-identity.md` Tier A. **Host still pushes/opens 
 | Per-project **teams** replace Discord roles | **Done** — `projects.<name>.teams` grants access *and* capabilities; `allowedRoleIds` / `capabilityByRole` removed, the Discord mod bypass for `/cancel` `/reset` with them. A named-but-unresolvable capability template fails closed (it used to fall through to *builder*) and `Load` warns for every dangling reference |
 | Layer A env filter | **Done** |
 | Layer B full env allowlist (per-project / host flag) | **Not started** |
-| Audit log (web mutations, case/session actions) | **Done for the command surface** — both web mutations and every Discord command, denials included, in one `audit.Event` shape with `detail.source`; run dispatches record which affordance started them. **Still not a tool/run trail:** individual tool calls, file writes and model output are not audited, and there is no reader UI — `data/audit/*.jsonl` is read with `jq` |
+| Audit log (web mutations, case/session actions) | **Done for the command surface** — both web mutations and every Discord command, denials included, in one `audit.Event` shape with `detail.source`; run dispatches record which affordance started them. **Still not a tool/run trail:** individual tool calls, file writes and model output are not audited. Web admins read the log at `/audit` |
 | Rate limits + concurrency caps | **Done** — `maxConcurrentRuns` (host) + `maxConcurrentRunsUser` (per actor), checked outside the thread lock, not charged to same-thread follow-ups; case-investigate now goes through the same start rate limit as Fix and bulk Fix costs N |
 | Crash-safe state writes | **Done** — `config.json` and `sessions.json` write tmp+fsync+rename+dir-fsync; the session store hands out deep copies so callers cannot alias (or race) its backing slices |
 | OS sandbox for Grok children | **Design only** — `docs/design-agent-sandbox.md` |
@@ -300,7 +301,7 @@ From `design-agentic-team-runtime.md` — only after gates proven:
 |-------|--------|---------|
 | **A. Multi-person basics** | **Done** | Ownership, claim/hand-off, queue social |
 | **B. PR-aware thread** | **Done** | PR cards, completion, CI triage, timeline |
-| **C. Safe team mode** | **Mostly done** | Caps/modes/env Layer A + **attribution Tier A** + **per-project teams** + command-surface audit + concurrency caps shipped; **Layer B env allowlist, a tool/run-level audit trail and any reader UI remain** |
+| **C. Safe team mode** | **Mostly done** | Caps/modes/env Layer A + **attribution Tier A** + **per-project teams** + command-surface audit + concurrency caps shipped; **Layer B env allowlist and a tool/run-level audit trail remain** |
 | **D. Team artifacts** | **Mostly done** | Brief, labels, board, action bar, watchers/notifyOnDone, case SLA badges, spend report; SLA and budget *notifications* not started |
 | **E. Review loop** | **Mostly done** | Issue bind, `/comments`+`/address`, map→GH review request; radar optional |
 | **F. Support / cases** | **Done** | Discord + web case lifecycle |

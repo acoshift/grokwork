@@ -299,6 +299,8 @@ func (s *Server) registerUserAPIRoutes(h func(string, userAPIHandler)) {
 	h("POST /worktrees/prune", s.userAPIWorktreesPrune)
 	h("POST /worktrees/prune-idle", s.userAPIWorktreesPruneIdle)
 
+	h("GET /audit", s.userAPIAuditList)
+	h("GET /audit/{id}", s.userAPIAuditGet)
 	h("GET /config", s.userAPIConfigGet)
 	h("GET /config/skills", s.userAPIConfigSkills)
 	h("GET /config/projects/{project}/grok-origin", s.userAPIGrokOriginStatus)

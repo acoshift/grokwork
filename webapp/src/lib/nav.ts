@@ -12,10 +12,15 @@ export const here = () => page.url.pathname;
 
 /** Changes one query value in place. Filters and the selected row live in the
  * address, so a reload or a shared link shows the same thing. */
-export function setParam(key: string, value: string | undefined) {
+export const setParam = (key: string, value: string | undefined) => setParams({ [key]: value });
+
+/** Changes several at once, for values that only make sense together. */
+export function setParams(values: Record<string, string | undefined>) {
 	const url = new URL(page.url.href);
-	if (value) url.searchParams.set(key, value);
-	else url.searchParams.delete(key);
+	for (const [key, value] of Object.entries(values)) {
+		if (value) url.searchParams.set(key, value);
+		else url.searchParams.delete(key);
+	}
 	return goto(url, { replace: true, reset: false });
 }
 

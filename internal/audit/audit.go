@@ -262,7 +262,7 @@ func (l *Logger) Append(ev Event) error {
 	return nil
 }
 
-// ReadDay loads all events from a single day file (for tests / future UI).
+// ReadDay loads all events from a single day file (for tests; the audit page uses Read).
 func (l *Logger) ReadDay(day time.Time) ([]Event, error) {
 	if l == nil {
 		return nil, fmt.Errorf("audit: nil logger")

@@ -3,7 +3,7 @@
 	interface Props {
 		label: string;
 		value?: string;
-		type?: 'text' | 'password' | 'number';
+		type?: 'text' | 'password' | 'number' | 'date';
 		/** More than 0 makes a text area. */
 		rows?: number;
 		options?: Option[];
