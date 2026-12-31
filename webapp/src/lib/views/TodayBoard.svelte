@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { path, post, withQuery } from '#lib/api.ts';
+	import { device } from '#lib/device.svelte.ts';
 	import { ago, label, person, plural } from '#lib/format.ts';
 	import { me } from '#lib/me.svelte.ts';
 	import { fromServer, isExternal, param, prPath, sessionPath, to } from '#lib/nav.ts';
@@ -53,10 +54,11 @@
 				{#if t.ready?.length || t.oldPrs}
 					<Section title="Ready to merge" foot={(t.readyMatched ?? 0) > (t.ready?.length ?? 0) ? `Showing ${t.ready?.length ?? 0} of ${t.readyMatched}.` : undefined}>
 						{#each t.ready ?? [] as r (`${r.project}/${r.ghOwner}/${r.ghRepo}/${r.number}`)}
+							<!-- On a phone, only the pull request page has it. -->
 							{#snippet button()}
 								<Btn confirm={{ title: `Merge ${r.ghRepo}#${r.number}?`, message: r.title, ok: 'Merge' }} done="Added to the merge queue." onclick={() => merge(r)}>Merge</Btn>
 							{/snippet}
-							<Row href={to(prPath(r.ghOwner!, r.ghRepo!, r.number!), { project: r.project })} title={r.title || r.goal || `#${r.number}`} sub={r.mergeJob?.phase ?? r.quickReview?.summary} end={me.canMerge(r.project) && !r.mergeJob ? button : undefined}>
+							<Row href={to(prPath(r.ghOwner!, r.ghRepo!, r.number!), { project: r.project })} title={r.title || r.goal || `#${r.number}`} sub={r.mergeJob?.phase ?? r.quickReview?.summary} end={!device.phone && me.canMerge(r.project) && !r.mergeJob ? button : undefined}>
 								{#snippet meta()}
 									<span class="mono">{r.ghRepo}#{r.number}</span>
 									<Status text={r.checks} />

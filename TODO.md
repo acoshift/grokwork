@@ -93,7 +93,7 @@ Agents finish work faster than people pick it up, so this list is about the time
 
 ### N1. Ready to merge, with a merge queue — **shipped 2026-12-29**
 
-- [x] **Today: Ready to merge**: every pull request of the project that only needs a person to merge it, imported ones included, with a Merge button
+- [x] **Today: Ready to merge**: every pull request of the project that only needs a person to merge it, imported ones included, with a Merge button (not on a phone, where the pull request page has it)
 - [x] **Inbox item and iOS push**, once per head commit, to the people who worked on it
 - [x] **Old open PRs**: no commit or run for two weeks. Off the ready list, with their own filter on the ship board
 - [x] **Merge queue**: one merge at a time per repository and base branch. Ready ones first, one conflict fix at a time, stop a merge, and a notice when a merge fails
