@@ -409,7 +409,7 @@ var secretShapes = regexp.MustCompile(`-----BEGIN [A-Z ]*PRIVATE KEY-----` +
 	`|\bgh[opsur]_[A-Za-z0-9]{20,}|\bgithub_pat_[A-Za-z0-9_]{20,}|\bglpat-[A-Za-z0-9_-]{20,}` +
 	`|\bsk-[A-Za-z0-9_-]{20,}|\bAKIA[0-9A-Z]{16}\b|\bAIza[A-Za-z0-9_-]{30,}` +
 	`|\bxox[abeprs]-[A-Za-z0-9-]{10,}|\blin_api_[A-Za-z0-9]{20,}|\bfigd_[A-Za-z0-9_-]{20,}` +
-	`|\bg[lw]_[A-Za-z0-9]{6,}_[A-Za-z0-9_-]{16,}`)
+	`|\bg[lrw]_[A-Za-z0-9]{6,}_[A-Za-z0-9_-]{16,}`)
 
 func hasSecret(s string) bool { return secretShapes.MatchString(s) }
 

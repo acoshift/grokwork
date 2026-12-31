@@ -1,7 +1,8 @@
 package usermcp
 
 // Annotations are the MCP hints about what a tool does, for clients that ask a
-// person before some calls. They are hints only: every gate is in tools/call.
+// person before some calls. They are no gate, but for one: a read-only token may use
+// only tools with ReadOnlyHint, on top of what its role allows (ToolAllowed).
 type Annotations struct {
 	ReadOnlyHint bool `json:"readOnlyHint"`
 	// DestructiveHint is a pointer because leaving it out means true. It has no

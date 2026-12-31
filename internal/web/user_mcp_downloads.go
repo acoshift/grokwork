@@ -205,7 +205,7 @@ func (s *Server) getUserMCPDownload(w http.ResponseWriter, r *http.Request) {
 	if dl.project != "" {
 		tool = usermcp.ToolFilesDownload
 	}
-	if p.Role, ok = s.cfg.ResolveWebRoleForConfig(p.ActorID); !ok || !usermcp.ToolAllowed(tool, s.userMCPGates(p)) {
+	if p.Role, ok = s.userMCPRole(p); !ok || !usermcp.ToolAllowed(tool, s.userMCPGates(p)) {
 		notFound()
 		return
 	}

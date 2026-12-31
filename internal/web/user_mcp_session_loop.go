@@ -242,7 +242,7 @@ func (s *Server) userMCPWaitResult(p userMCPPrincipal, id string, rt bot.Session
 // userMCPStillAllowed repeats the checks the request passed when it came in, for
 // a call that stays open: the token, the feature, and the role can all go away.
 func (s *Server) userMCPStillAllowed(p userMCPPrincipal) (userMCPPrincipal, error) {
-	role, ok := s.cfg.ResolveWebRoleForConfig(p.ActorID)
+	role, ok := s.userMCPRole(p)
 	if !ok || !s.userMCPEnabled() || p.TokenID != "" && !s.loginTokens.Active(p.TokenID) {
 		return p, errUserMCPForbidden
 	}

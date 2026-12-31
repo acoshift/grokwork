@@ -37,7 +37,7 @@ func (s *Server) webAPILoginTokens(w http.ResponseWriter, r *http.Request, _ use
 	rows := []map[string]any{}
 	for _, t := range s.loginTokenRows(sess.DiscordUserID) {
 		rows = append(rows, map[string]any{
-			"id": t.ID, "created": t.Created, "expiry": t.Expiry, "status": t.Status, "canRevoke": t.CanRevoke,
+			"id": t.ID, "created": t.Created, "expiry": t.Expiry, "status": t.Status, "canRevoke": t.CanRevoke, "readOnly": t.ReadOnly,
 		})
 	}
 	writeUserAPIJSON(w, http.StatusOK, map[string]any{"tokens": rows})
@@ -64,13 +64,18 @@ func (s *Server) webAPILoginTokenCreate(w http.ResponseWriter, r *http.Request, 
 		writeUserAPIError(w, http.StatusBadRequest, "invalid_request", msg)
 		return
 	}
-	wire, rec, err := s.loginTokens.Mint(logintoken.MintOpts{OwnerID: sess.DiscordUserID, ExpiresAt: exp})
+	readOnly, isBool := args["readOnly"].(bool)
+	if _, given := args["readOnly"]; given && !isBool {
+		writeUserAPIError(w, http.StatusBadRequest, "invalid_request", "readOnly is true or false")
+		return
+	}
+	wire, rec, err := s.loginTokens.Mint(logintoken.MintOpts{OwnerID: sess.DiscordUserID, ExpiresAt: exp, ReadOnly: readOnly})
 	if err != nil {
 		s.auditSession(sess, audit.ActionLoginTokenCreate, errors.New("mint failed"), nil)
 		writeUserAPIError(w, http.StatusInternalServerError, "internal", "could not create a token")
 		return
 	}
-	detail := map[string]any{"tokenId": rec.ID}
+	detail := map[string]any{"tokenId": rec.ID, "readOnly": rec.ReadOnly}
 	if !rec.ExpiresAt.IsZero() {
 		detail["expiresAt"] = rec.ExpiresAt.Format(time.RFC3339)
 	}

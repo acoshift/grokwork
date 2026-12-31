@@ -18,6 +18,7 @@ type loginTokenRow struct {
 	Created   string
 	Expiry    string
 	Status    string
+	ReadOnly  bool
 	CanRevoke bool
 }
 
@@ -49,6 +50,11 @@ func (s *Server) loginWithToken(ctx *hime.Context) error {
 	if err != nil {
 		s.auditLoginToken(audit.ActorAnonymous, "", false, logintoken.AuthTokenID(err), loginTokenFailReason(err))
 		return fail("Invalid or expired token")
+	}
+	if rec.ReadOnly {
+		// A session has no limit to reading, so this would lift the token's.
+		s.auditLoginToken(rec.OwnerID, "", false, rec.ID, "read-only token")
+		return fail("A read-only token can't sign in here. It works for agents only")
 	}
 	actor := rec.OwnerID
 	if s.identity != nil {
@@ -160,10 +166,11 @@ func (s *Server) loginTokenRows(ownerID string) []loginTokenRow {
 	rows := make([]loginTokenRow, 0, len(recs))
 	for _, rec := range recs {
 		row := loginTokenRow{
-			ID:      rec.ID,
-			Created: rec.CreatedAt.In(time.Local).Format("2006-01-02 15:04"),
-			Expiry:  formatLoginTokenExpiry(rec.ExpiresAt, time.Local),
-			Status:  "usable",
+			ID:       rec.ID,
+			Created:  rec.CreatedAt.In(time.Local).Format("2006-01-02 15:04"),
+			Expiry:   formatLoginTokenExpiry(rec.ExpiresAt, time.Local),
+			Status:   "usable",
+			ReadOnly: rec.ReadOnly,
 		}
 		switch {
 		case !rec.RevokedAt.IsZero():

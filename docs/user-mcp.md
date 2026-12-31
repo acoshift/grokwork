@@ -14,6 +14,15 @@ Mint the secret on the Account page, `/account` (same login token used for brows
 
 `gw_` API tokens are rejected here. `gl_` login tokens are still rejected on `/api/v1`.
 
+### Read-only tokens
+
+Turn on **Read only** when you make the token, for an agent that only answers questions or that runs somewhere you do not control. Such a token starts with `gr_`.
+
+- It is offered only the tools that read, and every other one is refused, whatever your own role is. `whoami` says `readOnly: true` and has no capabilities.
+- It has the web role viewer, so an admin's token sees only the projects that the admin is a member of.
+- It works only here. `/api/user/v1` refuses it, and it cannot sign in to the web app or the iOS app.
+- It still reads all that you can see in your projects: code, sessions, your private chats with the project agent, cases, logs, and storage files. Whatever the agent reads leaves this server.
+
 Role, project visibility, feature flags, and capability templates are the same as the web UI, re-checked on every request.
 
 ## Endpoint

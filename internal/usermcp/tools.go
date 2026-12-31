@@ -181,7 +181,9 @@ type ToolDef struct {
 // Gates is the caller's web role plus host feature flags used to filter tools/list.
 // Hiding a tool is not authorization; tools/call re-checks the same gates.
 type Gates struct {
-	Role          config.WebRole
+	Role config.WebRole
+	// ReadOnly leaves only the tools whose annotation says that they read.
+	ReadOnly      bool
 	StartSessions bool
 	GitHubWrites  bool
 	Merge         bool
@@ -429,6 +431,9 @@ func admin(g Gates) bool  { return config.RoleAtLeast(g.Role, config.WebRoleAdmi
 
 // ToolAllowed reports whether name is visible for these gates.
 func ToolAllowed(name string, g Gates) bool {
+	if g.ReadOnly && !toolAnnotations[name].ReadOnlyHint {
+		return false
+	}
 	switch name {
 	case ToolWhoami, ToolProjectsList, ToolProjectGet, ToolSessionsList, ToolSessionGet, ToolSessionDiff, ToolSearch, ToolSessionStatus,
 		ToolCasesList, ToolCaseGet, ToolIssuesList, ToolIssueGet, ToolLinearList, ToolLinearGet, ToolClickUpList, ToolClickUpGet,

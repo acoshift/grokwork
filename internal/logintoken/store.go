@@ -31,7 +31,11 @@ import (
 const FileName = "login-tokens.json"
 
 const (
-	wirePrefix  = "gl_"
+	wirePrefix = "gl_"
+	// readOnlyPrefix is its own so that a grokwork from before read-only tokens
+	// refuses one, rather than giving it full rights.
+	readOnlyPrefix = "gr_"
+
 	publicIDLen = 16 // hex chars
 	secretBytes = 32
 )
@@ -91,12 +95,16 @@ type Record struct {
 	CreatedAt time.Time `json:"createdAt"`
 	ExpiresAt time.Time `json:"expiresAt,omitzero"`
 	RevokedAt time.Time `json:"revokedAt,omitzero"`
+	// ReadOnly limits the token to reading, through the user MCP. Whoever accepts a
+	// token must ask: Authenticate admits both kinds.
+	ReadOnly bool `json:"readOnly,omitzero"`
 }
 
 // MintOpts is input for Mint. A zero ExpiresAt means the token does not expire.
 type MintOpts struct {
 	OwnerID   string
 	ExpiresAt time.Time
+	ReadOnly  bool
 }
 
 type storeFile struct {
@@ -261,13 +269,18 @@ func (s *Store) Mint(opts MintOpts) (wire string, rec Record, err error) {
 	if err != nil {
 		return "", Record{}, err
 	}
-	wire = wirePrefix + id + "_" + secret
+	prefix := wirePrefix
+	if opts.ReadOnly {
+		prefix = readOnlyPrefix
+	}
+	wire = prefix + id + "_" + secret
 	rec = Record{
 		ID:        id,
 		OwnerID:   owner,
 		TokenHash: sha256Hex(wire),
 		CreatedAt: now.UTC(),
 		ExpiresAt: expires,
+		ReadOnly:  opts.ReadOnly,
 	}
 	s.tokens[id] = rec
 	if err := s.saveLocked(); err != nil {
@@ -284,7 +297,7 @@ func (s *Store) Authenticate(wire string) (Record, error) {
 	if s == nil {
 		return Record{}, &authError{reason: ErrInvalidToken}
 	}
-	id, _, parsed := parseWire(wire)
+	id, readOnly, parsed := parseWire(wire)
 	got := sha256Hex(strings.TrimSpace(wire))
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -294,7 +307,8 @@ func (s *Store) Authenticate(wire string) (Record, error) {
 		want = rec.TokenHash
 	}
 	match := subtle.ConstantTimeCompare([]byte(got), []byte(want)) == 1
-	if !parsed || !found || !match {
+	// A record that lost its mark, in a file written by an older grokwork, is refused.
+	if !parsed || !found || !match || readOnly != rec.ReadOnly {
 		return Record{}, &authError{reason: ErrInvalidToken}
 	}
 	now := time.Now()
@@ -392,22 +406,29 @@ func (r Record) public() Record {
 	return r
 }
 
-func parseWire(wire string) (id, secret string, ok bool) {
+func parseWire(wire string) (id string, readOnly, ok bool) {
 	wire = strings.TrimSpace(wire)
 	rest, found := strings.CutPrefix(wire, wirePrefix)
 	if !found {
-		return "", "", false
+		if rest, readOnly = strings.CutPrefix(wire, readOnlyPrefix); !readOnly {
+			return "", false, false
+		}
 	}
-	id, secret, found = strings.Cut(rest, "_")
+	id, secret, found := strings.Cut(rest, "_")
 	if !found || len(id) != publicIDLen || secret == "" {
-		return "", "", false
+		return "", false, false
 	}
 	for _, r := range id {
 		if (r < '0' || r > '9') && (r < 'a' || r > 'f') {
-			return "", "", false
+			return "", false, false
 		}
 	}
-	return id, secret, true
+	return id, readOnly, true
+}
+
+// HasPrefix reports whether wire looks like a login token of either kind.
+func HasPrefix(wire string) bool {
+	return strings.HasPrefix(wire, wirePrefix) || strings.HasPrefix(wire, readOnlyPrefix)
 }
 
 func newPublicID() (string, error) {

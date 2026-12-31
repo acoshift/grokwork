@@ -31,6 +31,19 @@ type userMCPPrincipal struct {
 	Role        config.WebRole
 	TokenID     string
 	Source      string // audit detail.source; empty means user-mcp
+	// ReadOnly is a call with a read-only token. Its Role is viewer, so every check
+	// of the role holds: read the role again only through userMCPRole.
+	ReadOnly bool
+}
+
+// userMCPRole is the web role that p has now. A read-only token never has more than
+// viewer, whatever its owner may do.
+func (s *Server) userMCPRole(p userMCPPrincipal) (config.WebRole, bool) {
+	role, ok := s.cfg.ResolveWebRoleForConfig(p.ActorID)
+	if ok && p.ReadOnly {
+		role = config.WebRoleViewer
+	}
+	return role, ok
 }
 
 func (p userMCPPrincipal) auditSource() string {
@@ -66,6 +79,7 @@ func (s *Server) userMCPEnabled() bool {
 func (s *Server) userMCPGates(p userMCPPrincipal) usermcp.Gates {
 	return usermcp.Gates{
 		Role:          p.Role,
+		ReadOnly:      p.ReadOnly,
 		StartSessions: s.cfg.FeatureStartSessions(),
 		GitHubWrites:  s.cfg.FeatureGitHubWrites(),
 		Merge:         s.cfg.FeatureMerge(),
@@ -155,8 +169,8 @@ func userMCPPickerError(p userMCPPrincipal, err error, hits []bot.IssueSessionHi
 	return fmt.Errorf("%w. Pass threadId (one of %s) to continue one, or forceNew true to start another", err, strings.Join(ids, ", "))
 }
 
-// requireLoginTokenBearer admits a gl_ login token as Authorization Bearer
-// on /mcp/user only. Cookies are ignored. Success does not mint a session
+// requireLoginTokenBearer admits a login token, read-only ones (gr_) included, as
+// Authorization Bearer on /mcp/user only. Cookies are ignored. Success does not mint a session
 // or Set-Cookie. Role is re-resolved on every request.
 func (s *Server) requireLoginTokenBearer(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -178,8 +192,8 @@ func (s *Server) requireLoginTokenBearer(next http.Handler) http.Handler {
 			return
 		}
 		// Prefix check first: a gw_ machine token is never passed to
-		// apitoken.Authenticate, and a non-gl_ secret is never tried as login.
-		if !strings.HasPrefix(wire, "gl_") {
+		// apitoken.Authenticate, and another secret is never tried as login.
+		if !logintoken.HasPrefix(wire) {
 			s.auditUserMCPDeny(audit.ActorAnonymous, "", "", "bad_token")
 			writeUserMCPUnauthorized(w)
 			return
@@ -194,19 +208,15 @@ func (s *Server) requireLoginTokenBearer(next http.Handler) http.Handler {
 		if s.identity != nil {
 			actor = s.identity.Canonical(rec.OwnerID)
 		}
-		role, ok := s.cfg.ResolveWebRoleForConfig(actor)
+		p := userMCPPrincipal{ActorID: actor, TokenID: rec.ID, ReadOnly: rec.ReadOnly}
+		role, ok := s.userMCPRole(p)
 		if !ok {
 			s.auditUserMCPDeny(actor, "", rec.ID, "not_authorized")
 			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
-		name, _ := s.loginTokenProfile(actor)
-		p := userMCPPrincipal{
-			ActorID:     actor,
-			DisplayName: name,
-			Role:        role,
-			TokenID:     rec.ID,
-		}
+		p.DisplayName, _ = s.loginTokenProfile(actor)
+		p.Role = role
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), userMCPPrincipalKey, p)))
 	})
 }
@@ -232,6 +242,9 @@ func (s *Server) auditUserP(p userMCPPrincipal, action string, err error, detail
 		detail = map[string]any{}
 	}
 	detail["source"] = p.auditSource()
+	if p.ReadOnly {
+		detail["readOnly"] = true
+	}
 	if detail["origin"] == "user-mcp" {
 		// Handlers shared with the user API and the project agent name the MCP.
 		detail["origin"] = p.auditSource()

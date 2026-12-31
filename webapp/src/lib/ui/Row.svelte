@@ -72,6 +72,7 @@
 	}
 	.end {
 		display: flex;
+		align-items: center;
 		gap: 8px;
 		padding-right: 12px;
 	}

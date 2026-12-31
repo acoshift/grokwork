@@ -336,7 +336,7 @@ func (s *Server) requireUserAPIBearer(next http.Handler) http.Handler {
 			writeUserAPIUnauthorized(w)
 			return
 		}
-		if !strings.HasPrefix(wire, "gl_") {
+		if !logintoken.HasPrefix(wire) {
 			s.userAPIAuthLimit().fail(ip)
 			s.auditUserAPIDeny(audit.ActorAnonymous, "", "", "bad_token")
 			writeUserAPIUnauthorized(w)
@@ -347,6 +347,12 @@ func (s *Server) requireUserAPIBearer(next http.Handler) http.Handler {
 			s.userAPIAuthLimit().fail(ip)
 			s.auditUserAPIDeny(audit.ActorAnonymous, "", logintoken.AuthTokenID(err), "bad_token")
 			writeUserAPIUnauthorized(w)
+			return
+		}
+		if rec.ReadOnly {
+			// Many routes here ask for nothing but a signed-in person.
+			s.auditUserAPIDeny(rec.OwnerID, "", rec.ID, "read_only_token")
+			writeUserAPIError(w, http.StatusForbidden, "forbidden", "a read-only token works for the user MCP only")
 			return
 		}
 		actor := rec.OwnerID

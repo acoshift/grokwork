@@ -1399,6 +1399,7 @@ export interface LoginToken {
 	expiry?: string;
 	status?: string;
 	canRevoke?: boolean;
+	readOnly?: boolean;
 }
 
 export interface AccountSettings {

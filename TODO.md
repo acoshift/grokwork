@@ -174,7 +174,7 @@ In place of GitHub Actions for projects with many checks, and of self-hosted run
 Plan: `docs/design-user-mcp-code-reading.md`
 
 - [x] Step 1 (2026-12-31): the user MCP's guide names the code tools, `code_search` shows the lines around a match and searches other branches, `code_read` opens several files in one call, and a branch that does not exist is refused
-- [ ] Step 2: read-only login tokens, only for the user MCP
+- [x] Step 2 (2026-12-31): read-only login tokens, only for the user MCP
 - [ ] Step 3: search filters, an overview of a project's code, and the history of a file
 
 ### Small ones

@@ -188,6 +188,9 @@ func (s *Server) userMCPWhoami(p userMCPPrincipal) map[string]any {
 	caps := map[string]any{}
 	for _, proj := range projects {
 		c := s.cfg.ResolveCapabilities(proj, p.ActorID)
+		if p.ReadOnly {
+			c = config.Capabilities{} // what this token may do, not its owner
+		}
 		caps[proj] = map[string]bool{
 			"investigate":        c.Investigate,
 			"draftCustomerReply": c.DraftCustomerReply,
@@ -206,6 +209,7 @@ func (s *Server) userMCPWhoami(p userMCPPrincipal) map[string]any {
 		"actorId":     p.ActorID,
 		"displayName": p.DisplayName,
 		"role":        string(p.Role),
+		"readOnly":    p.ReadOnly,
 		"projects":    projects,
 		"features": map[string]bool{
 			"githubWrites":  s.cfg.FeatureGitHubWrites(),

@@ -3,6 +3,7 @@ package logintoken
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -276,4 +277,57 @@ func flip(b byte) string {
 		return "B"
 	}
 	return "A"
+}
+
+func TestReadOnlyTokenIsItsOwnKind(t *testing.T) {
+	dir := t.TempDir()
+	s, err := New(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wire, rec, err := s.Mint(MintOpts{OwnerID: "member-1", ReadOnly: true})
+	if err != nil || !rec.ReadOnly || !strings.HasPrefix(wire, "gr_") || !HasPrefix(wire) {
+		t.Fatalf("mint: %+v %.3s err=%v", rec, wire, err)
+	}
+	full, _, err := s.Mint(MintOpts{OwnerID: "member-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := New(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := again.Authenticate(wire); err != nil || !got.ReadOnly {
+		t.Errorf("read only: %+v err=%v", got, err)
+	}
+	if got, err := again.Authenticate(full); err != nil || got.ReadOnly {
+		t.Errorf("full: %+v err=%v", got, err)
+	}
+	for _, other := range []string{"gl_" + wire[3:], "gr_" + full[3:], wire[3:]} {
+		if _, err := again.Authenticate(other); err == nil {
+			t.Errorf("%.3s: another prefix was accepted", other)
+		}
+	}
+	// A grokwork from before this drops the mark when it writes the file.
+	file := filepath.Join(dir, FileName)
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stripped := regexp.MustCompile(`,?\s*"readOnly":\s*true`).ReplaceAll(raw, nil)
+	if len(stripped) == len(raw) {
+		t.Fatalf("no mark in the file: %s", raw)
+	}
+	if err := os.WriteFile(file, stripped, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if again, err = New(dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := again.Authenticate(wire); err == nil {
+		t.Error("a token that lost its mark was accepted")
+	}
+	if _, err := again.Authenticate(full); err != nil {
+		t.Errorf("full token: %v", err)
+	}
 }

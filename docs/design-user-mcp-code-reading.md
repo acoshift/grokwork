@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| **Status** | Step 1 built. Steps 2 and 3 planned |
+| **Status** | Steps 1 and 2 built. Step 3 planned |
 | **Date** | 2026-12-31 |
 
 ## Goal
@@ -55,11 +55,11 @@ How it is built:
 
 The person picks **Read only** when they make a token on `/account`. Old tokens stay as they are.
 
-- **What it can do.** It acts with the web role `viewer`, whatever the role of its owner. `usermcp.ToolAllowed` then offers and accepts only the tools that read, so there is no second list to keep. An admin's read-only token sees only projects that the admin is a member of, because seeing all of them comes with the admin role. `inbox_read` is taken out: an agent should not mark a person's inbox as read.
+- **What it can do.** It acts with the web role `viewer`, whatever the role of its owner. `usermcp.ToolAllowed` then offers and accepts only the tools that read, and also asks for their `ReadOnlyHint`, so there is no second list to keep. An admin's read-only token sees only projects that the admin is a member of, because seeing all of them comes with the admin role. `inbox_read` is taken out: an agent should not mark a person's inbox as read.
 - **Where it works.** Only on `/mcp/user`. `/api/user/v1` refuses it, and so does `POST /login`. That one matters most: a token that could be exchanged for a session would not be limited at all.
-- **Every place that reads the role again must lower it again**: file downloads (`user_mcp_downloads.go`), uploads (`user_mcp_uploads.go`), and long waits (`user_mcp_session_loop.go`) resolve it from the account. One function gives the role of a principal, and these use it.
+- **Every place that reads the role again must lower it again**: file downloads (`user_mcp_downloads.go`) and long waits (`user_mcp_session_loop.go`). One function gives the role of a principal (`userMCPRole`), and these use it. An upload link does not need it, because a read-only token cannot ask for one.
 - **Its own prefix**, `gr_`. The stored hash covers the whole token, so a changed prefix does not match. An older grokwork, after a rollback, refuses it instead of giving it full rights.
-- `whoami` says `readOnly: true`, and the token list and the audit log show it.
+- `whoami` says `readOnly: true` and lists no capabilities, and the token list and the audit log show it.
 
 It limits what the agent can do, not what it can read: sessions, cases, logs, and notes of its owner's projects are still open to it.
 
