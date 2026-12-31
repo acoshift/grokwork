@@ -9,6 +9,8 @@ struct HomeView: View {
     struct Content {
         var today: TodayBoard
         var runs: [ActiveRun]
+        var projects: [ProjectList.ProjectName]
+        var chats: [AgentChatRow]
     }
 
     var body: some View {
@@ -17,6 +19,9 @@ struct HomeView: View {
                 WaitingSection(board: content.today)
                 ReadySection(board: content.today, project: nil)
                 ConflictsSection(board: content.today, project: nil)
+                if model.gates?.canProjectAgent() == true, !content.projects.isEmpty {
+                    AgentChatsSection(projects: content.projects, chats: content.chats, runs: content.runs)
+                }
                 if !content.runs.isEmpty {
                     Section("Running now") {
                         ForEach(content.runs) { ActiveRunRow(run: $0) }
@@ -67,12 +72,96 @@ struct HomeView: View {
         if !silent { state.begin() }
         do {
             async let projects: ProjectList? = try? model.get(UserAPI.path("projects"))
+            async let chats: AgentChatList? = model.gates?.canProjectAgent() == true
+                ? try? model.get(UserAPI.path("agent-chats"))
+                : nil
             let today: TodayBoard = try await model.get(UserAPI.path("today"))
-            state = .loaded(Content(today: today, runs: await projects?.runs ?? []))
+            let list = await projects
+            let chatList = await chats
+            state = .loaded(Content(today: today, runs: list?.runs ?? [], projects: list?.projects ?? [], chats: chatList?.chats ?? []))
         } catch {
             if !silent { state = .failed(error.localizedDescription) }
         }
     }
+}
+
+/// The person's chats with each project's agent, latest conversation first.
+struct AgentChatsSection: View {
+    @Environment(AppModel.self) private var model
+    let projects: [ProjectList.ProjectName]
+    let chats: [AgentChatRow]
+    let runs: [ActiveRun]
+
+    var body: some View {
+        Section("Agents") {
+            ForEach(rows) { row in
+                HStack(alignment: .center, spacing: 8) {
+                    NavigationLink(value: Route.projectAgent(row.project.name)) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack {
+                                Text(row.project.name).font(.headline)
+                                Spacer(minLength: 8)
+                                if row.busy == nil, let at = row.chat?.at, !at.isEmpty {
+                                    Text(DisplayDate.text(at)).font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                            if let busy = row.busy {
+                                Label(busy.activity?.isEmpty == false ? busy.activity ?? "Working" : "Working", systemImage: "ellipsis")
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(2)
+                            } else {
+                                Text(said(row.chat)).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                            }
+                            let line = FactLine.text(
+                                states: [row.running > 0 ? "\(row.running) running" : nil, (row.project.checksFailing ?? 0) > 0 ? "\(row.project.checksFailing ?? 0) failing" : nil],
+                                facts: [(row.project.openPRs ?? 0) > 0 ? "\(row.project.openPRs ?? 0) open PR" : nil]
+                            )
+                            if !line.characters.isEmpty { Text(line).font(.footnote).foregroundStyle(.secondary) }
+                        }
+                    }
+                    // Not a second link: a list row follows all of its links on one tap.
+                    Button { model.pendingRoute = .project(row.project.name) } label: {
+                        Image(systemName: "square.grid.2x2")
+                            .frame(width: 44, height: 44)
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("Open the project \(row.project.name)")
+                }
+            }
+        }
+    }
+
+    private var rows: [AgentChatHomeRow] {
+        projects
+            .filter { $0.inactive != true }
+            .map { project in
+                AgentChatHomeRow(
+                    project: project,
+                    chat: chats.first { $0.project == project.name },
+                    busy: runs.first { $0.project == project.name && $0.sessionKind == "project_agent" },
+                    running: runs.filter { $0.project == project.name && $0.sessionKind != "project_agent" }.count
+                )
+            }
+            .sorted { ($0.chat?.at ?? "") > ($1.chat?.at ?? "") }
+    }
+
+    private func said(_ chat: AgentChatRow?) -> String {
+        guard let chat, let at = chat.at, !at.isEmpty else { return "No messages yet" }
+        let text = MarkdownPreview.plain(chat.text)
+        if !text.isEmpty { return text }
+        if chat.status == "cancelled" { return "Stopped." }
+        if chat.status == "error" { return "The last turn failed." }
+        return ""
+    }
+}
+
+private struct AgentChatHomeRow: Identifiable {
+    var project: ProjectList.ProjectName
+    var chat: AgentChatRow?
+    var busy: ActiveRun?
+    var running: Int
+    var id: String { project.name }
 }
 
 struct NewSessionButton: View {
@@ -215,14 +304,24 @@ enum WaitingReason {
 
 struct ProjectsView: View {
     @Environment(AppModel.self) private var model
-    @State private var state: LoadState<ProjectList> = .idle
+    @State private var state: LoadState<ProjectsContent> = .idle
+
+    struct ProjectsContent {
+        var list: ProjectList
+        var chats: [AgentChatRow]
+    }
 
     var body: some View {
-        LoadBox(state: state, retry: { Task { await load() } }) { list in
+        LoadBox(state: state, retry: { Task { await load() } }) { content in
+            let list = content.list
             let active = list.projects.filter { $0.inactive != true }
             let inactive = list.projects.filter { $0.inactive == true }
             List {
-                ForEach(active) { link($0) }
+                if model.gates?.canProjectAgent() == true, !active.isEmpty {
+                    AgentChatsSection(projects: active, chats: content.chats, runs: list.runs ?? [])
+                } else {
+                    ForEach(active) { link($0) }
+                }
                 if !inactive.isEmpty {
                     Section("Inactive") { ForEach(inactive) { link($0) } }
                 }
@@ -247,8 +346,12 @@ struct ProjectsView: View {
     private func load(silent: Bool = false) async {
         if !silent { state.begin() }
         do {
+            async let chats: AgentChatList? = model.gates?.canProjectAgent() == true
+                ? try? model.get(UserAPI.path("agent-chats"))
+                : nil
             let list: ProjectList = try await model.get(UserAPI.path("projects"))
-            state = .loaded(list)
+            let chatList = await chats
+            state = .loaded(ProjectsContent(list: list, chats: chatList?.chats ?? []))
         } catch {
             if !silent { state = .failed(error.localizedDescription) }
         }
@@ -306,6 +409,7 @@ struct ProjectHomeView: View {
                 Section("Code") {
                     RouteRow("Browse code", "chevron.left.forwardslash.chevron.right", .code(project))
                     RouteRow("Commits", "clock.arrow.circlepath", .commits(project))
+                    if overview.showsChecks { RouteRow("Checks", "checkmark.circle", .checks(project)) }
                     if overview.showsDeploys { RouteRow("Deploys", "paperplane", .deploys(project)) }
                     RouteRow("Actions", "play.circle", .actions(project))
                     RouteRow("Worktrees", "arrow.triangle.branch", .worktrees(project))

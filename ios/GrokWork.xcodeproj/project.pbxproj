@@ -38,6 +38,7 @@
 		DFF9B7E3666A4D278DE59E94 /* PRAskView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DFF9B7E3666A4D278DE5FFFF /* PRAskView.swift */; };
 		EDFC2214B7002EB6FEFB6A6D /* MarkdownText.swift in Sources */ = {isa = PBXBuildFile; fileRef = EDFC2214B7002EB6FEFBFFFF /* MarkdownText.swift */; };
 		7C3D7D6A3C04B9AB6C317748 /* MemoryViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2195A43DBC0491AD8159976B /* MemoryViews.swift */; };
+		C8E1A04B7F2D4A91B6C3D5E7 /* ChecksViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7B6C5D4E3F21098A1B2C3D4 /* ChecksViews.swift */; };
 		ADEFD8BF5A0FBB46D7C368E3 /* ScheduleViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A6A0C161C33FC442C035A8A /* ScheduleViews.swift */; };
 		78F6C4DCEC278CEB7CA8EF8E /* DeepLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC3D31C81A6FF01F701E451E /* DeepLink.swift */; };
 		8490B8BD9B1D462DC27BF9E4 /* IssueViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A54C3DC63090E6CBE2F9AB2 /* IssueViews.swift */; };
@@ -118,6 +119,7 @@
 		DFF9B7E3666A4D278DE5FFFF /* PRAskView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PRAskView.swift; sourceTree = "<group>"; };
 		EDFC2214B7002EB6FEFBFFFF /* MarkdownText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownText.swift; sourceTree = "<group>"; };
 		2195A43DBC0491AD8159976B /* MemoryViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemoryViews.swift; sourceTree = "<group>"; };
+		A7B6C5D4E3F21098A1B2C3D4 /* ChecksViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChecksViews.swift; sourceTree = "<group>"; };
 		8A6A0C161C33FC442C035A8A /* ScheduleViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScheduleViews.swift; sourceTree = "<group>"; };
 		C438FB415931A3265730E974 /* GrokWorkWidgets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GrokWorkWidgets.swift; sourceTree = "<group>"; };
 		CF2F49641DEA074D0D8DE34D /* FocusController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusController.swift; sourceTree = "<group>"; };
@@ -217,6 +219,7 @@
 				65843D1BE03645913B61B962 /* AdminViews.swift */,
 				B2C3D4E5F60718293A4B5C6D /* AgentViews.swift */,
 				9F53E5EEAE7E2323D943380F /* CaseViews.swift */,
+				A7B6C5D4E3F21098A1B2C3D4 /* ChecksViews.swift */,
 				9F58757806B8908C0D2B254A /* DiffReviewView.swift */,
 				AE5B102FC410E61521C3C270 /* HomeViews.swift */,
 				6A54C3DC63090E6CBE2F9AB2 /* IssueViews.swift */,
@@ -411,6 +414,7 @@
 				CB6AD53471841FDDB9E4F902 /* AppModel.swift in Sources */,
 				637B617D9A6972688D79BE57 /* AutoFocus.swift in Sources */,
 				39D2660E4B3613370B30F440 /* CaseViews.swift in Sources */,
+				C8E1A04B7F2D4A91B6C3D5E7 /* ChecksViews.swift in Sources */,
 				78F6C4DCEC278CEB7CA8EF8E /* DeepLink.swift in Sources */,
 				32E79F872734562D94B57E13 /* DiffReviewView.swift in Sources */,
 				34FE57ED791BC587EA8E2957 /* FocusController.swift in Sources */,

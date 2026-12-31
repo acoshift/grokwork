@@ -4,6 +4,7 @@ struct ConfigLabeledField: View {
     var title: String
     @Binding var text: String
     var secure = false
+    var lines = 1
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -14,11 +15,38 @@ struct ConfigLabeledField: View {
                 SecureField(title, text: $text)
                     .accessibilityLabel(title)
             } else {
-                TextField(title, text: $text)
+                TextField(title, text: $text, axis: lines > 1 ? .vertical : .horizontal)
+                    .lineLimit(lines > 1 ? lines : 1)
                     .accessibilityLabel(title)
             }
         }
     }
+}
+
+private func projectNameFromRemote(_ remote: String) -> String {
+    var value = remote.trimmingCharacters(in: .whitespacesAndNewlines)
+    while value.hasSuffix("/") { value.removeLast() }
+    let last = value.split(whereSeparator: { $0 == "/" || $0 == ":" }).last.map(String.init) ?? ""
+    var name = last.hasSuffix(".git") ? String(last.dropLast(4)) : last
+    while name.hasPrefix(".") || name.hasPrefix("-") { name.removeFirst() }
+    return name
+}
+
+private func githubAppCreateURL(owner: String) -> URL? {
+    let trimmed = owner.trimmingCharacters(in: .whitespacesAndNewlines)
+    let encoded = trimmed.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? trimmed
+    let at = trimmed.isEmpty
+        ? "https://github.com/settings/apps/new"
+        : "https://github.com/organizations/\(encoded)/settings/apps/new"
+    var parts = URLComponents(string: at)
+    let name = String("Grok Work \(trimmed)".trimmingCharacters(in: .whitespaces).prefix(34))
+    parts?.queryItems = [
+        URLQueryItem(name: "name", value: name),
+        URLQueryItem(name: "url", value: "https://github.com/acoshift/grokwork"),
+        URLQueryItem(name: "public", value: "false"),
+        URLQueryItem(name: "statuses", value: "write"),
+    ]
+    return parts?.url
 }
 
 struct ConfigView: View {
@@ -47,7 +75,17 @@ struct ConfigView: View {
     @State private var notify = "errors"
     @State private var newProject = ""
     @State private var newProjectPath = ""
+    @State private var newProjectRemote = ""
+    @State private var newProjectBranch = ""
+    @State private var newProjectCreateName = ""
     @State private var removeProject = ""
+    @State private var githubAppId = ""
+    @State private var githubAppKey = ""
+    @State private var githubAppKeySet = false
+    @State private var githubAppName = ""
+    @State private var githubAppURL = ""
+    @State private var githubAppPlaces: [JSONValue] = []
+    @State private var githubAppChecked = false
     @State private var guild = ""
     @State private var userAPI = false
     @State private var disabledModels = ""
@@ -62,10 +100,27 @@ struct ConfigView: View {
     @State private var notifyLongLoaded = false
     @State private var autoFixCI = false
     @State private var autoFixCIMax = ""
+    @State private var checksPaused = false
+    @State private var checksMaxParallel = ""
+    @State private var checksCPUs = ""
+    @State private var checksCacheMaxGB = ""
+    @State private var checksMinFreeGB = ""
     @State private var grokBin = ""
     @State private var grokBinLoaded = false
     @State private var claudeBin = ""
     @State private var claudeBinLoaded = false
+    @State private var agyBin = ""
+    @State private var agyBinLoaded = false
+    @State private var projectAgentModel = ""
+    @State private var autoLight = ""
+    @State private var autoStandard = ""
+    @State private var autoHard = ""
+    @State private var autoClassifierModel = ""
+    @State private var autoMaxUsedPercent = ""
+    @State private var quickReviewBackupModels = ""
+    @State private var reviewBackupModels = ""
+    @State private var askBackupModels = ""
+    @State private var summarizeBackupModels = ""
     @State private var storageBucket = ""
     @State private var storagePrefix = ""
     @State private var storageFolder = ""
@@ -115,16 +170,97 @@ struct ConfigView: View {
                             Toggle("User MCP", isOn: $userMCP)
                             Button("Save user MCP") { Task { await saveUserMCP() } }
                         }
-                        Section("Agent and models") {
-                            ConfigLabeledField(title: "Model", text: $modelName)
-                            ConfigLabeledField(title: "Summarize model", text: $summarizeModel)
-                            ConfigLabeledField(title: "Review model", text: $reviewModel)
-                            ConfigLabeledField(title: "Ask model", text: $askModel)
-                            ConfigLabeledField(title: "Quick review model", text: $quickReviewModel)
-                            ConfigLabeledField(title: "Grok binary", text: $grokBin)
-                            ConfigLabeledField(title: "Claude binary", text: $claudeBin)
+                        Section {
+                            ConfigLabeledField(title: "Tasks", text: $modelName)
+                            Text("Required. New sessions run on this model unless a person picks another, and it decides whether they use Grok, Claude, or Gemini. Auto picks a model for each session, by how hard the task is and how much of each plan is left.")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                            if modelName == "auto" {
+                                ConfigLabeledField(title: "Auto: standard tasks", text: $autoStandard, lines: 3)
+                                Text("Required. The first model whose plan has room is used. Work that Auto doesn’t judge, such as reviews with no model of their own, uses the first one.")
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                                ConfigLabeledField(title: "Auto: light tasks", text: $autoLight, lines: 3)
+                                Text("Questions and small, obvious changes. Empty uses the standard models.")
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                                ConfigLabeledField(title: "Auto: hard tasks", text: $autoHard, lines: 3)
+                                Text("Unclear causes, design, security, races, data migrations. Empty uses the standard models.")
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                                ConfigLabeledField(title: "Auto: model that judges the task", text: $autoClassifierModel)
+                                Text("A small, fast one is enough. Default is the session titles model, then the first standard model, which are also its backups. If none answers, the task counts as standard.")
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                                ConfigLabeledField(title: "Auto: pass over a plan that is this full (%)", text: $autoMaxUsedPercent)
+                                Text("If every plan is fuller, the one with the most left is used. Auto never goes past 100%, even if the plan can go on for extra money. It uses a Gemini model only while the Antigravity CLI reports plan limits.")
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                            }
+                            ConfigLabeledField(title: "Quick reviews", text: $quickReviewModel)
+                            Text("Looks at every pull request in projects that turn quick reviews on. Choose a small, fast, cheap one: it runs again on each new commit.")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                            ConfigLabeledField(title: "Quick reviews: backup", text: $quickReviewBackupModels, lines: 3)
+                            Text("Used in this order while the model above is over its limit or its provider is down. The Tasks models are never used.")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                            ConfigLabeledField(title: "Deep reviews", text: $reviewModel)
+                            Text("Reviews that a person starts, for code that must not go wrong. Choose a strong model with high effort.")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                            ConfigLabeledField(title: "Deep reviews: backup", text: $reviewBackupModels, lines: 3)
+                            Text("Used in this order for new work while the model above is over its limit or its provider is down. The Tasks models come last.")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                            ConfigLabeledField(title: "Questions on a pull request", text: $askModel)
+                            ConfigLabeledField(title: "Questions on a pull request: backup", text: $askBackupModels, lines: 3)
+                            Text("Used in this order for new work while the model above is over its limit or its provider is down. The Tasks models come last. The review models come before those.")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                            ConfigLabeledField(title: "Project agent", text: $projectAgentModel)
+                            if (snap.projectAgentRuns ?? "").hasPrefix("grok") {
+                                Text("Chats run on Grok now. Grok can’t attach one tool server alone, so a chat also reaches every server in the host’s Grok login. A Claude model keeps chats to Grok Work’s own tools.")
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                            }
+                            ConfigLabeledField(title: "Session titles", text: $summarizeModel)
+                            ConfigLabeledField(title: "Session titles: backup", text: $summarizeBackupModels, lines: 3)
+                            Text("Used in this order for new work while the model above is over its limit or its provider is down. The Tasks models come last.")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                            ConfigLabeledField(title: "Grok program", text: $grokBin)
+                            ConfigLabeledField(title: "Claude program", text: $claudeBin)
+                            ConfigLabeledField(title: "Gemini program", text: $agyBin)
+                            Text("The Antigravity CLI, agy. It uses the account and plan it is signed in to on this server, and everyone here shares them.")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
                             Button("Save agent") { Task { await saveAgent() } }
                                 .accessibilityLabel("Save agent and models")
+                        } header: {
+                            Text("Agent and models")
+                        } footer: {
+                            Text("A session keeps the agent and model it began with. The project agent’s chat is the exception: it moves on its next message.")
+                        }
+                        Section {
+                            ForEach(snap.quotas ?? []) { quota in
+                                VStack(alignment: .leading, spacing: 4) {
+                                    HStack {
+                                        Text(quota.title)
+                                        Spacer()
+                                        if let status = quota.status {
+                                            Text(status).foregroundStyle(.red)
+                                        }
+                                    }
+                                    ForEach(quotaLimitLines(quota), id: \.self) { line in
+                                        Text(line).font(.footnote).foregroundStyle(.secondary)
+                                    }
+                                }
+                            }
+                        } header: {
+                            Text("Plan limits")
+                        } footer: {
+                            Text("Claude reports its limits as it runs. Grok is asked every 5 minutes while a model setting uses it, and Gemini while its CLI is installed and one of its models is on. Gemini has no limits to show when it is paid by use.")
                         }
                         Section("Notifications") {
                             Picker("Notify when done", selection: $notify) {
@@ -201,6 +337,66 @@ struct ConfigView: View {
                             Button("Save CI triage") {
                                 Task { await postHost("ci", ["autoFixCI": autoFixCI, "autoFixCIMax": Int(autoFixCIMax) ?? 1]) }
                             }
+                        }
+                        Section {
+                            Toggle("Pause checks", isOn: $checksPaused)
+                            ConfigLabeledField(title: "Checks at once", text: $checksMaxParallel)
+                            ConfigLabeledField(title: "Processor cores for all of them", text: $checksCPUs)
+                            ConfigLabeledField(title: "Largest build cache (GB)", text: $checksCacheMaxGB)
+                            ConfigLabeledField(title: "Start none below this much free disk space (GB)", text: $checksMinFreeGB)
+                            Button("Save checks") {
+                                Task {
+                                    var body: [String: Any] = ["paused": checksPaused]
+                                    if let n = Int(checksMaxParallel) { body["maxParallel"] = n }
+                                    if let n = Int(checksCPUs) { body["cpus"] = n }
+                                    if let n = Int(checksCacheMaxGB) { body["cacheMaxGB"] = n }
+                                    if let n = Int(checksMinFreeGB) { body["minFreeGB"] = n }
+                                    await postHost("checks", body)
+                                }
+                            }
+                        } header: {
+                            Text("Checks on this server")
+                        } footer: {
+                            Text("For the projects that run their checks here. Checks run with low priority, so other work on this machine goes first. Checks that run now go on. New ones wait.")
+                        }
+                        Section {
+                            if githubAppKeySet {
+                                LabeledContent("App", value: githubAppName.isEmpty ? "Set up" : githubAppName)
+                                LabeledContent("App ID", value: githubAppId.isEmpty ? "—" : githubAppId)
+                                if let dest = URL(string: githubAppURL), githubAppURL.hasPrefix("https://github.com/") {
+                                    Link("Open on GitHub", destination: dest)
+                                    if let install = URL(string: githubAppURL + "/installations/new") {
+                                        Link("Install it on GitHub", destination: install)
+                                    }
+                                }
+                            } else {
+                                Text("Not set up. Results come from the server’s gh login.")
+                                    .foregroundStyle(.secondary)
+                            }
+                            ConfigLabeledField(title: "App ID", text: $githubAppId)
+                            ConfigLabeledField(title: githubAppKeySet ? "Private key (blank keeps the stored key)" : "Private key", text: $githubAppKey, secure: true)
+                            if let form = githubAppCreateURL(owner: "") {
+                                Link("Create the app on GitHub", destination: form)
+                            }
+                            Button("Save GitHub App") { Task { await saveGitHubApp() } }
+                                .disabled(githubAppId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (githubAppKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !githubAppKeySet))
+                            if githubAppKeySet {
+                                Button("Check GitHub App") { Task { await checkGitHubApp() } }
+                                ConfirmButton(title: "Remove GitHub App", message: "Its key is removed from Grok Work, and results come from the gh login again. The app stays on GitHub.") {
+                                    Task { await clearGitHubApp() }
+                                }
+                            }
+                            ForEach(Array(githubAppPlaces.enumerated()), id: \.offset) { _, place in
+                                LabeledContent("\(place["owner"]?.string ?? "")/\(place["repo"]?.string ?? "")", value: place["ok"]?.bool == true ? "installed" : (place["error"]?.string ?? "not ready"))
+                            }
+                            if githubAppChecked && githubAppPlaces.isEmpty {
+                                Text("No project reports its results to GitHub yet.")
+                                    .foregroundStyle(.secondary)
+                            }
+                        } header: {
+                            Text("GitHub App")
+                        } footer: {
+                            Text("GitHub shows the name and logo of the app that sends a result. Without one, results come from the server’s gh login. Projects can use an app of their own. The key is never shown again.")
                         }
                         Section("PR links") {
                             ConfigLabeledField(title: "Discord PR link", text: $prLink)
@@ -286,6 +482,13 @@ struct ConfigView: View {
                                     NavigationLink(name, value: Route.configProject(name))
                                 }
                             }
+                            ConfigLabeledField(title: "Git repository", text: $newProjectRemote)
+                            if !newProjectRemote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                ConfigLabeledField(title: "Branch (empty uses the default)", text: $newProjectBranch)
+                            }
+                            ConfigLabeledField(title: "Name", text: $newProjectCreateName)
+                            Button("Create project") { Task { await createProject() } }
+                                .disabled(createdProjectName.isEmpty)
                             ConfigLabeledField(title: "New project name", text: $newProject)
                             ConfigLabeledField(title: "Checkout path", text: $newProjectPath)
                             Button("Add project") { Task { await addProject() } }
@@ -374,6 +577,11 @@ struct ConfigView: View {
             }
             autoFixCI = snap.autoFixCI ?? false
             if let n = snap.autoFixCIMax { autoFixCIMax = String(n) }
+            checksPaused = snap.checks?.paused ?? false
+            if let n = snap.checks?.maxParallel { checksMaxParallel = String(n) }
+            if let n = snap.checks?.cpus { checksCPUs = String(n) }
+            if let n = snap.checks?.cacheMaxGB { checksCacheMaxGB = String(n) }
+            if let n = snap.checks?.minFreeGB { checksMinFreeGB = String(n) }
             if let bin = snap.grokBin {
                 grokBinLoaded = true
                 grokBin = bin
@@ -388,6 +596,23 @@ struct ConfigView: View {
                 claudeBinLoaded = false
                 claudeBin = ""
             }
+            if let bin = snap.agyBin {
+                agyBinLoaded = true
+                agyBin = bin
+            } else {
+                agyBinLoaded = false
+                agyBin = ""
+            }
+            projectAgentModel = snap.projectAgentModel ?? ""
+            autoLight = (snap.autoModel?.light ?? []).joined(separator: "\n")
+            autoStandard = (snap.autoModel?.standard ?? []).joined(separator: "\n")
+            autoHard = (snap.autoModel?.hard ?? []).joined(separator: "\n")
+            autoClassifierModel = snap.autoModel?.classifierModel ?? ""
+            autoMaxUsedPercent = snap.autoModel?.maxUsedPercent.map(String.init) ?? ""
+            quickReviewBackupModels = (snap.quickReviewBackupModels ?? []).joined(separator: "\n")
+            reviewBackupModels = (snap.reviewBackupModels ?? []).joined(separator: "\n")
+            askBackupModels = (snap.askBackupModels ?? []).joined(separator: "\n")
+            summarizeBackupModels = (snap.summarizeBackupModels ?? []).joined(separator: "\n")
             prLink = snap.discordPRLink ?? ""
             storageBackend = snap.storage?.backend ?? ""
             storageBucket = snap.storage?.bucket ?? ""
@@ -400,6 +625,11 @@ struct ConfigView: View {
                 storageCredentialsLoaded = false
                 storageCredentials = ""
             }
+            githubAppId = snap.githubApp?.appId ?? ""
+            githubAppKeySet = snap.githubApp?.keySet ?? false
+            githubAppName = snap.githubApp?.name ?? ""
+            githubAppURL = snap.githubApp?.url ?? ""
+            githubAppKey = ""
             draftRates = snap.modelRates ?? [:]
             disabledModels = (snap.disabledModels ?? []).joined(separator: ", ")
             resume = snap.resumeActiveRuns ?? false
@@ -448,7 +678,46 @@ struct ConfigView: View {
         await load()
     }
 
+    private func quotaLimitLines(_ quota: ConfigQuota) -> [String] {
+        var out: [String] = []
+        if quota.signedOut == true {
+            out.append("Run “agy login” on the server, as the user that runs Grok Work. After a sign-in over SSH, see “Gemini models” in the README.")
+        }
+        let windows = quota.windows ?? []
+        if windows.isEmpty {
+            out.append("Use not known yet")
+        } else {
+            for window in windows {
+                let name: String = switch window.name {
+                case "five_hour": "5 hours"
+                case "seven_day": "7 days"
+                case "weekly": "Week"
+                case "monthly": "Month"
+                default: window.name ?? ""
+                }
+                let used = window.usedPercent ?? 0
+                let shown = used == used.rounded() ? String(Int(used)) : String(format: "%.1f", used)
+                var line = "\(name): \(shown)% used"
+                if let resets = window.resetsAt, !resets.isEmpty {
+                    line += ", resets \(DisplayDate.exact(resets))"
+                }
+                out.append(line)
+            }
+        }
+        if let until = quota.blockedUntil, !until.isEmpty, !windows.contains(where: { $0.resetsAt == until }) {
+            out.append("Refused until \(DisplayDate.exact(until))")
+        }
+        if let observed = quota.observedAt, !observed.isEmpty {
+            out.append("Read \(DisplayDate.text(observed))")
+        }
+        return out
+    }
+
     private func saveAgent() async {
+        if modelName == "auto", let refusal = ConfigFieldSave.autoMaxUsedRefusal(autoMaxUsedPercent) {
+            model.refusal = refusal
+            return
+        }
         await model.send(UserAPI.path("config", "agent"), body: ConfigFieldSave.agent(
             model: modelName,
             summarizeModel: summarizeModel,
@@ -458,7 +727,19 @@ struct ConfigView: View {
             grokBin: grokBin,
             grokBinLoaded: grokBinLoaded,
             claudeBin: claudeBin,
-            claudeBinLoaded: claudeBinLoaded
+            claudeBinLoaded: claudeBinLoaded,
+            projectAgentModel: projectAgentModel,
+            agyBin: agyBin,
+            agyBinLoaded: agyBinLoaded,
+            autoLight: autoLight,
+            autoStandard: autoStandard,
+            autoHard: autoHard,
+            autoClassifierModel: autoClassifierModel,
+            autoMaxUsedPercent: autoMaxUsedPercent,
+            quickReviewBackupModels: quickReviewBackupModels,
+            reviewBackupModels: reviewBackupModels,
+            askBackupModels: askBackupModels,
+            summarizeBackupModels: summarizeBackupModels
         ))
         await load()
     }
@@ -475,9 +756,64 @@ struct ConfigView: View {
         await load()
     }
 
+    private var createdProjectName: String {
+        let typed = newProjectCreateName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !typed.isEmpty { return typed }
+        return projectNameFromRemote(newProjectRemote)
+    }
+
+    private func createProject() async {
+        let remote = newProjectRemote.trimmingCharacters(in: .whitespacesAndNewlines)
+        do {
+            _ = try await model.post(UserAPI.path("config", "project-create"), body: [
+                "name": createdProjectName,
+                "remote": remote,
+                "branch": remote.isEmpty ? "" : newProjectBranch.trimmingCharacters(in: .whitespacesAndNewlines),
+            ]) as OKResponse
+            newProjectRemote = ""
+            newProjectBranch = ""
+            newProjectCreateName = ""
+            await load()
+        } catch {
+            message = error.localizedDescription
+        }
+    }
+
     private func addProject() async {
         await model.send(UserAPI.path("config", "project-add"), body: ["name": newProject, "path": newProjectPath])
         await load()
+    }
+
+    private func saveGitHubApp() async {
+        var body: [String: Any] = ["appId": githubAppId.trimmingCharacters(in: .whitespacesAndNewlines)]
+        let key = githubAppKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !key.isEmpty { body["privateKey"] = key }
+        do {
+            _ = try await model.post(UserAPI.path("config", "github-app"), body: body) as OKResponse
+            githubAppKey = ""
+            githubAppPlaces = []
+            githubAppChecked = false
+            await load()
+        } catch {
+            message = error.localizedDescription
+        }
+    }
+
+    private func clearGitHubApp() async {
+        await postHost("github-app", ["clear": true])
+        githubAppPlaces = []
+        githubAppChecked = false
+    }
+
+    private func checkGitHubApp() async {
+        do {
+            let got: JSONValue = try await model.post(UserAPI.path("config", "github-app-check"), body: [:])
+            githubAppPlaces = got["repos"]?.array ?? []
+            githubAppChecked = true
+            await load()
+        } catch {
+            message = error.localizedDescription
+        }
     }
 
     private func deleteProject() async {
@@ -674,6 +1010,27 @@ struct ConfigProjectView: View {
     @State private var deployVarValue = ""
     @State private var actionsRepo = ""
     @State private var actionsWorkflow = ""
+    @State private var checksEnabled = false
+    @State private var checksReport = false
+    @State private var memoryEnabled = true
+    @State private var claudeToken = ""
+    @State private var claudeTokenSet = false
+    @State private var repoFolder = false
+    @State private var repoWorktrees = false
+    @State private var showsRepositories = false
+    @State private var folderRepos: [JSONValue] = []
+    @State private var addRepoRemote = ""
+    @State private var addRepoBranch = ""
+    @State private var githubAppMode = "default"
+    @State private var githubAppUses = ""
+    @State private var githubAppProblem = ""
+    @State private var githubAppId = ""
+    @State private var githubAppKey = ""
+    @State private var githubAppKeySet = false
+    @State private var githubAppName = ""
+    @State private var githubAppURL = ""
+    @State private var githubAppPlaces: [JSONValue] = []
+    @State private var githubAppChecked = false
     @State private var slaRows: [JSONValue] = []
     @State private var teamRows: [JSONValue] = []
     @State private var capabilityRows: [JSONValue] = []
@@ -687,6 +1044,57 @@ struct ConfigProjectView: View {
                     Form {
                         Section("Current") {
                             Text(snap.display).font(.footnote.monospaced())
+                        }
+                        if showsRepositories {
+                            Section {
+                                if folderRepos.isEmpty {
+                                    Text("No repository yet. Sessions can start once there is one.")
+                                        .foregroundStyle(.secondary)
+                                }
+                                ForEach(Array(folderRepos.enumerated()), id: \.offset) { _, repo in
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(repo["name"]?.string ?? "")
+                                            .font(.body.monospaced())
+                                        Text(repo["error"]?.string ?? repo["remote"]?.string ?? "")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                        if let state = repo["state"]?.string, state != "ready" {
+                                            Text(state == "failed" ? "clone failed" : state)
+                                                .font(.caption)
+                                                .foregroundStyle(.secondary)
+                                        }
+                                        if repo["state"]?.string == "failed" {
+                                            Button("Retry") {
+                                                Task {
+                                                    await post("project-repo-add", [
+                                                        "remote": repo["spec"]?.string ?? "",
+                                                        "branch": repo["branch"]?.string ?? "",
+                                                    ])
+                                                }
+                                            }
+                                        }
+                                        if repo["state"]?.string != "cloning" {
+                                            ConfirmButton(
+                                                title: "Remove repository",
+                                                message: repo["state"]?.string == "failed"
+                                                    ? "Remove this failed clone from the list?"
+                                                    : "Its folder is moved away on the server, and nothing is deleted. Sessions that use it must be finished first."
+                                            ) {
+                                                Task { await post("project-repo-remove", ["repo": repo["name"]?.string ?? ""]) }
+                                            }
+                                        }
+                                    }
+                                }
+                                ConfigLabeledField(title: "Git repository", text: $addRepoRemote)
+                                ConfigLabeledField(title: "Branch (empty uses the default)", text: $addRepoBranch)
+                                Button("Add repository") { Task { await addProjectRepo() } }
+                                    .disabled(addRepoRemote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                                Button("Refresh repositories") { Task { await load() } }
+                            } header: {
+                                Text("Repositories")
+                            } footer: {
+                                Text("One session can change several of them. Cloned with the server’s own Git login.")
+                            }
                         }
                         if !capabilityRows.isEmpty {
                             Section("Capability by user") {
@@ -794,6 +1202,8 @@ struct ConfigProjectView: View {
                             TextField("Case key prefix", text: $caseKey)
                                 .accessibilityLabel("Case key prefix")
                             Button("Save case key") { Task { await post("project-case-key", ["caseKey": caseKey]) } }
+                            Toggle("Let agents use project memory", isOn: $memoryEnabled)
+                            Button("Save memory") { Task { await post("project-memory", ["enabled": memoryEnabled]) } }
                             TextField("Primary branch", text: $primaryBranch)
                                 .accessibilityLabel("Primary branch")
                             Button("Save primary branch") { Task { await post("project-primary-branch", ["primaryBranch": primaryBranch]) } }
@@ -806,6 +1216,67 @@ struct ConfigProjectView: View {
                                 }
                             }
                             Toggle("Force-push targets", isOn: $forcePushTargets)
+                        }
+                        Section {
+                            Toggle("Run checks for pull requests", isOn: $checksEnabled)
+                            if checksEnabled {
+                                Toggle("Report results to GitHub", isOn: $checksReport)
+                            }
+                            Button("Save checks") {
+                                Task { await post("project-checks", ["enabled": checksEnabled, "report": checksEnabled && checksReport]) }
+                            }
+                            NavigationLink(value: Route.checksFile(project)) {
+                                Label("Checks file", systemImage: "doc.text")
+                            }
+                            NavigationLink(value: Route.checks(project)) {
+                                Label("Check runs", systemImage: "checkmark.circle")
+                            }
+                            if !githubAppProblem.isEmpty {
+                                Text("The last result came from the gh login. \(githubAppProblem)")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            LabeledContent("GitHub App", value: projectGitHubAppLabel)
+                            if githubAppMode == "own", !githubAppId.isEmpty {
+                                LabeledContent("App ID", value: githubAppId)
+                            }
+                            if githubAppKeySet, let dest = URL(string: githubAppURL), githubAppURL.hasPrefix("https://github.com/") {
+                                Link("Open on GitHub", destination: dest)
+                                if let install = URL(string: githubAppURL + "/installations/new") {
+                                    Link("Install it on GitHub", destination: install)
+                                }
+                            }
+                            ConfigLabeledField(title: "App ID", text: $githubAppId)
+                            ConfigLabeledField(title: githubAppKeySet ? "Private key (blank keeps the stored key)" : "Private key", text: $githubAppKey, secure: true)
+                            if let form = githubAppCreateURL(owner: githubRepos.first?.split(separator: "/").first.map(String.init) ?? "") {
+                                Link("Create the app on GitHub", destination: form)
+                            }
+                            Button("Use its own app") { Task { await saveProjectGitHubApp() } }
+                                .disabled(githubAppId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (githubAppKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !githubAppKeySet))
+                            if githubAppMode != "default" {
+                                ConfirmButton(title: "Use the app of all projects", message: githubAppMode == "own" ? "The key of this project’s own app is removed from Grok Work." : "This project will use the app of all projects.") {
+                                    Task { await post("project-github-app", ["mode": "default"]) }
+                                }
+                            }
+                            if githubAppMode != "off" {
+                                ConfirmButton(title: "Use no app", message: githubAppMode == "own" ? "The key of this project’s own app is removed from Grok Work." : "Results come from the server’s gh login.") {
+                                    Task { await post("project-github-app", ["mode": "off"]) }
+                                }
+                            }
+                            if githubAppKeySet || !githubAppUses.isEmpty {
+                                Button("Check GitHub App") { Task { await checkProjectGitHubApp() } }
+                            }
+                            ForEach(Array(githubAppPlaces.enumerated()), id: \.offset) { _, place in
+                                LabeledContent("\(place["owner"]?.string ?? "")/\(place["repo"]?.string ?? "")", value: place["ok"]?.bool == true ? "installed" : (place["error"]?.string ?? "not ready"))
+                            }
+                            if githubAppChecked && githubAppPlaces.isEmpty {
+                                Text("This project has no repository on GitHub.")
+                                    .foregroundStyle(.secondary)
+                            }
+                        } header: {
+                            Text("Checks")
+                        } footer: {
+                            Text("Runs the checks on this server, for each new commit of a pull request. Without reporting, results show only in Grok Work and block nothing. Checks run the code of the pull request on this server with Grok Work’s own user, so turn it on only where you trust everyone who can push. Pull requests from forks never run.")
                         }
                         Section("Channel") {
                             if mappedChannels.isEmpty {
@@ -963,6 +1434,32 @@ struct ConfigProjectView: View {
                                         figmaKey = ""
                                     }
                                 }
+                            }
+                            if claudeTokenSet {
+                                Text("A Claude token is stored.")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            SecureField("Claude token", text: $claudeToken)
+                                .accessibilityLabel("Claude token")
+                            Button("Save Claude token") {
+                                Task {
+                                    await post("project-claude", ["token": claudeToken])
+                                    claudeToken = ""
+                                }
+                            }
+                            .disabled(claudeToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                            if claudeTokenSet {
+                                ConfirmButton(title: "Clear stored Claude token", message: "Claude runs in this project will use the account signed in on the server.") {
+                                    Task {
+                                        await post("project-claude", ["clearToken": true])
+                                        claudeToken = ""
+                                    }
+                                }
+                            }
+                            if repoFolder {
+                                Toggle("Give sessions their own worktrees", isOn: $repoWorktrees)
+                                Button("Save several repositories") { Task { await post("project-repo-worktrees", ["enabled": repoWorktrees]) } }
                             }
                             TextField("Fetch interval minutes", text: $fetchMinutes)
                                 .accessibilityLabel("Fetch interval minutes")
@@ -1290,6 +1787,25 @@ struct ConfigProjectView: View {
                 quickReview = item["quickReview"]?.bool ?? false
                 sensitivePaths = (item["sensitivePaths"]?.array ?? []).compactMap(\.string).joined(separator: "\n")
                 retestBeforeMerge = item["retestBeforeMerge"]?.bool ?? false
+                checksEnabled = item["checksEnabled"]?.bool ?? false
+                checksReport = item["checksReport"]?.bool ?? false
+                memoryEnabled = item["memoryEnabled"]?.bool ?? true
+                claudeTokenSet = item["claudeTokenSet"]?.bool ?? false
+                claudeToken = ""
+                repoFolder = item["repoFolder"]?.bool ?? false
+                repoWorktrees = item["repoWorktrees"]?.bool ?? false
+                // Config GET sets repositories only for a folder Grok Work made.
+                // repoFolder is true only for a folder a person made.
+                showsRepositories = item["repositories"]?.array != nil
+                folderRepos = item["repositories"]?.array ?? []
+                githubAppMode = item["githubApp"]?["mode"]?.string ?? "default"
+                githubAppUses = item["githubApp"]?["uses"]?.string ?? ""
+                githubAppProblem = item["githubApp"]?["problem"]?.string ?? ""
+                githubAppId = item["githubApp"]?["appId"]?.string ?? ""
+                githubAppKeySet = item["githubApp"]?["keySet"]?.bool ?? false
+                githubAppName = item["githubApp"]?["name"]?.string ?? ""
+                githubAppURL = item["githubApp"]?["url"]?.string ?? ""
+                githubAppKey = ""
                 projectStorageBucket = item["storageBucket"]?.string ?? ""
                 projectStoragePrefix = item["storagePrefix"]?.string ?? ""
                 projectStorageFolder = item["storageDriveFolderId"]?.string ?? ""
@@ -1604,6 +2120,57 @@ struct ConfigProjectView: View {
             return ["owner": parts[0], "repo": parts[1]]
         }
         await post("project-github", ["repos": repos])
+    }
+
+    private var projectGitHubAppLabel: String {
+        if githubAppMode == "own" { return githubAppName.isEmpty ? "Its own app" : githubAppName }
+        if githubAppMode == "off" { return "No app" }
+        return githubAppUses.isEmpty ? "No app is set up" : githubAppUses
+    }
+
+    private func saveProjectGitHubApp() async {
+        var body: [String: Any] = [
+            "mode": "own",
+            "appId": githubAppId.trimmingCharacters(in: .whitespacesAndNewlines),
+        ]
+        let key = githubAppKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !key.isEmpty { body["privateKey"] = key }
+        body["project"] = project
+        do {
+            _ = try await model.post(UserAPI.path("config", "project-github-app"), body: body) as OKResponse
+            githubAppKey = ""
+            githubAppPlaces = []
+            githubAppChecked = false
+            await load()
+        } catch {
+            message = error.localizedDescription
+        }
+    }
+
+    private func checkProjectGitHubApp() async {
+        do {
+            let got: JSONValue = try await model.post(UserAPI.path("config", "github-app-check"), body: ["project": project])
+            githubAppPlaces = got["repos"]?.array ?? []
+            githubAppChecked = true
+            await load()
+        } catch {
+            message = error.localizedDescription
+        }
+    }
+
+    private func addProjectRepo() async {
+        do {
+            _ = try await model.post(UserAPI.path("config", "project-repo-add"), body: [
+                "project": project,
+                "remote": addRepoRemote.trimmingCharacters(in: .whitespacesAndNewlines),
+                "branch": addRepoBranch.trimmingCharacters(in: .whitespacesAndNewlines),
+            ]) as OKResponse
+            addRepoRemote = ""
+            addRepoBranch = ""
+            await load()
+        } catch {
+            message = error.localizedDescription
+        }
     }
 
     private func post(_ suffix: String, _ body: [String: Any]) async {

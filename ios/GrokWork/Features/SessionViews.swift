@@ -345,12 +345,30 @@ struct SessionDetailView: View {
     @State private var showingDetails = false
     @State private var confirmingCancel = false
     @State private var confirmingAbandon = false
+    @State private var confirmingShipAnyway = false
 
     var body: some View {
         LoadBox(state: state, retry: { Task { await load() } }) { detail in
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
                     header(detail)
+                    if let notice = detail.notice, !notice.isEmpty {
+                        Text(notice)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                    if let warning = detail.overlapWarning {
+                        HStack(alignment: .top, spacing: 8) {
+                            Image(systemName: "exclamationmark.triangle")
+                            Text(warning)
+                                .font(.footnote)
+                            Spacer(minLength: 0)
+                            Button("Show") { showingDetails = true }
+                                .buttonStyle(.bordered)
+                                .buttonBorderShape(.capsule)
+                                .controlSize(.small)
+                        }
+                    }
                     if earlier.isEmpty, detail.earlierTurnCount > 0 {
                         Button { Task { await loadEarlier() } } label: {
                             Label("Show \(detail.earlierTurnCount) earlier turn\(detail.earlierTurnCount == 1 ? "" : "s")", systemImage: "clock.arrow.circlepath")
@@ -367,6 +385,9 @@ struct SessionDetailView: View {
                     if let live, live.busy { LiveRunView(run: live) }
                     queue(detail)
                     questions(detail)
+                    if live?.running != true, let blocked = detail.shipBlocked, !blocked.isEmpty {
+                        shipBlockedCard(detail, reason: blocked)
+                    }
                     if live?.busy != true, let completion = detail.completion { LastRunCard(completion: completion) }
                     if let error { Label(error, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(.red) }
                 }
@@ -381,7 +402,14 @@ struct SessionDetailView: View {
             .navigationTitle(SessionTitle.display(detail.goal, fallback: detail.caseKey ?? "Session"))
             .navigationSubtitle(Text(FactLine.text(states: detail.states.prefix(1).map { $0 }, facts: [detail.project])))
             .sheet(isPresented: $showingDetails) {
-                SessionDetailsSheet(sessionId: sessionId, detail: detail) { path, name in Task { await download(path, name: name) } }
+                SessionDetailsSheet(
+                    sessionId: sessionId,
+                    detail: detail,
+                    running: live?.busy == true || detail.running == true,
+                    controls: canControl(detail),
+                    download: { path, name in Task { await download(path, name: name) } },
+                    changed: { await load(silent: true) }
+                )
             }
         }
         .navigationBarTitleDisplayMode(.inline)
@@ -405,6 +433,11 @@ struct SessionDetailView: View {
         .confirmationDialog("Reset and abandon this session?", isPresented: $confirmingAbandon, titleVisibility: .visible) {
             Button("Abandon", role: .destructive) { Task { await act("reset") } }
         }
+        .confirmationDialog("Ship without passing checks?", isPresented: $confirmingShipAnyway, titleVisibility: .visible) {
+            Button("Ship anyway", role: .destructive) { Task { await ship(anyway: true) } }
+        } message: {
+            Text("This goes straight to the main branch.")
+        }
         .quickLookPreview($opened)
         .task { await load(); await refreshLive() }
         .autoRefresh(every: 2) { await refreshLive() }
@@ -413,7 +446,7 @@ struct SessionDetailView: View {
     private func header(_ detail: SessionDetail) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(SessionTitle.display(detail.goal, fallback: detail.caseKey ?? "Session")).font(.title3.weight(.semibold))
-            Text(FactLine.text(states: detail.states, facts: [detail.ownerName, detail.model ?? detail.agent]))
+            Text(FactLine.text(states: detail.states, facts: [detail.ownerName, detail.autoPending == true ? "Auto" : (detail.model ?? detail.agent)]))
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         }
@@ -442,6 +475,28 @@ struct SessionDetailView: View {
             .padding(14)
             .background(Theme.card, in: .rect(cornerRadius: 18))
         }
+    }
+
+    @ViewBuilder
+    private func shipBlockedCard(_ detail: SessionDetail, reason: String) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label("Not shipped", systemImage: "exclamationmark.triangle").font(.subheadline.weight(.semibold))
+            Text(reason)
+            Text("The work is still in this session. Send a message to have it fixed, and it ships after that.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            if let project = detail.project, model.gates?.canStartFixMode(project) == true {
+                HStack {
+                    Button("Check again and ship") { Task { await ship(anyway: false) } }
+                        .buttonStyle(.borderedProminent)
+                    Button("Ship anyway…", role: .destructive) { confirmingShipAnyway = true }
+                        .buttonStyle(.bordered)
+                }
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.card, in: .rect(cornerRadius: 18))
     }
 
     @ViewBuilder
@@ -560,7 +615,18 @@ struct SessionDetailView: View {
         let next: LiveRun? = try? await model.get(UserAPI.path("sessions", sessionId, "live"))
         let changed = next != nil && (next?.running != live?.running || next?.queueLen != live?.queueLen)
         if let next { live = next }
-        if changed || ticks % 5 == 0 { await load(silent: true) }
+        let verifying = if case .loaded(let detail) = state { detail.verifying == true } else { false }
+        if changed || ticks % 5 == 0 || verifying { await load(silent: true) }
+    }
+
+    private func ship(anyway: Bool) async {
+        do {
+            _ = try await model.post(UserAPI.path("sessions", sessionId, "ship"), body: ["anyway": anyway]) as JSONValue
+            error = nil
+            await load(silent: true)
+        } catch {
+            self.error = error.localizedDescription
+        }
     }
 
     private func load(silent: Bool = false) async {
@@ -878,6 +944,14 @@ struct LastRunCard: View {
             if let risky = completion.risky, !risky.isEmpty {
                 Text("Risky paths: \(risky.joined(separator: ", "))").font(.caption.monospaced()).foregroundStyle(.secondary)
             }
+            if let files = completion.projectFiles, !files.isEmpty {
+                Text("Project files: \(files.joined(separator: ", "))").font(.caption.monospaced()).foregroundStyle(.secondary)
+                if completion.projectFilesShared == true {
+                    Text("Another session was running too, so some of these changes may be its own.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
         }
         .padding(14)
         .background(Theme.card, in: .rect(cornerRadius: 18))
@@ -890,14 +964,23 @@ struct SessionDetailsSheet: View {
     @Environment(\.dismiss) private var dismiss
     let sessionId: String
     let detail: SessionDetail
+    var running = false
+    var controls = false
     let download: (String, String) -> Void
+    var changed: () async -> Void = {}
+    @State private var current: SessionDetail?
+    @State private var error: String?
+    @State private var runningChecks = false
+
+    private var shown: SessionDetail { current ?? detail }
 
     var body: some View {
         NavigationStack {
             List {
-                if !detail.listedFiles.isEmpty {
+                if let error { Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red) }
+                if !shown.listedFiles.isEmpty {
                     Section("Files") {
-                        ForEach(detail.listedFiles) { item in
+                        ForEach(shown.listedFiles) { item in
                             Button {
                                 // The preview belongs to the page below, so this goes first.
                                 dismiss()
@@ -909,41 +992,132 @@ struct SessionDetailsSheet: View {
                         }
                     }
                 }
-                if let issues = detail.issues, !issues.isEmpty {
+                if let issues = shown.issues, !issues.isEmpty {
                     Section("Issues") {
                         ForEach(issues) { issue in
-                            BoundIssueRow(project: detail.project, issue: issue) { route in
+                            BoundIssueRow(project: shown.project, issue: issue) { route in
                                 dismiss()
                                 model.pendingRoute = route
                             }
                         }
                     }
                 }
-                if let verify = detail.lastVerify {
-                    Section("Last check") {
-                        RecordRow(
-                            title: verify.summary ?? verify.name ?? "Check",
-                            states: [verify.ok.map { $0 ? "passed" : "failed" }],
-                            facts: [verify.ok == false ? verify.exitCode.map { "exit \($0)" } : nil, verify.at.map { DisplayDate.text($0) }]
-                        )
-                        if let tail = verify.logTail, !tail.isEmpty {
-                            Text(tail).font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
+                if let overlaps = shown.overlaps, !overlaps.isEmpty {
+                    Section {
+                        ForEach(overlaps) { overlap in
+                            Button {
+                                dismiss()
+                                model.pendingRoute = .session(overlap.sessionId)
+                            } label: {
+                                RecordRow(
+                                    title: SessionTitle.display(overlap.goal, fallback: overlap.sessionId),
+                                    detail: overlap.filesLine,
+                                    states: [overlap.stateLabel, overlap.running == true ? "running" : nil],
+                                    facts: [
+                                        overlap.pr.flatMap { pr in
+                                            guard let repo = pr.repo, let number = pr.number else { return nil }
+                                            return "\(repo)#\(number)"
+                                        },
+                                        overlap.ownerName ?? overlap.ownerId
+                                    ]
+                                )
+                            }
+                        }
+                    } header: {
+                        Text("Same files in other sessions")
+                    } footer: {
+                        Text("Checked every minute. The one that merges first is not affected.")
+                    }
+                }
+                if let completion = shown.completion, completion.status != nil || (completion.fileCount ?? 0) > 0 || !(completion.projectFiles ?? []).isEmpty {
+                    Section("Last run") {
+                        if let status = completion.status, !status.isEmpty { LabeledContent("Result", value: StatusStyle.label(status)) }
+                        if let files = completion.fileCount, files > 0 {
+                            LabeledContent("Changes", value: "\(files) file\(files == 1 ? "" : "s") +\(completion.insertions ?? 0) −\(completion.deletions ?? 0)")
+                        }
+                        if completion.uncommitted == true { LabeledContent("Worktree", value: "Uncommitted changes") }
+                        if let risky = completion.risky, !risky.isEmpty {
+                            LabeledContent("Risky paths", value: risky.joined(separator: ", "))
+                        }
+                        if let files = completion.projectFiles, !files.isEmpty {
+                            LabeledContent("Project files", value: files.joined(separator: ", "))
+                            if completion.projectFilesShared == true {
+                                Text("Another session was running too, so some of these changes may be its own.")
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                            }
                         }
                     }
                 }
-                Section("About") {
-                    if let owner = detail.ownerName, !owner.isEmpty { LabeledContent("Owner", value: owner) }
-                    if let owners = detail.coOwnerIds, !owners.isEmpty { LabeledContent("Co-owners", value: "\(owners.count)") }
-                    if let label = detail.label, !label.isEmpty {
-                        LabeledContent("Label", value: StatusStyle.label(label) + (detail.labelManual == true ? ", set by hand" : ""))
+                if shown.canVerify == true || shown.lastVerify != nil || shown.verifying == true {
+                    Section {
+                        if shown.verifying == true {
+                            if let project = shown.project, let runId = shown.verifyRunId, !runId.isEmpty {
+                                Button {
+                                    dismiss()
+                                    model.pendingRoute = .checkRun(project, runId)
+                                } label: {
+                                    RecordRow(title: "Running now", states: ["running"])
+                                }
+                            } else {
+                                RecordRow(title: "Running now", states: ["running"])
+                            }
+                        } else if let verify = shown.lastVerify {
+                            if let project = shown.project, let runId = verify.runId, !runId.isEmpty {
+                                Button {
+                                    dismiss()
+                                    model.pendingRoute = .checkRun(project, runId)
+                                } label: {
+                                    RecordRow(
+                                        title: verify.summary ?? verify.name ?? "Checks",
+                                        states: [verify.ok.map { $0 ? "passed" : "failed" }],
+                                        facts: [verify.ok == false ? verify.exitCode.map { "exit \($0)" } : nil, verify.at.map { DisplayDate.text($0) }]
+                                    )
+                                }
+                            } else {
+                                RecordRow(
+                                    title: verify.summary ?? verify.name ?? "Check",
+                                    states: [verify.ok.map { $0 ? "passed" : "failed" }],
+                                    facts: [verify.ok == false ? verify.exitCode.map { "exit \($0)" } : nil, verify.at.map { DisplayDate.text($0) }]
+                                )
+                            }
+                            if let tail = verify.logTail, !tail.isEmpty, verify.ok != true {
+                                Text(tail).font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
+                            }
+                        } else {
+                            Text("Runs the project’s checks on the files that this session has now, also those that are not committed.")
+                                .foregroundStyle(.secondary)
+                        }
+                        if canRunChecks {
+                            Button("Run checks") { Task { await runChecks() } }
+                                .disabled(running || runningChecks || shown.verifying == true)
+                        }
+                    } header: {
+                        Text("Checks")
                     }
-                    if let mode = detail.mode, !mode.isEmpty { LabeledContent("Mode", value: StatusStyle.label(mode)) }
-                    if let agent = detail.agent, !agent.isEmpty { LabeledContent("Agent", value: agent) }
-                    if let name = detail.model, !name.isEmpty { LabeledContent("Model", value: name) }
-                    if let started = detail.startedAt, !started.isEmpty { LabeledContent("Started", value: DisplayDate.text(started)) }
-                    if let origin = detail.origin, !origin.isEmpty { LabeledContent("Started from", value: StatusStyle.label(origin)) }
-                    if detail.worktreeCleaned == true || detail.hasWorktree == false { LabeledContent("Worktree", value: "Removed") }
-                    if let spend = detail.spend, !spend.strip.isEmpty {
+                }
+                Section("About") {
+                    if let owner = shown.ownerName, !owner.isEmpty { LabeledContent("Owner", value: owner) }
+                    if let owners = shown.coOwnerIds, !owners.isEmpty { LabeledContent("Co-owners", value: "\(owners.count)") }
+                    if let label = shown.label, !label.isEmpty {
+                        LabeledContent("Label", value: StatusStyle.label(label) + (shown.labelManual == true ? ", set by hand" : ""))
+                    }
+                    if let mode = shown.mode, !mode.isEmpty { LabeledContent("Mode", value: StatusStyle.label(mode)) }
+                    if let agent = shown.agent, !agent.isEmpty { LabeledContent("Agent", value: agent) }
+                    LabeledContent("Model", value: shown.autoPending == true ? "Auto" : (shown.model ?? shown.agent ?? "—"))
+                    if let schedule = shown.schedule, let project = shown.project, !project.isEmpty {
+                        Button {
+                            dismiss()
+                            model.pendingRoute = .schedule(project, schedule.id)
+                        } label: {
+                            LabeledContent("Schedule", value: schedule.name)
+                        }
+                    }
+                    if let reason = shown.autoReason, !reason.isEmpty { LabeledContent("Auto", value: reason) }
+                    if let started = shown.startedAt, !started.isEmpty { LabeledContent("Started", value: DisplayDate.text(started)) }
+                    if let origin = shown.origin, !origin.isEmpty { LabeledContent("Started from", value: StatusStyle.label(origin)) }
+                    if shown.worktreeCleaned == true || shown.hasWorktree == false { LabeledContent("Worktree", value: "Removed") }
+                    if let spend = shown.spend, !spend.strip.isEmpty {
                         LabeledContent("Spend", value: spend.strip).accessibilityLabel("Session spend \(spend.strip)")
                     }
                     LabeledContent("ID") { Text(sessionId).font(.footnote.monospaced()).textSelection(.enabled) }
@@ -954,6 +1128,35 @@ struct SessionDetailsSheet: View {
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
         .presentationDetents([.medium, .large])
+        // The screen behind keeps loading. What it has is newer than our own copy.
+        .onChange(of: detail) { current = nil }
+        .autoRefresh(every: 4) {
+            if shown.verifying == true { await reload() }
+        }
+    }
+
+    private var canRunChecks: Bool {
+        guard shown.canVerify == true, let project = shown.project else { return false }
+        return model.gates?.canRunSessionChecks(project, controls: controls) == true
+    }
+
+    private func runChecks() async {
+        runningChecks = true
+        defer { runningChecks = false }
+        do {
+            _ = try await model.post(UserAPI.path("sessions", sessionId, "verify")) as JSONValue
+            error = nil
+            await reload()
+            await changed()
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    private func reload() async {
+        if let next: SessionDetail = try? await model.get(UserAPI.path("sessions", sessionId)) {
+            current = next
+        }
     }
 }
 

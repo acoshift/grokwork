@@ -26,6 +26,15 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertEqual(UserAPI.path("config", "project-discord"), "/api/user/v1/config/project-discord")
         XCTAssertEqual(UserAPI.path("config", "project-storage"), "/api/user/v1/config/project-storage")
         XCTAssertEqual(UserAPI.path("projects", "app", "commits", "abcdef123", "revert"), "/api/user/v1/projects/app/commits/abcdef123/revert")
+        XCTAssertEqual(UserAPI.path("sessions", "w_1", "verify"), "/api/user/v1/sessions/w_1/verify")
+        XCTAssertEqual(UserAPI.path("sessions", "w_1", "ship"), "/api/user/v1/sessions/w_1/ship")
+        XCTAssertEqual(UserAPI.path("projects", "app", "checks"), "/api/user/v1/projects/app/checks")
+        XCTAssertEqual(UserAPI.path("projects", "app", "checks-file"), "/api/user/v1/projects/app/checks-file")
+        XCTAssertEqual(UserAPI.path("projects", "app", "checks", "run-1", "log"), "/api/user/v1/projects/app/checks/run-1/log")
+        XCTAssertEqual(UserAPI.path("projects", "app", "memory-suggestions", "sg_1", "keep"), "/api/user/v1/projects/app/memory-suggestions/sg_1/keep")
+        XCTAssertEqual(UserAPI.path("agent-chats"), "/api/user/v1/agent-chats")
+        XCTAssertEqual(UserAPI.path("config", "project-checks"), "/api/user/v1/config/project-checks")
+        XCTAssertEqual(UserAPI.path("config", "checks"), "/api/user/v1/config/checks")
     }
 
     func testHostURLRequiresHTTPS() throws {
@@ -73,6 +82,8 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertFalse(gates.canAdminConfig())
         XCTAssertFalse(gates.canProjectAgent())
         XCTAssertFalse(gates.canRevert("app"))
+        XCTAssertFalse(gates.canDecideNotes("app"))
+        XCTAssertFalse(gates.canRunSessionChecks("app", controls: true))
     }
 
     func testMemberGatesFollowFeaturesAndCaps() {
@@ -97,6 +108,8 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertFalse(gates.canAdminConfig())
         XCTAssertFalse(gates.canProjectAgent())
         XCTAssertTrue(gates.canStartFixMode("app"))
+        XCTAssertTrue(gates.canDecideNotes("app"))
+        XCTAssertTrue(gates.canRunSessionChecks("app", controls: false))
         XCTAssertTrue(gates.canGenerateDeploy("app"))
         XCTAssertTrue(gates.canRevert("app"))
         XCTAssertTrue(gates.canCherryPick("app"))
@@ -115,6 +128,9 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertTrue(gates.canStart("app"))
         XCTAssertFalse(gates.canShip("app"))
         XCTAssertFalse(gates.canStartFixMode("app"))
+        XCTAssertFalse(gates.canDecideNotes("app"))
+        XCTAssertTrue(gates.canRunSessionChecks("app", controls: true))
+        XCTAssertFalse(gates.canRunSessionChecks("app", controls: false))
         XCTAssertFalse(gates.canGenerateDeploy("app"))
         XCTAssertFalse(gates.canRevert("app"))
         XCTAssertEqual(StartMode.visible(canShip: gates.canStartFixMode("app")), ["investigate", "explain"])
@@ -487,6 +503,34 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertFalse(Gates(who: who).canProjectAgent())
     }
 
+    func testBuilderSeesMergeFromCanMergePRs() throws {
+        let json = """
+        {"actorId":"u5","displayName":"Builder","role":"member","projects":["app"],
+         "features":{"githubWrites":true,"merge":true,"startSessions":true,"prReviews":true,"deploy":false,"storage":true},
+         "capabilities":{"app":{"investigate":true,"startSessions":true,"githubWrites":true,"merge":false,"canShip":true,"canMergePRs":true}}}
+        """.data(using: .utf8)!
+        let who = try JSONDecoder().decode(WhoAmI.self, from: json)
+        XCTAssertEqual(who.capabilities["app"]?.canMergePRs, true)
+        XCTAssertEqual(who.capabilities["app"]?.merge, false)
+        XCTAssertTrue(Gates(who: who).canMerge("app"))
+        XCTAssertTrue(Gates(who: who).canGitHubWrite("app"))
+    }
+
+    func testOperatorCannotMergeOrClose() {
+        let who = WhoAmI(
+            actorId: "u6",
+            displayName: "Operator",
+            role: "member",
+            projects: ["app"],
+            features: .init(githubWrites: true, merge: true, startSessions: true, prReviews: true, deploy: false, storage: true),
+            capabilities: ["app": .init(investigate: true, githubWrites: false, merge: false, canShip: false, canMergePRs: false)]
+        )
+        let gates = Gates(who: who)
+        XCTAssertFalse(gates.canMerge("app"))
+        XCTAssertFalse(gates.canGitHubWrite("app"))
+        XCTAssertFalse(gates.canShip("app"))
+    }
+
     func testOpenQuestionDecodesOptions() throws {
         let json = """
         {"id":"q1","text":"Ship?","status":"open","options":["Yes","No"]}
@@ -601,12 +645,37 @@ final class ClientLogicTests: XCTestCase {
         )
         XCTAssertNil(unloadedAgent["grokBin"])
         XCTAssertNil(unloadedAgent["claudeBin"])
+        XCTAssertNil(unloadedAgent["agyBin"])
+        XCTAssertNil(unloadedAgent["autoStandard"])
         let loadedAgent = ConfigFieldSave.agent(
             model: "opus", summarizeModel: "haiku", reviewModel: "sonnet", askModel: "haiku", quickReviewModel: "haiku",
-            grokBin: "/opt/grok", grokBinLoaded: true, claudeBin: "", claudeBinLoaded: true
+            grokBin: "/opt/grok", grokBinLoaded: true, claudeBin: "", claudeBinLoaded: true,
+            projectAgentModel: "claude-sonnet-5-6-low", agyBin: "/opt/agy", agyBinLoaded: true,
+            autoLight: "haiku", autoStandard: "opus\ngrok", autoHard: "", autoClassifierModel: "haiku",
+            autoMaxUsedPercent: "70",
+            quickReviewBackupModels: "haiku", reviewBackupModels: "sonnet", askBackupModels: "", summarizeBackupModels: "haiku"
         )
         XCTAssertEqual(loadedAgent["grokBin"] as? String, "/opt/grok")
         XCTAssertEqual(loadedAgent["claudeBin"] as? String, "")
+        XCTAssertEqual(loadedAgent["agyBin"] as? String, "/opt/agy")
+        XCTAssertEqual(loadedAgent["projectAgentModel"] as? String, "claude-sonnet-5-6-low")
+        XCTAssertEqual(loadedAgent["reviewBackupModels"] as? [String], ["sonnet"])
+        XCTAssertNil(loadedAgent["autoStandard"])
+        let autoAgent = ConfigFieldSave.agent(
+            model: "auto", summarizeModel: "", reviewModel: "", askModel: "", quickReviewModel: "",
+            grokBin: "", grokBinLoaded: false, claudeBin: "", claudeBinLoaded: false,
+            autoLight: "haiku", autoStandard: "opus\ngrok", autoHard: "", autoClassifierModel: "haiku",
+            autoMaxUsedPercent: "70"
+        )
+        XCTAssertEqual(autoAgent["autoStandard"] as? [String], ["opus", "grok"])
+        XCTAssertEqual(autoAgent["autoLight"] as? [String], ["haiku"])
+        XCTAssertEqual(autoAgent["autoMaxUsedPercent"] as? Int, 70)
+        XCTAssertEqual(ConfigFieldSave.autoMaxUsedRefusal(""), "Auto: pass over a plan that is this full (%) can’t be empty.")
+        XCTAssertEqual(ConfigFieldSave.autoMaxUsedRefusal("  "), "Auto: pass over a plan that is this full (%) can’t be empty.")
+        XCTAssertEqual(ConfigFieldSave.autoMaxUsedRefusal("-1"), "Auto: pass over a plan that is this full (%) must be a number, 0 or more.")
+        XCTAssertEqual(ConfigFieldSave.autoMaxUsedRefusal("nope"), "Auto: pass over a plan that is this full (%) must be a number, 0 or more.")
+        XCTAssertNil(ConfigFieldSave.autoMaxUsedRefusal("70"))
+        XCTAssertEqual(try? ConfigFieldSave.autoMaxUsedPercentValue("70.4").get(), 70)
 
         let unloadedStorage = ConfigFieldSave.storage(
             backend: "gcs", bucket: "b", prefix: "p", folderId: "",
@@ -946,6 +1015,7 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertEqual(UserAPILimit.bodyLimit(for: "/api/user/v1/sessions/w_1/continue"), UserAPILimit.uploadRequestBytes)
         XCTAssertEqual(UserAPILimit.bodyLimit(for: "/api/user/v1/projects/app/cases"), UserAPILimit.uploadRequestBytes)
         XCTAssertEqual(UserAPILimit.bodyLimit(for: "/api/user/v1/projects/app/files/upload"), UserAPILimit.uploadRequestBytes)
+        XCTAssertEqual(UserAPILimit.bodyLimit(for: "/api/user/v1/projects/app/folder/upload"), UserAPILimit.uploadRequestBytes)
         XCTAssertEqual(UserAPILimit.bodyLimit(for: "/api/user/v1/projects/app/issues"), UserAPILimit.requestBytes)
     }
 
@@ -1917,5 +1987,20 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertEqual(past.changes.first?.by, "mint")
         XCTAssertEqual(past.changes.first?.deleted("spec.md"), true)
         XCTAssertEqual(past.changes.first?.deleted("other.md"), false)
+        XCTAssertEqual(past.changes.first?.filesTitle, "spec.md")
+    }
+
+    func testFolderUploadTrimsSlashesAndNamesTheDestination() throws {
+        XCTAssertEqual(FolderUpload.into(""), "")
+        XCTAssertEqual(FolderUpload.into("  /design-spec/  "), "design-spec")
+        XCTAssertEqual(FolderUpload.into("//a/b//"), "a/b")
+        XCTAssertEqual(FolderUpload.path(folder: "", name: "cart.md"), "cart.md")
+        XCTAssertEqual(FolderUpload.path(folder: " /spec/ ", name: "cart.md"), "spec/cart.md")
+        XCTAssertEqual(FolderUpload.title(for: ["cart.md"]), "Upload cart.md")
+        XCTAssertEqual(FolderUpload.title(for: ["a.md", "b.md"]), "Upload 2 files")
+        XCTAssertEqual(FolderUpload.replaceMessage(noHistory: false), "Sessions see the new file at once. The old version stays in the history.")
+        XCTAssertEqual(FolderUpload.replaceMessage(noHistory: true), "Sessions see the new file at once. The old one is too large for the history, so it is lost.")
+        let many = try JSONDecoder().decode(FolderChange.self, from: Data(#"{"id":"a","files":[{"path":"a.md","status":"changed"},{"path":"b.md","status":"added"}]}"#.utf8))
+        XCTAssertEqual(many.filesTitle, "2 files")
     }
 }

@@ -71,8 +71,10 @@ struct Gates: Equatable, Sendable {
         isMember && features.prReviews
     }
 
+    /// Same gate as the web Merge button: member, merge feature, and
+    /// `canMergePRs` (GitHub writes or the merge flag).
     func canMerge(_ project: String) -> Bool {
-        isMember && features.merge && (caps(project).merge ?? false)
+        isMember && features.merge && (caps(project).canMergePRs ?? false)
     }
 
     func canDeploy() -> Bool {
@@ -92,6 +94,15 @@ struct Gates: Equatable, Sendable {
 
     /// A note steers later runs that ship, so changing one needs that right.
     func canEditNotes(_ project: String) -> Bool { isMember && canShip(project) }
+
+    /// Suggested notes use the web's start-and-ship gate.
+    func canDecideNotes(_ project: String) -> Bool { canStartFixMode(project) }
+
+    /// Run checks on a session: its owner, or anyone who can start a fix.
+    /// Matches the web details rail: `controls || canStartFix`.
+    func canRunSessionChecks(_ project: String, controls: Bool) -> Bool {
+        canContinue(project) && (controls || canStartFixMode(project))
+    }
 
     func canFetch() -> Bool { isMember }
 

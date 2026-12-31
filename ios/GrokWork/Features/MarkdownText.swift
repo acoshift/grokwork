@@ -178,6 +178,19 @@ enum Markdown {
     }
 }
 
+/// A one-line preview of Markdown, matching the web's `plain()`.
+enum MarkdownPreview {
+    static func plain(_ raw: String?) -> String {
+        var text = raw ?? ""
+        text = text.replacingOccurrences(of: #"(?m)^\s*(```|~~~).*$"#, with: "", options: .regularExpression)
+        text = text.replacingOccurrences(of: #"!?\[([^\]]*)\]\([^)]*\)?"#, with: "$1", options: .regularExpression)
+        text = text.replacingOccurrences(of: #"(?m)^\s*(#{1,6}|>|[-*+]|\d+[.)])\s+"#, with: "", options: .regularExpression)
+        text = text.replacingOccurrences(of: #"\*\*|__|`"#, with: "", options: .regularExpression)
+        text = text.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+        return text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}
+
 struct MarkdownText: View {
     let text: String
 

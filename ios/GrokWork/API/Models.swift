@@ -38,6 +38,7 @@ struct WhoAmI: Decodable, Hashable {
         var approve: Bool?
         var adminProject: Bool?
         var canShip: Bool?
+        var canMergePRs: Bool? = nil
     }
 }
 
@@ -110,6 +111,7 @@ struct ProjectOverview: Decodable, Hashable {
     var deployEnabled: Bool?
     var storageEnabled: Bool?
     var folderEnabled: Bool?
+    var checksEnabled: Bool?
 
     /// The overview sends its runs without goals. The session list has them.
     var namedRuns: [ActiveRun] {
@@ -128,6 +130,8 @@ struct ProjectOverview: Decodable, Hashable {
     var showsErrors: Bool { errorSources.map { !$0.isEmpty } ?? true }
     var showsDeploys: Bool { deployEnabled ?? true }
     var showsFiles: Bool { storageEnabled ?? true }
+    /// The web lists Checks only when the project runs them on this server.
+    var showsChecks: Bool { checksEnabled == true }
 }
 
 struct ErrorSource: Decodable, Hashable, Identifiable {
@@ -348,6 +352,11 @@ struct SessionDetail: Decodable, Hashable {
     var agent: String?
     var model: String?
     var lastVerify: LastVerify?
+    var canVerify: Bool?
+    var verifying: Bool?
+    var verifyRunId: String?
+    /// Why work without a pull request was not pushed to the main branch.
+    var shipBlocked: String?
     var completion: SessionCompletion?
     var turnCount: Int?
     var origin: String?
@@ -355,6 +364,36 @@ struct SessionDetail: Decodable, Hashable {
     var worktreeCleaned: Bool?
     var labelManual: Bool?
     var issues: [BoundIssue]?
+    /// Auto has still to choose the model.
+    var autoPending: Bool?
+    var autoReason: String?
+    /// Other sessions that change the same files, the ones that conflict first.
+    var overlaps: [SessionOverlap]?
+    /// What started it, when nobody did.
+    var schedule: SessionSchedule?
+    var notice: String?
+
+    /// Files that both changed and that merge cleanly need nobody's attention.
+    var overlapWarnings: [SessionOverlap] {
+        (overlaps ?? []).filter { $0.state != "clean" }
+    }
+
+    var overlapWarning: String? {
+        let warn = overlapWarnings
+        guard !warn.isEmpty else { return nil }
+        let conflicts = warn.filter { $0.state == "conflict" }.count
+        var text = "\(warn.count) other session\(warn.count == 1 ? "" : "s") \(warn.count == 1 ? "changes" : "change") the same files as this one"
+        if conflicts > 0 {
+            if conflicts == warn.count {
+                text += conflicts == 1 ? ", and it conflicts" : ", and they conflict"
+            } else if conflicts == 1 {
+                text += ", and 1 of them conflicts"
+            } else {
+                text += ", and \(conflicts) of them conflict"
+            }
+        }
+        return text + "."
+    }
 
     var isClosedCase: Bool {
         if closed == true { return true }
@@ -515,6 +554,49 @@ struct SessionCompletion: Decodable, Hashable {
     var deletions: Int?
     var uncommitted: Bool?
     var risky: [String]?
+    var projectFiles: [String]?
+    var projectFilesShared: Bool?
+}
+
+struct SessionOverlap: Decodable, Hashable, Identifiable {
+    var sessionId: String
+    var goal: String?
+    var ownerId: String?
+    var ownerName: String?
+    var running: Bool?
+    /// unknown is for changes that are not committed yet.
+    var state: String?
+    var files: [String]?
+    var fileCount: Int?
+    var pr: SessionOverlapPR?
+    var id: String { sessionId }
+
+    var stateLabel: String {
+        switch state {
+        case "conflict": "Conflicts"
+        case "clean": "Merges cleanly"
+        default: "Not committed yet"
+        }
+    }
+
+    var filesLine: String {
+        let names = files ?? []
+        let shown = names.prefix(5).joined(separator: ", ")
+        let extra = (fileCount ?? names.count) - min(5, names.count)
+        if extra > 0 { return shown + " and \(extra) more" }
+        return shown
+    }
+}
+
+struct SessionOverlapPR: Decodable, Hashable {
+    var owner: String?
+    var repo: String?
+    var number: Int?
+}
+
+struct SessionSchedule: Decodable, Hashable {
+    var id: String
+    var name: String
 }
 
 struct LastVerify: Decodable, Hashable {
@@ -524,6 +606,7 @@ struct LastVerify: Decodable, Hashable {
     var at: String?
     var summary: String?
     var logTail: String?
+    var runId: String?
 }
 
 struct Turn: Decodable, Hashable, Identifiable {
@@ -1123,6 +1206,7 @@ struct ShipRow: Decodable, Hashable, Identifiable {
 
 struct ScheduleList: Decodable {
     var schedules: [Schedule]
+    var canCreate: Bool?
 }
 
 /// A task that a project runs at set times.
@@ -1140,6 +1224,12 @@ struct Schedule: Decodable, Hashable, Identifiable {
     var id: String
     var name: String
     var prompt: String?
+    var mode: String?
+    var model: String?
+    var every: String?
+    var time: String?
+    var days: [Int]?
+    var day: Int?
     /// When it runs, in words.
     var when: String?
     var timezone: String?
@@ -1210,6 +1300,7 @@ struct QuickReviewBrief: Decodable, Hashable {
 
 struct PRDetail: Decodable, Hashable {
     var quickReview: QuickReview?
+    var serverChecks: PRServerChecks?
     var project: String?
     var owner: String?
     var repo: String?
@@ -1598,7 +1689,7 @@ enum UserAPILimit {
     /// Start, continue, and case create may carry the same staged attachments as
     /// the web multipart forms, so those writes use the upload body limit.
     static func bodyLimit(for path: String) -> Int {
-        if path.hasSuffix("/files/upload") { return uploadRequestBytes }
+        if path.hasSuffix("/files/upload") || path.hasSuffix("/folder/upload") { return uploadRequestBytes }
         if path.hasSuffix("/continue") { return uploadRequestBytes }
         if path.contains("/projects/") && (path.hasSuffix("/sessions") || path.hasSuffix("/cases")) {
             return uploadRequestBytes
@@ -2134,6 +2225,15 @@ struct ConfigSnapshot: Decodable {
     var autoFixCIMax: Int?
     var grokBin: String?
     var claudeBin: String?
+    var agyBin: String?
+    var projectAgentModel: String?
+    var projectAgentRuns: String?
+    var autoModel: ConfigAutoModel?
+    var quickReviewBackupModels: [String]?
+    var reviewBackupModels: [String]?
+    var askBackupModels: [String]?
+    var summarizeBackupModels: [String]?
+    var quotas: [ConfigQuota]?
     var features: WhoAmI.Features?
     var storage: ConfigStorage?
     var projects: [JSONValue]?
@@ -2144,6 +2244,68 @@ struct ConfigSnapshot: Decodable {
     var riskyPathGlobs: String?
     var riskyPathUseDefault: Bool?
     var apns: ConfigAPNs?
+    var checks: ConfigChecks?
+    var githubApp: ConfigGitHubApp?
+}
+
+struct ConfigAutoModel: Decodable, Hashable {
+    var classifierModel: String?
+    var maxUsedPercent: Int?
+    var light: [String]?
+    var standard: [String]?
+    var hard: [String]?
+}
+
+struct ConfigQuota: Decodable, Hashable, Identifiable {
+    var account: String
+    var agent: String?
+    var projects: [String]?
+    var windows: [ConfigQuotaWindow]?
+    var observedAt: String?
+    var blocked: Bool?
+    var blockedUntil: String?
+    var signedOut: Bool?
+    var down: Bool?
+    var id: String { account }
+
+    var title: String {
+        let names = (projects ?? []).filter { !$0.isEmpty }
+        let agent = agent ?? ""
+        if names.isEmpty { return agent }
+        return "\(agent) account of \(names.joined(separator: ", "))"
+    }
+
+    var status: String? {
+        if signedOut == true { return "not signed in" }
+        if blocked == true { return "limit reached" }
+        if down == true { return "not reachable" }
+        return nil
+    }
+}
+
+struct ConfigQuotaWindow: Decodable, Hashable {
+    var name: String?
+    var usedPercent: Double?
+    var resetsAt: String?
+}
+
+struct ConfigGitHubApp: Decodable, Hashable {
+    var appId: String?
+    var name: String?
+    var url: String?
+    var keySet: Bool?
+    var mode: String?
+    var uses: String?
+    var problem: String?
+}
+
+struct ConfigChecks: Decodable, Hashable {
+    var paused: Bool?
+    var maxParallel: Int?
+    var cpus: Int?
+    var cacheMaxGB: Int?
+    var minFreeGB: Int?
+    var lowDisk: Bool?
 }
 
 struct ConfigAPNs: Decodable, Hashable {
@@ -2246,6 +2408,18 @@ enum DiscordInvite {
     }
 }
 
+enum AutoMaxUsedRefusal: Error, Equatable {
+    case empty
+    case notANumber
+
+    var message: String {
+        switch self {
+        case .empty: "Auto: pass over a plan that is this full (%) can’t be empty."
+        case .notANumber: "Auto: pass over a plan that is this full (%) must be a number, 0 or more."
+        }
+    }
+}
+
 enum ConfigFieldSave {
     /// Send a field the web form writes. Omit a blank value that config GET never returned.
     static func put(_ body: inout [String: Any], key: String, value: String, loaded: Bool) {
@@ -2288,7 +2462,19 @@ enum ConfigFieldSave {
         grokBin: String,
         grokBinLoaded: Bool,
         claudeBin: String,
-        claudeBinLoaded: Bool
+        claudeBinLoaded: Bool,
+        projectAgentModel: String = "",
+        agyBin: String = "",
+        agyBinLoaded: Bool = false,
+        autoLight: String = "",
+        autoStandard: String = "",
+        autoHard: String = "",
+        autoClassifierModel: String = "",
+        autoMaxUsedPercent: String = "",
+        quickReviewBackupModels: String = "",
+        reviewBackupModels: String = "",
+        askBackupModels: String = "",
+        summarizeBackupModels: String = ""
     ) -> [String: Any] {
         var body: [String: Any] = [
             "model": model,
@@ -2296,10 +2482,47 @@ enum ConfigFieldSave {
             "reviewModel": reviewModel,
             "askModel": askModel,
             "quickReviewModel": quickReviewModel,
+            "projectAgentModel": projectAgentModel,
+            "quickReviewBackupModels": modelList(quickReviewBackupModels),
+            "reviewBackupModels": modelList(reviewBackupModels),
+            "askBackupModels": modelList(askBackupModels),
+            "summarizeBackupModels": modelList(summarizeBackupModels),
         ]
         put(&body, key: "grokBin", value: grokBin, loaded: grokBinLoaded)
         put(&body, key: "claudeBin", value: claudeBin, loaded: claudeBinLoaded)
+        put(&body, key: "agyBin", value: agyBin, loaded: agyBinLoaded)
+        // The web form hides Auto fields while Auto is off, and then they stay as stored.
+        if model == "auto" {
+            body["autoLight"] = modelList(autoLight)
+            body["autoStandard"] = modelList(autoStandard)
+            body["autoHard"] = modelList(autoHard)
+            body["autoClassifierModel"] = autoClassifierModel
+            if case .success(let n) = autoMaxUsedPercentValue(autoMaxUsedPercent) {
+                body["autoMaxUsedPercent"] = n
+            }
+        }
         return body
+    }
+
+    /// Same number rules as the web Agent form: blank is refused, a value below
+    /// zero is refused, and a finite number is rounded.
+    static func autoMaxUsedPercentValue(_ raw: String) -> Result<Int, AutoMaxUsedRefusal> {
+        let typed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if typed.isEmpty { return .failure(.empty) }
+        guard let n = Double(typed), n.isFinite, n >= 0 else { return .failure(.notANumber) }
+        return .success(Int(n.rounded()))
+    }
+
+    static func autoMaxUsedRefusal(_ raw: String) -> String? {
+        switch autoMaxUsedPercentValue(raw) {
+        case .success: nil
+        case .failure(let refusal): refusal.message
+        }
+    }
+
+    /// One model per line, as the web Agent form sends a models list.
+    static func modelList(_ text: String) -> [String] {
+        text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
     }
 
     static func storage(
@@ -3173,9 +3396,10 @@ struct FolderBody: Decodable {
 }
 
 struct FolderChange: Decodable, Hashable, Identifiable {
-    struct File: Decodable, Hashable {
+    struct File: Decodable, Hashable, Identifiable {
         var path: String
         var status: String?
+        var id: String { path }
     }
     var id: String
     var at: String?
@@ -3196,6 +3420,11 @@ struct FolderChange: Decodable, Hashable, Identifiable {
     }
 
     func deleted(_ path: String) -> Bool { files.contains { $0.path == path && $0.status == "deleted" } }
+
+    /// One path, or how many files, as the web History board writes it.
+    var filesTitle: String {
+        files.count == 1 ? files[0].path : "\(files.count) files"
+    }
 }
 
 struct FolderHistory: Decodable {
@@ -3205,4 +3434,184 @@ struct FolderHistory: Decodable {
 struct FolderDiffText: Decodable {
     var diff: String?
     var clipped: Bool?
+}
+
+/// Where an upload lands, matching the web Folder field.
+enum FolderUpload {
+    /// Trim spaces, then leading and trailing slashes. Empty is the top of the folder.
+    static func into(_ folder: String) -> String {
+        var into = folder.trimmingCharacters(in: .whitespacesAndNewlines)
+        while into.hasPrefix("/") { into.removeFirst() }
+        while into.hasSuffix("/") { into.removeLast() }
+        return into
+    }
+
+    static func path(folder: String, name: String) -> String {
+        let into = into(folder)
+        return into.isEmpty ? name : "\(into)/\(name)"
+    }
+
+    static func title(for names: [String]) -> String {
+        if names.count == 1 { return "Upload \(names[0])" }
+        return "Upload \(names.count) files"
+    }
+
+    static func replaceMessage(noHistory: Bool) -> String {
+        noHistory
+            ? "Sessions see the new file at once. The old one is too large for the history, so it is lost."
+            : "Sessions see the new file at once. The old version stays in the history."
+    }
+}
+
+struct ServerCheck: Decodable, Hashable, Identifiable {
+    var name: String
+    var dir: String?
+    var run: String?
+    var status: String?
+    var exitCode: Int?
+    var error: String?
+    var logCut: Bool?
+    var seconds: Int?
+    var from: String?
+    var id: String { name }
+}
+
+struct ChecksRun: Decodable, Hashable, Identifiable {
+    var id: String
+    var project: String?
+    var owner: String?
+    var repo: String?
+    var number: Int?
+    var session: String?
+    var title: String?
+    var branch: String?
+    var base: String?
+    var sha: String?
+    var status: String?
+    var note: String?
+    var checks: [ServerCheck]
+    var queuedAt: String?
+    var startedAt: String?
+    var seconds: Int?
+    var by: String?
+    var byName: String?
+    var agent: Bool?
+    var ship: Bool?
+    var baseSha: String?
+    var merged: Bool?
+    var conflict: Bool?
+    var waiting: String?
+    var ownFile: Bool?
+    var reportError: String?
+
+    var ended: Bool { ChecksStatus.ended(status) }
+
+    var of: String {
+        if let session, !session.isEmpty { return "Session" }
+        if let number, number > 0 { return "\(repo ?? "")#\(number)" }
+        return [repo, branch].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " ")
+    }
+
+    var heading: String {
+        if let title, !title.isEmpty { return title }
+        return of
+    }
+
+    var startedBy: String {
+        if let by, !by.isEmpty { return byName?.isEmpty == false ? byName ?? by : by }
+        if agent == true { return "The agent" }
+        if ship == true { return "The push to the main branch" }
+        return "A new commit"
+    }
+
+    var shortSha: String { String((sha ?? "").prefix(7)) }
+}
+
+struct ChecksList: Decodable {
+    var project: String?
+    var enabled: Bool?
+    var waiting: String?
+    var runs: [ChecksRun]
+    var total: Int?
+    var file: String?
+}
+
+struct ChecksLog: Decodable {
+    var log: String?
+    var clipped: Bool?
+}
+
+struct ChecksFiles: Decodable {
+    var file: String
+    var repos: [ChecksFileRepo]
+}
+
+struct ChecksFileRepo: Decodable, Hashable, Identifiable {
+    var repo: String
+    var found: Bool?
+    var error: String?
+    var checks: [ChecksFileSpec]
+    var id: String { repo }
+}
+
+struct ChecksFileSpec: Decodable, Hashable, Identifiable {
+    var name: String
+    var dir: String?
+    var paths: [String]?
+    var run: String?
+    var id: String { name }
+}
+
+struct PRServerChecks: Decodable, Hashable {
+    var run: ChecksRun?
+    var old: Bool?
+    var reports: Bool?
+    var waiting: String?
+}
+
+enum ChecksStatus {
+    static func ended(_ status: String?) -> Bool {
+        status != "queued" && status != "running"
+    }
+
+    static func took(_ seconds: Int?) -> String {
+        guard let seconds, seconds > 0 else { return "" }
+        let minutes = seconds / 60
+        return minutes > 0 ? "\(minutes)m \(seconds % 60)s" : "\(seconds)s"
+    }
+}
+
+struct SuggestedNoteList: Decodable {
+    var project: String?
+    var suggestions: [SuggestedNote]
+    var running: Bool?
+    var unread: Int?
+    var error: String?
+    var at: String?
+}
+
+struct SuggestedNote: Decodable, Hashable, Identifiable {
+    var id: String
+    var name: String
+    var description: String?
+    var body: String?
+    var sessions: [SuggestedNoteSession]?
+}
+
+struct SuggestedNoteSession: Decodable, Hashable, Identifiable {
+    var sessionId: String
+    var goal: String?
+    var id: String { sessionId }
+}
+
+struct AgentChatList: Decodable {
+    var chats: [AgentChatRow]
+}
+
+struct AgentChatRow: Decodable, Hashable, Identifiable {
+    var project: String
+    var at: String?
+    var status: String?
+    var text: String?
+    var id: String { project }
 }
