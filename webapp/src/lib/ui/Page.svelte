@@ -62,6 +62,13 @@
 	const sidebarButton = $derived(shell.narrow && !device.phone && !nested);
 	let scrolled = $state(false);
 
+	// iOS scrolls only the page itself up on a tap at its top, and here the content
+	// scrolls inside the page.
+	function toTop(ev: MouseEvent) {
+		if (device.mac || (ev.target as Element).closest('a, button, input, select, [role="button"]')) return;
+		scroller?.scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+	}
+
 	// Back returns to the list as it was, filters and scroll included, when that
 	// is where the person came from.
 	function goBack(ev: MouseEvent) {
@@ -75,7 +82,9 @@
 
 <div class={['page', { split }]}>
 	<div class={['main', { 'has-bottom': !!bottom }]}>
-		<header class={['bar', { scrolled: scrolled || (inline && !late) }]}>
+		<!-- A shortcut for a finger: a keyboard has Home for it. -->
+		<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+		<header class={['bar', { scrolled: scrolled || (inline && !late) }]} onclick={toTop}>
 			{#if back !== undefined || sidebarButton}
 				<div class="lead">
 					{#if sidebarButton}<Act icon="panel" label="Show sidebar" quiet onclick={() => (shell.sidebar = true)} />{/if}
@@ -155,6 +164,10 @@
 	}
 	.bar.scrolled::before {
 		opacity: 1;
+	}
+	/* What is under it has faded out, so a tap means the bar. */
+	.bar.scrolled {
+		pointer-events: auto;
 	}
 	.bar > :global(*) {
 		pointer-events: auto;
