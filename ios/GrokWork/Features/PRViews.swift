@@ -334,14 +334,15 @@ struct PRDetailView: View {
 
     @ViewBuilder
     private func bar(_ pr: PRDetail) -> some View {
-        if let project = pr.project, PRWriteGate.isOpen(pr.state) {
+        if let project = pr.project {
+            let open = PRWriteGate.isOpen(pr.state)
             let github = model.gates?.canGitHubWrite(project) == true
             let team = model.gates?.canTeamReview() == true
             let start = model.gates?.canStart(project) == true
             let merge = model.gates?.canMerge(project) == true
-            if github || team || start || merge {
+            if (open && (github || team || merge)) || PRWriteGate.showDeepReview(canStart: start) {
                 ActionBar {
-                    if github || team {
+                    if open, github || team {
                         Menu {
                             if team {
                                 Section("Stays in Grok Work") {
@@ -360,11 +361,13 @@ struct PRDetailView: View {
                         .menuOrder(.fixed)
                         .buttonStyle(.glass)
                     }
-                    if start {
+                    if PRWriteGate.showDeepReview(canStart: start) {
                         Menu {
-                            Button("Fix failing checks", systemImage: "wrench.and.screwdriver") { sheet = .addressCI }
-                            Button("Address review comments", systemImage: "bubble.left.and.exclamationmark.bubble.right") { sheet = .addressReview }
-                            Button("Resolve conflicts", systemImage: "arrow.triangle.merge") { sheet = .resolveConflicts }
+                            if PRWriteGate.showOpenAgentAction(canStart: start, state: pr.state) {
+                                Button("Fix failing checks", systemImage: "wrench.and.screwdriver") { sheet = .addressCI }
+                                Button("Address review comments", systemImage: "bubble.left.and.exclamationmark.bubble.right") { sheet = .addressReview }
+                                Button("Resolve conflicts", systemImage: "arrow.triangle.merge") { sheet = .resolveConflicts }
+                            }
                             Button("Deep review by an agent", systemImage: "eye") { sheet = .agentReview }
                         } label: {
                             BarLabel(title: "Agent", icon: "sparkles")
@@ -372,7 +375,7 @@ struct PRDetailView: View {
                         .menuOrder(.fixed)
                         .buttonStyle(.glass)
                     }
-                    if merge {
+                    if open, merge {
                         BarButton(title: "Merge", icon: "arrow.triangle.merge", main: true) { sheet = .merge }
                             .disabled(pr.mergeJob?.isActive == true)
                     }

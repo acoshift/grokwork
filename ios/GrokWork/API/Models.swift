@@ -3078,6 +3078,15 @@ enum PRWriteGate {
     static func isOpen(_ state: String?) -> Bool {
         (state ?? "").trimmingCharacters(in: .whitespacesAndNewlines).uppercased() == "OPEN"
     }
+
+    /// Web Dispatch shows Deep review whenever `canStart`. Address CI, Address review, and Resolve conflicts stay open-only.
+    static func showDeepReview(canStart: Bool) -> Bool {
+        canStart
+    }
+
+    static func showOpenAgentAction(canStart: Bool, state: String?) -> Bool {
+        canStart && isOpen(state)
+    }
 }
 
 enum UpdateBranchPost {
