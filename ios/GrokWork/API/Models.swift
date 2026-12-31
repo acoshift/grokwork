@@ -38,6 +38,7 @@ struct WhoAmI: Decodable, Hashable {
         var approve: Bool?
         var adminProject: Bool?
         var canShip: Bool?
+        var canMergePRs: Bool? = nil
     }
 }
 

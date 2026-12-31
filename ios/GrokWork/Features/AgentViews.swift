@@ -130,7 +130,7 @@ struct ProjectAgentView: View {
                         }
                         ForEach(turns) { turnRow($0) }
                     } else if chat.busy != true, chat.off?.isEmpty != false {
-                        ContentUnavailableView("Tell it what you want done", systemImage: "sparkles", description: Text("For example: Fix issue #42."))
+                        agentEmpty
                             .padding(.top, 80)
                     }
                     if chat.busy == true {
@@ -178,6 +178,32 @@ struct ProjectAgentView: View {
         .clearsFloatingTabBar()
     }
 
+    /// Someone who cannot change code comes here to ask. Matches the web chat.
+    @ViewBuilder
+    private var agentEmpty: some View {
+        if model.gates?.canShip(project) != true {
+            ContentUnavailableView {
+                Label("Ask how it works", systemImage: "sparkles")
+            } description: {
+                Text("It reads the code of \(project) and answers in plain words. It changes nothing in the code. Only you see this chat.")
+            } actions: {
+                VStack(spacing: 8) {
+                    ForEach(askExamples, id: \.self) { question in
+                        Button(question) { Task { await send(question) } }
+                            .buttonStyle(.bordered)
+                            .buttonBorderShape(.capsule)
+                    }
+                }
+            }
+        } else {
+            ContentUnavailableView("Ask it to do something", systemImage: "sparkles", description: Text("It starts sessions, checks on them, files cases, and tells you what is going on in \(project). Only you see this chat."))
+        }
+    }
+
+    private var askExamples: [String] {
+        ["What does \(project) do?", "What changed in the last week?", "Who can do what in this product?"]
+    }
+
     private var busyKey: String {
         if case .loaded(let chat) = state {
             return "\(chat.busy == true)-\(chat.queue?.count ?? 0)"
@@ -216,14 +242,14 @@ struct ProjectAgentView: View {
         }
     }
 
-    private func send() async {
-        let prompt = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+    private func send(_ text: String? = nil) async {
+        let prompt = (text ?? draft).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !prompt.isEmpty else { return }
         busySend = true
         defer { busySend = false }
         do {
             _ = try await model.post(UserAPI.path("projects", project, "agent"), body: ["prompt": prompt]) as OKResponse
-            draft = ""
+            if text == nil { draft = "" }
             error = nil
             await load(silent: true)
         } catch {

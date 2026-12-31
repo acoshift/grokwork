@@ -71,8 +71,10 @@ struct Gates: Equatable, Sendable {
         isMember && features.prReviews
     }
 
+    /// Same gate as the web Merge button: member, merge feature, and
+    /// `canMergePRs` (GitHub writes or the merge flag).
     func canMerge(_ project: String) -> Bool {
-        isMember && features.merge && (caps(project).merge ?? false)
+        isMember && features.merge && (caps(project).canMergePRs ?? false)
     }
 
     func canDeploy() -> Bool {

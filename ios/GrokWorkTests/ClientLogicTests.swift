@@ -503,6 +503,34 @@ final class ClientLogicTests: XCTestCase {
         XCTAssertFalse(Gates(who: who).canProjectAgent())
     }
 
+    func testBuilderSeesMergeFromCanMergePRs() throws {
+        let json = """
+        {"actorId":"u5","displayName":"Builder","role":"member","projects":["app"],
+         "features":{"githubWrites":true,"merge":true,"startSessions":true,"prReviews":true,"deploy":false,"storage":true},
+         "capabilities":{"app":{"investigate":true,"startSessions":true,"githubWrites":true,"merge":false,"canShip":true,"canMergePRs":true}}}
+        """.data(using: .utf8)!
+        let who = try JSONDecoder().decode(WhoAmI.self, from: json)
+        XCTAssertEqual(who.capabilities["app"]?.canMergePRs, true)
+        XCTAssertEqual(who.capabilities["app"]?.merge, false)
+        XCTAssertTrue(Gates(who: who).canMerge("app"))
+        XCTAssertTrue(Gates(who: who).canGitHubWrite("app"))
+    }
+
+    func testOperatorCannotMergeOrClose() {
+        let who = WhoAmI(
+            actorId: "u6",
+            displayName: "Operator",
+            role: "member",
+            projects: ["app"],
+            features: .init(githubWrites: true, merge: true, startSessions: true, prReviews: true, deploy: false, storage: true),
+            capabilities: ["app": .init(investigate: true, githubWrites: false, merge: false, canShip: false, canMergePRs: false)]
+        )
+        let gates = Gates(who: who)
+        XCTAssertFalse(gates.canMerge("app"))
+        XCTAssertFalse(gates.canGitHubWrite("app"))
+        XCTAssertFalse(gates.canShip("app"))
+    }
+
     func testOpenQuestionDecodesOptions() throws {
         let json = """
         {"id":"q1","text":"Ship?","status":"open","options":["Yes","No"]}
