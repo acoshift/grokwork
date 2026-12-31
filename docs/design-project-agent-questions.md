@@ -32,7 +32,7 @@ The rest of the limit is for the chat only. The web pages offer closing an issue
 
 Two tools, for every chat and for agents on the user MCP:
 
-- `code_search` runs `git grep` on the commit that origin's main branch is at, never on a working tree. Without `repo` it searches every repository in the project's catalog. The catalog is the limit: a checkout that is not in it is refused. An answer has at most 200 lines, or 40 for each repository when there are many, so the first one cannot use up the answer. A repository that cannot be read is named with an `error`, because silence would read as "not there".
+- `code_search` runs `git grep` on the commit that origin's main branch is at, never on a working tree. Without `repo` it searches every repository in the project's catalog. The catalog is the limit: a checkout that is not in it is refused. An answer has at most 200 lines, or 40 for each repository when there are many, so the first one cannot use up the answer. Since 2026-12-31 it also shows the lines around each match and takes a `ref`, see `design-user-mcp-code-reading.md`. A repository that cannot be read is named with an `error`, because silence would read as "not there".
 - `code_read` takes `from` and `to`, and gives at most 1000 lines or 60 KB at once. `clipped` says that there is more. The code page still gets whole files.
 
 Both give the address of the file's page, so an answer can link to the lines.

@@ -44,6 +44,12 @@ func (p userMCPPrincipal) auditSource() string {
 // agent share its handlers but do not have all of its tools.
 func (p userMCPPrincipal) isUserMCP() bool { return p.auditSource() == "user-mcp" }
 
+// isAgent reports a call from an agent, which believes an answer that a person
+// would see is about another branch or repository.
+func (p userMCPPrincipal) isAgent() bool {
+	return p.isUserMCP() || p.auditSource() == projectAgentSource
+}
+
 // actorVia is bot.Actor.Via. The web app, the JSON API, and the project agent keep
 // the default.
 func (p userMCPPrincipal) actorVia() string {
@@ -139,7 +145,7 @@ func userMCPPickerError(p userMCPPrincipal, err error, hits []bot.IssueSessionHi
 	if !errors.Is(err, bot.ErrPickerRequired) || len(hits) == 0 {
 		return err
 	}
-	if src := p.auditSource(); src != "user-mcp" && src != projectAgentSource {
+	if !p.isAgent() {
 		return err
 	}
 	ids := make([]string, len(hits))

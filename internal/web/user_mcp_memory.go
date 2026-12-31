@@ -24,7 +24,7 @@ func (s *Server) userMCPMemory(p userMCPPrincipal, name string) (string, *projme
 		return "", nil, errors.New("project notes are unavailable on this server")
 	}
 	// Off hides the notes from agents. A person still manages them on the page.
-	agent := p.isUserMCP() || p.auditSource() == projectAgentSource
+	agent := p.isAgent()
 	if agent && !s.cfg.ProjectMemoryEnabled(project) {
 		return "", nil, errors.New("notes are turned off for this project")
 	}

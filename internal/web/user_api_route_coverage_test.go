@@ -325,7 +325,7 @@ func (fx *userAPICoverFixture) seedRepoFiles(t *testing.T, main string) {
 	if err := os.MkdirAll(filepath.Join(main, ".grokwork"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(main, checks.Path), []byte("version: 1\nchecks:\n  api:\n    run: sleep 20\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(main, checks.Path), []byte("version: 1\nchecks:\n  api:\n    run: sleep 300\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	manifest := "version: 1\nenvironments: [dev]\nservices:\n  api:\n    dir: .\n    steps:\n      - { name: ok, run: \"true\" }\n"

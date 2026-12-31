@@ -69,9 +69,17 @@ This is not access control: it only changes what is listed.
 
 ## Read the code
 
-- `code_search` finds text inside the files of a project, on the main branch: in every repository, or in the one that `owner` and `repo` name. Letter case does not matter, and `regex` takes an extended regular expression. `truncated` says that there are more matches. A repository with an `error` was not searched.
-- `code_read` returns at most 1000 lines or 60 KB at once. `lines` is the whole file's count, and `clipped` says that there is more: read on with `from`. Put `#L12-L20` after `url` to link to lines.
+To answer a question about the code, no session is needed.
+
+- `code_search` finds text inside the files of a project: in every repository, or in the one that `owner` and `repo` name. Letter case does not matter, and `regex` takes an extended regular expression.
+  - Each match comes in a block with the lines around it: `12:` is a line that matched and `11-` is one beside it. `context` sets how many, at most 10. By default it is 2, or 0 when the answer would not fit. `in` is the function, class, or section, when it starts above the block. It is the nearest line that starts in the first column, so in Java or TypeScript it can be the class only.
+  - At most 10 matches of one file are shown, or 3, without links, when a search finds more than fits, and `moreInFile` counts the rest. Name the file in `path` to see them all.
+  - `truncated` says that there are more matches than the answer has room for, and `alsoIn` names up to 60 more files in each repository. `noMatchIn` lists the repositories without a match, and one with an `error` was not searched.
+- `code_read` returns at most 1000 lines of a file and 60 KB at once. `lines` is the whole file's count, and `clipped` says that there is more: read on with `from`. Put `#L12-L20` after `url` to link to lines.
+  - `files` reads up to 10 places in one call, each with its own `path`, `from`, `to`, and, where needed, `owner`, `repo`, `ref`, and `commit`. They share the 60 KB in the order given. One that does not fit has `clipped` and no `content`, and one that cannot be read has an `error`.
 - `code_list` lists a folder, and `q` finds files by path.
+
+All of them read the main branch, as of the last fetch, unless `ref` names a branch or tag. `main` and `origin/main` are the same. A `ref` that does not exist is refused, and so is a call that leaves open which of several repositories it is about.
 
 ## Work on a session's branch without the agent
 

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 )
 
 // JSON-RPC 2.0 message (subset for MCP stdio).
@@ -22,6 +23,16 @@ type rpcMsg struct {
 type rpcError struct {
 	Code    int    `json:"code"`
 	Message string `json:"message"`
+}
+
+// resultText is a tool's result as the agent reads it. "<", ">", and "&" stay as they
+// are, because code and logs are full of them.
+func resultText(out any) string {
+	var sb strings.Builder
+	enc := json.NewEncoder(&sb)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(out)
+	return strings.TrimSuffix(sb.String(), "\n")
 }
 
 // CallFunc is tools/call dispatch (token is fixed for the process).
@@ -95,9 +106,9 @@ func RunStdioList(ctx context.Context, call CallFunc, list ListFunc, token strin
 					"isError": false,
 				}
 			} else {
-				raw, _ := json.Marshal(out)
+				text := resultText(out)
 				resp.Result = map[string]any{
-					"content": []map[string]any{{"type": "text", "text": string(raw)}},
+					"content": []map[string]any{{"type": "text", "text": text}},
 					"isError": false,
 				}
 			}

@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"errors"
@@ -755,7 +756,15 @@ func (s *Server) userMCPCommitsList(p userMCPPrincipal, args map[string]any) (ma
 	if err != nil {
 		return nil, err
 	}
-	ref := gitworktree.ResolveCommitsRef(context.Background(), repoPath, argString(args, "ref"))
+	want := argString(args, "ref")
+	if p.isAgent() {
+		branch, commit, err := s.agentCodeRef(context.Background(), repoPath, want, "")
+		if err != nil {
+			return nil, err
+		}
+		want = cmp.Or(commit, branch)
+	}
+	ref := gitworktree.ResolveCommitsRef(context.Background(), repoPath, want)
 	pageSize := ghpr.DefaultCommitListLimit
 	page := 1
 	if n, ok := browseArgInt(args, "page"); ok && n > 0 {
@@ -997,11 +1006,23 @@ func (s *Server) userMCPCodeOpen(p userMCPPrincipal, args map[string]any) (proje
 	if err = s.userMCPBrowseEnsureProject(p, project); err != nil {
 		return
 	}
-	active, repoPath, err = s.userMCPBrowseRepo(project, argString(args, "owner"), argString(args, "repo"))
+	owner, repo := argString(args, "owner"), argString(args, "repo")
+	if p.isAgent() {
+		if err = s.agentMustNameRepo(project, owner, repo); err != nil {
+			return
+		}
+	}
+	active, repoPath, err = s.userMCPBrowseRepo(project, owner, repo)
 	if err != nil {
 		return
 	}
-	ref, treeOID, err = s.codeCommit(context.Background(), repoPath, argString(args, "ref"), argString(args, "commit"))
+	wantRef, wantCommit := argString(args, "ref"), argString(args, "commit")
+	if p.isAgent() {
+		if wantRef, wantCommit, err = s.agentCodeRef(context.Background(), repoPath, wantRef, wantCommit); err != nil {
+			return
+		}
+	}
+	ref, treeOID, err = s.codeCommit(context.Background(), repoPath, wantRef, wantCommit)
 	if err != nil {
 		return
 	}
@@ -1086,8 +1107,17 @@ func (s *Server) userMCPCodeList(p userMCPPrincipal, args map[string]any) (map[s
 		"total":   total,
 		"clipped": clipped,
 	}
-	s.userMCPAttachCodePicker(out, repoPath, ref, treeOID)
-	s.userMCPAttachCodeQuery(out, repoPath, treeOID, argString(args, "q"))
+	query := argString(args, "q")
+	s.userMCPAttachCodeQuery(out, repoPath, treeOID, query)
+	switch {
+	case !p.isAgent():
+		s.userMCPAttachCodePicker(out, repoPath, ref, treeOID)
+	case clean == "" && strings.TrimSpace(query) == "":
+		// The page fills its menus from this. An agent needs the branches at most
+		// once, and has commits_list for the commits.
+		s.userMCPAttachCodePicker(out, repoPath, ref, treeOID)
+		delete(out, "commits")
+	}
 	return out, nil
 }
 

@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| **Status** | Plan, not built |
+| **Status** | Step 1 built. Steps 2 and 3 planned |
 | **Date** | 2026-12-31 |
 
 ## Goal
@@ -35,14 +35,15 @@ Not in scope: search by meaning, a symbol index, OAuth sign-in for MCP clients, 
 - `lines` in the answer is replaced by `blocks`. A block has `from`, `in`, and `text`: one string with line numbers and a mark on the lines that match, which costs far less than one JSON object for each line. `in` is the nearest line above that starts in the first column with a letter, `_`, or `$`. That is git's own rule for files that it has no rule for: it finds the function in Go, and only the class in Java or TypeScript.
 - At most 10 matches from one file, with `moreInFile` for the rest, so that every file is seen.
 - `ref`, as in `code_read`. It needs a repository when the project has several.
-- The whole answer stays below 40 KB. What does not fit is left out whole, and `truncated` says so.
+- The whole answer stays at about 40 KB. Repositories with little to show keep all of it, and the others share the rest. A search that does not fit first loses the lines around its matches, unless `context` was given, because a wide search is a first look. `truncated` says that something was left out, and `alsoIn` names the files. Repositories without a match are only names, in `noMatchIn`.
+- **Several repositories and none named** is an error for `code_read` and `code_list`, which took the first one without a word.
 
 **`code_read`**
 
 - `files`: up to 10 places in one call, each with `path` and, where needed, `from`, `to`, `owner`, `repo`, `ref`, and `commit`. The one-file form stays.
 - They share the limit of 60 KB, in the order given. A file that no longer fits comes back with `clipped` and no content, and one that cannot be read has an `error`, while the others are still answered.
 
-**A `ref` that is not known** is refused, with the closest names, in `code_search`, `code_read`, `code_list`, and `commits_list`. `main` is accepted for `origin/main`. The web pages keep the old behavior, because a branch that was deleted must not break a bookmark.
+**A `ref` that is not known** is refused for agents, with close names, in `code_search`, `code_read`, `code_list`, and `commits_list`. `main` is accepted for `origin/main`. The web pages keep the old behavior, because a branch that was deleted must not break a bookmark.
 
 How it is built:
 

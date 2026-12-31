@@ -7,7 +7,16 @@ const instructions = `Grok Work runs coding agents on this team's projects. You 
 
 Start with whoami and projects_list. project_get lists a project's repositories; owner and repo pick one where there are several.
 
-Work happens in sessions, one branch each:
+To answer a question about how the product or the code works, read the code yourself. It needs no session:
+- code_search finds text in every repository of the project and shows the lines around it. Try the words that the code would use, and other words when nothing is found. code_list with q finds files by name.
+- code_read then opens what matters, up to 10 places in one call. Follow the logic to where it is decided: a name, a comment, or a document can be out of date. Where several parts do the same job, such as one integration for each partner, compare them.
+- Both read the main branch unless ref names another. Say which branch it was when that matters, and that the newest code may not be deployed yet.
+- memory_list has notes about the project that the code may not tell.
+- Give the url of the files that the answer comes from, with #L12-L20 for the lines.
+- Never repeat a password, key, or token that you find in the code.
+Start an investigate session only for what this cannot answer, such as a question about the whole code base or one that needs commands to be run.
+
+Changing something happens in sessions, one branch each:
 - Start: session_start for free-form work, or the start tool of the issue, error, case, or pull request it is about. The call returns a sessionId at once.
 - Follow: session_wait until the session is idle, then session_get for the reply, pull requests, and files.
 - If you are a Grok Build agent and have session_wake, use it in place of session_wait: call it once per session, right after the call that started or continued it, with the agent id (bc-...) of your top-level chat. Unless the reply says idle is true, you can end your turn: a message in that chat tells you each time the session goes idle, and then when its pull request passes or fails checks, is reviewed, conflicts, merges, or is deployed.

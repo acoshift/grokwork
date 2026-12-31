@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -76,5 +77,75 @@ func TestGrepReadsTheCommit(t *testing.T) {
 	}
 	if _, _, err := Grep(t.Context(), dir, GrepOpts{Commit: oid, Query: "(", Regex: true, Max: 1}); !errors.Is(err, ErrBadPattern) {
 		t.Errorf("bad pattern: %v", err)
+	}
+}
+
+func TestBlocksShowTheLinesAroundAMatch(t *testing.T) {
+	dir := t.TempDir()
+	run := func(args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com"}, args...)...)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	run("init", "-q")
+	files := map[string]string{
+		"a.go":         "package a // hit\n\nfunc one() {\n\tx := 1\n\ty := 2\n\tz := 3\n\thit()\n\tw := 4\n\thit()\n}\n\nfunc two() {\n\ta()\n\tb()\n\tc()\n\td()\n\thit()\n}",
+		"b.md":         "# Fees\ntext\n## Late\nSome text\nmore\nand more\nhit",
+		"big.txt":      "hit\n" + strings.Repeat("x\n", MaxBlobBytes),
+		"c.txt":        strings.Repeat("ก", 2*GrepLineMax) + "\nhit\r\nend\n",
+		"d.go":         strings.Repeat("hit\n", 5) + "last\n",
+		"new\nline.go": "x\nhit\n",
+	}
+	for name, data := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run("add", ".")
+	run("commit", "-qm", "one")
+	oid := run("rev-parse", "HEAD")
+	matches, more, err := Grep(t.Context(), dir, GrepOpts{Commit: oid, Query: "hit", Max: 99, PerFile: 4})
+	if err != nil || more {
+		t.Fatalf("more=%v err=%v", more, err)
+	}
+	found, err := Blocks(t.Context(), dir, oid, matches, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string][]Block{}
+	for _, f := range found {
+		got[f.Path] = f.Blocks
+		if want := map[string]int{"d.go": 1}[f.Path]; f.More != want {
+			t.Errorf("%q: more=%d, want %d", f.Path, f.More, want)
+		}
+	}
+	long := strings.Repeat("ก", GrepLineMax) + "…"
+	for name, want := range map[string][]Block{
+		"a.go": {
+			{From: 1, Text: "1:package a // hit\n2-\n3-func one() {"},
+			{From: 5, In: "func one() {", Text: "5-\ty := 2\n6-\tz := 3\n7:\thit()\n8-\tw := 4\n9:\thit()\n10-}\n11-"},
+			{From: 15, In: "func two() {", Text: "15-\tc()\n16-\td()\n17:\thit()\n18-}"},
+		},
+		"b.md":         {{From: 5, In: "## Late", Text: "5-more\n6-and more\n7:hit"}},
+		"big.txt":      {{From: 1, Text: "1:hit"}},
+		"c.txt":        {{From: 1, Text: "1-" + long + "\n2:hit\n3-end"}},
+		"d.go":         {{From: 1, Text: "1:hit\n2:hit\n3:hit\n4:hit\n5-hit\n6-last"}},
+		"new\nline.go": {{From: 2, Text: "2:hit"}},
+	} {
+		if !slices.Equal(got[name], want) {
+			t.Errorf("%q:\n got %+v\nwant %+v", name, got[name], want)
+		}
+	}
+	// A file that is named has no limit.
+	if one, _, err := Grep(t.Context(), dir, GrepOpts{Commit: oid, Query: "hit", Path: "d.go", Max: 99, PerFile: 4}); err != nil || len(one) != 5 {
+		t.Errorf("one file: %d matches, err=%v", len(one), err)
+	}
+	// Without lines around it, a match is all there is.
+	if bare, err := Blocks(t.Context(), dir, oid, matches[:1], 0); err != nil || bare[0].Blocks[0].Text != "1:package a // hit" {
+		t.Errorf("bare: %v err=%v", bare, err)
 	}
 }

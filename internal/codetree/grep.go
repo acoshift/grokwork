@@ -23,6 +23,9 @@ type Match struct {
 	Path string
 	Line int
 	Text string
+	// More is on the last match of a file: how many further lines of it matched and
+	// were left out by GrepOpts.PerFile.
+	More int
 }
 
 // GrepOpts is one search. Letter case does not matter.
@@ -35,6 +38,9 @@ type GrepOpts struct {
 	// Path limits the search to one file or folder. It is literal.
 	Path string
 	Max  int
+	// PerFile is the most matches of one file, so that a common word in one file
+	// does not hide the others. 0 is no limit, and so is a Path that names the file.
+	PerFile int
 }
 
 // CheckQuery refuses a search that git would read as something else.
@@ -87,6 +93,7 @@ func Grep(ctx context.Context, repo string, o GrepOpts) (matches []Match, more b
 		return nil, false, errors.New("could not start the search")
 	}
 	br := bufio.NewReaderSize(stdout, 64*1024)
+	inFile := 0 // matches kept of the file that is being listed
 	for {
 		// With -z a match is: path NUL line number NUL text newline.
 		file, err := br.ReadString(0)
@@ -98,15 +105,25 @@ func Grep(ctx context.Context, repo string, o GrepOpts) (matches []Match, more b
 			break
 		}
 		text, err := readShortLine(br)
+		file = strings.TrimPrefix(strings.TrimSuffix(file, "\x00"), prefix)
+		if len(matches) == 0 || matches[len(matches)-1].Path != file {
+			inFile = 0
+		}
+		if o.PerFile > 0 && inFile == o.PerFile && file != o.Path {
+			matches[len(matches)-1].More++
+			if err != nil {
+				break
+			}
+			continue
+		}
 		if len(matches) == o.Max {
 			cancel()
 			_ = cmd.Wait()
 			return matches, true, nil
 		}
 		line, _ := strconv.Atoi(strings.TrimSuffix(number, "\x00"))
-		matches = append(matches, Match{
-			Path: strings.TrimPrefix(strings.TrimSuffix(file, "\x00"), prefix), Line: line, Text: text,
-		})
+		matches = append(matches, Match{Path: file, Line: line, Text: text})
+		inFile++
 		if err != nil {
 			break
 		}
@@ -139,10 +156,6 @@ func readShortLine(br *bufio.Reader) (string, error) {
 		if errors.Is(err, bufio.ErrBufferFull) {
 			continue
 		}
-		line := []rune(strings.ToValidUTF8(strings.TrimRight(string(kept), "\r\n"), "\uFFFD"))
-		if len(line) > GrepLineMax {
-			line = append(line[:GrepLineMax], '…')
-		}
-		return string(line), err
+		return shortLine(kept), err
 	}
 }

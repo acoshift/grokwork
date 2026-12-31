@@ -605,7 +605,7 @@ func (s *Server) userMCPDeployTrigger(p userMCPPrincipal, args map[string]any) (
 	s.auditUserP(p, "deploy.trigger", trigErr, map[string]any{
 		"project": project, "service": service, "env": env, "ref": ref, "sha": run.SHA, "runId": run.ID,
 	})
-	if errors.Is(trigErr, deploy.ErrNotEnabled) && (p.isUserMCP() || p.auditSource() == projectAgentSource) {
+	if errors.Is(trigErr, deploy.ErrNotEnabled) && p.isAgent() {
 		// Only agents read tool names; the apps show this error to a person.
 		return nil, fmt.Errorf("%w; it may deploy through GitHub Actions: see actions_list, and actions_dispatch if you have it", trigErr)
 	}

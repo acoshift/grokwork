@@ -1,10 +1,14 @@
 package web
 
 import (
+	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -57,19 +61,28 @@ func codeSearchFixture(t *testing.T) (f *authFixture, call func(tool string, arg
 	}
 }
 
-func TestCodeSearchCoversTheCatalogOnly(t *testing.T) {
-	f, call := codeSearchFixture(t)
-	found := func(out map[string]any) string {
-		var hits []string
-		for _, r := range out["repos"].([]map[string]any) {
-			for _, file := range r["files"].([]map[string]any) {
-				for _, l := range file["lines"].([]map[string]any) {
-					hits = append(hits, fmt.Sprintf("%s/%s:%d", r["repo"], file["path"], l["line"]))
+// codeFound lists the lines that matched in an answer of code_search.
+func codeFound(out map[string]any) string {
+	var hits []string
+	for _, r := range out["repos"].([]map[string]any) {
+		files, _ := r["files"].([]codeFileHits)
+		for _, file := range files {
+			for _, b := range file.Blocks {
+				for line := range strings.SplitSeq(b.Text, "\n") {
+					n, _, _ := strings.Cut(line, ":")
+					if _, err := strconv.Atoi(n); err == nil {
+						hits = append(hits, fmt.Sprintf("%s/%s:%s", r["repo"], file.Path, n))
+					}
 				}
 			}
 		}
-		return strings.Join(hits, " ")
 	}
+	return strings.Join(hits, " ")
+}
+
+func TestCodeSearchCoversTheCatalogOnly(t *testing.T) {
+	f, call := codeSearchFixture(t)
+	found := codeFound
 	out, err := call(usermcp.ToolCodeSearch, map[string]any{"query": "LATE FEE"})
 	if err != nil {
 		t.Fatal(err)
@@ -77,16 +90,18 @@ func TestCodeSearchCoversTheCatalogOnly(t *testing.T) {
 	if got := found(out); got != "app/fee.go:3 app/long.txt:1500 web/src/fee.ts:1" || out["truncated"] != false {
 		t.Errorf("found=%s truncated=%v", got, out["truncated"])
 	}
-	first := out["repos"].([]map[string]any)[1]["files"].([]map[string]any)[0]
-	if got := first["url"]; got != "http://127.0.0.1:8787/projects/proj/code?file=src%2Ffee.ts&repo=acme%2Fweb" {
+	first := out["repos"].([]map[string]any)[1]["files"].([]codeFileHits)[0]
+	if got := first.URL; got != "http://127.0.0.1:8787/projects/proj/code?file=src%2Ffee.ts&repo=acme%2Fweb" {
 		t.Errorf("url=%v", got)
 	}
 	if out, err = call(usermcp.ToolCodeSearch, map[string]any{"query": "late ?fee", "regex": true, "owner": "acme", "repo": "app", "path": "fee.go"}); err != nil || found(out) != "app/fee.go:3 app/fee.go:4" {
 		t.Errorf("narrowed: %v err=%v", out, err)
 	}
-	// One repository with many matches leaves room for the next.
-	if out, err = call(usermcp.ToolCodeSearch, map[string]any{"query": "l"}); err != nil || out["truncated"] != true || !strings.HasSuffix(found(out), " web/src/fee.ts:1") {
-		t.Errorf("many: err=%v truncated=%v", err, out["truncated"])
+	// A file with many matches shows some, counts the rest, and leaves room for others.
+	if out, err = call(usermcp.ToolCodeSearch, map[string]any{"query": "l"}); err != nil || !strings.HasSuffix(found(out), " web/src/fee.ts:1") {
+		t.Errorf("many: err=%v found=%v", err, found(out))
+	} else if long := out["repos"].([]map[string]any)[0]["files"].([]codeFileHits)[1]; long.Path != "long.txt" || long.More != 1490 {
+		t.Errorf("many: %s has %d more", long.Path, long.More)
 	}
 	for name, args := range map[string]map[string]any{
 		"a checkout that is not in the catalog": {"query": "late", "owner": "acme", "repo": "private"},
@@ -158,6 +173,181 @@ func TestCodeReadGivesAgentsPartOfABigFile(t *testing.T) {
 	whole, err := f.srv.userMCPCodeRead(userMCPPrincipal{ActorID: "member-1", Role: config.WebRoleMember}, map[string]any{"project": "proj", "owner": "acme", "repo": "app", "path": "long.txt"})
 	if err != nil || whole["lines"] != 1500 {
 		t.Errorf("page: lines=%v err=%v", whole["lines"], err)
+	}
+}
+
+func TestCodeSearchShowsLinesAndSharesTheAnswer(t *testing.T) {
+	f, call := codeSearchFixture(t)
+	out, err := call(usermcp.ToolCodeSearch, map[string]any{"query": "lateFee", "context": float64(1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	repos := out["repos"].([]map[string]any)
+	if len(repos) != 1 || !slices.Equal(out["noMatchIn"].([]string), []string{"acme/web"}) {
+		t.Errorf("repos=%v without=%v", repos, out["noMatchIn"])
+	}
+	if got := repos[0]["files"].([]codeFileHits)[0].Blocks[0]; got != (codeBlockHits{From: 3, Text: "3-// The late fee\n4:const lateFee = 5"}) {
+		t.Errorf("block=%+v", got)
+	}
+	if _, err := call(usermcp.ToolCodeSearch, map[string]any{"query": "x", "context": float64(-1)}); err == nil {
+		t.Error("accepted context -1")
+	}
+	// A word that is everywhere: a few lines from each file, below the size limit,
+	// and nothing is left out in silence.
+	many := map[string]string{}
+	for i := range 90 {
+		many[fmt.Sprintf("m/%02d.txt", i)] = strings.Repeat("common "+strings.Repeat("y", 280)+"\n", 30)
+	}
+	commitFiles(t, filepath.Join(f.cfg.Projects["proj"].Path, "app"), many)
+	commitFiles(t, filepath.Join(f.cfg.Projects["proj"].Path, "web"), map[string]string{"few.ts": "common\n"})
+	out, err = call(usermcp.ToolCodeSearch, map[string]any{"query": "common"})
+	if err != nil || out["truncated"] != true {
+		t.Fatalf("truncated=%v err=%v", out["truncated"], err)
+	}
+	repos = out["repos"].([]map[string]any)
+	files, _ := repos[0]["files"].([]codeFileHits)
+	also, _ := repos[0]["alsoIn"].([]string)
+	if out["context"] != 0 || len(also) == 0 || slices.ContainsFunc(files, func(f codeFileHits) bool { return f.Path == also[0] }) {
+		t.Errorf("context=%v also in %v", out["context"], also)
+	}
+	if len(files) < 5 || files[0].URL != "" || files[0].More != 27 || !strings.HasSuffix(codeFound(out), " web/few.ts:1") {
+		t.Errorf("files=%d more=%d", len(files), files[0].More)
+	}
+	if raw, _ := json.Marshal(out); len(raw) > codeSearchMaxBytes*11/10 {
+		t.Errorf("answer has %d bytes", len(raw))
+	}
+	// One block that is bigger than the whole answer is cut, not dropped.
+	commitFiles(t, filepath.Join(f.cfg.Projects["proj"].Path, "app"), map[string]string{"wall.txt": strings.Repeat("wall "+strings.Repeat("y", 290)+"\n", 199)})
+	out, err = call(usermcp.ToolCodeSearch, map[string]any{"query": "wall", "path": "wall.txt", "owner": "acme", "repo": "app"})
+	if n := strings.Count(codeFound(out), " "); err != nil || out["truncated"] != true || n < 50 {
+		t.Errorf("one big block: %d lines, truncated=%v err=%v", n, out["truncated"], err)
+	}
+}
+
+// An agent that asks for a branch must not get another one, without a word.
+func TestCodeToolsReadTheBranchThatIsNamed(t *testing.T) {
+	f, call := codeSearchFixture(t)
+	dir := filepath.Join(f.cfg.Projects["proj"].Path, "app")
+	git := func(args ...string) string {
+		t.Helper()
+		out, err := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com"}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	first := git("rev-parse", "HEAD")
+	git("update-ref", "refs/remotes/origin/main", "HEAD")
+	commitFiles(t, dir, map[string]string{"fee.go": "package app\n\nconst lateFee = 9 // on the branch\n"})
+	git("update-ref", "refs/remotes/origin/feat/late-fee", "HEAD")
+	git("tag", "v1", "HEAD")
+	args := func(more map[string]any) map[string]any {
+		m := map[string]any{"owner": "acme", "repo": "app", "path": "fee.go", "query": "lateFee"}
+		maps.Copy(m, more)
+		return m
+	}
+	for ref, onBranch := range map[string]bool{
+		"": false, "HEAD": false, "main": false, "origin/main": false, "refs/heads/main": false, first: false, first[:8]: false,
+		"feat/late-fee": true, "origin/feat/late-fee": true, "refs/remotes/origin/feat/late-fee": true, "v1": true, "refs/tags/v1": true,
+	} {
+		read, err := call(usermcp.ToolCodeRead, args(map[string]any{"ref": ref}))
+		content, _ := read["content"].(string)
+		if err != nil || strings.Contains(content, "on the branch") != onBranch {
+			t.Errorf("read %q: %q err=%v", ref, content, err)
+		}
+		found, err := call(usermcp.ToolCodeSearch, args(map[string]any{"ref": ref}))
+		if want := map[bool]string{false: "app/fee.go:4", true: "app/fee.go:3"}[onBranch]; err != nil || codeFound(found) != want {
+			t.Errorf("search %q: %v err=%v", ref, found, err)
+		}
+		// The link opens what was read, and not the main branch.
+		if link, _ := read["url"].(string); strings.Contains(link, "commit=") != (ref != "") {
+			t.Errorf("%q: url=%s", ref, link)
+		}
+	}
+	for _, tool := range []string{usermcp.ToolCodeRead, usermcp.ToolCodeSearch, usermcp.ToolCodeList, usermcp.ToolCommitsList} {
+		more := map[string]any{"ref": "late-fees"}
+		if tool == usermcp.ToolCodeList {
+			more["path"] = ""
+		}
+		if _, err := call(tool, args(more)); err == nil || !strings.Contains(err.Error(), "origin/feat/late-fee") {
+			t.Errorf("%s: err=%v", tool, err)
+		}
+		more["ref"] = "feat/late-fee"
+		if _, err := call(tool, args(more)); err != nil {
+			t.Errorf("%s: %v", tool, err)
+		}
+		more["ref"] = strings.Repeat("ab", 20)
+		if _, err := call(tool, args(more)); err == nil {
+			t.Errorf("%s: accepted a commit that is not here", tool)
+		}
+	}
+	// Two repositories, and the call does not say which.
+	for _, tool := range []string{usermcp.ToolCodeRead, usermcp.ToolCodeList, usermcp.ToolCodeSearch} {
+		if _, err := call(tool, map[string]any{"path": "fee.go", "query": "late", "ref": "main"}); err == nil || !strings.Contains(err.Error(), "acme/web") {
+			t.Errorf("%s without a repository: %v", tool, err)
+		}
+	}
+	// The branches come with the top folder only, and the page's commit menu never.
+	for path, want := range map[string]bool{"": true, "m": false} {
+		commitFiles(t, dir, map[string]string{"m/a.txt": path + "\n"})
+		git("update-ref", "refs/remotes/origin/main", "HEAD")
+		out, err := call(usermcp.ToolCodeList, map[string]any{"owner": "acme", "repo": "app", "path": path})
+		if _, has := out["branches"]; err != nil || has != want || out["commits"] != nil {
+			t.Errorf("list %q: branches=%v commits=%v err=%v", path, has, out["commits"], err)
+		}
+	}
+	// A person's page falls back, because a bookmark may name a branch that is gone.
+	person := userMCPPrincipal{ActorID: "member-1", Role: config.WebRoleMember, Source: webAPISource}
+	if out, err := f.srv.userMCPCodeRead(person, map[string]any{"project": "proj", "owner": "acme", "repo": "app", "path": "fee.go", "ref": "gone"}); err != nil || out["ref"] != "origin/main" {
+		t.Errorf("page: %v err=%v", out["ref"], err)
+	}
+}
+
+func TestCodeReadSeveralPlaces(t *testing.T) {
+	_, call := codeSearchFixture(t)
+	out, err := call(usermcp.ToolCodeRead, map[string]any{"owner": "acme", "repo": "app", "files": []any{
+		map[string]any{"path": "fee.go", "from": float64(4)},
+		map[string]any{"path": "gone.go"},
+		map[string]any{"path": "src/fee.ts", "owner": "acme", "repo": "web"},
+		map[string]any{"path": "x.go", "owner": "acme", "repo": "private"},
+		"fee.go",
+		map[string]any{"path": "min.js"},
+		map[string]any{"path": "long.txt"},
+		map[string]any{"path": "min.js"},
+		7,
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := out["files"].([]map[string]any)
+	total := 0
+	for _, r := range rows {
+		content, _ := r["content"].(string)
+		total += len(content)
+	}
+	if total > codeReadMaxBytes {
+		t.Errorf("%d bytes in all", total)
+	}
+	if rows[0]["content"] != "const lateFee = 5" || rows[0]["repo"] != "app" || rows[2]["content"] != "// late fee" || rows[2]["repo"] != "web" || rows[4]["lines"] != 4 {
+		t.Errorf("rows=%v", rows[:5])
+	}
+	for _, i := range []int{1, 3, 8} {
+		if rows[i]["error"] == nil || rows[i]["content"] != nil {
+			t.Errorf("row %d: %v", i, rows[i])
+		}
+	}
+	// min.js does not fit behind the others, and the next file still does.
+	if rows[5]["clipped"] != true || rows[5]["content"] != nil || rows[6]["to"] != 1000 || rows[7]["clipped"] != true {
+		t.Errorf("sizes: %v / %v / %v", rows[5], rows[6]["to"], rows[7])
+	}
+	for name, args := range map[string]map[string]any{
+		"both":     {"path": "fee.go", "files": []any{map[string]any{"path": "fee.go"}}},
+		"too many": {"files": slices.Repeat([]any{map[string]any{"path": "fee.go"}}, codeReadMaxFiles+1)},
+		"neither":  {"owner": "acme", "repo": "app"},
+	} {
+		if _, err := call(usermcp.ToolCodeRead, args); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
 	}
 }
 
