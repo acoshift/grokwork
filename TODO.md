@@ -169,6 +169,14 @@ In place of GitHub Actions for projects with many checks, and of self-hosted run
 - [ ] Decide if the server should also refuse closing an issue and commenting without `githubWrites` on the project. The pages hide both, but the API and the user MCP accept them from every web member
 - [ ] Decide if an investigation with a shell should lose the host's `gh` login. Only its instructions keep it from merging or closing a pull request
 
+### N9. Agents from outside read the code — **planned 2026-12-31**
+
+Plan: `docs/design-user-mcp-code-reading.md`
+
+- [ ] Step 1: the user MCP's guide names the code tools, `code_search` shows the lines around a match and searches other branches, `code_read` opens several files in one call, and a branch that does not exist is refused
+- [ ] Step 2: read-only login tokens, only for the user MCP
+- [ ] Step 3: search filters, an overview of a project's code, and the history of a file
+
 ### Small ones
 
 - [x] **Fill project memory from past sessions** (2026-12-29): a model suggests notes, and a person keeps, edits, or rejects each one. The rule that made agents save nothing is changed too
