@@ -35,6 +35,7 @@
 	// The popover attribute puts the menu above every scroll container and gives
 	// it Escape and click-outside. Only the position is left to work out.
 	async function show() {
+		open = true; // the toggle event comes too late to measure the items
 		pop.showPopover();
 		await tick();
 		const a = anchor.getBoundingClientRect();

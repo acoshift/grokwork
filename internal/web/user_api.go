@@ -212,6 +212,8 @@ func (s *Server) registerUserAPIRoutes(h func(string, userAPIHandler)) {
 
 	h("GET /ship", s.userAPIShip)
 	h("GET /projects/{project}/ship", s.userAPIShipScoped)
+	h("GET /projects/{project}/ready-notices", s.userAPIReadyNotices)
+	h("POST /projects/{project}/ready-notices", s.userAPIReadyNoticesSet)
 	h("GET /projects/{project}/reviews", s.userAPIReviewsScoped)
 	h("GET /prs/{owner}/{repo}/{n}", s.userAPIPRGet)
 	h("GET /prs/{owner}/{repo}/{n}/diff", s.userAPIPRDiff)

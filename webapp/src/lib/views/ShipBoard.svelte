@@ -1,11 +1,12 @@
 <script lang="ts">
-	import { path, withQuery } from '#lib/api.ts';
+	import { path, post, withQuery } from '#lib/api.ts';
 	import { device } from '#lib/device.svelte.ts';
 	import { ago, person } from '#lib/format.ts';
+	import { me } from '#lib/me.svelte.ts';
 	import { param, prPath, sessionPath, setParam } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
-	import type { ShipBoard, ShipRow } from '#lib/types.ts';
-	import { Board, Empty, Page, Pop, State, type Col } from '#lib/ui/index.ts';
+	import type { ReadyNotices, ShipBoard, ShipRow } from '#lib/types.ts';
+	import { Board, Empty, Menu, Page, Pop, State, type Col } from '#lib/ui/index.ts';
 	import ProjectPick from './ProjectPick.svelte';
 	import PRView from './PRView.svelte';
 
@@ -13,6 +14,12 @@
 	const show = $derived(param('state') || 'open');
 	const board = new Resource<ShipBoard>(() => withQuery('/ship', { project: project || param('project'), state: show }), { live: ['ship', 'dashboard'] });
 	const b = $derived(board.data);
+	const one = $derived(project || param('project'));
+	const notices = new Resource<ReadyNotices>(() => (one && me.who?.authEnabled ? path('projects', one, 'ready-notices') : null));
+	const choose = (all: boolean) => async () => {
+		await post(path('projects', one, 'ready-notices'), { all });
+		await notices.reload();
+	};
 	const count = (name: string, n?: number) => (n === undefined ? name : `${name} (${n})`);
 	const states = $derived([
 		{ value: 'open', label: count('Open', b?.open) },
@@ -50,7 +57,20 @@
 	<Pop label="Show" options={states} value={show} onpick={(v) => setParam('state', v === 'open' ? undefined : v)} />
 {/snippet}
 
-<Page title="Ship" subtitle={project} back={device.phone ? (project ? path('projects', project) : '/more') : undefined} flush {controls} sideOpen={!!n} status={b ? `${b.rows.length} shown, ${b.open ?? 0} open, ${b.approved ?? 0} approved, ${b.changesRequested ?? 0} with changes requested` : ' '}>
+{#snippet actions()}
+	{#if notices.data?.available}
+		<Menu
+			icon="bell"
+			label="Ready to merge notices"
+			items={[
+				{ label: 'Tell me when my work is ready', checked: !notices.data.all, done: 'You get notices for pull requests you worked on.', onclick: choose(false) },
+				{ label: 'Tell me when any pull request is ready', checked: notices.data.all, done: 'You get a notice when any pull request here becomes ready to merge.', onclick: choose(true) }
+			]}
+		/>
+	{/if}
+{/snippet}
+
+<Page title="Ship" subtitle={project} back={device.phone ? (project ? path('projects', project) : '/more') : undefined} flush {controls} {actions} sideOpen={!!n} status={b ? `${b.rows.length} shown, ${b.open ?? 0} open, ${b.approved ?? 0} approved, ${b.changesRequested ?? 0} with changes requested` : ' '}>
 	{#snippet side()}
 		{#if n}{#key sel}<PRView {owner} {repo} {n} pane />{/key}{:else}<Empty icon="ship" title="No pull request selected" />{/if}
 	{/snippet}

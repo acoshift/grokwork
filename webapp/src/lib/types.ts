@@ -727,6 +727,13 @@ export interface ShipBoard {
 	conflicts?: number;
 }
 
+/** Who hears that a pull request is ready to merge: the people who worked on it, and
+ * the viewer for every one in the project when `all` is on. */
+export interface ReadyNotices {
+	available: boolean;
+	all: boolean;
+}
+
 /** A task that a project runs at set times. */
 export interface Schedule {
 	id: string;

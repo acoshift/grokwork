@@ -99,7 +99,7 @@ Agents finish work faster than people pick it up, so this list is about the time
 - [x] **Old open PRs**: no commit or run for two weeks. Off the ready list, with their own filter on the ship board
 - [x] **Merge queue**: one merge at a time per repository and base branch. Ready ones first, one conflict fix at a time, stop a merge, and a notice when a merge fails
 - [x] **Test again before each merge**: a project setting, off by default
-- [ ] Let a person ask for the ready notice for every PR in a project, not only their own
+- [x] **The ready notice for every PR in a project**, not only a person's own: each person's own switch, off by default, under the bell on the project's Ship page
 - A person still merges (design principle 7)
 
 ### N2. Quick review of every PR — **shipped 2026-12-29**

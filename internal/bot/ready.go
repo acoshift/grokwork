@@ -100,7 +100,8 @@ func (b *Bot) attachShipReadiness(r *ShipPRRow, now time.Time) {
 }
 
 // notifyReadyPRs tells the people who worked on a pull request, once per commit,
-// that it can be merged. Everyone else in the project finds it on Today.
+// that it can be merged, and those who asked to hear of every one in the project
+// (ready_follow.go). Everyone else in the project finds it on Today.
 func (b *Bot) notifyReadyPRs() int {
 	if b == nil || b.inbox == nil || b.sessions == nil {
 		return 0
@@ -108,9 +109,15 @@ func (b *Bot) notifyReadyPRs() int {
 	// The poll and a quick review that just ended can both be here.
 	b.readyNotifyMu.Lock()
 	defer b.readyNotifyMu.Unlock()
+	rows := b.ListShipBoard("", "open").Rows
+	followers := b.followReady(rows)
 	sent := 0
-	for _, r := range b.ListShipBoard("", "ready").Rows {
-		if r.MergeJob.Active() || r.HeadSHA == "" || strings.EqualFold(r.ReadyNotifiedSHA, r.HeadSHA) {
+	for _, r := range rows {
+		if !onReadyList(r) || r.MergeJob.Active() || r.HeadSHA == "" {
+			continue
+		}
+		due := !strings.EqualFold(r.ReadyNotifiedSHA, r.HeadSHA)
+		if !due && !followers.waiting(r) {
 			continue
 		}
 		// The notice says what the quick review found, so it waits for one that is
@@ -118,7 +125,9 @@ func (b *Bot) notifyReadyPRs() int {
 		if b.quickReviewPending(r) {
 			continue
 		}
-		if b.notifyReadyPR(r) {
+		people, units := b.prPeople(r.Project, r.GHOwner, r.GHRepo, r.Number)
+		followed := b.notifyReadyFollowers(followers, r, people)
+		if due && b.notifyReadyPR(r, followers.notHeard(r, people), len(people) > 0, units) || followed {
 			sent++
 		}
 	}
@@ -152,8 +161,8 @@ func (b *Bot) prPeople(project, owner, repo string, number int) (people, units [
 	return people, units
 }
 
-func (b *Bot) notifyReadyPR(r ShipPRRow) bool {
-	people, units := b.prPeople(r.Project, r.GHOwner, r.GHRepo, r.Number)
+// sendReadyNotice reports whether anyone got the notice.
+func (b *Bot) sendReadyNotice(r ShipPRRow, people []string) bool {
 	body := r.Title
 	if found := b.quickReviewLine(r); found != "" {
 		body = found + " · " + body // first, because a lock screen cuts the end
@@ -170,7 +179,15 @@ func (b *Bot) notifyReadyPR(r ShipPRRow) bool {
 		}
 		delivered = true
 	}
-	if !delivered {
+	return delivered
+}
+
+// notifyReadyPR tells the people who worked on r, and records it on their sessions.
+// people leaves out those who heard of this commit already because they follow the
+// project; worked says that there was anyone at all.
+func (b *Bot) notifyReadyPR(r ShipPRRow, people []string, worked bool, units []string) bool {
+	delivered := b.sendReadyNotice(r, people)
+	if !delivered && (!worked || len(people) > 0) {
 		return false
 	}
 	for _, id := range units {
@@ -185,5 +202,5 @@ func (b *Bot) notifyReadyPR(r ShipPRRow) bool {
 			log.Printf("warn: ready watermark thread=%s: %v", id, err)
 		}
 	}
-	return true
+	return delivered
 }

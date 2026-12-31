@@ -38,6 +38,7 @@ var hiddenReads = map[string]string{
 	"/projects/{project}/errors":                   "/projects/secret/errors",
 	"/projects/{project}/errors/{src}/{id}":        "/projects/secret/errors/gcp/x",
 	"/projects/{project}/ship":                     "/projects/secret/ship",
+	"/projects/{project}/ready-notices":            "/projects/secret/ready-notices",
 	"/projects/{project}/reviews":                  "/projects/secret/reviews",
 	"/projects/{project}/commits":                  "/projects/secret/commits",
 	"/projects/{project}/commits/{sha}":            "/projects/secret/commits/abcdef1",

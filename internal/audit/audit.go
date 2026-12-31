@@ -118,6 +118,8 @@ const (
 	// to my account" report is checked against.
 	ActionCursorKeySet   = "cursor_key.set" // a person's own key; detail never carries it
 	ActionCursorKeyClear = "cursor_key.clear"
+	// ActionReadyNoticeSet is a person's own switch: ready notices for a whole project.
+	ActionReadyNoticeSet = "ready_notice.set"
 	ActionIdentityLink   = "identity.link"
 	ActionIdentityUnlink = "identity.unlink"
 	ActionAPITokenMint   = "api.token.mint"

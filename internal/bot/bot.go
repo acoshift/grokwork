@@ -38,6 +38,7 @@ import (
 	"github.com/acoshift/grokwork/internal/projmemory"
 	"github.com/acoshift/grokwork/internal/quickreview"
 	"github.com/acoshift/grokwork/internal/quota"
+	"github.com/acoshift/grokwork/internal/readynotice"
 	"github.com/acoshift/grokwork/internal/reviewstore"
 	"github.com/acoshift/grokwork/internal/runjournal"
 	"github.com/acoshift/grokwork/internal/schedule"
@@ -288,6 +289,8 @@ type Bot struct {
 	quickSlots    chan struct{}
 	quickAnswer   quickAnswerFunc // nil is grokrun.AnswerOnce
 	readyNotifyMu sync.Mutex
+	// readyNotices is nil when its file could not be read (ready_follow.go).
+	readyNotices *readynotice.Store
 	// schedules is nil when its file could not be read (schedules.go).
 	schedules     *schedule.Store
 	scheduleMu    sync.Mutex
@@ -372,6 +375,11 @@ func New(cfg *config.Config, sessions *sessionstore.Store, hist *history.Store) 
 			log.Printf("error: quick reviews are unavailable: %v", err)
 		} else {
 			b.quickReviews = quick
+		}
+		if rn, err := readynotice.New(cfg.DataDir); err != nil {
+			log.Printf("error: ready notices for a whole project are unavailable: %v", err)
+		} else {
+			b.readyNotices = rn
 		}
 		if sch, err := schedule.New(cfg.DataDir); err != nil {
 			log.Printf("error: schedules are unavailable: %v", err)
