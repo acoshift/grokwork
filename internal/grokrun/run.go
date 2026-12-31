@@ -915,6 +915,7 @@ func SummarizeTitle(ctx context.Context, cli CLI, taskPrompt, cwd string, timeou
 		NoMemory:         true,
 		DisableWebSearch: true,
 	})
+	cli.report(result)
 	if result.Code != 0 {
 		log.Printf("grokrun: summarize failed code=%d text=%q stderr=%q",
 			result.Code, truncate(result.Text, 200), truncate(result.Stderr, 400))

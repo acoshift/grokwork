@@ -46,7 +46,7 @@
 			}
 			const n = Number(v);
 			if (!Number.isFinite(n) || n < 0) throw new Error(`${f.label} must be a number, 0 or more.`);
-			return Math.round(f.minutes ? n * 60_000 : n);
+			return f.decimals ? Math.round(n * 100) / 100 : Math.round(f.minutes ? n * 60_000 : n);
 		}
 		if (f.type === 'secret') return v.trim() || undefined;
 		if (f.type === 'models') return v.split('\n').filter(Boolean);

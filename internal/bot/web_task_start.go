@@ -77,6 +77,9 @@ func (b *Bot) StartWebTask(opts StartWebTaskOpts) (FixStartResult, error) {
 	}
 	kind := webTaskKind(opts.Mode)
 	model := strings.TrimSpace(opts.Model)
+	if err := b.requireSpend(project); err != nil {
+		return FixStartResult{}, err
+	}
 	cli, err := b.checkWebTask(project, opts.Actor.ID, opts.Mode, model)
 	if err != nil {
 		return FixStartResult{}, err

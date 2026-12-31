@@ -42,7 +42,7 @@ func (b *Bot) chooseAutoModel(ctx context.Context, project string, item taskItem
 			kind := cmp.Or(item.snapRunKind, item.snapMode, "task")
 			var got grokrun.Difficulty
 			err := b.TryModels(ctx, project, judge, true, func(cli config.AgentCLI) (err error) {
-				got, err = grokrun.ClassifyTask(ctx, b.cfg.ProjectCLI(project, cli), kind, task, b.recordQuota(project, cli))
+				got, err = grokrun.ClassifyTask(ctx, b.OneOffCLI(project, cli, "Auto model choice"), kind, task, b.recordQuota(project, cli))
 				return err
 			})
 			if ctx.Err() != nil {

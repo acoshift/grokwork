@@ -1178,6 +1178,24 @@ export interface SpendReport {
 	byMonth?: SpendReportRow[];
 	unpricedModels?: string[];
 	partial?: boolean;
+	/** One project that has a spending limit. */
+	limit?: SpendLimit;
+}
+
+export interface SpendLimit {
+	/** UTC, "2006-01". */
+	month: string;
+	limitUsd: number;
+	usedUsd: number;
+	percent: number;
+	atLimit: 'warn' | 'stop';
+	reached: boolean;
+	resetsAt: string;
+	/** Some runs have no known cost, so usedUsd is the least it can be. */
+	minimum: boolean;
+	unpriced: number;
+	unreported: number;
+	unpricedModels: string[];
 }
 
 export interface SpendReportRow {

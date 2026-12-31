@@ -169,6 +169,7 @@ const (
 	ActionConfigSetProjectMemory        = "config.set_project_memory"
 	ActionConfigSetProjectMerge         = "config.set_project_merge"
 	ActionConfigSetProjectQuickReview   = "config.set_project_quick_review"
+	ActionConfigSetProjectSpendLimit    = "config.set_project_spend_limit"
 )
 
 // ActorAnonymous is used when web auth is off or no session is present.

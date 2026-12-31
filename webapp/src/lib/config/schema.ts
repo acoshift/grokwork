@@ -22,7 +22,9 @@ export interface FieldSpec {
 	/** Shown in place of help when it says something about the stored value. */
 	hint?: (c: Conf) => string | undefined;
 	/** For a number: what an empty field means. Without it the field can't be empty. */
-	empty?: number;
+	empty?: number | null;
+	/** For a number: keeps two decimals, as for money. */
+	decimals?: boolean;
 	placeholder?: string;
 	mono?: boolean;
 	/** For a secret: whether one is stored, and the key that clears it. */
@@ -279,6 +281,15 @@ export const PROJECT: Pane[] = [
 			{ action: 'project-merge', title: 'Merge queue', foot: 'Merges into the same branch always go one at a time. With this on, each one is first brought up to date with that branch and its checks run again. Safer, but every merge waits for a full run.', fields: [{ key: 'retestBeforeMerge', label: 'Test again before each merge', type: 'toggle' }] },
 			{ action: 'project-primary-branch', title: 'Main branch', foot: 'New worktrees, commits, and deploys start from it. Every repository in the project needs a branch with this name.', fields: [{ key: 'primaryBranch', label: 'Branch', mono: true, placeholder: 'Found from the repository', hint: (c) => (c.primaryBranchInvalid ? 'The stored name is not valid, so it is ignored.' : undefined) }] },
 			{ action: 'project-case-key', title: 'Case keys', foot: 'Cases already filed keep their keys.', fields: [{ key: 'caseKey', label: 'Prefix', mono: true, placeholder: 'From the project’s name', help: 'Up to 10 letters and digits, starting with a letter.' }] },
+			{
+				action: 'project-spend-limit',
+				title: 'Spending limit',
+				foot: 'For everything agents do in this project. Costs use the prices in Settings, under Model prices. Runs on a model with no price can’t be counted. Admins are told at 80% and at 100%.',
+				fields: [
+					{ key: 'monthlyUsd', label: 'Limit per month, in dollars', type: 'number', empty: null, decimals: true, from: get('spendLimitUsd'), placeholder: 'No limit', help: 'Leave empty for no limit. A month starts on the 1st, UTC time.' },
+					{ key: 'atLimit', label: 'At the limit', type: 'select', from: get('spendLimitAction'), options: opts(['warn', 'Only warn'], ['stop', 'Stop new work']), when: (v) => !!String(v.monthlyUsd).trim(), help: 'Stop refuses new sessions, messages to agents, reviews, and automatic work. Work that is already running goes on, so the total can end a little over the limit.' }
+				]
+			},
 			{ action: 'project-memory', title: 'Memory', foot: 'Notes that agents keep for later sessions. Turning this off keeps the notes but hides them from agents.', fields: [{ key: 'enabled', label: 'Let agents use project memory', type: 'toggle', from: get('memoryEnabled') }] },
 			{ action: 'project-disabled', title: 'Background work', foot: 'For a project that is not in use. Sessions, deploys, and fetching by hand still work.', fields: [{ key: 'disabled', label: 'Stop background fetches and pull request updates', type: 'toggle' }] }
 		]

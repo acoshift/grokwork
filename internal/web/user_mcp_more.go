@@ -117,6 +117,11 @@ func (s *Server) userMCPSpendGet(p userMCPPrincipal, args map[string]any) (any, 
 	// The total's cost says it instead.
 	delete(out, "partial")
 	out["sessionCount"] = sessions
+	if project != "" {
+		if err := s.addSpendLimitJSON(out, project); err != nil {
+			return nil, errors.New("spend rollup failed")
+		}
+	}
 	return out, nil
 }
 

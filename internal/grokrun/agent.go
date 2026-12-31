@@ -383,6 +383,16 @@ type CLI struct {
 	Model string
 	// Env is the child environment. nil means the host's, without its credentials.
 	Env []string
+	// OnResult gets the result of a one-off call whose function returns only the
+	// answer (SummarizeTitle, ClassifyTask, SuggestConflictResolution), because such a
+	// call costs money too.
+	OnResult func(Result)
+}
+
+func (c CLI) report(r Result) {
+	if c.OnResult != nil {
+		c.OnResult(r)
+	}
 }
 
 // Resolved fills in the default binary when Bin is unset.

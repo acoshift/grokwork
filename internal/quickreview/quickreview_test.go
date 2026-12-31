@@ -98,7 +98,7 @@ func TestStoreKeepsRecordsAndUsage(t *testing.T) {
 	set(pr, now)
 	r, _ := s.Get(pr)
 	r.Review.Findings[0].Title = "changed by a caller"
-	if err := s.AddUsage(now, "app", "claude", "claude-haiku-5-5", &history.Usage{InputTokens: 5}); err != nil {
+	if err := s.AddTurns(now, "app", history.Turn{Agent: "claude", Model: "claude-haiku-5-5", Usage: &history.Usage{InputTokens: 5}}); err != nil {
 		t.Fatal(err)
 	}
 

@@ -88,6 +88,7 @@ func SuggestConflictResolution(ctx context.Context, cli CLI, cwd string, timeout
 		opt.OnActivity = hooks.OnActivity
 	}
 	result := Run(ctx, opt)
+	cli.report(result)
 	if result.Cancelled {
 		return "", fmt.Errorf("suggest conflict resolution cancelled or timed out")
 	}

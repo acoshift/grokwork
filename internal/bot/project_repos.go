@@ -27,6 +27,15 @@ func (b *Bot) ProjectFiles() *projfiles.Store {
 	return b.projectFiles
 }
 
+// requireNewWork is what a project needs before a session or a thread is made for new
+// work, so that a refusal leaves nothing behind.
+func (b *Bot) requireNewWork(project string) error {
+	if err := b.requireProjectRepo(project); err != nil {
+		return err
+	}
+	return b.requireSpend(project)
+}
+
 func (b *Bot) requireProjectRepo(project string) error {
 	if b == nil || b.cfg == nil {
 		return nil
@@ -44,6 +53,9 @@ func (b *Bot) requireCanRun(threadID, project string) error {
 		if err := b.requireProjectRepo(project); err != nil {
 			return err
 		}
+	}
+	if err := b.requireSpend(project); err != nil {
+		return err
 	}
 	return b.requireTaskModel(threadID)
 }

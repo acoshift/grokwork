@@ -1,19 +1,34 @@
 <script lang="ts">
-	import { path } from '#lib/api.ts';
+	import { path, withQuery } from '#lib/api.ts';
 	import { device } from '#lib/device.svelte.ts';
 	import { ago, cost, person, plural, title, tokens } from '#lib/format.ts';
 	import { me } from '#lib/me.svelte.ts';
 	import { sessionPath, to } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
-	import type { SpendReport, SpendReportRow } from '#lib/types.ts';
-	import { Board, Empty, Page, State, type Col } from '#lib/ui/index.ts';
+	import type { SpendLimit, SpendReport, SpendReportRow } from '#lib/types.ts';
+	import { Board, Btn, Empty, Page, Section, State, type Col } from '#lib/ui/index.ts';
 	import Tiles from './Tiles.svelte';
 
 	let { project = '' }: { project?: string } = $props();
-	const report = new Resource<SpendReport>(() => (project ? path('projects', project, 'spend') : '/spend'), { live: ['history'] });
+	const report = new Resource<SpendReport>(() => (project ? path('projects', project, 'spend') : '/spend'), { live: ['history', 'config'] });
 
 	const name = (r: SpendReportRow) => person(title(r.label, r.key));
 	const month = (r: SpendReportRow) => new Intl.DateTimeFormat('en', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(r.key + '-01T00:00:00Z'));
+	const usd = (n: number) => '$' + n.toFixed(2);
+	const day = (at: string) => new Intl.DateTimeFormat('en', { day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(at));
+	const settings = $derived(withQuery(path('projects', project, 'settings'), { pane: 'general' }));
+	function outcome(l: SpendLimit) {
+		if (l.atLimit === 'warn') return `This is only a warning: work ${l.reached ? 'goes on' : 'goes on after it'}. The count starts again on ${day(l.resetsAt)} (UTC).`;
+		if (l.reached) return `New agent work is stopped until an admin raises the limit, or until ${day(l.resetsAt)} (UTC).`;
+		return `At the limit, new agent work stops. The count starts again on ${day(l.resetsAt)} (UTC).`;
+	}
+	function missing(l: SpendLimit) {
+		const why = [
+			l.unpriced ? `${plural(l.unpriced, 'run')} on ${l.unpricedModels.map((m) => m || 'an unnamed model').join(', ')}, which ${l.unpricedModels.length === 1 ? 'has' : 'have'} no complete price` : '',
+			l.unreported ? `${plural(l.unreported, 'run')} that did not report what they used` : ''
+		].filter(Boolean);
+		return `The real total is higher. Not counted: ${why.join(', and ')}.`;
+	}
 	const cols = (first: string, text = name): Col<SpendReportRow>[] => [
 		{ label: first, width: 34, text, sort: first === 'Month' ? (r) => r.key ?? '' : undefined },
 		{ label: 'Cost', width: 12, text: cost, sort: (r) => -(r.dollars ?? 0) },
@@ -27,6 +42,18 @@
 <Page title="Spend" subtitle={project} back={device.phone ? (project ? path('projects', project) : '/more') : undefined}>
 	<State of={report}>
 		{#snippet children(r)}
+			{#if r.limit}
+				{const l = $derived(r.limit)}
+				<Section title={`Limit for ${month({ key: l.month })}`} padded>
+					<p class={['used', 'nums', { del: l.reached }]}>{l.minimum ? 'At least ' : ''}{usd(l.usedUsd)} of {usd(l.limitUsd)} used</p>
+					<progress class={{ full: l.reached }} max="100" value={Math.min(l.percent, 100)} aria-label="Used of the limit">{l.percent}%</progress>
+					<p class="sec">{outcome(l)}</p>
+					{#if l.minimum}<p class="warn">{missing(l)}</p>{/if}
+					{#if me.isAdmin}<div><Btn href={settings}>Change limit</Btn></div>{/if}
+				</Section>
+			{:else if project && me.isAdmin}
+				<p class="sec">This project has no spending limit. <a href={to(settings)}>Set one</a></p>
+			{/if}
 			<Tiles tiles={[{ label: 'Cost', value: cost(r.total) }, { label: 'Tokens', value: tokens(r.total.tokens) }, { label: 'Turns', value: r.total.turns ?? 0 }]} />
 			{#if r.total.turns}
 				<p class="sec">
@@ -53,6 +80,22 @@
 </Page>
 
 <style>
+	.used {
+		font-size: 22px;
+		line-height: 28px;
+		font-weight: 700;
+	}
+	progress {
+		width: 100%;
+		height: 8px;
+		accent-color: var(--blue);
+	}
+	.warn {
+		color: var(--orange);
+	}
+	.full {
+		accent-color: var(--red);
+	}
 	h2 {
 		padding: 0 16px 7px;
 		font-size: 16px;

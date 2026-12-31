@@ -92,6 +92,9 @@ func (b *Bot) StartPRAsk(opts PRAskOpts) (FixStartResult, error) {
 // then resolve it (or the configured ask default). Kept off resolveDispatchCLI so
 // Address / Review cannot pick up askModel by accident.
 func (b *Bot) resolveAskCLI(project string, actor Actor, model string) (config.AgentCLI, error) {
+	if err := b.requireSpend(project); err != nil {
+		return config.AgentCLI{}, err
+	}
 	if strings.TrimSpace(model) != "" {
 		if err := b.requireCanSelectModel(project, actor.ID); err != nil {
 			return config.AgentCLI{}, err

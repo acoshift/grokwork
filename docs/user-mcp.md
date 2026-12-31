@@ -185,7 +185,7 @@ The URL uses `webPublicBaseURL`, or the host the client called when that is unse
 - `models_list` gives the `value`s that `model` accepts. With `canChoose: false`, leave `model` out; `reason` says why.
 - `inbox_read` marks your own inbox: `seq` for one item, or `all`. Give exactly one.
 - `issues_bulk_fix` starts one new session for each of up to 10 issues, and each counts against the start rate limit. Some can fail while others start: read both `started` and `failed`. If none starts, the call fails and names each reason.
-- `spend_get` returns the 20 costliest sessions; `sessionCount` is how many there are. On each row, `cost` is `exact`, `at_least` (some turns ran on a model with no rate), or `unknown` (no turn had a rate, so there is no `dollars`). Unknown is not free.
+- `spend_get` returns the 20 costliest sessions; `sessionCount` is how many there are. On each row, `cost` is `exact`, `at_least` (some turns ran on a model with no rate), or `unknown` (no turn had a rate, so there is no `dollars`). Unknown is not free. With `project`, `limit` says how much of the project's monthly spending limit is used, if it has one; at a limit with `atLimit: "stop"`, tools that start agent work are refused with the reason.
 - `deploys_board` covers the projects you can see. With `truncated: true` only the newest `scanLimit` runs were read, so lanes can be missing, and `currentUnknown` marks one whose live commit was not found.
 - `project_agent_new` makes your chat with a project's agent start over, and is refused while the agent works. With `started: false` you had no chat, and nothing was changed.
 

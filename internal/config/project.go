@@ -96,6 +96,8 @@ type ProjectConfig struct {
 	// RetestBeforeMerge makes the merge queue bring a pull request up to date with
 	// its base branch and wait for its checks again before it merges. nil means off.
 	RetestBeforeMerge *bool `json:"retestBeforeMerge,omitempty"`
+	// SpendLimit is what the project's agents may cost in a month. nil is no limit.
+	SpendLimit *ProjectSpendLimit `json:"spendLimit,omitempty"`
 	// RepoWorktrees, when true, gives sessions their own worktrees in a project
 	// folder that a person made and that holds several repositories. Folders made
 	// by grokwork always work so.
@@ -224,6 +226,9 @@ func (m *ProjectsMap) UnmarshalJSON(b []byte) error {
 			return fmt.Errorf("projects[%q]: %w", name, err)
 		}
 		pc.SLA = sla
+		if pc.SpendLimit, err = normalizeSpendLimit(pc.SpendLimit); err != nil {
+			return fmt.Errorf("projects[%q]: %w", name, err)
+		}
 		if pc.Linear != nil {
 			pc.Linear.TeamKey = strings.TrimSpace(pc.Linear.TeamKey)
 			pc.Linear.APIKey = strings.TrimSpace(pc.Linear.APIKey)
@@ -304,6 +309,7 @@ func (m ProjectsMap) MarshalJSON() ([]byte, error) {
 		Checks                   *bool                   `json:"checks,omitempty"`
 		ChecksReport             *bool                   `json:"checksReport,omitempty"`
 		RetestBeforeMerge        *bool                   `json:"retestBeforeMerge,omitempty"`
+		SpendLimit               *ProjectSpendLimit      `json:"spendLimit,omitempty"`
 		RepoWorktrees            *bool                   `json:"repoWorktrees,omitempty"`
 		Memory                   *bool                   `json:"memory,omitempty"`
 		ClaudeToken              string                  `json:"claudeToken,omitempty"`
@@ -347,6 +353,7 @@ func (m ProjectsMap) MarshalJSON() ([]byte, error) {
 			Checks:                   cloneBoolPtr(pc.Checks),
 			ChecksReport:             cloneBoolPtr(pc.ChecksReport),
 			RetestBeforeMerge:        cloneBoolPtr(pc.RetestBeforeMerge),
+			SpendLimit:               cloneSpendLimit(pc.SpendLimit),
 			RepoWorktrees:            cloneBoolPtr(pc.RepoWorktrees),
 			Memory:                   cloneBoolPtr(pc.Memory),
 			ClaudeToken:              pc.ClaudeToken,
@@ -422,6 +429,7 @@ func cloneProjectsMap(m ProjectsMap) ProjectsMap {
 			Checks:                   cloneBoolPtr(v.Checks),
 			ChecksReport:             cloneBoolPtr(v.ChecksReport),
 			RetestBeforeMerge:        cloneBoolPtr(v.RetestBeforeMerge),
+			SpendLimit:               cloneSpendLimit(v.SpendLimit),
 			RepoWorktrees:            cloneBoolPtr(v.RepoWorktrees),
 			Memory:                   cloneBoolPtr(v.Memory),
 			ClaudeToken:              v.ClaudeToken,

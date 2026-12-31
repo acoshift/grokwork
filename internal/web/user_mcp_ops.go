@@ -1743,6 +1743,8 @@ func userMCPProjectConfigJSON(item config.ProjectItem) map[string]any {
 		"quickReviewModelSet":      item.QuickReviewModelSet,
 		"sensitivePaths":           userMCPStringList(item.SensitivePaths),
 		"retestBeforeMerge":        item.RetestBeforeMerge,
+		"spendLimitUsd":            item.SpendLimit.MonthlyUSD,
+		"spendLimitAction":         cmp.Or(item.SpendLimit.AtLimit, config.SpendLimitWarn),
 		"checksEnabled":            item.Checks,
 		"checksReport":             item.ChecksReport,
 		"repoWorktrees":            item.RepoWorktrees,

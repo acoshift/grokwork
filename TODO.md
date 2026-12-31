@@ -79,7 +79,9 @@ Order is suggested priority, not a commitment. **Code on `main` wins** if this f
 - [x] **Real GitHub reviews** (`POST /prs/…/github-reviews` → `gh pr review`), kept a separate route and rail action from the grokwork-local team verdict and the agentic review
 - [x] **Audit reader UI** (`/audit`, web admins only) — newest first, with filters by person, project, kind of action, result, and dates; bounded reads that say when a search stopped early
   - [ ] No audit page in the iOS app. `GET /api/user/v1/audit` is there for it
-- [ ] **Spend budgets / alerts** — `/spend` reports, it does not enforce; no per-project cap, no warning when a rate is missing until someone opens the page
+- [x] **Spending limits** (`projects.<name>.spendLimit`) — a monthly limit in dollars for each project: only warn, or stop new agent work. Notices at 80% and 100%, and once a month when a model has no price
+  - [ ] A run's cost is known only at its end, so runs that are going on can take a project over its limit
+  - [ ] The iOS app shows the refusals and the notices, but not the limit itself
 
 ### Linear L1
 
@@ -302,7 +304,7 @@ From `design-agentic-team-runtime.md` — only after gates proven:
 | **A. Multi-person basics** | **Done** | Ownership, claim/hand-off, queue social |
 | **B. PR-aware thread** | **Done** | PR cards, completion, CI triage, timeline |
 | **C. Safe team mode** | **Mostly done** | Caps/modes/env Layer A + **attribution Tier A** + **per-project teams** + command-surface audit + concurrency caps shipped; **Layer B env allowlist and a tool/run-level audit trail remain** |
-| **D. Team artifacts** | **Mostly done** | Brief, labels, board, action bar, watchers/notifyOnDone, case SLA badges, spend report; SLA and budget *notifications* not started |
+| **D. Team artifacts** | **Mostly done** | Brief, labels, board, action bar, watchers/notifyOnDone, case SLA badges, spend report; SLA notifications and spending limits done |
 | **E. Review loop** | **Mostly done** | Issue bind, `/comments`+`/address`, map→GH review request; radar optional |
 | **F. Support / cases** | **Done** | Discord + web case lifecycle |
 | **G. IDE-free (Wave 2)** | **Done** | Checkpoint, verify, sync, decisions |

@@ -316,9 +316,10 @@ type ProjectItem struct {
 	Checks                   bool   // this machine runs the checks of pull requests
 	ChecksReport             bool   // GitHub hears of their results
 	RetestBeforeMerge        bool   // the merge queue tests again on the latest base branch
-	RepoWorktrees            bool   // a folder made by a person gives sessions worktrees per repository
-	RepoFolder               bool   // the project is a folder of several repositories made by a person
-	MemoryEnabled            bool   // agents see and change the project's notes
+	SpendLimit               ProjectSpendLimit
+	RepoWorktrees            bool // a folder made by a person gives sessions worktrees per repository
+	RepoFolder               bool // the project is a folder of several repositories made by a person
+	MemoryEnabled            bool // agents see and change the project's notes
 	// Safe team / capabilities (K16)
 	SafeTeamMode            bool
 	SafeTeamDefaultTemplate string // effective (default "investigator")
@@ -1645,6 +1646,7 @@ func (c *Config) Snapshot() Snapshot {
 			Checks:                   pc.Checks != nil && *pc.Checks,
 			ChecksReport:             pc.ChecksReport != nil && *pc.ChecksReport,
 			RetestBeforeMerge:        pc.RetestBeforeMerge != nil && *pc.RetestBeforeMerge,
+			SpendLimit:               pc.SpendLimit.value(),
 			RepoWorktrees:            pc.RepoWorktrees != nil && *pc.RepoWorktrees,
 			RepoFolder:               !c.managedPathLocked(pc.Path) && !hasGitDir(pc.Path) && len(childRepos(pc.Path)) > 0,
 			MemoryEnabled:            pc.Memory == nil || *pc.Memory,

@@ -162,6 +162,9 @@ func (b *Bot) StartFix(opts FixStartOpts) (FixStartResult, error) {
 	// Authorize a named model before reuse/create so a forged form value fails the
 	// request outright rather than only on the create path. Empty is the configured
 	// default and needs no extra gate (same stance as freeform StartWebTask).
+	if err := b.requireSpend(project); err != nil {
+		return FixStartResult{}, err
+	}
 	model := strings.TrimSpace(opts.Model)
 	var cli config.AgentCLI
 	if model != "" {
@@ -414,7 +417,7 @@ func (b *Bot) canCreateDiscordThread() bool {
 
 // startWebNativeUnit allocates w_* + binds via bind, then StartTask (branch grok/web/ via unit id).
 func (b *Bot) startWebNativeUnit(project, cwd, prompt string, kind Kind, actor Actor, attachmentPaths []string, bind func(unitID string) error) (FixStartResult, error) {
-	if err := b.requireProjectRepo(project); err != nil {
+	if err := b.requireNewWork(project); err != nil {
 		return FixStartResult{}, err
 	}
 	unitID, err := b.allocWebNativeUnit(project, bind)

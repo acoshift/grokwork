@@ -716,7 +716,7 @@ func (b *Bot) deletePRAskUnit(threadID string, e sessionstore.Entry) error {
 		cancel()
 	}
 	if b.history != nil {
-		if err := b.history.Delete(threadID); err != nil {
+		if err := b.deleteHistoryKeepSpend(threadID); err != nil {
 			log.Printf("warn: pr-ask history delete thread=%s: %v", threadID, err)
 		}
 	}

@@ -101,7 +101,13 @@ const maxModelTries = 3
 // TryModels calls fn with cli, and after a failure with its backups. When always is
 // false, only a failure of the provider counts: fn can fail for a reason that every
 // model would share.
+//
+// Every model call outside of a session goes through here, and the project's spending
+// limit refuses it here.
 func (b *Bot) TryModels(ctx context.Context, project string, cli config.AgentCLI, always bool, fn func(config.AgentCLI) error) error {
+	if err := b.requireSpend(project); err != nil {
+		return err
+	}
 	cli = b.withBackup(project, cli)
 	for try := 1; ; try++ {
 		err := fn(cli)

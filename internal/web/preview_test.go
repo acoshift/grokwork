@@ -88,6 +88,7 @@ func TestPreviewServer(t *testing.T) {
 				AllowedUserIDs:    []string{"111111111111111111", "222222222222222222"},
 				SafeTeamMode:      new(true),
 				CherryPickTargets: []string{"staging", "production"},
+				SpendLimit:        &config.ProjectSpendLimit{MonthlyUSD: new(2.0), AtLimit: config.SpendLimitStop},
 				// SLA targets so the case board shows breached / on-hold chips
 				// and the Workflow tab renders a filled-in form.
 				SLA: map[string]config.SLATarget{

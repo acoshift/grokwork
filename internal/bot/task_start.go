@@ -208,7 +208,12 @@ func (b *Bot) StartTask(opts StartTaskOpts) (queuePos int, err error) {
 		hooked.Kind = kind
 		b.startTaskHook(hooked)
 	}
-	if err := b.requireCanRun(threadID, opts.Proj.Name); err != nil {
+	require := b.requireCanRun
+	if kind == KindShip {
+		// No agent runs, so neither a model nor the spending limit matters.
+		require = func(_, project string) error { return b.requireProjectRepo(project) }
+	}
+	if err := require(threadID, opts.Proj.Name); err != nil {
 		return 0, err
 	}
 	taskID := runjournal.NewTaskID()

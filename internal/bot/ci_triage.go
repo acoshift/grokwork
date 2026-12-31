@@ -444,6 +444,10 @@ func (b *Bot) queueSystemTask(s *discordgo.Session, threadID, prompt, label stri
 	if !ok || cwd == "" {
 		return fmt.Errorf("project %q not in config", projName)
 	}
+	if err := b.requireSpend(projName); err != nil {
+		b.auditSpendRefusal(threadID, projName, Actor{ID: "0", DisplayName: label}, err)
+		return err
+	}
 	if e.MainCwd != "" {
 		cwd = e.MainCwd
 	}

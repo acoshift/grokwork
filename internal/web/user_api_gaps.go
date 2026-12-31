@@ -299,7 +299,14 @@ func (s *Server) userAPISpend(w http.ResponseWriter, r *http.Request, p userMCPP
 		writeUserAPIError(w, http.StatusInternalServerError, "internal", "spend rollup failed")
 		return
 	}
-	writeUserAPIJSON(w, http.StatusOK, spendReportJSON(rep))
+	out := spendReportJSON(rep)
+	if project != "" {
+		if err := s.addSpendLimitJSON(out, project); err != nil {
+			writeUserAPIError(w, http.StatusInternalServerError, "internal", "spend rollup failed")
+			return
+		}
+	}
+	writeUserAPIJSON(w, http.StatusOK, out)
 }
 
 // userSpendReport is the rollup as p may see it: turns of visible projects only,
@@ -497,7 +504,7 @@ func (s *Server) suggestCherryPick(ctx context.Context, p userMCPPrincipal, proj
 	}
 	var text string
 	err = s.bot.TryModels(ctx, j.Project, cli, false, func(cli config.AgentCLI) (err error) {
-		text, err = suggest(ctx, s.cfg.ProjectCLI(j.Project, cli), j.Checkout, 3*time.Minute, j.Files, j.Target, j.Current, nil)
+		text, err = suggest(ctx, s.bot.OneOffCLI(j.Project, cli, "Conflict suggestions"), j.Checkout, 3*time.Minute, j.Files, j.Target, j.Current, nil)
 		return err
 	})
 	s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionGitCherryPickSuggest, err, map[string]any{
@@ -871,6 +878,8 @@ func (s *Server) userAPIApplyConfig(p userMCPPrincipal, action string, args map[
 		on := argBoolOrStored(args, "retestBeforeMerge", s.cfg.ProjectRetestBeforeMerge(project))
 		err := s.cfg.SetProjectRetestBeforeMerge(project, on)
 		return map[string]any{"ok": err == nil}, err
+	case "project-spend-limit":
+		return s.setProjectSpendLimit(project, args)
 	case "project-repo-worktrees":
 		on, _ := opsArgBool(args, "enabled")
 		err := s.cfg.SetProjectRepoWorktrees(project, on)
@@ -1116,6 +1125,7 @@ func (s *Server) userAPIApplyConfig(p userMCPPrincipal, action string, args map[
 		if err != nil {
 			return nil, err
 		}
+		s.bot.CheckSpendLimits()
 		return map[string]any{"ok": true, "modelRates": s.cfg.ModelRatesCopy()}, nil
 	case "model-rates/official":
 		cat, err := config.FetchOfficialRates(context.Background(), s.officialRateHTTP, s.officialRateURLs)
@@ -1130,6 +1140,7 @@ func (s *Server) userAPIApplyConfig(p userMCPPrincipal, action string, args map[
 		if err != nil {
 			return nil, err
 		}
+		s.bot.CheckSpendLimits()
 		return map[string]any{
 			"ok": true, "updated": res.Updated, "unmatched": res.Unmatched,
 			"sources": res.Sources, "errors": res.Errors, "modelRates": s.cfg.ModelRatesCopy(),

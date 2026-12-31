@@ -400,6 +400,9 @@ func (s *Server) fpConfig() string {
 		// assignment to every other viewer. Each team therefore contributes its own
 		// member list, not just its key/label/template.
 		fmt.Fprintf(&b, "p|%s|%s|%v\n", p.Name, p.Path, p.MemberIDs)
+		if usd := p.SpendLimit.MonthlyUSD; usd != nil {
+			fmt.Fprintf(&b, "spend|%g|%s\n", *usd, p.SpendLimit.AtLimit)
+		}
 		for _, t := range p.Teams {
 			fmt.Fprintf(&b, "t|%s|%s|%s|%s|%v\n", p.Name, t.Key, t.Label, t.Capabilities, t.Members)
 		}

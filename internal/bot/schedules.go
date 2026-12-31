@@ -220,6 +220,9 @@ func (b *Bot) scheduleSkip(s schedule.Schedule, now time.Time) string {
 	if last := s.LastSession(); last != "" && b.threadBusy(last) {
 		return "the last run is still going"
 	}
+	if err := b.requireSpend(s.Project); err != nil {
+		return err.Error()
+	}
 	if s.LimitUSD <= 0 {
 		return ""
 	}

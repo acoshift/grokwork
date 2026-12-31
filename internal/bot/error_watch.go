@@ -230,7 +230,7 @@ func (b *Bot) investigateErrors(ctx context.Context, project string, w config.Pr
 			over++
 			continue
 		}
-		if err := b.runCapError(w.OwnerID); err != nil {
+		if b.runCapError(w.OwnerID) != nil || b.requireSpend(project) != nil {
 			break // they stay pending
 		}
 		if ctx.Err() != nil || b.stopping.Load() {

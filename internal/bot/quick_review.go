@@ -97,7 +97,7 @@ func (b *Bot) quickReviewDue(r ShipPRRow) bool {
 	rec, _ := b.quickReviews.Get(quickPR(r.Project, r.GHOwner, r.GHRepo, r.Number))
 	return !strings.EqualFold(rec.HeadSHA, r.HeadSHA) &&
 		(!strings.EqualFold(rec.FailedSHA, r.HeadSHA) || rec.Tries < quickReviewTries) &&
-		rec.Automatic < quickReviewMaxAutomatic
+		rec.Automatic < quickReviewMaxAutomatic && b.requireSpend(r.Project) == nil
 }
 
 func (b *Bot) quickReviewPending(r ShipPRRow) bool {
@@ -151,6 +151,9 @@ func (b *Bot) StartQuickReview(project, owner, repo string, number int, run ghpr
 	}
 	if _, ok := b.cfg.QuickReviewCLI(); !ok {
 		return ErrNoQuickReviewModel
+	}
+	if err := b.requireSpend(project); err != nil {
+		return err
 	}
 	b.runQuickReview(quickPR(project, owner, repo, number), "", false, run)
 	return nil
@@ -246,9 +249,7 @@ func (b *Bot) quickReview(ctx context.Context, pr quickreview.PR, head *string, 
 	var model string
 	err = b.TryModels(ctx, pr.Project, cli, false, func(cli config.AgentCLI) error {
 		text, res, err := answer(ctx, b.cfg.ProjectCLI(pr.Project, cli), prompt, quickReviewTimeout, b.recordQuota(pr.Project, cli))
-		if uerr := b.quickReviews.AddUsage(time.Now(), pr.Project, cli.Agent.String(), cli.Model, turnUsage(res)); uerr != nil {
-			log.Printf("warn: quick review usage: %v", uerr)
-		}
+		b.recordOneOff(pr.Project, cli, "", res)
 		if err != nil {
 			return err
 		}

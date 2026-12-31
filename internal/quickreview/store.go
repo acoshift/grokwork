@@ -1,10 +1,12 @@
 package quickreview
 
 import (
-	"bufio"
+	"bytes"
+	"cmp"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log"
 	"os"
@@ -163,21 +165,35 @@ func (s *Store) Update(pr PR, now time.Time, fn func(*Record)) error {
 
 // use is one call to a model.
 type use struct {
-	At      time.Time      `json:"at"`
-	Project string         `json:"project"`
-	Agent   string         `json:"agent,omitempty"`
-	Model   string         `json:"model,omitempty"`
-	Usage   *history.Usage `json:"usage"`
+	At      time.Time `json:"at"`
+	Project string    `json:"project"`
+	// User is who the turn was for, or what: "Session titles". Empty is a quick review.
+	User   string         `json:"user,omitempty"`
+	UserID string         `json:"userId,omitempty"`
+	Agent  string         `json:"agent,omitempty"`
+	Model  string         `json:"model,omitempty"`
+	Usage  *history.Usage `json:"usage"`
 }
 
-// AddUsage records what one call used, also a call whose answer was no good.
-func (s *Store) AddUsage(at time.Time, project, agent, model string, u *history.Usage) error {
-	if s == nil || u == nil {
+// AddTurns records turns that are in no session's log: of one-off calls, and of a
+// session whose log was deleted. The file is part of the spend report. A turn without
+// usage is recorded too: its cost is not known, which is different from none. at and
+// project are for turns that do not have their own.
+func (s *Store) AddTurns(at time.Time, project string, turns ...history.Turn) error {
+	if s == nil || len(turns) == 0 {
 		return nil
 	}
-	line, err := json.Marshal(use{At: at.UTC(), Project: project, Agent: agent, Model: model, Usage: u})
-	if err != nil {
-		return err
+	var buf bytes.Buffer
+	for _, t := range turns {
+		u := use{At: at.UTC(), Project: cmp.Or(t.Project, project), UserID: t.UserID, User: t.User, Agent: t.Agent, Model: t.Model, Usage: t.Usage}
+		if own, err := time.Parse(time.RFC3339, t.At); err == nil {
+			u.At = own.UTC()
+		}
+		line, err := json.Marshal(u)
+		if err != nil {
+			return err
+		}
+		buf.Write(append(line, '\n'))
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -185,12 +201,12 @@ func (s *Store) AddUsage(at time.Time, project, agent, model string, u *history.
 	if err != nil {
 		return err
 	}
-	_, err = f.Write(append(line, '\n'))
+	_, err = f.Write(buf.Bytes())
 	s.uses++
 	return errors.Join(err, f.Close())
 }
 
-// UsageRev changes with every AddUsage.
+// UsageRev changes with every AddTurns.
 func (s *Store) UsageRev() uint64 {
 	if s == nil {
 		return 0
@@ -202,29 +218,46 @@ func (s *Store) UsageRev() uint64 {
 
 // Walk gives the spend report the calls as turns of a thread without an id.
 func (s *Store) Walk(fn func(history.Thread) error) error {
+	var th history.Thread
+	if _, err := s.TurnsFrom(0, func(t history.Turn) { th.Turns = append(th.Turns, t) }); err != nil {
+		return err
+	}
+	return fn(th)
+}
+
+// TurnsFrom calls fn for each call recorded after offset, and returns the offset for
+// the next time. The file only ever grows.
+func (s *Store) TurnsFrom(offset int64, fn func(history.Turn)) (int64, error) {
 	if s == nil {
-		return nil
+		return offset, nil
 	}
 	f, err := os.Open(s.usagePath())
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil
+		return offset, nil
 	}
 	if err != nil {
-		return err
+		return offset, err
 	}
 	defer f.Close()
-	var th history.Thread
-	lines := bufio.NewScanner(f)
-	for lines.Scan() {
+	if _, err := f.Seek(offset, io.SeekStart); err != nil {
+		return offset, err
+	}
+	raw, err := io.ReadAll(f)
+	if err != nil {
+		return offset, err
+	}
+	// The last line may still be in the writing.
+	raw = raw[:bytes.LastIndexByte(raw, '\n')+1]
+	for line := range bytes.Lines(raw) {
 		var u use
 		// A line cut off by a crash is not worth the whole report.
-		if json.Unmarshal(lines.Bytes(), &u) != nil {
+		if json.Unmarshal(line, &u) != nil {
 			continue
 		}
-		th.Turns = append(th.Turns, history.Turn{
-			At: u.At.Format(time.RFC3339), User: "Quick review", Project: u.Project,
+		fn(history.Turn{
+			At: u.At.Format(time.RFC3339), User: cmp.Or(u.User, "Quick review"), UserID: u.UserID, Project: u.Project,
 			Agent: u.Agent, Model: u.Model, Usage: u.Usage,
 		})
 	}
-	return errors.Join(lines.Err(), fn(th))
+	return offset + int64(len(raw)), nil
 }

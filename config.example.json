@@ -26,6 +26,7 @@
       "repoFetchIntervalMinutes": 5,
       "preferGrokOrigin": false,
       "grokOriginRepo": "",
+      "spendLimit": { "monthlyUsd": null, "atLimit": "warn" },
       "sla": {
         "critical": { "firstResponseMinutes": 60, "resolutionMinutes": 480 },
         "high": { "firstResponseMinutes": 240, "resolutionMinutes": 2880 },

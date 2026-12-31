@@ -350,9 +350,7 @@ func (b *Bot) askForNotes(ctx context.Context, project string, cli config.AgentC
 	var out []projmemory.Suggestion
 	err := b.TryModels(ctx, project, cli, false, func(cli config.AgentCLI) error {
 		text, res, err := answer(ctx, b.cfg.ProjectCLI(project, cli), prompt, notesTimeout, b.recordQuota(project, cli))
-		if uerr := b.quickReviews.AddUsage(time.Now(), project, cli.Agent.String(), cli.Model, turnUsage(res)); uerr != nil {
-			log.Printf("warn: suggest notes usage: %v", uerr)
-		}
+		b.recordOneOff(project, cli, "Suggested notes", res)
 		if err != nil {
 			return err
 		}

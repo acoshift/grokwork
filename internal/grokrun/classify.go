@@ -47,7 +47,8 @@ func ClassifyTask(ctx context.Context, cli CLI, kind, task string, onRateLimit f
 		"Task:",
 		task,
 	}, "\n")
-	text, _, err := AnswerOnce(ctx, cli, prompt, classifyTimeout, onRateLimit)
+	text, res, err := AnswerOnce(ctx, cli, prompt, classifyTimeout, onRateLimit)
+	cli.report(res)
 	if err != nil {
 		return "", fmt.Errorf("classify task: %w", err)
 	}

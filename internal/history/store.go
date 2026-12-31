@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -422,6 +423,41 @@ func (s *Store) Walk(fn func(Thread) error) error {
 		}
 	}
 	return nil
+}
+
+// Stamp says which version of a thread's log is on disk. Every write replaces the
+// file, so two equal stamps are the same log.
+type Stamp struct {
+	ModTime time.Time
+	Size    int64
+}
+
+// Stamps returns the stamp of every thread log without opening one, for a reader
+// that keeps what it took from a log and wants to read only what changed.
+func (s *Store) Stamps() (map[string]Stamp, error) {
+	entries, err := os.ReadDir(s.dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]Stamp, len(entries))
+	for _, e := range entries {
+		id, ok := strings.CutSuffix(e.Name(), ".json")
+		if !ok || e.IsDir() || !validThreadID(id) {
+			continue
+		}
+		info, err := e.Info()
+		if errors.Is(err, fs.ErrNotExist) {
+			continue // deleted since
+		}
+		if err != nil {
+			return nil, err
+		}
+		out[id] = Stamp{ModTime: info.ModTime(), Size: info.Size()}
+	}
+	return out, nil
 }
 
 // Delete removes a thread's history file and its attachment files dir.

@@ -540,7 +540,7 @@ func (b *Bot) mergeJobFixConflict(key string, job MergeJob, detail ghpr.PRDetail
 	threadID, err := b.startMergeConflictFix(job, detail)
 	if err != nil {
 		job.Error = err.Error()
-		if job.ConflictFixes >= mergeJobMaxFixes {
+		if job.ConflictFixes >= mergeJobMaxFixes || IsSpendLimit(err) {
 			b.failMergeJob(key, job)
 			return true
 		}
@@ -565,7 +565,7 @@ func (b *Bot) mergeJobFixCI(key string, job MergeJob, detail ghpr.PRDetail, chec
 	threadID, err := b.startMergeCIFix(job, detail, checks)
 	if err != nil {
 		job.Error = err.Error()
-		if job.CIFixes >= mergeJobMaxFixes {
+		if job.CIFixes >= mergeJobMaxFixes || IsSpendLimit(err) {
 			b.failMergeJob(key, job)
 			return true
 		}

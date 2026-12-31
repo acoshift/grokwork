@@ -43,6 +43,7 @@ import (
 	"github.com/acoshift/grokwork/internal/runjournal"
 	"github.com/acoshift/grokwork/internal/schedule"
 	"github.com/acoshift/grokwork/internal/sessionstore"
+	"github.com/acoshift/grokwork/internal/spend"
 	"github.com/acoshift/grokwork/internal/timeline"
 )
 
@@ -291,6 +292,12 @@ type Bot struct {
 	readyNotifyMu sync.Mutex
 	// readyNotices is nil when its file could not be read (ready_follow.go).
 	readyNotices *readynotice.Store
+	// spendMonths and spendNotices are for the spending limits (spend_limit.go).
+	spendMonths    *spend.Months
+	spendNow       func() time.Time // nil is time.Now
+	spendNoticeMu  sync.Mutex
+	spendNotices   map[string]spendNotice
+	spendCheckOnce sync.Once
 	// schedules is nil when its file could not be read (schedules.go).
 	schedules     *schedule.Store
 	scheduleMu    sync.Mutex
@@ -381,6 +388,7 @@ func New(cfg *config.Config, sessions *sessionstore.Store, hist *history.Store) 
 		} else {
 			b.readyNotices = rn
 		}
+		b.openSpendLimits(cfg.DataDir)
 		if sch, err := schedule.New(cfg.DataDir); err != nil {
 			log.Printf("error: schedules are unavailable: %v", err)
 		} else {
@@ -443,6 +451,7 @@ func New(cfg *config.Config, sessions *sessionstore.Store, hist *history.Store) 
 		b.startSchedules()
 		b.startOverlapScan()
 		b.startQuotaPoll()
+		b.startSpendCheck()
 	}
 	b.resumeMergeJobs()
 	return b
@@ -2292,7 +2301,7 @@ func (b *Bot) summarizeTitleOnce(project, threadID, titlePrompt, cwd string) (st
 	var title string
 	err := b.TryModels(ctx, project, b.threadSummarizeCLI(threadID), true, func(cli config.AgentCLI) (err error) {
 		log.Printf("task: summarize agent=%s model=%q thread=%s", cli.Agent, cli.Model, threadID)
-		title, err = grokrun.SummarizeTitle(ctx, b.cfg.ProjectCLI(project, cli), titlePrompt, cwd, timeout)
+		title, err = grokrun.SummarizeTitle(ctx, b.OneOffCLI(project, cli, "Session titles"), titlePrompt, cwd, timeout)
 		return err
 	})
 	if err != nil || b.stopping.Load() {
@@ -2399,6 +2408,9 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 		log.Printf("error: start thread=%s: %v", threadID, err)
 		pol := b.resolveRunPolicy(threadID, proj.Name, item, shipMode, actor, b.threadCLI(threadID).Agent)
 		b.recordFailedStart(ctx, item, actor, pol, err.Error(), time.Since(job.start))
+		if IsSpendLimit(err) {
+			b.auditSpendRefusal(threadID, proj.Name, actor, err)
+		}
 		outcome, status := outcomeError, "Could not start: "+err.Error()+"."
 		if ctx.Err() != nil {
 			outcome, status = outcomeCancelled, "Stopped before it started."
@@ -3325,6 +3337,7 @@ func (b *Bot) recordTurnActorPolicy(threadID string, actor Actor, m *discordgo.M
 	}, historyFiles(files)); err != nil {
 		log.Printf("error: history append thread=%s: %v", threadID, err)
 	}
+	b.NoteSpend(project)
 }
 
 // resolveRunPolicy builds RunPolicy from snapshot and/or live session + capabilities.

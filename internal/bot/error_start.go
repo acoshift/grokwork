@@ -93,6 +93,10 @@ func (b *Bot) StartError(opts ErrorStartOpts) (FixStartResult, error) {
 		}
 	}
 
+	// Before the error is bound to a session.
+	if err := b.requireSpend(project); err != nil {
+		return FixStartResult{}, err
+	}
 	model := strings.TrimSpace(opts.Model)
 	var cli config.AgentCLI
 	if model != "" {

@@ -121,6 +121,9 @@ func (b *Bot) StartProjectAgent(opts ProjectAgentOpts) (FixStartResult, error) {
 	if prompt == "" {
 		return FixStartResult{}, ErrEmptyPrompt
 	}
+	if err := b.requireSpend(project); err != nil {
+		return FixStartResult{}, err
+	}
 	unitID, created, err := b.ensureProjectAgentUnit(project, opts.Actor)
 	if err != nil {
 		return FixStartResult{}, err

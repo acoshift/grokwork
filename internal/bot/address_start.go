@@ -101,6 +101,9 @@ func (b *Bot) StartAddressCI(opts AddressCIOpts) (FixStartResult, error) {
 // rather than only on the create path, where the caller could not tell which of the
 // two it got.
 func (b *Bot) resolveDispatchCLI(project string, actor Actor, model string) (config.AgentCLI, error) {
+	if err := b.requireSpend(project); err != nil {
+		return config.AgentCLI{}, err
+	}
 	if strings.TrimSpace(model) != "" {
 		if err := b.requireCanSelectModel(project, actor.ID); err != nil {
 			return config.AgentCLI{}, err

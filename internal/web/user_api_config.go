@@ -232,6 +232,14 @@ func userAPIConfigAudit(action, project string, args map[string]any) (string, ma
 	case "project-merge":
 		flag("retestBeforeMerge")
 		return audit.ActionConfigSetProjectMerge, detail
+	case "project-spend-limit":
+		if usd, ok := args["monthlyUsd"].(float64); ok {
+			detail["monthlyUsd"] = usd
+		} else if v, ok := args["monthlyUsd"]; ok && v == nil {
+			detail["cleared"] = true
+		}
+		text("atLimit", "atLimit")
+		return audit.ActionConfigSetProjectSpendLimit, detail
 	case "project-repo-worktrees":
 		flag("enabled")
 		return audit.ActionConfigSetProjectRepoWorktrees, detail

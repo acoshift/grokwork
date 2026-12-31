@@ -15,6 +15,7 @@ import (
 	"github.com/acoshift/grokwork/internal/config"
 
 	"github.com/acoshift/grokwork/internal/audit"
+	"github.com/acoshift/grokwork/internal/bot"
 	"github.com/acoshift/grokwork/internal/iosdevice"
 	"github.com/acoshift/grokwork/internal/logintoken"
 	"github.com/acoshift/grokwork/internal/projmemory"
@@ -462,6 +463,8 @@ func (s *Server) writeUserAPIResult(w http.ResponseWriter, err error, out any) {
 		return
 	}
 	switch {
+	case bot.IsSpendLimit(err):
+		writeUserAPIError(w, http.StatusConflict, "spend_limit", err.Error())
 	case errors.Is(err, errUserMCPNotFound), errors.Is(err, projmemory.ErrNoNote), errors.Is(err, projmemory.ErrNoSuggestion), errors.Is(err, schedule.ErrNotFound), errors.Is(err, checks.ErrNoRun):
 		writeUserAPIError(w, http.StatusNotFound, "not_found", "not found")
 	case errors.Is(err, errUserMCPForbidden), errors.Is(err, errControlForbidden):

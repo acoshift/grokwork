@@ -42,6 +42,8 @@ const (
 	KindChecksDisk = "checks.disk"
 	// KindNotes says that notes from past sessions wait for an answer.
 	KindNotes = "memory.suggested"
+	// KindSpendLimit says how much of a project's spending limit is used.
+	KindSpendLimit = "spend.limit"
 )
 
 // Item is one delivered notification.
