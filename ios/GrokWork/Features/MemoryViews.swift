@@ -233,9 +233,11 @@ struct SuggestedNotesSection: View {
                             .textSelection(.enabled)
                         Text(note.name).font(.caption.monospaced()).foregroundStyle(.secondary)
                         ForEach((note.sessions ?? []).prefix(3)) { session in
-                            NavigationLink(value: Route.session(session.sessionId)) {
+                            // Buttons, not links: a list row follows all of its links on one tap.
+                            Button { model.pendingRoute = .session(session.sessionId) } label: {
                                 Text(SessionTitle.display(session.goal, fallback: session.sessionId)).font(.footnote)
                             }
+                            .buttonStyle(.borderless)
                         }
                         if (note.sessions ?? []).count > 3 {
                             Text("and \((note.sessions ?? []).count - 3) more sessions").font(.footnote).foregroundStyle(.secondary)

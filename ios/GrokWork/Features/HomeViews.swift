@@ -87,6 +87,7 @@ struct HomeView: View {
 
 /// The person's chats with each project's agent, latest conversation first.
 struct AgentChatsSection: View {
+    @Environment(AppModel.self) private var model
     let projects: [ProjectList.ProjectName]
     let chats: [AgentChatRow]
     let runs: [ActiveRun]
@@ -119,10 +120,12 @@ struct AgentChatsSection: View {
                             if !line.characters.isEmpty { Text(line).font(.footnote).foregroundStyle(.secondary) }
                         }
                     }
-                    NavigationLink(value: Route.project(row.project.name)) {
+                    // Not a second link: a list row follows all of its links on one tap.
+                    Button { model.pendingRoute = .project(row.project.name) } label: {
                         Image(systemName: "square.grid.2x2")
                             .frame(width: 44, height: 44)
                     }
+                    .buttonStyle(.borderless)
                     .accessibilityLabel("Open the project \(row.project.name)")
                 }
             }

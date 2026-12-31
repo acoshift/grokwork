@@ -208,7 +208,7 @@ struct ScheduleSheet: View {
         _modelName = State(initialValue: schedule?.model ?? "")
         _every = State(initialValue: schedule?.every ?? "week")
         _time = State(initialValue: schedule?.time ?? "09:00")
-        _day = State(initialValue: schedule?.day ?? 1)
+        _day = State(initialValue: max(schedule?.day ?? 1, 1))
         _days = State(initialValue: Set(schedule?.days?.isEmpty == false ? schedule!.days! : [1]))
         _timezone = State(initialValue: schedule?.timezone ?? TimeZone.current.identifier)
         if let usd = schedule?.limitUsd, usd > 0 {

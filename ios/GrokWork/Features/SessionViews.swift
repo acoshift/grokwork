@@ -1128,7 +1128,8 @@ struct SessionDetailsSheet: View {
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
         .presentationDetents([.medium, .large])
-        .task { current = detail }
+        // The screen behind keeps loading. What it has is newer than our own copy.
+        .onChange(of: detail) { current = nil }
         .autoRefresh(every: 4) {
             if shown.verifying == true { await reload() }
         }
