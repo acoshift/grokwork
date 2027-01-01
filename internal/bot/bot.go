@@ -1691,6 +1691,7 @@ func remoteWorkPrompt(branch string, direct bool, primary string, existing []ses
 	}
 	// Full pre-ship review contract (skill load + procedure + required reply marker).
 	lines = append(lines, scrutinizeBeforeShipContract()...)
+	lines = append(lines, noNumbersInTitles)
 	if useDirect {
 		lines = append(lines,
 			"Do not leave work as uncommitted tracked changes.",

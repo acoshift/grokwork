@@ -431,7 +431,7 @@ func FormatIssueStatusLines(issues []TrackedIssue) []string {
 	return lines
 }
 
-// IssueTitlePrefix returns "#42 " and/or "ENG-123 " prefixes for Discord/PR titles.
+// IssueTitlePrefix returns "#42 " and/or "ENG-123 " prefixes for thread and session titles.
 func IssueTitlePrefix(issues []TrackedIssue) string {
 	if len(issues) == 0 {
 		return ""

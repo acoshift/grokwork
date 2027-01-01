@@ -22,12 +22,36 @@ func TestIssueBindingPrompt(t *testing.T) {
 		"Linked tickets",
 		"Fixes o/r#42",
 		"Refs #7",
-		"Prefix the PR title",
-		"#42 #7",
 	} {
 		if !strings.Contains(p, want) {
 			t.Fatalf("missing %q in:\n%s", want, p)
 		}
+	}
+	if strings.Contains(p, "title") {
+		t.Fatalf("GitHub numbers do not belong in a title:\n%s", p)
+	}
+}
+
+// GitHub shows a pull request's own number, so another one in the title is mixed up
+// with it. Linear and ClickUp need theirs there.
+func TestTitlesHaveNoGitHubNumbers(t *testing.T) {
+	issues := []sessionstore.TrackedIssue{
+		{Number: 42, Keyword: sessionstore.IssueKeywordFixes},
+		{Provider: sessionstore.ProviderLinear, Identifier: "ENG-123", Keyword: sessionstore.IssueKeywordRefs},
+	}
+	for direct, want := range map[bool]string{
+		false: "2. Start the PR title with ENG-123,",
+		true:  "2. Start the first line of the commit message with ENG-123,",
+	} {
+		if p := issueBindingPromptMode(issues, direct); !strings.Contains(p, want) {
+			t.Errorf("direct=%v: missing %q in:\n%s", direct, want, p)
+		}
+		if p := issueBindingPromptMode(issues[:1], direct); strings.Contains(p, "Start the") {
+			t.Errorf("direct=%v: a GitHub number in the title:\n%s", direct, p)
+		}
+	}
+	if p := remoteWorkPromptPrefix("grokwork/1"); !strings.Contains(p, noNumbersInTitles) {
+		t.Errorf("a run without linked issues is not told:\n%s", p)
 	}
 }
 

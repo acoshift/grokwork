@@ -59,6 +59,7 @@ func issueBindingPromptMode(issues []sessionstore.TrackedIssue, direct bool) str
 		}
 		b.WriteString("\n")
 	}
+	ids := trackerTitleIDs(issues)
 	if direct {
 		b.WriteString("This thread ships direct-to-primary (no PR). When you commit you MUST:\n")
 		b.WriteString("1. Include these exact lines in the commit message body:\n")
@@ -67,9 +68,9 @@ func issueBindingPromptMode(issues []sessionstore.TrackedIssue, direct bool) str
 				b.WriteString("   " + line + "\n")
 			}
 		}
-		b.WriteString("2. Prefer a short summary that mentions the ticket ids when relevant (e.g. \"")
-		b.WriteString(strings.TrimSpace(sessionstore.IssueTitlePrefix(issues)))
-		b.WriteString(" short summary\").\n")
+		if ids != "" {
+			fmt.Fprintf(&b, "2. Start the first line of the commit message with %s, which its tracker looks for.\n", ids)
+		}
 		b.WriteString("Do not invent other issue numbers. Do not open a PR for this project's repository.\n\n")
 		return b.String()
 	}
@@ -80,9 +81,11 @@ func issueBindingPromptMode(issues []sessionstore.TrackedIssue, direct bool) str
 			b.WriteString("   " + line + "\n")
 		}
 	}
-	b.WriteString("2. Prefix the PR title with the ticket ids if missing (e.g. \"")
-	b.WriteString(strings.TrimSpace(sessionstore.IssueTitlePrefix(issues)))
-	b.WriteString(" short summary\").\n")
+	n := 2
+	if ids != "" {
+		fmt.Fprintf(&b, "%d. Start the PR title with %s, which its tracker looks for.\n", n, ids)
+		n++
+	}
 	hasLinear := false
 	hasClickUp := false
 	for _, iss := range issues {
@@ -93,7 +96,6 @@ func issueBindingPromptMode(issues []sessionstore.TrackedIssue, direct bool) str
 			hasClickUp = true
 		}
 	}
-	n := 3
 	if hasLinear {
 		b.WriteString(fmt.Sprintf("%d. Prefer branch names containing the Linear identifier (lowercase, e.g. eng-123-…) when you choose a new branch name.\n", n))
 		b.WriteString("Fetch extra Linear detail with grokwork MCP linear_get_issue. Do not call Linear's HTTP API or invent keys. Linear state is driven by its GitHub integration via the identifier in title/body — do not invent other ticket ids.\n")
@@ -105,6 +107,22 @@ func issueBindingPromptMode(issues []sessionstore.TrackedIssue, direct bool) str
 	}
 	b.WriteString("Do not invent other issue numbers. Do not merge the PR.\n\n")
 	return b.String()
+}
+
+// noNumbersInTitles is for every run that commits. Agents copy the style of older
+// titles, so leaving the numbers out of an example is not enough.
+const noNumbersInTitles = "PR titles and the first line of commit messages say what changes, in plain words. Never put a GitHub issue or pull request number (#42) in them, even when older titles have one or the task names one: GitHub shows the number of the PR itself, and two numbers get mixed up. Numbers go in the PR body or the rest of the commit message."
+
+// trackerTitleIDs are the ids that belong in a title: those of Linear and ClickUp,
+// which find a pull request by them. GitHub reads its own numbers from the body.
+func trackerTitleIDs(issues []sessionstore.TrackedIssue) string {
+	var outside []sessionstore.TrackedIssue
+	for _, iss := range issues {
+		if iss.IsLinear() || iss.IsClickUp() {
+			outside = append(outside, iss)
+		}
+	}
+	return strings.TrimSpace(sessionstore.IssueTitlePrefix(outside))
 }
 
 // bindIssuesFromText parses GitHub issue refs from text and upserts them onto the session.
