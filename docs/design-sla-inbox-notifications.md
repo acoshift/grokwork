@@ -298,7 +298,7 @@ None that block implementation. Locked above:
 
 ## PR Plan
 
-Each PR is independently reviewable and mergeable. **Scrutinize that PR before starting the next** ([contract](#implementation-scrutinize-contract)).
+Each PR is independently reviewable and mergeable. **Scrutinize that PR before starting the next** ([contract](#implementation-scrutinize-contract-mandatory)).
 
 ### PR 1 — Sweep + inbox writer
 
@@ -359,6 +359,6 @@ Traced against: `computeCaseSLA` / `caseSLAAt` / `CaseSLAFor` / `caseSLAText` / 
 | Nit | Per-actor `appendInbox` hook on `Bot` for test 11. | Use `Append`’s existing unsupported-id error (`"bad id!"`). |
 | Nit | Discord 4xx after a successful Append. | Stamp anyway; no Discord retry (run-done shape). |
 
-Verdict after edits: **ship** (plan). Implementation still runs the [scrutinize contract](#implementation-scrutinize-contract) per PR and on the full train.
+Verdict after edits: **ship** (plan). Implementation still runs the [scrutinize contract](#implementation-scrutinize-contract-mandatory) per PR and on the full train.
 
 SCRUTINIZE_VERDICT: ship
