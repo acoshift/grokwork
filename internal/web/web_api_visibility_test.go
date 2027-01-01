@@ -14,6 +14,7 @@ import (
 	"github.com/acoshift/grokwork/internal/ghpr"
 	"github.com/acoshift/grokwork/internal/gitworktree"
 	"github.com/acoshift/grokwork/internal/history"
+	"github.com/acoshift/grokwork/internal/messages"
 	"github.com/acoshift/grokwork/internal/sessionstore"
 )
 
@@ -74,10 +75,15 @@ var hiddenReads = map[string]string{
 	"/sessions/{sessionId}/run/files/{name}":       "/sessions/th-secret/run/files/shot.png",
 	"/sessions/{sessionId}/artifacts/{name}":       "/sessions/th-secret/artifacts/out.xlsx",
 	"/cases/{key}":                                 "/cases/SECRET-1",
+	"/projects/{project}/people":                   "/projects/secret/people",
+	"/messages/{id}":                               "/messages/" + hiddenConversation,
+	"/sessions/{sessionId}/handover":               "/sessions/th-secret/handover",
 	"/prs/{owner}/{repo}/{n}":                      "/prs/acme/secret/2?project=secret",
 	"/prs/{owner}/{repo}/{n}/diff":                 "/prs/acme/secret/2/diff?project=secret",
 	"/prs/{owner}/{repo}/{n}/ask":                  "/prs/acme/secret/2/ask?project=secret",
 }
+
+const hiddenConversation = "m_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
 
 const hiddenJob = "cp_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
 
@@ -121,6 +127,14 @@ func TestWebAPIReadsHideOtherProjects(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	// The caller is in this one, and has no access to its project.
+	talk := messages.Conversation{ID: hiddenConversation, Project: "secret", Subject: "work on secret", People: []string{"admin-1", "member-1"}}
+	if err := talk.Add(messages.Message{ID: messages.NewID(), From: "admin-1", Text: "work on secret"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := srv.bot.Messages().Create(talk, nil); err != nil {
+		t.Fatal(err)
+	}
 	mu, calls := stubGH(srv)
 	member := webAPIAs(t, srv, "member-1", config.WebRoleMember)
 	for route, path := range hiddenReads {
@@ -151,7 +165,7 @@ func TestWebAPIReadsHideOtherProjects(t *testing.T) {
 	member.get(t, "/history/th-public").want(t, 200)
 	member.get(t, "/projects/public").want(t, 200)
 	admin := webAPIAs(t, srv, "admin-1", config.WebRoleAdmin)
-	for _, path := range []string{"/sessions/th-secret", "/history/th-secret", "/projects/secret", "/cases/SECRET-1"} {
+	for _, path := range []string{"/sessions/th-secret", "/history/th-secret", "/projects/secret", "/cases/SECRET-1", "/messages/" + hiddenConversation} {
 		admin.get(t, path).want(t, 200)
 	}
 }
