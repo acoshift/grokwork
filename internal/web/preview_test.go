@@ -313,11 +313,25 @@ func TestPreviewServer(t *testing.T) {
 			// Assigned to the preview's logged-in admin, so the board shows an "eng"
 			// chip and a non-zero "Mine" count next to case-d's "needs an engineer".
 			EngineerID: "111111111111111111", EngineerName: "mint",
+			ReporterID: "222222222222222222", IntakeSource: "web",
+			OpenedAt: previewStamp(-30 * time.Hour), FirstResponseAt: previewStamp(-29*time.Hour - 20*time.Minute),
+			EscalatedAt: previewStamp(-26 * time.Hour), EscalatedBy: "222222222222222222",
 			CustomerUpdate: "Engineering has a fix in review; charges are deduplicated by idempotency key once it ships.",
+			Dossier: &sessionstore.Dossier{
+				Summary:     "A retry after a timeout sends the same charge again, because the **idempotency key** is made new for each attempt.",
+				Environment: "Production, card payments only",
+				ReproSteps:  []string{"Pay with a card that needs 3-D Secure", "Lose the connection before the answer comes", "Press Pay again"},
+				Evidence:    []string{"Order 9313 has two settled charges, 41 seconds apart"},
+				NextActions: []string{"Escalate note: four customers so far, please look today", "Refund the second charge of the affected orders"},
+			},
+			Issues: []sessionstore.TrackedIssue{{
+				Owner: "acme", Repo: "webapp", Number: 77, Title: "Payments: one idempotency key per order", Keyword: "Fixes",
+				URL: "https://github.com/acme/webapp/issues/77",
+			}},
 			PRs: []sessionstore.TrackedPR{{
 				URL: "https://github.com/acme/webapp/pull/133", Number: 133, State: "OPEN",
 				Title: "fix: idempotent settle jobs", Checks: "✓ 3 · ✗ 1",
-				Owner: "acme", Repo: "webapp",
+				Owner: "acme", Repo: "webapp", CreatedAt: time.Now().Add(-6 * time.Hour),
 			}},
 		},
 		"1390000000000000026": {
@@ -326,6 +340,15 @@ func TestPreviewServer(t *testing.T) {
 			Severity: "low", CustomerTitle: "Typo on the invoice footer",
 			CustomerRef: "ZD-4602", ReporterName: "beam", Origin: "web",
 			Resolution: "fixed", ResolutionNote: "Shipped in the July invoice template refresh.",
+			OpenedAt: previewStamp(-80 * time.Hour), ResolvedAt: previewStamp(-7 * time.Hour), ResolvedBy: "111111111111111111",
+		},
+		// Just filed, with nothing but a long title in Thai.
+		"1390000000000000027": {
+			SessionID: "case-g", Project: "webapp", Mode: "case", Phase: "intake",
+			CaseKey:  "WEBAPP-27",
+			Severity: "low", CustomerTitle: "ลูกค้าแจ้งว่าไม่สามารถดาวน์โหลดใบเสร็จรับเงินย้อนหลังของเดือนที่แล้วได้จากหน้าประวัติการสั่งซื้อ",
+			ReporterName: "beam", Origin: "web", IntakeSource: "web",
+			OpenedAt: previewStamp(-4 * time.Minute),
 		},
 	}
 	// The signed-in admin's chat with webapp's agent, and two sessions it runs.
@@ -374,6 +397,9 @@ func TestPreviewServer(t *testing.T) {
 		thread string
 		turn   history.Turn
 	}{
+		{"1390000000000000025", history.Turn{At: previewStamp(-29 * time.Hour), User: "beam#0", Prompt: "Support case (severity critical, ref ZD-4695): Duplicate charges on retried payments\n\nIntake notes:\nลูกค้าถูกตัดเงินสองครั้งสำหรับคำสั่งซื้อเดียวกัน หลังจากกดจ่ายเงินซ้ำเพราะหน้าเว็บค้าง\n\nOrder 9313, paid twice with the same card. The customer wants the second charge back today.", Response: "The second charge comes from our own retry. `settle/queue.go` makes a new idempotency key for each attempt, so the provider cannot tell that it is the same payment.", Status: "done", Elapsed: "3m10s", Project: "webapp", SessionID: "case-e", Agent: "claude", Model: "claude-opus-5"}},
+		{"1390000000000000025", history.Turn{At: previewStamp(-25 * time.Hour), User: "mint#0", Prompt: "Fix it with one key per order.", Status: "error", Error: "Reached max turns before a final reply", Elapsed: "14m02s", Project: "webapp", SessionID: "case-e", Agent: "claude", Model: "claude-opus-5"}},
+		{"1390000000000000025", history.Turn{At: previewStamp(-6*time.Hour + 2*time.Minute), User: "mint#0", Prompt: "Go on.", Response: "## Done\n\nEach order now keeps one idempotency key, and a retry sends the same one.\n\n- `settle/key.go` makes the key from the order and the amount.\n- `settle/queue.go` reads it instead of making its own.\n- A migration adds the key to orders that are still open.\n\n| Test | Before | After |\n| --- | --- | --- |\n| Retry after a timeout | 2 charges | 1 charge |\n| Two tabs | 2 charges | 1 charge |\n\nOne check still fails: the end-to-end test waits for the old key name. I did not change that test, because the mobile app may read the same name.\n\nThe orders that were charged twice are **not** refunded by this change. Support has to do that in the payment console.", Status: "done", Elapsed: "9m40s", Project: "webapp", SessionID: "case-e", Agent: "claude", Model: "claude-opus-5"}},
 		{"1390000000000000001", history.Turn{At: "2026-08-12T09:00:00Z", User: "mint#0", Prompt: "The checkout E2E test is flaky on CI — it fails roughly 1 in 5 runs with a timeout waiting for the payment webhook. Find the race and fix it.", Response: "Found it: the retry queue debounces per-order but the test asserts on the first attempt. I widened the webhook wait and debounced the queue flush.\n\nOpened PR: https://github.com/acme/webapp/pull/128", Status: "done", Elapsed: "4m12s", Project: "webapp", SessionID: "sess-a1", Agent: "claude", Model: "claude-opus-5", Usage: claudeUsage(1_240, 186_400, 41_900, 9_820, 62_300)}},
 		{"1390000000000000001", history.Turn{At: "2026-08-18T11:00:00Z", User: "mint#0", Prompt: "CI is still red on the lint job — fix it and push.", Response: "Working…", Status: "error", ExitCode: 1, Error: "Reached max turns before a final reply", Elapsed: "12m40s", Project: "webapp", SessionID: "sess-a1", Agent: "claude", Model: "claude-opus-5", Usage: claudeUsage(3_100, 812_000, 96_400, 28_300, 141_800)}},
 		{"1390000000000000001", history.Turn{At: "2026-09-02T08:00:00Z", User: "poon#0", Prompt: "/fix-ci", Response: "gofmt drift in payment_retry.go — formatted, pushed, checks green except the flaky E2E which is queued.", Status: "done", Elapsed: "2m03s", Project: "webapp", SessionID: "sess-a1", Agent: "claude", Model: "claude-haiku-4-5", Usage: claudeUsage(880, 42_100, 11_200, 3_400, 28_900)}},

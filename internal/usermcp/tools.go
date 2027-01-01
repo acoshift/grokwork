@@ -276,7 +276,7 @@ func ToolDefs() []ToolDef {
 		}, "project", "message")},
 
 		{Name: ToolCasesList, Description: "List visible cases. All filters are optional.", InputSchema: obj(map[string]any{"project": str, "phase": oneOf("intake", "investigate", "answered", "fixing", "shipping", "closed"), "owner": oneOf("mine", "unassigned"), "severity": severity, "scope": map[string]any{"type": "string", "enum": []string{"open", "all"}, "description": "Default open, which leaves out closed cases."}, "sla": oneOf("breached")})},
-		{Name: ToolCaseGet, Description: "Open one case by session id or case key. Forbidden and missing look the same.", InputSchema: obj(map[string]any{"sessionId": str, "key": str})},
+		{Name: ToolCaseGet, Description: "Open one case by session id or case key, with what was reported, the newest reply of the agent, the SLA clocks, and what happened when. Forbidden and missing look the same.", InputSchema: obj(map[string]any{"sessionId": str, "key": str})},
 		{Name: ToolCaseCreate, Description: "File a new case on a project. Notes or uploads also start an investigation.", InputSchema: obj(map[string]any{"project": str, "title": str, "notes": str, "severity": severity, "customerRef": text("The customer's own ticket id."), "uploads": uploads}, "project", "title")},
 		{Name: ToolCaseEscalate, Description: "Escalate a case to engineering.", InputSchema: obj(map[string]any{"sessionId": str, "note": str}, "sessionId")},
 		{Name: ToolCaseAnswer, Description: "Mark a case answered.", InputSchema: obj(map[string]any{"sessionId": str, "note": str}, "sessionId")},

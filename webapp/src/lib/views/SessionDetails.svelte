@@ -2,25 +2,17 @@
 	import { path, post } from '#lib/api.ts';
 	import { cost, exact, ago, label, person, plural, title, tokens, type Tone } from '#lib/format.ts';
 	import { me } from '#lib/me.svelte.ts';
-	import { fromServer, prPath, sessionPath, to } from '#lib/nav.ts';
-	import type { BoundIssue, SessionDetail, SessionOverlap } from '#lib/types.ts';
+	import { sessionPath, to } from '#lib/nav.ts';
+	import type { SessionDetail, SessionOverlap } from '#lib/types.ts';
 	import { Btn, KV, Row, Section, Status } from '#lib/ui/index.ts';
 	import { act } from '#lib/ui/dialogs.svelte.ts';
+	import IssueRows from './IssueRows.svelte';
+	import PullRows from './PullRows.svelte';
 	import SessionFiles from './SessionFiles.svelte';
 
 	let { s, controls, running, changed }: { s: SessionDetail; controls: boolean; running: boolean; changed: () => Promise<void> } = $props();
 	const at = (...rest: string[]) => path('sessions', s.sessionId, ...rest);
 
-	function issueLink(i: BoundIssue): { href?: string; external?: boolean } {
-		const id = [i.customId, i.clickUpId, i.identifier, i.displayRef].find((v) => v && !v.includes('://'));
-		if (s.project) {
-			if (i.provider === 'clickup' && id) return { href: to(path('projects', s.project, 'clickup', id)) };
-			if (i.provider === 'linear' && id) return { href: to(path('projects', s.project, 'linear', id)) };
-			if (!i.provider?.match(/clickup|linear/) && i.number)
-				return { href: to(path('projects', s.project, 'issues', i.number), { repo: i.owner && i.repo ? `${i.owner}/${i.repo}` : '' }) };
-		}
-		return i.url?.startsWith('https://') ? { href: i.url, external: true } : {};
-	}
 	const c = $derived(s.completion);
 	const OVERLAP: Record<SessionOverlap['state'], { text: string; as: Tone }> = {
 		conflict: { text: 'Conflicts', as: 'bad' },
@@ -33,11 +25,7 @@
 <div class="stack">
 	{#if s.prs?.length}
 		<Section title="Pull requests">
-			{#each s.prs as pr (pr.url || pr.number)}
-				<Row href={pr.owner && pr.repo ? to(prPath(pr.owner, pr.repo, pr.number)) : fromServer(pr.url) || undefined} external={!(pr.owner && pr.repo)} title={pr.title || `#${pr.number}`}>
-					{#snippet meta()}<span class="mono">#{pr.number}</span><Status text={pr.isDraft ? 'draft' : pr.state} />{#if pr.failing}<Status text="CI failing" />{/if}{/snippet}
-				</Row>
-			{/each}
+			<PullRows prs={s.prs} />
 			{#if me.canStart(s.project) && s.prs.length === 1 && s.prs[0].failing && s.prs[0].owner}
 				<div class="pad">
 					<Btn icon="bolt" onclick={async () => (await post(path('prs', s.prs![0].owner!, s.prs![0].repo!, s.prs![0].number!, 'address-ci'), { threadId: s.sessionId }), changed())}>Fix CI</Btn>
@@ -108,9 +96,7 @@
 	</Section>
 	{#if s.issues?.length}
 		<Section title="Issues">
-			{#each s.issues as i (i.url || i.displayRef)}
-				<Row {...issueLink(i)} title={i.title || i.displayRef} sub={[i.keyword, i.title ? i.displayRef : ''].filter(Boolean).join(' ')} />
-			{/each}
+			<IssueRows issues={s.issues} project={s.project} />
 		</Section>
 	{/if}
 	{#if c && (c.status || c.fileCount || c.projectFiles?.length)}

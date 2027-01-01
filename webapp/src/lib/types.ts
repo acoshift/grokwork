@@ -538,6 +538,43 @@ export interface CaseDetail {
 	resolutionNote?: string;
 	dossier?: CaseDossier;
 	intakeSource?: string;
+	ownerName?: string;
+	discordUrl?: string;
+	running?: boolean;
+	shipBlocked?: string;
+	prs?: TrackedPR[];
+	issues?: BoundIssue[];
+	openQuestions?: OpenQuestion[];
+	artifacts?: SessionFile[];
+	runFiles?: SessionFile[];
+	needsEngineer?: boolean;
+	openedAt?: string;
+	/** The notes it was filed with, or the first message when there are none (intake is false). */
+	report?: CaseText & { intake?: boolean };
+	/** Came with the first message. */
+	reportFiles?: SessionFile[];
+	lastReply?: CaseText & { turn?: number; at?: string; kind?: string };
+	/** Newest first. */
+	events?: CaseEvent[];
+}
+
+export interface CaseText {
+	text?: string;
+	truncated?: boolean;
+}
+
+export interface CaseEvent {
+	at: string;
+	kind: 'opened' | 'run' | 'replied' | 'answered' | 'escalated' | 'pr' | 'shipped' | 'reopened' | 'closed' | (string & {});
+	by?: string;
+	/** Runs in a row are one event. */
+	count?: number;
+	status?: string;
+	owner?: string;
+	repo?: string;
+	number?: number;
+	sha?: string;
+	resolution?: string;
 }
 
 export interface RelatedCase {
@@ -554,6 +591,19 @@ export interface CaseSLA {
 	held?: boolean;
 	badge?: string;
 	detail?: string;
+	firstResponse?: SLAClock;
+	resolution?: SLAClock;
+}
+
+export interface SLAClock {
+	active?: boolean;
+	stopped?: boolean;
+	held?: boolean;
+	breached?: boolean;
+	targetMinutes: number;
+	elapsedMinutes: number;
+	/** Only while it runs. */
+	dueAt?: string;
 }
 
 export interface CaseDossier {

@@ -122,6 +122,11 @@ func needsEngineer(e sessionstore.Entry, phase string) bool {
 	return phase == sessionstore.PhaseFixing || phase == sessionstore.PhaseShipping
 }
 
+// NeedsEngineer is needsEngineer for one case outside the board.
+func NeedsEngineer(e sessionstore.Entry) bool {
+	return needsEngineer(e, e.CasePhase())
+}
+
 // caseIsMine reports whether userID is on this case: the assigned engineer, or the
 // thread owner / co-owner. Owners count so "mine" is useful to the support member
 // who filed the case, not only to engineers — nobody has to learn which of the two

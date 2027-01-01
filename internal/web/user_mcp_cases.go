@@ -249,9 +249,10 @@ func (s *Server) userMCPCaseGet(p userMCPPrincipal, args map[string]any) (map[st
 		if !ok {
 			return nil, errUserMCPNotFound
 		}
-		if e.Project != "" && !s.cfg.CanAccessProject(e.Project, p.ActorID, p.Role) {
+		if !s.userMCPCanSee(p, e, e.Project) {
 			return nil, errUserMCPNotFound
 		}
+		e.NormalizePRs()
 		threadID, ent = id, e
 	} else {
 		e, _, err := s.userMCPLoadVisibleSession(p, sessionID)
@@ -282,6 +283,9 @@ func (s *Server) userMCPCaseJSON(threadID string, ent sessionstore.Entry) map[st
 	out["engineerName"] = ent.EngineerName
 	out["closed"] = ent.IsCaseClosed()
 	out["intakeSource"] = ent.IntakeSource
+	out["openedAt"] = ent.OpenedAt
+	out["needsEngineer"] = bot.NeedsEngineer(ent)
+	s.addCaseStory(out, threadID, ent)
 	if ent.Dossier != nil {
 		out["dossier"] = map[string]any{
 			"summary":      ent.Dossier.Summary,
@@ -302,6 +306,9 @@ func (s *Server) userMCPCaseJSON(threadID string, ent sessionstore.Entry) map[st
 			"held":     sla.Held,
 			"badge":    sla.Badge,
 			"detail":   sla.Detail,
+
+			"firstResponse": slaClockJSON(ent, sla.FirstResponse),
+			"resolution":    slaClockJSON(ent, sla.Resolution),
 		}
 		links := []map[string]any{}
 		for _, l := range s.bot.RelatedCaseLinks(threadID) {

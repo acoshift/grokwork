@@ -130,14 +130,34 @@ func caseStarterContent(actor Actor, severity, ref, title string) string {
 		actor.starterLabel(), formatCaseCard(severity, title, ref, sessionstore.PhaseIntake, "")))
 }
 
+const (
+	caseIntakeStart = "Support case (severity "
+	caseNotesMark   = "\n\nIntake notes:\n"
+	caseNoNotes     = "(no intake notes — see attached files)"
+)
+
+// CaseIntakeNotes takes what the reporter wrote out of a prompt that
+// caseIntakePrompt made. ok is false for any other prompt, and notes are empty when
+// the case came with files only.
+func CaseIntakeNotes(prompt string) (notes string, ok bool) {
+	if !strings.HasPrefix(prompt, caseIntakeStart) {
+		return "", false
+	}
+	_, notes, ok = strings.Cut(prompt, caseNotesMark)
+	if notes == caseNoNotes {
+		notes = ""
+	}
+	return notes, ok
+}
+
 // caseIntakePrompt frames the queued investigate run: a fresh headless session
 // has no thread backlog to read, so the customer-facing context rides the prompt.
 func caseIntakePrompt(severity, ref, title, notes string) string {
 	if notes == "" {
-		notes = "(no intake notes — see attached files)"
+		notes = caseNoNotes
 	}
 	var sb strings.Builder
-	sb.WriteString("Support case (severity ")
+	sb.WriteString(caseIntakeStart)
 	sb.WriteString(severity)
 	if ref != "" {
 		sb.WriteString(", ref ")
@@ -145,7 +165,7 @@ func caseIntakePrompt(severity, ref, title, notes string) string {
 	}
 	sb.WriteString("): ")
 	sb.WriteString(title)
-	sb.WriteString("\n\nIntake notes:\n")
+	sb.WriteString(caseNotesMark)
 	sb.WriteString(notes)
 	return sb.String()
 }

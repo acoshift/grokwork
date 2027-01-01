@@ -27,6 +27,22 @@ func TestCaseIntakePromptAttachmentsOnly(t *testing.T) {
 	}
 }
 
+func TestCaseIntakeNotesReadsThePromptBack(t *testing.T) {
+	for _, tc := range []struct {
+		prompt, notes string
+		ok            bool
+	}{
+		{caseIntakePrompt("high", "ZD-1", "Checkout 500s", "two\n\nIntake notes:\nparts"), "two\n\nIntake notes:\nparts", true},
+		{caseIntakePrompt("high", "", "Checkout 500s", ""), "", true},
+		{"Look at order 9313", "", false},
+		{"", "", false},
+	} {
+		if notes, ok := CaseIntakeNotes(tc.prompt); notes != tc.notes || ok != tc.ok {
+			t.Errorf("CaseIntakeNotes(%q) = %q, %v", tc.prompt, notes, ok)
+		}
+	}
+}
+
 func TestStartCaseAttachmentsOnlyQueuesInvestigate(t *testing.T) {
 	b, _ := testBotWithData(t)
 	t.Cleanup(func() { WaitIdleForTest(b, 5*time.Second) })

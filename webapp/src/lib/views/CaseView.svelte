@@ -1,19 +1,26 @@
 <script lang="ts">
 	import { path, post } from '#lib/api.ts';
-	import { label } from '#lib/format.ts';
+	import { ago, exact, label, person, plain, title } from '#lib/format.ts';
 	import { me } from '#lib/me.svelte.ts';
-	import { prPath, sessionPath, to } from '#lib/nav.ts';
+	import { sessionPath, to } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
-	import type { CaseDetail, TrackedPR } from '#lib/types.ts';
-	import { Btn, Field, FormSheet, KV, Markdown, Row, Section, State, Status } from '#lib/ui/index.ts';
+	import type { CaseDetail, SLAClock } from '#lib/types.ts';
+	import { Btn, Field, FormSheet, KV, Markdown, Menu, type MenuItem, Row, Section, State, Status } from '#lib/ui/index.ts';
 	import { dialogs } from '#lib/ui/dialogs.svelte.ts';
 	import Bullets from './Bullets.svelte';
-	import CaseMail from './CaseMail.svelte';
+	import { clock, RESOLUTIONS, resolution } from './case.ts';
+	import CaseEvents from './CaseEvents.svelte';
+	import CaseSteps from './CaseSteps.svelte';
+	import Clamp from './Clamp.svelte';
+	import IssueRows from './IssueRows.svelte';
+	import MessageForm from './MessageForm.svelte';
+	import PullRows from './PullRows.svelte';
 	import RecordHead from './RecordHead.svelte';
+	import SessionFiles from './SessionFiles.svelte';
 
 	let { id, pane, onload }: { id: string; pane?: boolean; onload?: (c: CaseDetail) => void } = $props();
-	// Older cases have no key and are only reachable by session.
-	const one = new Resource<CaseDetail & { prs?: TrackedPR[] }>(() => (/^\d+$|^w_/.test(id) ? path('sessions', id) : path('cases', id)), {
+	// Older cases have no key, and id is their session.
+	const one = new Resource<CaseDetail>(() => path('cases', id), {
 		live: ['cases', 'ship', 'history']
 	});
 	$effect(() => {
@@ -29,6 +36,12 @@
 		choice = value;
 		form = f;
 	}
+	let writing = $state<'send' | 'handover'>();
+	const more = (c: CaseDetail, closed: boolean, owns: boolean): MenuItem[] => [
+		...(me.canWrite ? [{ label: 'Send to someone…', icon: 'inbox', onclick: () => (writing = 'send') } as const] : []),
+		...(me.canWrite && !closed && (owns || c.engineerId === me.id) ? [{ label: 'Hand over…', icon: 'account', onclick: () => (writing = 'handover') } as const] : []),
+		...(owns && !closed ? [{ label: 'Close…', icon: 'close', danger: true, gap: true, onclick: () => show('close', '', 'answered') } as const] : [])
+	];
 	const shown = (f: Form) => ({
 		get: () => form === f,
 		set: (v: boolean) => {
@@ -41,20 +54,32 @@
 		if (r.redacted?.length) dialogs.say(`Saved. Removed from the text: ${r.redacted.join(', ')}.`);
 		await one.reload();
 	}
+	const known = ({ dossier: d }: CaseDetail) =>
+		!!d && !!(d.summary || d.environment || [d.reproSteps, d.evidence, d.hypotheses, d.knownBugHits, d.nextActions].some((v) => v?.length));
 </script>
+
+{#snippet rest(c: CaseDetail)}<p class="small sec">This is only the first part. <a href={to(sessionPath(c.sessionId))}>Read all in the session</a></p>{/snippet}
+
+{#snippet sla(name: string, k?: SLAClock)}
+	{#if k?.active}
+		{const now = $derived(clock(k))}
+		<KV label={name}><span class={now.as} title={k.dueAt ? exact(k.dueAt) : undefined}>{now.text}</span></KV>
+	{/if}
+{/snippet}
 
 <State of={one}>
 	{#snippet children(c)}
 		{const closed = $derived(!!c.closed || c.phase === 'closed')}
 		{const engineering = $derived(c.phase === 'fixing' || c.phase === 'shipping')}
 		{const owns = $derived(me.controls(c.ownerId, c.coOwnerIds))}
+		{const questions = $derived((c.openQuestions ?? []).filter((q) => (q.status || 'open') === 'open'))}
 		{const mayLink = $derived(owns || me.canCase(c.project))}
 		<div class="record">
 			<div class="stack">
-				<RecordHead title={c.customerTitle || c.goal || c.caseKey || c.sessionId} href={pane ? path('cases', c.caseKey || c.sessionId) : undefined}>
+				<RecordHead title={c.customerTitle || title(c.goal) || c.caseKey || c.sessionId} href={pane ? path('cases', c.caseKey || c.sessionId) : undefined}>
 					{#snippet facts()}
 						{#if c.caseKey}<span class="mono">{c.caseKey}</span>{/if}
-						<Status text={c.phase} />
+						{#if closed}<Status text="closed" />{/if}
 						<Status text={c.severity} />
 						{#if c.sla?.badge}<Status text={c.sla.badge} as={c.sla.breached ? 'bad' : c.sla.held ? 'warning' : undefined} />{/if}
 					{/snippet}
@@ -65,43 +90,79 @@
 						{#if me.canEscalate(c.project) && !engineering}<Btn onclick={() => show('escalate')}>Escalate…</Btn>{/if}
 						{#if me.canDraft(c.project) && !engineering}<Btn onclick={() => show('answer')}>Mark answered…</Btn>{/if}
 						{#if me.canDraft(c.project)}<Btn onclick={() => show('customer-update', c.customerUpdate)}>Customer update…</Btn>{/if}
-						{#if owns}<Btn danger onclick={() => show('close', '', 'answered')}>Close…</Btn>{/if}
 					{/if}
-					<CaseMail {c} {closed} {owns} />
+					{#if more(c, closed, owns).length}<Menu items={more(c, closed, owns)} label="More" />{/if}
 				</RecordHead>
-				<div class="record-grid">
+				{#if !closed}<CaseSteps {c} />{/if}
+				<div class="record-grid three">
 					<div class="stack">
-						{#if c.customerUpdate}<Section title="Last customer update" padded><Markdown text={c.customerUpdate} project={c.project} /></Section>{/if}
-						{#if c.resolutionNote}<Section title="Resolution" padded><Markdown text={c.resolutionNote} project={c.project} /></Section>{/if}
-						{#if c.dossier?.summary || c.dossier?.nextActions?.length}
-							<Section title="What we know" padded>
-								{#if c.dossier.summary}<Markdown text={c.dossier.summary} project={c.project} />{/if}
-								{#if c.dossier.environment}<Bullets title="Environment" items={[c.dossier.environment]} />{/if}
-								<Bullets title="Steps to reproduce" items={c.dossier.reproSteps} />
-								<Bullets title="Evidence" items={c.dossier.evidence} />
-								<Bullets title="Possible causes" items={c.dossier.hypotheses} />
-								<Bullets title="Known bugs" items={c.dossier.knownBugHits} />
-								<Bullets title="Next steps" items={c.dossier.nextActions} />
+						{#if closed}
+							{const end = $derived(c.events?.find((e) => e.kind === 'closed'))}
+							<Section title="Resolution">
+								<Row title={resolution(c.resolution) || 'Closed'}>
+									{#snippet meta()}
+										{#if end?.by}<span>{person(end.by)}</span>{/if}
+										{#if end}<span title={exact(end.at)}>{ago(end.at)}</span>{/if}
+									{/snippet}
+									{#if c.resolutionNote}<Markdown text={c.resolutionNote} project={c.project} />{/if}
+								</Row>
 							</Section>
 						{/if}
+						{#if !closed && questions.length}
+							<Section title="Waiting for a decision">
+								{#each questions as q (q.id)}<Row icon="ask" href={to(sessionPath(c.sessionId))} title={plain(q.text)} sub={q.options?.join(' · ')} />{/each}
+							</Section>
+						{/if}
+						{#if c.report?.text || c.reportFiles?.length}
+							<Section title={c.report?.intake ? 'What was reported' : 'First message'} padded>
+								{#if c.report?.text}<Clamp><Markdown text={c.report.text} project={c.project} /></Clamp>{/if}
+								{#if c.report?.truncated}{@render rest(c)}{/if}
+								<SessionFiles id={c.sessionId} files={c.reportFiles} from={1} />
+							</Section>
+						{/if}
+						{#if known(c)}
+							<Section title="What we know" padded>
+								{#if c.dossier?.summary}<Markdown text={c.dossier.summary} project={c.project} />{/if}
+								{#if c.dossier?.environment}<Bullets title="Environment" items={[c.dossier.environment]} />{/if}
+								<Bullets title="Steps to reproduce" items={c.dossier?.reproSteps} />
+								<Bullets title="Evidence" items={c.dossier?.evidence} />
+								<Bullets title="Possible causes" items={c.dossier?.hypotheses} />
+								<Bullets title="Known bugs" items={c.dossier?.knownBugHits} />
+								<Bullets title="Next steps" items={c.dossier?.nextActions} />
+							</Section>
+						{/if}
+						{#if c.lastReply?.text}
+							<Section title="Latest from the agent" padded>
+								{#snippet actions()}<span class="small sec" title={exact(c.lastReply?.at)}>{ago(c.lastReply?.at)}</span>{/snippet}
+								<Clamp><Markdown text={c.lastReply.text} project={c.project} /></Clamp>
+								{#if c.lastReply.truncated}{@render rest(c)}{/if}
+							</Section>
+						{/if}
+						{#if c.customerUpdate}<Section title="Last customer update" padded><Markdown text={c.customerUpdate} project={c.project} /></Section>{/if}
 					</div>
 					<div class="stack">
+						{#if c.sla?.active}
+							<Section title="SLA">
+								{@render sla('First response', c.sla.firstResponse)}
+								{@render sla('Resolution', c.sla.resolution)}
+							</Section>
+						{/if}
 						<Section title="Details">
 							<KV label="Project" value={c.project} />
 							<KV label="Customer ref" value={c.customerRef} />
-							<KV label="Reporter" value={c.reporterName || c.reporterId} />
-							<KV label="Engineer" value={c.engineerName} />
+							<KV label="Reporter" value={person(c.reporterName, c.reporterId)} />
+							<KV label="Owner" value={person(c.ownerName, c.ownerId)} />
+							<KV label="Engineer" value={person(c.engineerName, c.engineerId) || (c.needsEngineer ? 'Nobody yet' : '')} />
+							{#if c.openedAt}<KV label="Opened"><span title={exact(c.openedAt)}>{ago(c.openedAt)}</span></KV>{/if}
 							<KV label="Source" value={label(c.intakeSource)} />
-							<KV label="Resolution" value={label(c.resolution)} />
-							<KV label="SLA" value={c.sla?.detail} />
+							{#if c.discordUrl}<Row href={c.discordUrl} external title="Open in Discord" />{/if}
 						</Section>
-						{#if c.prs?.length}
-							<Section title="Pull requests">
-								{#each c.prs as pr (pr.url || pr.number)}
-									<Row href={to(prPath(pr.owner, pr.repo, pr.number))} title={pr.title || `#${pr.number}`}>
-										{#snippet meta()}<span class="mono">#{pr.number}</span><Status text={pr.state} />{#if pr.failing}<Status text="CI failing" />{/if}{/snippet}
-									</Row>
-								{/each}
+						{#if c.prs?.length}<Section title="Pull requests"><PullRows prs={c.prs} /></Section>{/if}
+						{#if c.issues?.length}<Section title="Issues"><IssueRows issues={c.issues} project={c.project} /></Section>{/if}
+						{#if c.artifacts?.length || c.runFiles?.length}
+							<Section title="Files" padded>
+								<SessionFiles id={c.sessionId} files={c.artifacts} from="artifact" />
+								<SessionFiles id={c.sessionId} files={c.runFiles} from="run" />
 							</Section>
 						{/if}
 						{#if c.related?.length || mayLink}
@@ -118,9 +179,18 @@
 							</Section>
 						{/if}
 					</div>
+					<!-- Last in one column, and under the text when there are two. -->
+					{#if c.events?.length}<CaseEvents events={c.events} />{/if}
 				</div>
 			</div>
 		</div>
+		<MessageForm
+			bind:open={() => !!writing, (v) => { if (!v) writing = undefined; }}
+			project={c.project}
+			subject={[c.caseKey, c.customerTitle || title(c.goal)].filter(Boolean).join(' ')}
+			about={{ sessionId: c.sessionId }}
+			handOver={writing === 'handover' ? c.sessionId : undefined}
+		/>
 	{/snippet}
 </State>
 
@@ -137,13 +207,7 @@
 	<Field
 		label="Resolution"
 		bind:value={choice}
-		options={[
-			{ value: 'answered', label: 'Answered' },
-			{ value: 'fixed', label: 'Fixed' },
-			{ value: 'duplicate', label: 'Duplicate' },
-			{ value: 'wontfix', label: 'Won’t fix' },
-			{ value: 'escalated_external', label: 'Escalated outside' }
-		]}
+		options={RESOLUTIONS}
 	/>
 	<Field label="Note" rows={4} placeholder="Optional" bind:value={text} />
 </FormSheet>
@@ -153,3 +217,27 @@
 <FormSheet title="Link a case" ok="Link" disabled={!text.trim()} bind:open={shown('link').get, shown('link').set} submit={() => send('link', { key: text.trim() })}>
 	<Field label="Case key" placeholder="WEBAPP-14" help="Only cases in the same project can be linked." mono bind:value={text} />
 </FormSheet>
+
+<style>
+	/* A new case has no text yet, and an empty column would leave its gap. */
+	.three > :not(:has(*)) {
+		display: none;
+	}
+	@container (min-width: 860px) {
+		.three {
+			grid-template-rows: auto 1fr;
+		}
+		.three > :nth-child(2) {
+			grid-area: 1 / 2 / span 2;
+		}
+	}
+	.bad {
+		color: var(--red);
+	}
+	.warning {
+		color: var(--orange);
+	}
+	.good {
+		color: var(--green);
+	}
+</style>
