@@ -185,6 +185,13 @@ Plan: `docs/design-user-mcp-code-reading.md`
 - [x] Step 2 (2026-12-31): read-only login tokens, only for the user MCP
 - [x] Step 3 (2026-12-31): search filters, an overview of a project's code, and the history of a file
 
+### N10. Project secrets — **planned 2027-01-01** ([plan](docs/design-project-secrets.md))
+
+Values that tests need, such as the address of a test database.
+
+- [ ] Step 1: secrets for sessions that change code and for checks, never shown again, and masked in replies, logs, and history
+- [ ] Step 2: say so when a value is in a commit, and hold back a direct ship
+
 ### Small ones
 
 - [x] **Fill project memory from past sessions** (2026-12-29): a model suggests notes, and a person keeps, edits, or rejects each one. The rule that made agents save nothing is changed too
