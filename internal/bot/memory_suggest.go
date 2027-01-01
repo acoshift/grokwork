@@ -113,11 +113,14 @@ func (b *Bot) SuggestNotes(project string, actor Actor, model string) error {
 	b.memory.Touch()
 	b.drainWG.Go(func() {
 		ctx := b.bgContext()
+		// Last, so nobody sees it done before its result or failure is stored.
+		defer func() {
+			b.notesMu.Lock()
+			delete(b.notesRunning, project)
+			b.notesMu.Unlock()
+			b.memory.Touch()
+		}()
 		added, err := b.suggestNotes(ctx, project, cli, known)
-		b.notesMu.Lock()
-		delete(b.notesRunning, project)
-		b.notesMu.Unlock()
-		defer b.memory.Touch()
 		if ctx.Err() != nil {
 			return // nothing was recorded as read, so nothing is lost
 		}
