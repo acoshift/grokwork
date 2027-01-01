@@ -83,7 +83,7 @@ export const colorFile = (file: string, text: string) => color(ofFile(file), tex
 /** The same for a code block that names its language. */
 export const colorBlock = (language: string, text: string) => color(language.toLowerCase(), text);
 
-/** The lines of one diff hunk in color, each with its leading mark. The old and the new
+/** The lines of one diff hunk in color, without their leading marks. The old and the new
  * text are colored apart: together they are not code. */
 export function colorHunk(file: string, lines: string[]): (Token[] | undefined)[] {
 	const side = (skip: string) => {
@@ -93,8 +93,5 @@ export function colorHunk(file: string, lines: string[]): (Token[] | undefined)[
 	};
 	const before = side('+');
 	const after = side('-');
-	return lines.map((l, i) => {
-		const row = after.get(i) ?? before.get(i);
-		return row && [['', l[0] ?? ''], ...row];
-	});
+	return lines.map((_, i) => after.get(i) ?? before.get(i));
 }

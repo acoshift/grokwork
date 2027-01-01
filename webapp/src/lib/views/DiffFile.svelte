@@ -16,7 +16,10 @@
 		const at = h.header?.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)/);
 		let o = at ? +at[1] : 0;
 		let n = at ? +at[2] : 0;
-		return (h.lines ?? []).map((l) => {
+		// The patch ends with a line break, which is no line. A blank one has its mark.
+		const text = (l: string | object | undefined) => (typeof l === 'object' ? small<Partial<Line>>(l).text : l);
+		const lines = h.lines ?? [];
+		return (text(lines.at(-1)) ? lines : lines.slice(0, -1)).map((l) => {
 			if (typeof l !== 'string') {
 				const line = small<Partial<Line>>(l);
 				return { old: line.old ?? 0, new: line.new ?? 0, kind: line.kind ?? 'ctx', text: line.text ?? '' };
@@ -34,7 +37,8 @@
 	import { get } from '#lib/api.ts';
 	import { colorHunk } from '#lib/highlight.svelte.ts';
 	import type { DiffFile } from '#lib/types.ts';
-	import { Btn, Code, Icon, Spinner } from '#lib/ui/index.ts';
+	import { Btn, Icon, Spinner } from '#lib/ui/index.ts';
+	import DiffText from './DiffText.svelte';
 
 	interface Props {
 		f: DiffFile;
@@ -120,7 +124,7 @@
 							<tr class="hunk"><td colspan="3">{h.header}</td></tr>
 							{const colors = $derived(colorHunk(f.path, h.lines.map((l) => l.text)))}
 							{#each h.lines as l, j (j)}
-								<tr class={l.kind}><td class="no">{l.old || ''}</td><td class="no">{l.new || ''}</td><td class="t"><Code tokens={colors[j]} text={l.text} /></td></tr>
+								<tr class={l.kind}><td class="no">{l.old || ''}</td><td class="no">{l.new || ''}</td><td class="t">{#if l.kind === 'meta'}{l.text}{:else}<DiffText tokens={colors[j]} text={l.text} />{/if}</td></tr>
 							{/each}
 						{/each}
 					</tbody>
@@ -198,6 +202,7 @@
 		width: 1px;
 		text-align: right;
 		color: var(--sec);
+		-webkit-user-select: none;
 		user-select: none;
 	}
 	.add {
@@ -217,6 +222,12 @@
 	}
 	.meta {
 		color: var(--sec);
+	}
+	/* Neither is part of the code that somebody copies. */
+	.hunk,
+	.meta {
+		-webkit-user-select: none;
+		user-select: none;
 	}
 	.say {
 		display: flex;
