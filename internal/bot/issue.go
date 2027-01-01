@@ -113,6 +113,12 @@ func issueBindingPromptMode(issues []sessionstore.TrackedIssue, direct bool) str
 // titles, so leaving the numbers out of an example is not enough.
 const noNumbersInTitles = "PR titles and the first line of commit messages say what changes, in plain words. Never put a GitHub issue or pull request number (#42) in them, even when older titles have one or the task names one: GitHub shows the number of the PR itself, and two numbers get mixed up. Numbers go in the PR body or the rest of the commit message."
 
+// linkMentions is for every run whose reply a person here reads, and not for explain,
+// whose text goes to customers. The web app shows the current status beside such a
+// link. It can also turn a plain #42 into one, but only when it can tell which
+// repository is meant.
+const linkMentions = "When you name a pull request or an issue in a reply, link it the first time, for example [#42](https://github.com/owner/repo/pull/42). If the project has several repositories, put the repository's name in the text: [web#42](https://github.com/owner/web/pull/42). Link a session or a case only with an address that a tool or the task gave you. Link only what you have looked up, and never make up a number or an address."
+
 // trackerTitleIDs are the ids that belong in a title: those of Linear and ClickUp,
 // which find a pull request by them. GitHub reads its own numbers from the body.
 func trackerTitleIDs(issues []sessionstore.TrackedIssue) string {

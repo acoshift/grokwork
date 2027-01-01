@@ -17,7 +17,7 @@
 
 <article>
 	{#if run.prompt}<div class="ask"><Markdown text={run.prompt} {project} {repos} /></div>{/if}
-	{#if run.liveText}<Markdown text={run.liveText} {project} {repos} />{/if}
+	{#if run.liveText}<Markdown text={run.liveText} {project} {repos} plain />{/if}
 	{#if id}<SessionFiles {id} {files} from="run" />{/if}
 	<!-- The server marks the current step in bold, as in Discord. -->
 	{#if run.phases}<p class="small sec">{#each run.phases.split('**') as part, i (i)}{#if i % 2}<strong>{part}</strong>{:else}{part}{/if}{/each}</p>{/if}

@@ -416,6 +416,7 @@ func TestPreviewServer(t *testing.T) {
 		{At: previewStamp(-20 * time.Minute), Prompt: "Fix whatever is failing on 128", Response: "The lint job fails on `payment_retry.go`. A session already covers that pull request, so I continued it instead of starting another:\n\n1. Format the file.\n2. Answer the review about the retry limit."},
 		{At: previewStamp(-10 * time.Minute), RunKind: bot.RunKindNotice, Response: "Finished: [Fix flaky checkout test and stabilise the payment retry queue](/sessions/1390000000000000001?project=webapp) · [#128](https://github.com/acme/webapp/pull/128) open"},
 		{At: previewStamp(-9 * time.Minute), RunKind: bot.RunKindReport, Prompt: "Session 1390000000000000001 finished", Response: "The flaky checkout fix is done. [#128](https://github.com/acme/webapp/pull/128) is open and its checks pass. Do you want me to merge it?"},
+		{At: previewStamp(-5 * time.Minute), Prompt: "What is the state of everything?", Response: "Most of it is **moving**:\n\n- [PR #133](https://github.com/acme/webapp/pull/133) fixes the slow search, and PR #128 adds the retry. PR #128 still fails.\n- [The cookie session](/projects/webapp/sessions/1390000000000000003) works on PR #131.\n- The customer's report is [WEBAPP-22](/c/WEBAPP-22), and the cause is in issue #12. It is the #3 problem of the week.\n- #77 is old, and [#9999](https://github.com/acme/webapp/pull/9999) was a mistake. PR #9999 too.\n\n| Pull request | What |\n| --- | --- |\n| #140 | Dark mode |\n| [#155](https://github.com/acme/webapp/pull/155) | Dependencies |\n\n`#128` in code stays. See [the repository](https://github.com/acme/webapp) and [run 30](https://github.com/acme/webapp/actions/runs/30)."},
 	} {
 		turn.Project, turn.User, turn.UserID = "webapp", "mint", "111111111111111111"
 		if err := hist.Append("w_preview_agent", turn); err != nil {
@@ -1161,6 +1162,21 @@ func previewGitRunner() func(ctx context.Context, dir, name string, args ...stri
 				}
 			}
 			return nil, nil
+		case name == "gh" && strings.Contains(joined, "issueOrPullRequest"):
+			var nodes, errs []string
+			for _, n := range []string{"3", "12", "77", "9999"} {
+				switch {
+				case !strings.Contains(joined, " n"+n+":"):
+				case n == "9999":
+					nodes = append(nodes, `"n9999":null`)
+					errs = append(errs, `{"type":"NOT_FOUND","path":["repository","n9999"]}`)
+				default:
+					nodes = append(nodes, `"n`+n+`":{"__typename":"Issue","title":"Checkout webhook duplicates settle jobs","issueState":"OPEN"}`)
+				}
+			}
+			return []byte(`{"data":{"repository":{` + strings.Join(nodes, ",") + `}},"errors":[` + strings.Join(errs, ",") + `]}`), nil
+		case name == "gh" && strings.Contains(joined, "/actions/runs/30"):
+			return []byte(`{"status":"completed","conclusion":"success"}`), nil
 		case name == "gh" && strings.HasPrefix(joined, "issue list"):
 			return []byte(`[
 				{"number":12,"url":"https://github.com/acme/webapp/issues/12","title":"Checkout webhook duplicates settle jobs","state":"OPEN","author":{"login":"beam"},

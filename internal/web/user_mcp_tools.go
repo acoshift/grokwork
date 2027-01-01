@@ -570,10 +570,36 @@ func (s *Server) userMCPSessionGet(p userMCPPrincipal, sessionID string, args ma
 	out["notice"] = s.sessionErrorNotice(ent, sessionID, p.ActorID)
 	out["overlaps"] = s.overlapsJSON(project, sessionID)
 	out["watching"] = ent.IsWatcher(p.ActorID)
+	if repo := s.onlyRepoOf(project, ent); repo != "" {
+		out["repo"] = repo
+	}
 	if spendJSON := s.userMCPSessionSpendJSON(sessionID); spendJSON != nil {
 		out["spend"] = spendJSON
 	}
 	return out, nil
+}
+
+// onlyRepoOf names the one repository that a session works in, when its project has
+// several. A plain #42 in such a session means that one.
+func (s *Server) onlyRepoOf(project string, ent sessionstore.Entry) string {
+	work := ent.WorkRepos()
+	if len(work) != 1 {
+		return ""
+	}
+	catalog, err := s.cfg.ProjectRepoCatalogWith(userMCPCtx(), project, nil)
+	if err != nil || len(catalog) < 2 {
+		return ""
+	}
+	name := ""
+	for _, r := range catalog {
+		if strings.EqualFold(r.Repo, work[0].Name) {
+			if name != "" {
+				return ""
+			}
+			name = r.Slug()
+		}
+	}
+	return name
 }
 
 func (s *Server) userMCPSessionSpendJSON(sessionID string) map[string]any {

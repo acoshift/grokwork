@@ -243,6 +243,8 @@ export interface SessionDetail {
 	worktreeCleaned?: boolean;
 	labelManual?: boolean;
 	issues?: BoundIssue[];
+	/** The one repository (owner/name) it works in, when the project has several. */
+	repo?: string;
 }
 
 export interface TrackedPR {

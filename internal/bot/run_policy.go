@@ -47,7 +47,6 @@ type RunPolicy struct {
 	IncludeGHToken       bool
 	PrefixKind           string // "remote" | "investigate" | "explain" | "plan" | "operate" | "none"
 	RefreshPR            bool
-	RefreshPRWarnOnly    bool
 	PostCompletion       string // "eng" | "dossier" | "none"
 	RefreshBrief         bool
 	AllowUpload          bool
@@ -200,7 +199,6 @@ func BuildRunPolicy(in PolicyInput) RunPolicy {
 			IncludeGHToken:       false,
 			PrefixKind:           "plan",
 			RefreshPR:            false,
-			RefreshPRWarnOnly:    true,
 			PostCompletion:       "none",
 			RefreshBrief:         false,
 			AllowUpload:          true,
@@ -226,7 +224,6 @@ func BuildRunPolicy(in PolicyInput) RunPolicy {
 			IncludeGHToken:       false,
 			PrefixKind:           "operate",
 			RefreshPR:            false,
-			RefreshPRWarnOnly:    false,
 			PostCompletion:       "none",
 			RefreshBrief:         false,
 			AllowUpload:          true,
@@ -262,7 +259,6 @@ func BuildRunPolicy(in PolicyInput) RunPolicy {
 			IncludeGHToken:       false,
 			PrefixKind:           "investigate",
 			RefreshPR:            false,
-			RefreshPRWarnOnly:    true,
 			PostCompletion:       "dossier",
 			RefreshBrief:         false,
 			AllowUpload:          true,
@@ -314,7 +310,6 @@ func BuildRunPolicy(in PolicyInput) RunPolicy {
 		IncludeGHToken:       canWrite,
 		PrefixKind:           "remote",
 		RefreshPR:            canWrite && !direct,
-		RefreshPRWarnOnly:    false,
 		PostCompletion:       "eng",
 		RefreshBrief:         true,
 		AllowUpload:          true,

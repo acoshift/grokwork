@@ -21,6 +21,7 @@
 
 	let writing = $state(false);
 	const ref = (url = '') => url.replace(/^https:\/\/github\.com\/([^/]+\/[^/]+)\/issues\/(\d+).*$|.*/, (_, r, n) => (r ? `${r}#${n}` : ''));
+	const inRepo = $derived(ref(one.data?.url).split('#')[0]);
 	let form = $state<'comment' | 'close'>();
 	let text = $state('');
 	function show(f: 'comment' | 'close') {
@@ -51,20 +52,20 @@
 				</RecordHead>
 				<div class="record-grid">
 					<div class="stack">
-						{#if i.body}<Section title="Description" padded foot={i.truncated ? 'The rest is on GitHub.' : undefined}><Markdown text={i.body} {project} /></Section>{/if}
+						{#if i.body}<Section title="Description" padded foot={i.truncated ? 'The rest is on GitHub.' : undefined}><Markdown text={i.body} {project} repo={inRepo} /></Section>{/if}
 						{#if i.tasklist?.length}
 							<Section title="Steps ({i.tasklistDone ?? 0} of {i.tasklistTotal ?? i.tasklist.length} done)">
 								{#each i.tasklist as t, x (x)}
 									<div class="step row">
 										<span class={['box', { done: t.checked }]}>{#if t.checked}<Icon name="check" size={13} weight={3} /><span class="sr">Done</span>{/if}</span>
-										<div class="grow"><Markdown text={t.text} {project} /></div>
+										<div class="grow"><Markdown text={t.text} {project} repo={inRepo} /></div>
 										{#if t.sessionUrl || t.threadId}<Btn plain href={fromServer(t.sessionUrl) || to(path('sessions', t.threadId!))}>Session</Btn>
 										{:else if !t.checked && isOpen && me.canStartFix(project)}<Btn onclick={() => start(at('items', 'start'), { ...where, item: t.rawLine || t.text })}>Start</Btn>{/if}
 									</div>
 								{/each}
 							</Section>
 						{/if}
-						<Comments comments={i.comments} {project} />
+						<Comments comments={i.comments} {project} repo={inRepo} />
 						<Dispatch
 							{project}
 							hits={i.fixHits}

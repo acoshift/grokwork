@@ -129,6 +129,7 @@ type Server struct {
 	// in spend.go; a hit must not walk history.
 	spendMu      sync.Mutex
 	spendReports map[spendCacheKey]spend.Report
+	refs         refCache // what GitHub said of links (refs.go)
 	// Short-TTL GitHub issue list cache (repeated reads share one gh call).
 	issueListMu sync.Mutex
 	issueLists  map[string]issueListCacheEntry

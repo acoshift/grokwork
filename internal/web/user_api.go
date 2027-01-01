@@ -151,6 +151,7 @@ func (s *Server) registerUserAPIRoutes(h func(string, userAPIHandler)) {
 	h("POST /sessions/{sessionId}/handover", s.userAPIHandOverOffer)
 	h("POST /account/settings/message-discord", s.userAPIMessageDiscord)
 	h("GET /search", s.userAPISearch)
+	h("POST /refs", s.userAPIRefs)
 	h("GET /reviews", s.userAPIReviews)
 	h("GET /history", s.userAPIHistoryList)
 	h("GET /history/{sessionId}", s.userAPIHistoryDetail)

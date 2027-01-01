@@ -307,6 +307,48 @@ svg {
 .md a {
 	color: var(--blue);
 }
+/* The status of what a link points to (refs.svelte.ts). */
+.ref-end {
+	white-space: nowrap;
+}
+.ref-status {
+	--c: var(--sec);
+	display: inline-block;
+	margin-left: 5px;
+	padding: 0 7px;
+	border-radius: 99px;
+	font-size: 12px;
+	line-height: 18px;
+	font-weight: 600;
+	vertical-align: 1.5px;
+	white-space: nowrap;
+	color: var(--c);
+	background: color-mix(in srgb, var(--c) 13%, transparent);
+	/* Text that somebody copies is what was written. */
+	-webkit-user-select: none;
+	user-select: none;
+}
+[data-ui='mac'] .ref-status {
+	padding: 0 6px;
+	font-size: 11px;
+	line-height: 16px;
+	vertical-align: 1px;
+}
+.ref-status.good {
+	--c: var(--green);
+}
+.ref-status.active {
+	--c: var(--blue);
+}
+.ref-status.warning {
+	--c: var(--orange);
+}
+.ref-status.bad {
+	--c: var(--red);
+}
+.ref-status.merged {
+	--c: var(--purple);
+}
 .md hr {
 	border: 0;
 	border-top: 0.5px solid var(--line);

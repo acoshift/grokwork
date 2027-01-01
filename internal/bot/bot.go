@@ -2811,6 +2811,7 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 		repoDirs = []string{dir}
 	}
 	if !chat && pol.PrefixKind != "explain" {
+		prefix = strings.TrimRight(prefix, "\n") + "\n" + linkMentions + "\n\n"
 		prefix += b.sessionReposPrompt(threadID, proj.Name, b.cfg.ProjectPrimaryBranch(proj.Name), inFolder, shipsRepos, direct, canOpen)
 	}
 	prefix += files.prompt(runCwd)
@@ -3243,7 +3244,7 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 			log.Printf("ship: skip after SESSION_ABANDON thread=%s", threadID)
 		} else if pol.RefreshPR {
 			// Bind/discover PRs even when Discord is absent (web-native / soft-degrade).
-			b.refreshPRAfterTask(s, threadID, repoDir, wtBranch, replyText)
+			b.refreshPRAfterTask(s, threadID, repoDir, wtBranch, replyText, job.start)
 			if pol.Mode == ModeCase {
 				if e, ok := b.sessions.Get(threadID); ok && e.IsCase() && e.HasOpenPR() {
 					_, _, _ = b.sessions.Patch(threadID, func(ent *sessionstore.Entry) {
@@ -3252,11 +3253,6 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 						}
 					})
 				}
-			}
-		} else if pol.RefreshPRWarnOnly && present {
-			// Unexpected PR in investigate reply — warn only, do not bind.
-			if strings.Contains(replyText, "github.com/") && strings.Contains(replyText, "/pull/") {
-				sendChunks(s, threadID, "Note: investigate mode does not track PRs. Open a fix run if you need a ship path.")
 			}
 		}
 		b.ensureThreadGoal(threadID, parsed.Prompt)

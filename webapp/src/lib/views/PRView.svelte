@@ -119,8 +119,8 @@
 								{/each}
 							</Section>
 						{/if}
-						<Section title="Description" padded foot={pr.truncated ? 'The rest is on GitHub.' : undefined}>{#if pr.body}<Markdown text={pr.body} project={pr.project} />{:else}<p class="sec">No description.</p>{/if}</Section>
-						<Comments comments={pr.comments} omitted={pr.commentsOmitted} project={pr.project} />
+						<Section title="Description" padded foot={pr.truncated ? 'The rest is on GitHub.' : undefined}>{#if pr.body}<Markdown text={pr.body} project={pr.project} repo="{owner}/{repo}" />{:else}<p class="sec">No description.</p>{/if}</Section>
+						<Comments comments={pr.comments} omitted={pr.commentsOmitted} project={pr.project} repo="{owner}/{repo}" />
 						{#if pr.project}
 							<Dispatch
 								project={pr.project}

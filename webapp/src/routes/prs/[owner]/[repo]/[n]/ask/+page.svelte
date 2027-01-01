@@ -37,8 +37,8 @@
 			<div class="talk">
 				{#each t.turns ?? [] as turn, i (turn.n ?? i)}
 					<article>
-						<div class="ask"><Markdown text={turn.prompt} project={pr.data?.project} /></div>
-						<Markdown text={turn.response} project={pr.data?.project} />
+						<div class="ask"><Markdown text={turn.prompt} project={pr.data?.project} repo="{p.owner}/{p.repo}" /></div>
+						<Markdown text={turn.response} project={pr.data?.project} repo="{p.owner}/{p.repo}" />
 						{#if turn.error}<p class="del">{turn.error}</p>{/if}
 						<span class="small sec">{ago(turn.at)}</span>
 					</article>

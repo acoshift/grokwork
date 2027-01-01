@@ -2,7 +2,7 @@
 	import { ago, exact } from '#lib/format.ts';
 	import type { CommentRow } from '#lib/types.ts';
 	import { Markdown, Section } from '#lib/ui/index.ts';
-	let { comments, omitted = 0, project }: { comments?: CommentRow[]; omitted?: number; project?: string } = $props();
+	let { comments, omitted = 0, project, repo }: { comments?: CommentRow[]; omitted?: number; project?: string; repo?: string } = $props();
 </script>
 
 {#if comments?.length || omitted}
@@ -13,7 +13,7 @@
 					<strong>{c.author}</strong>
 					{#if c.url}<a href={c.url} target="_blank" rel="noopener noreferrer" title={exact(c.createdAt)}>{ago(c.createdAt) || 'GitHub'}</a>{:else}<span>{ago(c.createdAt)}</span>{/if}
 				</div>
-				<Markdown text={c.body} {project} />
+				<Markdown text={c.body} {project} {repo} />
 			</article>
 		{/each}
 	</Section>

@@ -538,7 +538,7 @@ func TestRefreshPRAfterTaskSkipsLibraryURL(t *testing.T) {
 		return nil, nil
 	})
 	reply := "Those flags are only in https://github.com/oven-sh/bun/pull/45631.\n\nhttps://github.com/acme/app/pull/40"
-	b.refreshPRAfterTask(nil, id, "", "", reply)
+	b.refreshPRAfterTask(nil, id, "", "", reply, time.Now())
 	e, ok := store.Get(id)
 	if !ok {
 		t.Fatal("session missing")

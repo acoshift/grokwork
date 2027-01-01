@@ -177,4 +177,7 @@ exit 0
 	if !strings.Contains(text, "ui.png") {
 		t.Fatalf("attachment path missing: %q", text)
 	}
+	if strings.Count(text, "\n"+linkMentions+"\n") != 1 {
+		t.Fatalf("the run is not told to link what it names: %q", text)
+	}
 }

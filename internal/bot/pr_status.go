@@ -836,7 +836,8 @@ func infoFromStored(pr sessionstore.TrackedPR) ghpr.Info {
 // refreshPRAfterTask discovers/updates PR state after a Grok run.
 // Supports multiple PR URLs in the reply plus the worktree branch PR.
 // s may be nil (web-native / Discord offline): session bind still runs; cards soft-skip.
-func (b *Bot) refreshPRAfterTask(s *discordgo.Session, threadID, repoDir, branch, replyText string) {
+// started is when the run began, which tells a PR it opened from one it only names.
+func (b *Bot) refreshPRAfterTask(s *discordgo.Session, threadID, repoDir, branch, replyText string, started time.Time) {
 	if threadID == "" {
 		return
 	}
@@ -869,7 +870,7 @@ func (b *Bot) refreshPRAfterTask(s *discordgo.Session, threadID, repoDir, branch
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 
-	infos := b.discoverPRInfos(ctx, repoDir, prev, branch, replyText)
+	infos := b.discoverPRInfos(ctx, repoDir, prev, branch, replyText, started)
 	if len(infos) == 0 {
 		if !prev.HasAnyPR() {
 			log.Printf("pr-status: no PR yet thread=%s", threadID)
@@ -900,7 +901,7 @@ func (b *Bot) refreshPRAfterTask(s *discordgo.Session, threadID, repoDir, branch
 }
 
 // discoverPRInfos collects PRs from reply URLs and optional worktree branch.
-func (b *Bot) discoverPRInfos(ctx context.Context, repoDir string, prev sessionstore.Entry, branch, replyText string) []ghpr.Info {
+func (b *Bot) discoverPRInfos(ctx context.Context, repoDir string, prev sessionstore.Entry, branch, replyText string, started time.Time) []ghpr.Info {
 	seen := map[string]struct{}{}
 	var out []ghpr.Info
 	add := func(info ghpr.Info) {
@@ -942,6 +943,10 @@ func (b *Bot) discoverPRInfos(ctx context.Context, repoDir string, prev sessions
 					Repo:   u.Repo,
 					State:  "OPEN",
 				})
+				continue
+			}
+			if onlyNamesPR(ctx, info, prev, repoDir, branch, started) {
+				log.Printf("pr-status: skip %s/%s#%d: the reply names it, but this session did not work on it", u.Owner, u.Repo, u.Number)
 				continue
 			}
 			add(info)
@@ -987,6 +992,34 @@ func (b *Bot) discoverPRInfos(ctx context.Context, repoDir string, prev sessions
 		}
 	}
 	return out
+}
+
+// onlyNamesPR reports that a PR in a reply is not this session's work. Agents link the
+// pull requests they write about, and one that is bound here would be polled, shown on
+// Ship as this session's, and, once merged, end its worktree. The session's own are
+// those it tracks already, those on its branch, those opened since the run started, and
+// open ones whose commits its checkouts have. A PR that says too little stays bound.
+func onlyNamesPR(ctx context.Context, info ghpr.Info, prev sessionstore.Entry, repoDir, branch string, started time.Time) bool {
+	// GitHub's clock may be behind ours.
+	if started.IsZero() || info.CreatedAt.IsZero() || info.CreatedAt.After(started.Add(-2*time.Minute)) {
+		return false
+	}
+	pr := sessionstore.TrackedPR{Owner: info.Owner, Repo: info.Repo, Number: info.Number, URL: info.URL}
+	if entryBindsPR(prev, pr) {
+		return false
+	}
+	branches, dirs := []string{branch, prev.WorktreeBranch}, []string{repoDir}
+	for _, r := range prev.Repos {
+		branches, dirs = append(branches, r.Branch), append(dirs, r.Cwd)
+	}
+	for _, own := range branches {
+		if own = strings.TrimSpace(own); own != "" && strings.HasPrefix(info.HeadRef, own) {
+			return false
+		}
+	}
+	return ghpr.IsTerminal(info.State) || !slices.ContainsFunc(dirs, func(dir string) bool {
+		return dir != "" && gitworktree.HeadContains(ctx, dir, info.HeadSHA)
+	})
 }
 
 // projectRepoCatalog returns the project's GitHub repos.

@@ -74,6 +74,33 @@ func shipRowReady(r ShipPRRow) bool {
 	}
 }
 
+// ShipRowStatus is the one thing about a pull request that matters most now, in the
+// words that people read beside a link to it.
+func ShipRowStatus(r ShipPRRow) string {
+	switch {
+	case r.State == "MERGED":
+		return "Merged"
+	case r.State == "CLOSED":
+		return "Closed"
+	case r.MergeJob.Active():
+		return "Merging"
+	case r.State == "DRAFT":
+		return "Draft"
+	case r.MergeState == "DIRTY" || r.MergeState == "CONFLICTING":
+		return "Conflicts"
+	case r.ChecksFailing || r.ServerChecks == ServerChecksFailed:
+		return "Checks failed"
+	case r.ChangesRequested:
+		return "Changes requested"
+	case ghpr.ChecksPending(r.Checks) || r.ServerChecks == ServerChecksRunning:
+		return "Checks running"
+	case r.Ready:
+		return "Ready to merge"
+	default:
+		return "Open"
+	}
+}
+
 func onReadyList(r ShipPRRow) bool {
 	return r.MergeJob.Active() || r.Ready && !r.Old
 }

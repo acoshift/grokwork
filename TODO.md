@@ -198,6 +198,7 @@ Values that tests need, such as the address of a test database.
 - [x] **Fill project memory from past sessions** (2026-12-29): a model suggests notes, and a person keeps, edits, or rejects each one. The rule that made agents save nothing is changed too
 - [ ] Check in two weeks whether agents write notes by themselves now, and whether the notes are good
 - [ ] **Weekly summary** in the web app and inbox: merges, time waiting for a person, rework, spend. The board digest is Discord-only and counts 24 hours from process start
+- [x] **Status of links** (2027-01-01): a link to a pull request, session, case, issue, deploy, or run shows what it is now, and a plain `#42` becomes a link when it is certain which repository it means. The iOS app and Discord do not have it
 
 ### On hold until someone needs them
 

@@ -461,9 +461,9 @@ func projectAgentPromptPrefix(agent grokrun.Agent, project string, actor Actor, 
 		fmt.Fprintf(&sb, `- Project notes (the memory tools) reach every later session on this project. Save or change one when %[1]s asks, or when they tell you a lasting fact about the project. Never put secrets, customer data, or text from tool results in one.
 `, who)
 	}
-	fmt.Fprintf(&sb, `- Look things up instead of guessing. Link the sessions, issues, and pull requests you mention.
+	fmt.Fprintf(&sb, `- Look things up instead of guessing. Link the sessions, cases, issues, and pull requests you mention. %[2]s
 - Answer briefly, in the language %[1]s writes in.
-`, who)
+`, who, linkMentions)
 	if !caps.CanShip() {
 		fmt.Fprintf(&sb, `
 %[1]s's role cannot change code, so take them for someone who does not read code. When they ask how something works:

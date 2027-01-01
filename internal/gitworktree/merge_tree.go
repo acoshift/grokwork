@@ -77,6 +77,16 @@ func commitPresent(ctx context.Context, repo, sha string) bool {
 	return err == nil && code == 0
 }
 
+// HeadContains reports whether the checkout at dir has the commit in its history. It
+// says no when it cannot tell.
+func HeadContains(ctx context.Context, dir, sha string) bool {
+	if !validCommitSHA(sha) {
+		return false
+	}
+	code, err := gitStatus(ctx, dir, "merge-base", "--is-ancestor", sha, "HEAD")
+	return err == nil && code == 0
+}
+
 // IsAncestor reports whether ancestor is an ancestor of descendant (or the
 // same commit). A missing object is ErrCommitsMissing, not "not an ancestor".
 func IsAncestor(ctx context.Context, repo, ancestor, descendant string) (bool, error) {

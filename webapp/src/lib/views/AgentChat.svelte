@@ -19,6 +19,7 @@
 	const c = $derived(chat.data);
 	const overview = new Resource<ProjectOverview>(() => path('projects', project));
 	const repos = $derived(overview.data?.githubRepos);
+	const near = $derived((c?.tasks ?? []).flatMap((t) => (t.prs ?? []).map((pr) => pr.url)));
 	const write = (action: string, body?: Record<string, unknown>) => async () => {
 		await post(at + action, body);
 		await chat.reload();
@@ -97,11 +98,11 @@
 				{#if c.older && !all}<div class="hrow center"><Btn onclick={() => (all = true)}>Show {c.older} earlier messages</Btn></div>{/if}
 				{#each c.turns ?? [] as t, i (t.n ?? i)}
 					{#if t.runKind === 'notice'}
-						<div class="notice"><Markdown text={t.response} {project} {repos} /></div>
+						<div class="notice"><Markdown text={t.response} {project} {repos} plain /></div>
 					{:else}
 						<article>
-							{#if t.runKind !== 'report' && t.prompt}<div class="ask"><Markdown text={t.prompt} {project} {repos} /></div>{/if}
-							{#if t.response}<Markdown text={t.response} {project} {repos} />{/if}
+							{#if t.runKind !== 'report' && t.prompt}<div class="ask"><Markdown text={t.prompt} {project} {repos} {near} /></div>{/if}
+							{#if t.response}<Markdown text={t.response} {project} {repos} {near} />{/if}
 							{#if t.error || t.status === 'cancelled' || t.status === 'error'}<p class="bad"><Icon name="warn" size={16} />{t.error || (t.status === 'cancelled' ? 'Stopped.' : 'This turn failed.')}</p>{/if}
 							<span class="small sec" title={exact(t.at)}>{ago(t.at)}</span>
 						</article>

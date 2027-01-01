@@ -34,6 +34,7 @@
 	});
 
 	const s = $derived(session.data);
+	const near = $derived([...(s?.prs ?? []), ...(s?.issues ?? [])].map((r) => r.url));
 	// The record holds the newest turns. The rest are read when asked for.
 	let earlier = $state(false);
 	const history = new Resource<{ turns?: Turn[] }>(() => (earlier ? path('history', id) : null), { live: ['history'] });
@@ -217,11 +218,11 @@
 				{#each turns as t, i (t.n ?? i)}
 					<article>
 						<div class="who"><strong>{person(t.user)}</strong><span class="small sec" title={exact(t.at)}>{ago(t.at)}</span></div>
-						{#if t.prompt}<div class="ask"><Markdown text={t.prompt} project={s.project} /></div>{/if}
+						{#if t.prompt}<div class="ask"><Markdown text={t.prompt} project={s.project} {near} repo={s.repo} /></div>{/if}
 						<SessionFiles {id} files={t.files} from={t.n ?? i + 1} />
-						{#if t.response}<Markdown text={t.response} project={s.project} />
+						{#if t.response}<Markdown text={t.response} project={s.project} {near} repo={s.repo} />
 						{:else if s.transcript && t.n === s.turnCount}
-							<Markdown text={s.transcript} project={s.project} />
+							<Markdown text={s.transcript} project={s.project} {near} repo={s.repo} />
 							<p class="small sec">From the run’s record. It ended without a final reply.</p>
 						{:else if !t.error}<p class="sec">No reply.</p>{/if}
 						{#if t.error}<p class="bad"><Icon name="warn" size={16} />{t.error}</p>{/if}
@@ -237,7 +238,7 @@
 				{#each questions as q (q.id)}
 					<section class="question">
 						<div class="who"><Icon name="ask" size={17} /><strong>The agent needs a decision</strong></div>
-						<Markdown text={q.text} project={s.project} />
+						<Markdown text={q.text} project={s.project} {near} repo={s.repo} />
 						{#if canWrite && !closedCase}
 							{#if q.options?.length}
 								<div class="hrow">{#each q.options as o, i (i)}<Btn onclick={answer(q, { optionIndex: i })}>{o}</Btn>{/each}</div>
