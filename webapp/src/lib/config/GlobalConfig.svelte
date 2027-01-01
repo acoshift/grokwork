@@ -128,7 +128,7 @@
 			</Section>
 			{#each agents as agent (agent)}
 			{const mine = $derived(names.filter((m) => m.agent === agent).map((m) => m.value))}
-			<Section title="{agent} models people can use" foot="A model setting above that names a model turned off here counts as not set." padded>
+			<Section title="{agent} models" foot="A model setting above that names a model turned off here counts as not set." padded>
 				{#snippet actions()}
 					<Btn disabled={mine.every((m) => !off(c).includes(m))} onclick={async () => (await post('/config/models', { disabled: off(c).filter((x) => !mine.includes(x)) }), reload())}>Turn all on</Btn>
 					<Btn disabled={mine.every((m) => off(c).includes(m))} onclick={async () => (await post('/config/models', { disabled: [...new Set([...off(c), ...mine])] }), reload())}>Turn all off</Btn>
