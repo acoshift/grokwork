@@ -451,6 +451,7 @@ func (b *Bot) fillPollChecks(ctx context.Context, repoDir string, info *ghpr.Inf
 	}
 	info.Checks = ghpr.SummarizeChecks(list)
 	b.noteChecksFetched(owner, repo, number, head)
+	b.noteTestChecks(owner, repo, number, head, list)
 	return list, true
 }
 

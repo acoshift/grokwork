@@ -95,9 +95,15 @@ func (b *Bot) quickReviewDue(r ShipPRRow) bool {
 		return false
 	}
 	rec, _ := b.quickReviews.Get(quickPR(r.Project, r.GHOwner, r.GHRepo, r.Number))
-	return !strings.EqualFold(rec.HeadSHA, r.HeadSHA) &&
+	return !quickReviewDone(rec, r.HeadSHA) &&
 		(!strings.EqualFold(rec.FailedSHA, r.HeadSHA) || rec.Tries < quickReviewTries) &&
 		rec.Automatic < quickReviewMaxAutomatic && b.requireSpend(r.Project) == nil
+}
+
+// quickReviewDone reports whether head has its look. One from before the fixed rules, or
+// from before they changed, is taken again.
+func quickReviewDone(rec quickreview.Record, head string) bool {
+	return strings.EqualFold(rec.HeadSHA, head) && rec.Rules.Rated()
 }
 
 func (b *Bot) quickReviewPending(r ShipPRRow) bool {
@@ -110,12 +116,17 @@ func (b *Bot) quickReviewLine(r ShipPRRow) string {
 	if q.HeadSHA == "" || !strings.EqualFold(q.HeadSHA, r.HeadSHA) {
 		return ""
 	}
-	line := "No findings"
-	switch n := len(q.Review.Findings); {
-	case n == 1:
-		line = "1 finding"
-	case n > 1:
-		line = fmt.Sprintf("%d findings", n)
+	line := ""
+	if need := reviewNeedText(b.RowReviewNeed(r).Need); need != "" {
+		line = need + ": "
+	}
+	switch n := len(q.Review.Findings); n {
+	case 0:
+		line += "no findings"
+	case 1:
+		line += "1 finding"
+	default:
+		line += fmt.Sprintf("%d findings", n)
 	}
 	if n := q.High(); n > 0 {
 		line += fmt.Sprintf(" (%d high)", n)
@@ -222,7 +233,7 @@ func (b *Bot) quickReview(ctx context.Context, pr quickreview.PR, head *string, 
 		// The poll can lag behind GitHub: the pull request has merged since, or its
 		// new commit has been read already.
 		rec, _ := b.quickReviews.Get(pr)
-		if ghpr.IsTerminal(detail.State) || strings.EqualFold(rec.HeadSHA, detail.HeadSHA) {
+		if ghpr.IsTerminal(detail.State) || quickReviewDone(rec, detail.HeadSHA) {
 			return nil
 		}
 	}
@@ -240,6 +251,10 @@ func (b *Bot) quickReview(ctx context.Context, pr quickreview.PR, head *string, 
 		return errors.New("the pull request changes no files")
 	}
 	prompt, unread := quickreview.Prompt(change)
+	sensitive := filterRiskyPaths(paths, b.cfg.ProjectSensitivePaths(pr.Project))
+	in := b.ruleInput(gh, pr.Project, detail, pr.Owner, pr.Repo)
+	in.Sensitive, in.Unread = sensitive, unread
+	rules := quickreview.Rate(change, in)
 
 	answer := b.quickAnswer
 	if answer == nil {
@@ -262,16 +277,28 @@ func (b *Bot) quickReview(ctx context.Context, pr quickreview.PR, head *string, 
 	}
 	now := time.Now()
 	log.Printf("quick-review: %s/%s#%d project=%s model=%s findings=%d", pr.Owner, pr.Repo, pr.Number, pr.Project, model, len(review.Findings))
-	return b.quickReviews.Update(pr, now, func(r *quickreview.Record) {
+	err = b.quickReviews.Update(pr, now, func(r *quickreview.Record) {
 		r.HeadSHA, r.At, r.Model, r.Review = detail.HeadSHA, now.UTC(), model, review
 		r.Files, r.Unread = len(paths), unread
-		r.Sensitive = filterRiskyPaths(paths, b.cfg.ProjectSensitivePaths(pr.Project))
+		r.Sensitive, r.Rules, r.Passed = sensitive, rules, nil
 		r.FailedSHA, r.FailedAt, r.Error, r.Tries = "", time.Time{}, "", 0
 		r.FixSession = ""
 		if automatic {
 			r.Automatic++
 		}
 	})
+	if err != nil || len(rules.Tests) == 0 {
+		return err
+	}
+	// The poll reads the checks as they end. They may have ended before this did.
+	gh, cancel = context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	if list, err := ghpr.ListChecksWith(gh, run, cwd, selector); err != nil {
+		log.Printf("warn: quick review: read the checks: %v", err)
+	} else {
+		b.noteTestChecks(pr.Owner, pr.Repo, pr.Number, detail.HeadSHA, list)
+	}
+	return nil
 }
 
 func (b *Bot) failQuickReview(pr quickreview.PR, head string, automatic bool, cause error) {

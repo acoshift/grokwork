@@ -30,7 +30,9 @@ type PRDetail struct {
 	// local base-branch tip when that oid is an older commit on the branch.
 	// It is not a mergeability fact: requesting it does not make GitHub
 	// calculate one.
-	BaseSHA      string
+	BaseSHA string
+	// Fork says that the branch is in another repository.
+	Fork         bool
 	Author       string
 	Additions    int
 	Deletions    int
@@ -47,7 +49,7 @@ type PRDetail struct {
 // and that query is what exhausted the GraphQL budget. Conflicts and behind
 // are decided with git. The merge button reads that result and then calls
 // the REST merge endpoint, which is the protection gate.
-const prDetailFields = "number,url,title,state,isDraft,reviewDecision,headRefOid,headRefName,baseRefName,baseRefOid,body,author,additions,deletions,changedFiles"
+const prDetailFields = "number,url,title,state,isDraft,reviewDecision,headRefOid,headRefName,baseRefName,baseRefOid,body,author,additions,deletions,changedFiles,isCrossRepository"
 
 // PRDetailOptions selects the parts of a snapshot that cost an extra round trip.
 type PRDetailOptions struct {
@@ -141,6 +143,7 @@ type prDetailJSON struct {
 	Additions        int             `json:"additions"`
 	Deletions        int             `json:"deletions"`
 	ChangedFiles     int             `json:"changedFiles"`
+	Fork             bool            `json:"isCrossRepository"`
 }
 
 type prCommentJSON struct {
@@ -176,6 +179,7 @@ func parsePRDetailJSON(raw []byte) (PRDetail, bool, error) {
 		Additions:        j.Additions,
 		Deletions:        j.Deletions,
 		ChangedFiles:     j.ChangedFiles,
+		Fork:             j.Fork,
 		Truncated:        trunc,
 	}
 	comments, present, err := parsePRCommentField(j.Comments)

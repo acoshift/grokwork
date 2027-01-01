@@ -10,6 +10,7 @@
 	import ProjectPick from './ProjectPick.svelte';
 	import SessionRows from './SessionRows.svelte';
 	import { start } from './start';
+	import { needWords } from './need.ts';
 
 	const project = $derived(param('project'));
 	const today = new Resource<TodayBoard>(() => withQuery('/today', { project }), { live: ['cases', 'ship', 'inbox', 'history', 'dashboard'] });
@@ -62,9 +63,11 @@
 								{#snippet meta()}
 									<span class="mono">{r.ghRepo}#{r.number}</span>
 									<Status text={r.checks} />
+									{const need = $derived(needWords(r.quickReview?.need))}
+									{#if need}<Status text={need.short} as={need.tone} />{/if}
 									{#if r.quickReview?.running}<Status text="Quick review running" />
 									{:else if r.quickReview}<Status text={r.quickReview.findings ? plural(r.quickReview.findings, 'finding') : 'No findings'} as={r.quickReview.high ? 'bad' : r.quickReview.findings ? 'warning' : 'good'} />{/if}
-									{#if r.quickReview?.deep}<Status text="Deep review suggested" as="warning" />{/if}
+									{#if r.quickReview?.deep && !need}<Status text="Deep review suggested" as="warning" />{/if}
 									{#if r.mergeState === 'BEHIND'}<Status text="behind" />{/if}
 									{#if !project && r.project && r.project !== r.ghRepo}<span>{r.project}</span>{/if}
 									<span>{r.ownerName || r.ownerId ? person(r.ownerName, r.ownerId) : ''}</span>

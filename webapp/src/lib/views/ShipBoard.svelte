@@ -7,6 +7,7 @@
 	import { Resource } from '#lib/query.svelte.ts';
 	import type { ReadyNotices, ShipBoard, ShipRow } from '#lib/types.ts';
 	import { Board, Empty, Menu, Page, Pop, State, type Col } from '#lib/ui/index.ts';
+	import { needWords } from './need.ts';
 	import ProjectPick from './ProjectPick.svelte';
 	import PRView from './PRView.svelte';
 
@@ -42,6 +43,7 @@
 		{ label: 'State', width: 10, status: true, text: (r) => (r.mergeJob ? 'merging' : r.running ? 'running' : r.isDraft && r.state === 'OPEN' ? 'draft' : r.state) },
 		{ label: 'Checks', width: 12, status: true, tone: (r) => (r.checksFailing ? 'bad' : undefined), text: (r) => r.checks },
 		{ label: 'Review', width: 15, status: true, text: (r) => r.review },
+		...(b?.rows.some((r) => r.quickReview?.need) ? [{ label: 'Human review', width: 17, status: true, tone: (r: ShipRow) => needWords(r.quickReview?.need)?.tone, text: (r: ShipRow) => needWords(r.quickReview?.need)?.short }] : []),
 		{ label: 'Merge', width: 11, status: true, text: (r) => (r.state === 'OPEN' ? r.mergeState : undefined), list: false },
 		{ label: 'Team', width: 13, status: true, text: (r) => (r.teamRollup && r.teamRollup !== 'none' ? r.teamRollup : undefined), list: false },
 		{ label: 'Owner', width: 10, text: (r) => (r.imported ? 'Not from a session' : person(r.ownerName, r.ownerId) + ((r.sessionCount ?? 0) > 1 ? ` +${r.sessionCount! - 1}` : '')) },

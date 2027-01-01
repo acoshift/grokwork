@@ -97,6 +97,32 @@ func TestWebAPIPRDispatchStartsAWebUnit(t *testing.T) {
 
 // The findings go to the session that opened the pull request, though it is done and
 // another one tracks it too.
+func TestWebAPIReviewNeed(t *testing.T) {
+	t.Parallel()
+	srv, b, c := prServer(t)
+	seedPRSession(t, srv, "work")
+	detail := c.get(t, apiPR+"?project=proj").want(t, http.StatusOK).body
+	if q := detail["quickReview"].(map[string]any); q["need"] != nil {
+		t.Fatalf("an answer without a review: %v", q)
+	}
+	head, _ := detail["headSha"].(string)
+	pr := quickreview.PR{Project: "proj", Owner: "acme", Repo: "app", Number: 9}
+	if err := b.QuickReviews().Update(pr, time.Now(), func(r *quickreview.Record) {
+		r.HeadSHA, r.At, r.Review = head, time.Now(), quickreview.Review{Summary: "s", Person: quickreview.NeedNone}
+		r.Rules = quickreview.Rate(quickreview.Change{Files: []quickreview.File{{Path: "pay/a.go", Patch: "@@ -1 +1 @@\n+b"}}}, quickreview.RuleInput{})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	q := c.get(t, apiPR+"?project=proj").want(t, http.StatusOK).body["quickReview"].(map[string]any)
+	reasons, _ := q["reasons"].([]any)
+	if q["need"] != quickreview.NeedFull || len(reasons) < 2 {
+		t.Fatalf("quickReview=%v", q)
+	}
+	if first := reasons[len(reasons)-1].(map[string]any); first["text"] == "" || first["need"] != quickreview.NeedLook {
+		t.Fatalf("reasons=%v", reasons)
+	}
+}
+
 func TestWebAPIFixFindings(t *testing.T) {
 	t.Parallel()
 	srv, b, c := prServer(t)

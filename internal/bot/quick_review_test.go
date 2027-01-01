@@ -93,7 +93,7 @@ func TestQuickReviewOncePerCommitAndInTheNotice(t *testing.T) {
 	}
 	b.drainWG.Wait()
 	items, err := b.Inbox().List("u1")
-	if err != nil || len(items) != 1 || items[0].Body != "1 finding (1 high), deep review suggested · Change" {
+	if err != nil || len(items) != 1 || items[0].Body != "Needs a review: 1 finding (1 high), deep review suggested · Change" {
 		t.Fatalf("inbox=%+v err=%v", items, err)
 	}
 	if n := b.startQuickReviews(); n != 0 || calls.Load() != 1 {

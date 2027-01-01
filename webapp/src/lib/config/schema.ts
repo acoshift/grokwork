@@ -272,10 +272,10 @@ export const PROJECT: Pane[] = [
 			{
 				action: 'project-quick-review',
 				title: 'Quick review',
-				foot: 'A small model reads the changes of every open pull request, again on each new commit. The result is information in Grok Work only: it is not posted on GitHub and blocks nothing.',
+				foot: 'A small model reads the changes of every open pull request, again on each new commit. It also says if a person has to read the change before it is merged. The result is information in Grok Work only: it is not posted on GitHub, blocks nothing, and merges nothing.',
 				fields: [
 					{ key: 'enabled', label: 'Look at every pull request', type: 'toggle', from: get('quickReview'), hint: (c) => (c.quickReviewModelSet ? undefined : 'First choose a model for quick reviews in Settings, under Agent and models.') },
-					{ key: 'sensitivePaths', label: 'Sensitive paths, one per line', type: 'lines', mono: true, from: get('sensitivePaths'), placeholder: '**/payment/**', help: 'Code that must not go wrong, such as money paths. A quick review of a change there suggests a deep one. * and ** work.' }
+					{ key: 'sensitivePaths', label: 'Sensitive paths, one per line', type: 'lines', mono: true, from: get('sensitivePaths'), placeholder: '**/payment/**', help: 'Code that must not go wrong, such as money paths. A change there always needs a review. Sign-in, money, database, and deploy files count without being listed. * and ** work.' }
 				]
 			},
 			{ action: 'project-merge', title: 'Merge queue', foot: 'Merges into the same branch always go one at a time. With this on, each one is first brought up to date with that branch and its checks run again. Safer, but every merge waits for a full run.', fields: [{ key: 'retestBeforeMerge', label: 'Test again before each merge', type: 'toggle' }] },

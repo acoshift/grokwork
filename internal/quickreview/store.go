@@ -50,6 +50,10 @@ type Record struct {
 	Unread []string `json:"unread,omitempty"`
 	// Sensitive are the changed files under the project's sensitive paths.
 	Sensitive []string `json:"sensitive,omitempty"`
+	// Rules is what the fixed rules say about HeadSHA, and Passed the checks in
+	// Rules.Tests that have passed on it.
+	Rules  Rules    `json:"rules,omitzero"`
+	Passed []string `json:"passed,omitempty"`
 
 	// FixSession is the session that was asked to fix the findings.
 	FixSession string `json:"fixSession,omitempty"`
@@ -82,6 +86,8 @@ func (r Record) clone() Record {
 	r.Review.Findings = slices.Clone(r.Review.Findings)
 	r.Unread = slices.Clone(r.Unread)
 	r.Sensitive = slices.Clone(r.Sensitive)
+	r.Rules = r.Rules.clone()
+	r.Passed = slices.Clone(r.Passed)
 	return r
 }
 
@@ -137,6 +143,33 @@ func (s *Store) Get(pr PR) (Record, bool) {
 	defer s.mu.Unlock()
 	r, ok := s.records[pr.key()]
 	return r.clone(), ok
+}
+
+// NoteChecks records which tests of a commit have passed, in every project that looked
+// at the pull request. It reports whether that changed anything.
+func (s *Store) NoteChecks(owner, repo string, number int, head string, now time.Time, results []CheckResult) (bool, error) {
+	if s == nil || head == "" {
+		return false, nil
+	}
+	s.mu.Lock()
+	var due []PR
+	for _, r := range s.records {
+		if r.PR.Number == number && strings.EqualFold(r.PR.Owner, owner) && strings.EqualFold(r.PR.Repo, repo) &&
+			strings.EqualFold(r.HeadSHA, head) && !slices.Equal(r.Passed, r.Rules.PassedTests(results)) {
+			due = append(due, r.PR)
+		}
+	}
+	s.mu.Unlock()
+	for _, pr := range due {
+		if err := s.Update(pr, now, func(r *Record) {
+			if strings.EqualFold(r.HeadSHA, head) {
+				r.Passed = r.Rules.PassedTests(results)
+			}
+		}); err != nil {
+			return false, err
+		}
+	}
+	return len(due) > 0, nil
 }
 
 // Update changes the record of a pull request, a new one if there is none, and saves.

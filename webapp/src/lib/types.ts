@@ -891,6 +891,9 @@ export interface QuickReview {
 	high?: number;
 	deep?: boolean;
 	deepReason?: string;
+	/** How closely a person has to read it: none, look, review, or wait. Left out when it is not known. */
+	need?: string;
+	reasons?: { need: string; text: string; files?: string[] }[];
 	/** The session that was asked to fix the findings. */
 	fixSession?: string;
 	sensitive?: string[];
@@ -899,7 +902,7 @@ export interface QuickReview {
 }
 
 export interface ShipRow {
-	quickReview?: { running?: boolean; summary?: string; findings?: number; high?: number; deep?: boolean };
+	quickReview?: { running?: boolean; summary?: string; findings?: number; high?: number; deep?: boolean; need?: string; reason?: string };
 	ready?: boolean;
 	old?: boolean;
 	mergeJob?: MergeJob;

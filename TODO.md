@@ -117,6 +117,8 @@ Two reviews with separate models. The **deep review** is the agent review: a per
 - [x] It suggests a deep review for a change under the project's sensitive paths, or when the model thinks so
 - [x] Two tries per commit and 15 automatic looks per PR
 - [x] **Fix findings**: one button sends them to the session that worked on the PR
+- [x] **Does a person have to read it?** (2027-01-01): can merge without review, take a quick look, or needs a review. Fixed rules first, and the model can only be stricter. Tried on 837 merged PRs: the rules alone leave 34 green, mostly because few projects run tests in their checks
+- [ ] After a few weeks, count how many green PRs needed a fix or a revert. Only then talk about merging them without a person, as a switch per project
 
 ### N3. Scheduled sessions — **shipped 2026-12-29**
 

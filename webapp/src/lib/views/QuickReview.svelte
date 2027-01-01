@@ -2,6 +2,7 @@
 	import { ago, exact, plural, sha7, type Tone } from '#lib/format.ts';
 	import { sessionPath, to } from '#lib/nav.ts';
 	import type { QuickReview } from '#lib/types.ts';
+	import { needWords } from './need.ts';
 	import { Btn, Row, Section, Status } from '#lib/ui/index.ts';
 
 	// The text comes from a model that read someone's pull request, so it is shown as
@@ -15,6 +16,7 @@
 	}
 	let { review: q, canRun, onrun, onfix }: Props = $props();
 	const tones: Record<string, Tone> = { high: 'bad', medium: 'warning', low: 'neutral' };
+	const need = $derived(needWords(q.need));
 	const partly = $derived(q.unread?.length ?? 0);
 	const deep = $derived(q.sensitive?.length ? `It changes ${q.sensitive.slice(0, 3).join(', ')}${q.sensitive.length > 3 ? ` and ${q.sensitive.length - 3} more` : ''}.` : q.deepReason);
 </script>
@@ -22,7 +24,7 @@
 {#if q.running || q.headSha || q.error || (canRun && q.canRun)}
 	<Section
 		title="Quick review"
-		foot={q.headSha ? `By ${q.model}, from the changed lines only${partly ? `, without all of ${plural(partly, 'file')} of ${q.files}` : ''}. It can be wrong, and it does not block the merge.` : undefined}
+		foot={q.headSha ? `By ${q.model}, from the changed lines only${partly ? `, without all of ${plural(partly, 'file')} of ${q.files}` : ''}. It can be wrong, it blocks nothing, and nothing merges by itself.` : undefined}
 	>
 		{#snippet actions()}
 			{#if q.running}<Status text="running" />
@@ -31,6 +33,22 @@
 			{#if !q.running && canRun && q.canRun}<Btn onclick={onrun}>{q.headSha || q.error ? 'Run again' : 'Run'}</Btn>{/if}
 		{/snippet}
 		{#if q.error && !q.running}<Row title="The last one failed" sub={q.error}>{#snippet meta()}<span>{ago(q.failedAt)}</span>{/snippet}</Row>{/if}
+		{#if need && !q.running}
+			<div class="need">
+				<Status text={need.title} as={need.tone} />
+				<p>{need.sub}</p>
+				{#if q.reasons?.length}
+					<ul>
+						{#each q.reasons as r, i (i)}
+							<li class={r.need}>
+								{r.text}
+								{#if r.files?.length}<span class="mono where">{r.files.slice(0, 3).join(', ')}{r.files.length > 3 ? ` and ${r.files.length - 3} more` : ''}</span>{/if}
+							</li>
+						{/each}
+					</ul>
+				{/if}
+			</div>
+		{/if}
 		{#if q.headSha}
 			<Row title={q.summary}>
 				{#snippet meta()}
@@ -40,7 +58,7 @@
 					<span title={exact(q.at)}>{ago(q.at)}</span>
 				{/snippet}
 			</Row>
-			{#if q.deep}<Row icon="warn" title="Consider a deep review" sub={deep} />{/if}
+			{#if q.deep && !need}<Row icon="warn" title="Consider a deep review" sub={deep} />{/if}
 			{#each q.findings ?? [] as f, i (i)}
 				<Row title={f.title} sub={f.detail}>
 					{#snippet meta()}
@@ -59,5 +77,30 @@
 <style>
 	.where {
 		overflow-wrap: anywhere;
+	}
+	.need {
+		padding: 12px 16px;
+		border-bottom: 0.5px solid var(--line);
+	}
+	.need p {
+		margin: 6px 0 0;
+	}
+	.need ul {
+		margin: 6px 0 0;
+		padding-left: 18px;
+	}
+	.need li {
+		margin-top: 4px;
+	}
+	.need li::marker {
+		color: var(--orange);
+	}
+	.need li.review::marker {
+		color: var(--red);
+	}
+	.need li .where {
+		display: block;
+		color: var(--sec);
+		font-size: 12px;
 	}
 </style>

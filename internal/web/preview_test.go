@@ -839,6 +839,15 @@ func seedPreviewReady(t *testing.T, srv *Server) {
 		if err := srv.bot.QuickReviews().Update(quickreview.PR{Project: "webapp", Owner: "acme", Repo: "webapp", Number: n}, now, func(q *quickreview.Record) {
 			pr := q.PR
 			*q = r
+			files := map[int][]quickreview.File{
+				128: {{Path: "internal/queue/retry.go", Patch: "@@ -1 +1 @@\n+x"}},
+				151: {{Path: "web/cart.ts", Patch: "@@ -1 +1 @@\n+x"}},
+				152: {{Path: "internal/payment/refund_reason_service.go", Patch: "@@ -1 +1 @@\n" + strings.Repeat("+x\n", 240)}, {Path: "web/order/refund.svelte", Patch: "@@ -1 +1 @@\n+x"}},
+			}[n]
+			q.Rules = quickreview.Rate(quickreview.Change{Files: files}, quickreview.RuleInput{
+				Sensitive: r.Sensitive, Unread: r.Unread, Jobs: []quickreview.TestJob{{Name: "ci", Dir: "."}},
+			})
+			q.Passed, q.Review.Person = []string{"ci"}, quickreview.NeedNone
 			q.PR, q.HeadSHA, q.At, q.Model, q.Files = pr, "head", now.Add(-5*time.Minute), "claude-haiku-5-5-high", 9
 			if n == 128 {
 				q.HeadSHA = previewHeadSHA

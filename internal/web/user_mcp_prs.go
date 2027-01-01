@@ -204,7 +204,12 @@ func (s *Server) userMCPPRGet(p userMCPPrincipal, args map[string]any) (map[stri
 		if job, ok := s.bot.MergeJobFor(ref.Owner, ref.Repo, ref.Number); ok {
 			out["mergeJob"] = s.userMCPMergeJobJSON(job)
 		}
-		out["quickReview"] = s.quickReviewJSON(ref, detail.HeadSHA)
+		quick := s.quickReviewJSON(ref, detail.HeadSHA)
+		if !ghpr.IsTerminal(detail.State) {
+			asked := strings.EqualFold(detail.ReviewDecision, "CHANGES_REQUESTED") || out["teamRollup"] == reviewstore.RollupChangesRequested
+			reviewNeedJSON(quick, s.bot.ReviewNeedFor(ref.Project, ref.Owner, ref.Repo, ref.Number, detail.HeadSHA, detail.Checks, asked))
+		}
+		out["quickReview"] = quick
 		if s.cfg.ProjectChecks(ref.Project) {
 			out["serverChecks"] = s.prChecksJSON(checks.PR{Project: ref.Project, Owner: ref.Owner, Repo: ref.Repo, Number: ref.Number}, detail.HeadSHA)
 		}
@@ -784,6 +789,19 @@ func (s *Server) quickReviewJSON(ref userMCPPRRef, head string) map[string]any {
 	out["unread"] = userMCPStringList(q.Unread)
 	out["fixSession"] = q.FixSession
 	return out
+}
+
+// reviewNeedJSON adds how closely a person has to read the commit, when that is known.
+func reviewNeedJSON(out map[string]any, n bot.ReviewNeed) {
+	if n.Need == "" {
+		return
+	}
+	reasons := make([]map[string]any, 0, len(n.Reasons))
+	for _, r := range n.Reasons {
+		reasons = append(reasons, map[string]any{"need": r.Need, "text": r.Text, "files": userMCPStringList(r.Files)})
+	}
+	out["need"] = n.Need
+	out["reasons"] = reasons
 }
 
 func (s *Server) userMCPPRAsk(p userMCPPrincipal, args map[string]any) (map[string]any, error) {

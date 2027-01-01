@@ -1575,9 +1575,16 @@ func (s *Server) userMCPShipRowsJSON(board []bot.ShipPRRow) []map[string]any {
 		if q := s.bot.QuickReviewFor(r.Project, r.GHOwner, r.GHRepo, r.Number); q.Running {
 			row["quickReview"] = map[string]any{"running": true}
 		} else if q.HeadSHA != "" && strings.EqualFold(q.HeadSHA, r.HeadSHA) {
-			row["quickReview"] = map[string]any{
+			quick := map[string]any{
 				"summary": q.Review.Summary, "findings": len(q.Review.Findings), "high": q.High(), "deep": q.Deep(),
 			}
+			if n := s.bot.RowReviewNeed(r); n.Need != "" {
+				quick["need"] = n.Need
+				if len(n.Reasons) > 0 {
+					quick["reason"] = n.Reasons[0].Text
+				}
+			}
+			row["quickReview"] = quick
 		}
 		rows = append(rows, row)
 	}
