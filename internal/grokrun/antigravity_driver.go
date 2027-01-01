@@ -234,8 +234,7 @@ func (d antigravityDriver) args(in argInput) []string {
 		args = append(args, "--add-dir="+dir)
 	}
 	if opt.Model != "" {
-		// The effort is part of the CLI's own model names.
-		args = append(args, "--model", strings.TrimSpace(opt.Model))
+		args = append(args, "--model", antigravityCLIModel(opt.Model))
 	}
 	if sid := strings.TrimSpace(opt.SessionID); sid != "" && !opt.ForceNewSession {
 		args = append(args, "--conversation", sid)
@@ -250,6 +249,15 @@ func (d antigravityDriver) args(in argInput) []string {
 		args = append(args, "--json-schema", schema)
 	}
 	return append(args, opt.ExtraArgs...)
+}
+
+// antigravityCLIModel is name without our prefix. The effort is part of the CLI's own
+// model names.
+func antigravityCLIModel(name string) string {
+	if _, id, ok := cutProgram(name); ok {
+		return id
+	}
+	return strings.TrimSpace(name)
 }
 
 // antigravitySettings are the permission rules of a run with limited tools. Its

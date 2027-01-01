@@ -13,8 +13,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/acoshift/grokwork/internal/grokrun"
 )
 
 const (
@@ -175,7 +173,7 @@ func (c *Config) ApplyOfficialRates(cat OfficialRateCatalog) (OfficialFillResult
 		merged[key] = incoming
 		res.Updated = append(res.Updated, key)
 	}
-	for _, opt := range grokrun.ModelOptions() {
+	for _, opt := range c.modelOptionsLocked() {
 		consider(opt.Value)
 	}
 	for _, key := range slices.Sorted(maps.Keys(merged)) {

@@ -195,6 +195,10 @@ func grokCLIModel(name string) (model, effort string) {
 	if name == "" {
 		return "", ""
 	}
+	if _, id, ok := cutProgram(name); ok {
+		base, effort := splitEffortSuffix(id)
+		return strings.ToLower(base), effort
+	}
 	if next, changed := MigrateRetiredCursorModel(name); changed {
 		name = next
 	}

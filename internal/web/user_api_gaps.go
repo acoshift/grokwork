@@ -1106,6 +1106,14 @@ func (s *Server) userAPIApplyConfig(p userMCPPrincipal, action string, args map[
 		}
 		err := s.cfg.SetDisabledModels(disabled)
 		return map[string]any{"ok": err == nil}, err
+	case "model-list":
+		return s.listProgramModels(args)
+	case "model-test":
+		return s.testModels(args)
+	case "model-add":
+		return s.addModels(args)
+	case "model-remove":
+		return s.removeModel(args)
 	case "risky":
 		snap := s.cfg.Snapshot()
 		useDefault := argBoolOrStored(args, "useDefault", snap.RiskyPathUseDefault)

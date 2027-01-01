@@ -139,6 +139,9 @@ func claudeCLIModel(name string) (model, effort string) {
 	if name == "" {
 		return "", ""
 	}
+	if _, id, ok := cutProgram(name); ok {
+		name = id
+	}
 	if strings.Contains(strings.ToLower(name), "thinking") {
 		return name, ""
 	}

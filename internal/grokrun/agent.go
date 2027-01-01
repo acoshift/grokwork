@@ -83,6 +83,9 @@ func AgentForModel(model string) (Agent, bool) {
 			return opt.Agent, true
 		}
 	}
+	if a, _, ok := cutProgram(m); ok {
+		return a, true
+	}
 	if retiredCursorModelName(m) {
 		return "", false
 	}
@@ -121,6 +124,9 @@ func MigrateRetiredCursorModel(name string) (next string, changed bool) {
 	if raw == "" {
 		return "", false
 	}
+	if _, _, ok := cutProgram(raw); ok {
+		return raw, false
+	}
 	lower := strings.ToLower(raw)
 	if rest, ok := strings.CutPrefix(lower, "cursor-grok-"); ok && rest != "" {
 		return "grok-" + rest, true
@@ -146,9 +152,10 @@ type ModelOption struct {
 // here that the inference table does not recognize fails the tests.
 //
 // Only pinned vendor ids are listed — no rolling aliases like "opus"/"sonnet".
-// The CLIs also accept names not listed here; the config page keeps whatever
-// is already in config.json as a selectable option, so a hand-edited value
-// survives a save.
+// The CLIs also accept names not listed here. Admins add those in Settings
+// (config.CustomModels, CustomModelName), so ask config.ModelOptions for what
+// people can choose. The config page also keeps whatever is already in
+// config.json as a selectable option, so a hand-edited value survives a save.
 func ModelOptions() []ModelOption {
 	return []ModelOption{
 		// grok. `grok models` lists catalog ids (grok-4.7, grok-4.6, grok-4.5).

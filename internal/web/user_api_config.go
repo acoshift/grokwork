@@ -336,6 +336,13 @@ func userAPIConfigAudit(action, project string, args map[string]any) (string, ma
 			detail["disabled"] = len(opsArgStringSlice(args, "disabled"))
 		}
 		return section("disabledModels")
+	case "model-add", "model-remove":
+		text("agent", "agent")
+		text("model", "model")
+		if efforts := opsArgStringSlice(args, "efforts"); len(efforts) > 0 {
+			detail["efforts"] = strings.Join(efforts, ", ")
+		}
+		return section(action)
 	case "pr-links":
 		return section("discordPRLink")
 	case "worktrees":

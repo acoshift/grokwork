@@ -4,8 +4,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-
-	"github.com/acoshift/grokwork/internal/grokrun"
 )
 
 // ModelAllowed reports whether a new session may run on name. Empty is always
@@ -44,9 +42,9 @@ func (c *Config) SetDisabledModels(names []string) error {
 	if c == nil {
 		return fmt.Errorf("nil config")
 	}
-	clean := normalizeDisabledModels(names)
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	clean := c.normalizeDisabledModelsLocked(names)
 	if len(clean) == 0 {
 		c.DisabledModels = nil
 	} else {
@@ -55,12 +53,12 @@ func (c *Config) SetDisabledModels(names []string) error {
 	return c.saveLocked()
 }
 
-func normalizeDisabledModels(in []string) []string {
+func (c *Config) normalizeDisabledModelsLocked(in []string) []string {
 	seen := map[string]struct{}{}
 	var out []string
 	for _, name := range in {
 		name = strings.TrimSpace(name)
-		if name == "" || !grokrun.IsKnownModel(name) {
+		if name == "" || !c.knownModelLocked(name) {
 			continue
 		}
 		if _, ok := seen[name]; ok {

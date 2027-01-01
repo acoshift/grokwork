@@ -80,6 +80,7 @@ Order is suggested priority, not a commitment. **Code on `main` wins** if this f
 - [x] **Audit reader UI** (`/audit`, web admins only) — newest first, with filters by person, project, kind of action, result, and dates; bounded reads that say when a search stopped early
   - [ ] No audit page in the iOS app. `GET /api/user/v1/audit` is there for it
 - [x] **Spending limits** (`projects.<name>.spendLimit`) — a monthly limit in dollars for each project: only warn, or stop new agent work. Notices at 80% and 100%, and once a month when a model has no price
+- [x] **Add and remove models in Settings** (`customModels`) — web admins choose from what the Grok or Gemini program offers, or type a name. Each effort is tested before it is added. Models that come with Grok Work are only turned off
   - [ ] A run's cost is known only at its end, so runs that are going on can take a project over its limit
   - [ ] The iOS app shows the refusals and the notices, but not the limit itself
 

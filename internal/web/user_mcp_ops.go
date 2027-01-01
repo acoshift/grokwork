@@ -24,7 +24,6 @@ import (
 	"github.com/acoshift/grokwork/internal/filestore"
 	"github.com/acoshift/grokwork/internal/ghpr"
 	"github.com/acoshift/grokwork/internal/gitworktree"
-	"github.com/acoshift/grokwork/internal/grokrun"
 	"github.com/acoshift/grokwork/internal/usermcp"
 )
 
@@ -1650,7 +1649,7 @@ func (s *Server) userMCPConfigGet(p userMCPPrincipal, args map[string]any) (map[
 		"modelRates":             s.cfg.ModelRatesCopy(),
 		"modelRateItems":         snap.ModelRates,
 		"disabledModels":         s.cfg.DisabledModelNames(),
-		"modelOptions":           userMCPModelOptionsJSON(),
+		"modelOptions":           s.modelOptionsJSON(),
 		"resumeActiveRuns":       snap.ResumeActiveRuns,
 		"riskyPathGlobs":         snap.RiskyPathGlobsText,
 		"riskyPathUseDefault":    snap.RiskyPathUseDefault,
@@ -1777,17 +1776,6 @@ func autoModelJSON(cfg *config.Config) map[string]any {
 		"classifierModel": a.ClassifierModel, "maxUsedPercent": cfg.AutoMaxUsedPercent(),
 		"light": userMCPStringList(a.Light), "standard": userMCPStringList(a.Standard), "hard": userMCPStringList(a.Hard),
 	}
-}
-
-// userMCPModelOptionsJSON lists every curated model, the disabled ones too: these
-// are the names that model settings and disabledModels take.
-func userMCPModelOptionsJSON() []map[string]any {
-	options := grokrun.ModelOptions()
-	out := make([]map[string]any, 0, len(options))
-	for _, o := range options {
-		out = append(out, map[string]any{"value": o.Value, "label": o.Label, "agent": o.Agent.Label()})
-	}
-	return out
 }
 
 func userMCPActionsRulesJSON(rules []config.ActionsDispatchRule) []map[string]any {

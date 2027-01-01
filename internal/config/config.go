@@ -123,6 +123,9 @@ type Config struct {
 	// empty leaves every curated model enabled for a new session. Already-stamped
 	// sessions keep their model even after it is listed here.
 	DisabledModels []string `json:"disabledModels,omitempty"`
+	// CustomModels are the names of models that admins added to the curated ones
+	// (see grokrun.CustomModelName).
+	CustomModels []string `json:"customModels,omitempty"`
 	// ClaudeExtraArgs are extra claude CLI flags. ExtraArgs below is grok
 	// vocabulary and is never passed to claude.
 	ClaudeExtraArgs []string `json:"claudeExtraArgs,omitempty"`
@@ -956,7 +959,8 @@ func Load() (*Config, error) {
 		c.AgyBin = grokrun.AgentAntigravity.DefaultBin()
 	}
 	retireCursorSettings(&c)
-	c.DisabledModels = normalizeDisabledModels(c.DisabledModels)
+	c.CustomModels = normalizeCustomModels(c.CustomModels)
+	c.DisabledModels = c.normalizeDisabledModelsLocked(c.DisabledModels)
 	if _, err := c.TaskAgentCLI(); err != nil {
 		fmt.Fprintf(os.Stderr, "[warn] new sessions cannot start: %v\n", err)
 	}
@@ -1054,6 +1058,7 @@ func (c *Config) saveLocked() error {
 		AutoModel              *AutoModel            `json:"autoModel,omitempty"`
 		ModelRates             map[string]ModelRate  `json:"modelRates,omitempty"`
 		DisabledModels         []string              `json:"disabledModels,omitempty"`
+		CustomModels           []string              `json:"customModels,omitempty"`
 		ClaudeExtraArgs        []string              `json:"claudeExtraArgs,omitempty"`
 		AgyExtraArgs           []string              `json:"agyExtraArgs,omitempty"`
 		Yolo                   *bool                 `json:"yolo"`
@@ -1122,6 +1127,7 @@ func (c *Config) saveLocked() error {
 		AutoModel:              c.AutoModel.clone(),
 		ModelRates:             cloneModelRates(c.ModelRates),
 		DisabledModels:         slices.Clone(c.DisabledModels),
+		CustomModels:           slices.Clone(c.CustomModels),
 		ClaudeExtraArgs:        slices.Clone(c.ClaudeExtraArgs),
 		AgyExtraArgs:           slices.Clone(c.AgyExtraArgs),
 		Yolo:                   c.Yolo,

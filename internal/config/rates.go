@@ -209,7 +209,7 @@ func (c *Config) rateModelsLocked() []rateModel {
 		seen[key] = true
 		out = append(out, rateModel{key: key, curated: curated})
 	}
-	for _, opt := range grokrun.ModelOptions() {
+	for _, opt := range c.modelOptionsLocked() {
 		add(opt.Value, true)
 	}
 	for _, name := range slices.Concat([]string{c.Model, c.SummarizeModel, c.ReviewModel, c.AskModel, c.QuickReviewModel, c.ProjectAgentModel},

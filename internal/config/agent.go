@@ -133,13 +133,13 @@ func (c *Config) EffectiveReviewModel() string {
 	c.mu.RLock()
 	review := strings.TrimSpace(c.ReviewModel)
 	task := c.taskModelLocked()
-	reviewOK := c.modelAllowedLocked(review)
+	reviewOK := c.knownModelLocked(review) && c.modelAllowedLocked(review)
 	taskOK := c.modelAllowedLocked(task)
 	c.mu.RUnlock()
-	if review != "" && grokrun.IsKnownModel(review) && reviewOK {
+	if review != "" && reviewOK {
 		return review
 	}
-	if grokrun.IsKnownModel(task) && !taskOK {
+	if !taskOK {
 		return ""
 	}
 	return task
@@ -158,9 +158,9 @@ func (c *Config) EffectiveAskModel() string {
 	}
 	c.mu.RLock()
 	ask := strings.TrimSpace(c.AskModel)
-	askOK := c.modelAllowedLocked(ask)
+	askOK := c.knownModelLocked(ask) && c.modelAllowedLocked(ask)
 	c.mu.RUnlock()
-	if ask != "" && grokrun.IsKnownModel(ask) && askOK {
+	if ask != "" && askOK {
 		return ask
 	}
 	return c.EffectiveReviewModel()
@@ -178,7 +178,7 @@ func (c *Config) RequestedAgentCLI(model string) (AgentCLI, error) {
 	if m == "" {
 		return c.TaskAgentCLI()
 	}
-	if !grokrun.IsKnownModel(m) || !c.ModelAllowed(m) {
+	if !c.KnownModel(m) || !c.ModelAllowed(m) {
 		return AgentCLI{}, fmt.Errorf("model %q is not a known model", m)
 	}
 	a, ok := grokrun.AgentForModel(m)
@@ -453,21 +453,20 @@ type ModelGroup struct {
 
 // PickerModelGroups returns the enabled models grouped by agent, for a <select>.
 func (c *Config) PickerModelGroups(current string) []ModelGroup {
-	var deny []string
-	if c != nil {
-		c.mu.RLock()
-		deny = slices.Clone(c.DisabledModels)
-		c.mu.RUnlock()
+	if c == nil {
+		return modelGroups(current, grokrun.ModelOptions(), nil)
 	}
-	return modelGroups(current, deny)
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return modelGroups(current, c.modelOptionsLocked(), c.DisabledModels)
 }
 
-// modelGroups groups the curated models not in deny by agent and marks current as
-// selected. A current that is not curated is appended to its inferred agent's
+// modelGroups groups the options not in deny by agent and marks current as
+// selected. A current that is not an option is appended to its inferred agent's
 // group, so a value written into config.json by hand is offered rather than
 // silently dropped the next time someone saves the form. One that is denied is
 // left out: runs treat it as unset, so the blank option is what is in effect.
-func modelGroups(current string, deny []string) []ModelGroup {
+func modelGroups(current string, options []grokrun.ModelOption, deny []string) []ModelGroup {
 	current = strings.TrimSpace(current)
 	var groups []ModelGroup
 	for _, a := range grokrun.Agents() {
@@ -482,7 +481,7 @@ func modelGroups(current string, deny []string) []ModelGroup {
 			}
 		}
 	}
-	for _, opt := range grokrun.ModelOptions() {
+	for _, opt := range options {
 		if slices.Contains(deny, opt.Value) {
 			continue
 		}
@@ -494,7 +493,7 @@ func modelGroups(current string, deny []string) []ModelGroup {
 			Limits:   opt.Agent.Limitations(),
 		})
 	}
-	if current != "" && !grokrun.IsKnownModel(current) {
+	if current != "" && !slices.ContainsFunc(options, func(o grokrun.ModelOption) bool { return o.Value == current }) {
 		agent, known := grokrun.AgentForModel(current)
 		label := current + " (from config)"
 		if !known {
@@ -527,7 +526,7 @@ func (c *Config) checkModelChoiceLocked(label, submitted, current string) error 
 	switch {
 	case m == "" || m == strings.TrimSpace(current):
 		return nil
-	case !grokrun.IsKnownModel(m):
+	case !c.knownModelLocked(m):
 		return fmt.Errorf("%s %q is not a known model", label, m)
 	case !c.modelAllowedLocked(m):
 		return fmt.Errorf("%s %q is disabled", label, m)
@@ -608,7 +607,7 @@ func (c *Config) SetAgentSettings(in AgentSettings) error {
 		{"quick review backup", in.QuickReviewBackups, c.QuickReviewBackupModels},
 	} {
 		var err error
-		if backups[i], err = cleanModelList(f.label, f.submitted, f.stored); err != nil {
+		if backups[i], err = c.cleanModelListLocked(f.label, f.submitted, f.stored); err != nil {
 			return err
 		}
 	}
@@ -756,7 +755,7 @@ func (c *Config) GeminiAvailable() bool {
 	if c.UsesAgent(grokrun.AgentAntigravity) {
 		return true
 	}
-	if !slices.ContainsFunc(grokrun.ModelOptions(), func(m grokrun.ModelOption) bool {
+	if !slices.ContainsFunc(c.ModelOptions(), func(m grokrun.ModelOption) bool {
 		return m.Agent == grokrun.AgentAntigravity && c.ModelAllowed(m.Value)
 	}) {
 		return false

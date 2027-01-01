@@ -11,6 +11,7 @@
 	import ItemSheet from './ItemSheet.svelte';
 	import NewProject from './NewProject.svelte';
 	import Remove from './Remove.svelte';
+	import ModelAdd from './ModelAdd.svelte';
 	import { GLOBAL, type Conf } from './schema';
 	import SettingsFrame from './SettingsFrame.svelte';
 
@@ -41,7 +42,7 @@
 	const projects = (c: Conf) => (c.projects as { name: string; path?: string; disabled?: boolean; memberIds?: string[] }[] | null) ?? [];
 	const channels = (c: Conf) => (c.channels as { channelId: string; project: string }[] | null) ?? [];
 	const off = (c: Conf) => (c.disabledModels as string[] | null) ?? [];
-	const names = $derived((conf.data?.modelOptions as { value: string; label: string; agent: string }[] | undefined) ?? []);
+	const names = $derived((conf.data?.modelOptions as { value: string; label: string; agent: string; custom?: boolean; priced?: boolean }[] | undefined) ?? []);
 	const agents = $derived([...new Set(names.map((m) => m.agent))]);
 	// Disabled models can't be chosen, so they are not offered.
 	const models = $derived(agents.map((agent) => ({ group: agent, options: names.filter((m) => m.agent === agent && !off(conf.data ?? {}).includes(m.value)) })));
@@ -116,6 +117,14 @@
 						{#snippet end()}{#if q.signedOut}<Status text="not signed in" as="bad" />{:else if q.blocked}<Status text="limit reached" as="bad" />{:else if q.down}<Status text="not reachable" as="bad" />{/if}{/snippet}
 					</Row>
 				{/each}
+			</Section>
+			<Section title="Added models" foot="For models that did not come with Grok Work. People can choose one as soon as it is added. Sessions keep a model that is removed.">
+				{#snippet actions()}<ModelAdd {agents} names={names.map((m) => m.value)} saved={reload} />{/snippet}
+				{#each names.filter((m) => m.custom) as m (m.value)}
+					<Row title={m.label} mono sub={m.priced ? m.agent : `${m.agent}. No price yet, so its cost is not in spend totals or limits. Set it in Model prices.`}>
+						{#snippet end()}<Remove what={m.label} action="model-remove" body={{ model: m.value }} message="People can’t choose it for new sessions. If you save the model prices later, its price goes too. To keep the price for work already done, turn the model off instead." saved={reload} />{/snippet}
+					</Row>
+				{:else}<Empty title="No added models" />{/each}
 			</Section>
 			{#each agents as agent (agent)}
 			{const mine = $derived(names.filter((m) => m.agent === agent).map((m) => m.value))}

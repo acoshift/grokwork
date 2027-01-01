@@ -201,16 +201,16 @@ func (c *Config) ChosenForAutoOnly(model string) bool {
 	return isAuto(c.Model) && !slices.Contains(named, model)
 }
 
-// cleanModelList removes repeats and refuses a name that is neither curated nor
+// cleanModelListLocked removes repeats and refuses a name that is neither curated nor
 // stored already. A disabled model may stay: it is passed over.
-func cleanModelList(label string, submitted, stored []string) ([]string, error) {
+func (c *Config) cleanModelListLocked(label string, submitted, stored []string) ([]string, error) {
 	var out []string
 	for _, m := range submitted {
 		m = strings.TrimSpace(m)
 		if m == "" || slices.Contains(out, m) {
 			continue
 		}
-		if !grokrun.IsKnownModel(m) && !slices.Contains(stored, m) {
+		if !c.knownModelLocked(m) && !slices.Contains(stored, m) {
 			return nil, fmt.Errorf("%s model %q is not a known model", label, m)
 		}
 		out = append(out, m)
@@ -238,7 +238,7 @@ func (c *Config) checkAutoModelLocked(in *AutoModel, model string) (*AutoModel, 
 		models *[]string
 		stored []string
 	}{{"light", &out.Light, stored.Light}, {"standard", &out.Standard, stored.Standard}, {"hard", &out.Hard, stored.Hard}} {
-		clean, err := cleanModelList(l.label, *l.models, l.stored)
+		clean, err := c.cleanModelListLocked(l.label, *l.models, l.stored)
 		if err != nil {
 			return nil, err
 		}
