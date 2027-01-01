@@ -54,7 +54,7 @@ func TestTakeCaseSummary(t *testing.T) {
 }
 
 // However the reply is cut into pieces, nobody sees any of the block, and nothing else is lost.
-func TestCaseSummaryFilter(t *testing.T) {
+func TestBlockFilter(t *testing.T) {
 	for _, c := range []struct{ in, want string }{
 		{summaryReply, "The retry makes a new key.\n\nSee `pay/key.go:12`.\n\n\n"},
 		{summaryReply + "Bye.", "The retry makes a new key.\n\nSee `pay/key.go:12`.\n\n\nBye."},
@@ -65,7 +65,7 @@ func TestCaseSummaryFilter(t *testing.T) {
 		{"ก\n``", "ก\n``"},
 	} {
 		for size := 1; size <= len(c.in); size++ {
-			var f caseSummaryFilter
+			f := blockFilter{fences: []string{caseSummaryFence}}
 			var got strings.Builder
 			for part := range slices.Chunk([]byte(c.in), size) {
 				shown := f.Feed(string(part))
@@ -80,7 +80,7 @@ func TestCaseSummaryFilter(t *testing.T) {
 			}
 		}
 	}
-	var f caseSummaryFilter
+	f := blockFilter{fences: []string{caseSummaryFence}}
 	if got := f.Feed("One line"); got != "One line" {
 		t.Errorf("held back %q", got)
 	}

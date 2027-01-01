@@ -1,9 +1,11 @@
 <script lang="ts">
+	import { tick } from 'svelte';
 	import { device } from '#lib/device.svelte.ts';
 	import { bytes } from '#lib/format.ts';
 	import { act } from './dialogs.svelte';
 	import { encodeAll, pickFiles, type Attachment } from './files';
 	import Btn from './Btn.svelte';
+	import Complete from './Complete.svelte';
 	import Icon from './Icon.svelte';
 	import Spinner from './Spinner.svelte';
 
@@ -12,9 +14,13 @@
 		/** Keeps an unsent message under this name until it is sent. */
 		draft: string;
 		attach?: boolean;
+		/** Its pull requests, issues, cases, and sessions can be picked while typing. */
+		project?: string;
+		/** Messages that the agent suggests. One that is picked can still be changed. */
+		next?: string[];
 		send: (text: string, attachments: Attachment[]) => Promise<unknown>;
 	}
-	let { label, draft, attach, send }: Props = $props();
+	let { label, draft, attach, project, next, send }: Props = $props();
 
 	const slot = $derived('draft:' + draft);
 	// svelte-ignore state_referenced_locally
@@ -22,7 +28,8 @@
 	let files = $state.raw<File[]>([]);
 	let sending = $state(false);
 	let over = $state(false);
-	let box: HTMLTextAreaElement;
+	let box = $state<HTMLTextAreaElement>()!;
+	let complete = $state<Complete>();
 	const ready = $derived((text.trim() !== '' || files.length > 0) && !sending);
 
 	$effect(() => {
@@ -49,6 +56,12 @@
 			ev.preventDefault();
 			void submit();
 		}
+	}
+	async function take(s: string) {
+		text = s;
+		box.focus();
+		await tick();
+		box.setSelectionRange(s.length, s.length);
 	}
 	const add = (list: File[]) => (files = pickFiles(files, list));
 	function paste(ev: ClipboardEvent) {
@@ -83,7 +96,20 @@
 	{/if}
 {/snippet}
 
+{#snippet mention()}
+	{#if project}
+		<!-- It must not take the focus, or the phone's keyboard goes. -->
+		<button type="button" class="attach hash" title="Mention a pull request, issue, case, or session (# or ⌃Space)" aria-label="Mention" onpointerdown={(ev) => ev.preventDefault()} onmousedown={(ev) => ev.preventDefault()} onclick={() => complete?.hash()}>#{#if device.mac}<span>Mention</span>{/if}</button>
+	{/if}
+{/snippet}
+
+{#if next?.length && !text && !files.length && !sending}
+	<div class="next" role="group" aria-label="Suggested messages">
+		{#each next as s (s)}<button type="button" onclick={() => take(s)}>{s}</button>{/each}
+	</div>
+{/if}
 <form
+	data-box
 	class={{ over }}
 	onsubmit={(ev) => {
 		ev.preventDefault();
@@ -112,17 +138,20 @@
 		{#if !device.mac}{@render attachButton()}{/if}
 		<textarea bind:this={box} bind:value={text} rows="1" aria-label={label} placeholder={label} onkeydown={key} onpaste={paste}></textarea>
 		{#if !device.mac}
+			{@render mention()}
 			<button type="submit" class="send" disabled={!ready} aria-label="Send">{#if sending}<Spinner size={16} label="Sending" />{:else}<Icon name="up" size={19} weight={2.4} />{/if}</button>
 		{/if}
 	</div>
 	{#if device.mac}
 		<div class="tools">
 			{@render attachButton()}
+			{@render mention()}
 			<span class="grow"></span>
 			<span class="small sec">⌘ Return</span>
 			<Btn primary type="submit" disabled={!ready} busy={sending}>Send</Btn>
 		</div>
 	{/if}
+	{#if project}<Complete bind:this={complete} {box} {project} />{/if}
 </form>
 
 <style>
@@ -177,6 +206,37 @@
 	.attach:focus-within {
 		outline: 3px solid color-mix(in srgb, var(--blue) 65%, transparent);
 	}
+	.hash {
+		flex: none;
+		padding: 0;
+		border: 0;
+		background: none;
+		color: var(--sec);
+		font-size: 20px;
+	}
+	.next {
+		display: flex;
+		gap: 8px;
+		margin-bottom: 8px;
+		padding: 2px 16px;
+		overflow-x: auto;
+		scrollbar-width: none;
+	}
+	.next button {
+		flex: none;
+		max-width: 78vw;
+		min-height: 36px;
+		padding: 7px 14px;
+		border: 0;
+		border-radius: 18px;
+		background: var(--glass);
+		-webkit-backdrop-filter: blur(20px) saturate(1.6);
+		backdrop-filter: blur(20px) saturate(1.6);
+		box-shadow: 0 0 0 0.5px var(--line);
+		font-size: 15px;
+		line-height: 20px;
+		text-align: left;
+	}
 	.send {
 		display: flex;
 		align-items: center;
@@ -230,6 +290,33 @@
 		-webkit-backdrop-filter: none;
 		backdrop-filter: none;
 	}
+	:global([data-ui='pad']) .next {
+		width: calc(100% - 32px);
+		max-width: 720px;
+		margin-inline: auto;
+		padding-inline: 2px;
+	}
+	:global([data-ui='mac']) .next {
+		flex-wrap: wrap;
+		gap: 6px;
+		width: calc(100% - 48px);
+		max-width: 632px;
+		margin: 10px auto -4px;
+		padding: 1px;
+	}
+	:global([data-ui='mac']) .next button {
+		max-width: 100%;
+		min-height: 26px;
+		padding: 4px 10px;
+		border-radius: 8px;
+		background: var(--ctl);
+		font-size: 13px;
+		line-height: 18px;
+	}
+	:global([data-ui='mac']) .hash {
+		color: inherit;
+		font-size: 13px;
+	}
 	:global([data-ui='mac']) textarea {
 		min-height: 48px;
 		padding: 10px 12px;
@@ -249,7 +336,8 @@
 		border-radius: 6px;
 	}
 	@media (hover: hover) {
-		:global([data-ui='mac']) .attach:hover {
+		:global([data-ui='mac']) .attach:hover,
+		:global([data-ui='mac']) .next button:hover {
 			background: var(--fill);
 		}
 	}

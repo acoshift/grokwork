@@ -68,7 +68,7 @@
 				help={HELP[mode || std]}
 			/>
 			{#if project}{#key project}<ModelField {project} bind:value={model} />{/key}{/if}
-			<Field label="Task" rows={8} placeholder="What should be done?" bind:value={prompt} autofocus />
+			<Field label="Task" {project} rows={8} placeholder="What should be done?" bind:value={prompt} autofocus />
 			<Field label="Title" placeholder="Optional. Made from the task when empty" bind:value={name} />
 			<div class="hrow">
 				<label class="attach">

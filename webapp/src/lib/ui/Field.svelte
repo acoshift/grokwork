@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Complete from './Complete.svelte';
 	type Option = string | { value: string; label: string } | { group: string; options: { value: string; label: string }[] };
 	interface Props {
 		label: string;
@@ -12,10 +13,13 @@
 		help?: string;
 		mono?: boolean;
 		autofocus?: boolean;
+		/** For a text area: what this project has can be picked with #. */
+		project?: string;
 		onchange?: () => void;
 	}
-	let { label, value = $bindable(''), type = 'text', rows = 0, options, placeholder, help, mono, autofocus, onchange }: Props = $props();
+	let { label, value = $bindable(''), type = 'text', rows = 0, options, placeholder, help, mono, autofocus, project, onchange }: Props = $props();
 	const id = $props.id();
+	let box = $state<HTMLTextAreaElement>();
 
 	function focus(node: HTMLElement) {
 		if (autofocus) node.focus();
@@ -37,7 +41,8 @@
 			{/each}
 		</select>
 	{:else if rows}
-		<textarea {id} bind:value {rows} {placeholder} class={{ mono, hide: type === 'password' }} {onchange} aria-describedby={help ? id + 'h' : undefined} {@attach focus} {...type === 'password' ? { autocomplete: 'off', autocapitalize: 'off', autocorrect: 'off', spellcheck: false } : {}}></textarea>
+		<textarea bind:this={box} {id} bind:value {rows} {placeholder} class={{ mono, hide: type === 'password' }} {onchange} aria-describedby={help ? id + 'h' : undefined} {@attach focus} {...type === 'password' ? { autocomplete: 'off', autocapitalize: 'off', autocorrect: 'off', spellcheck: false } : {}}></textarea>
+		{#if project}<Complete {box} {project} />{/if}
 	{:else}
 		<!-- A number stays a string here: an empty field and 0 mean different things. -->
 		<input

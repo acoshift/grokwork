@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -116,5 +117,34 @@ func TestProjectAgentLinksWhatItNames(t *testing.T) {
 	p := projectAgentPromptPrefix(grokrun.AgentClaude, "app", Actor{ID: "u1", DisplayName: "Ada"}, config.BuiltinCapabilityTemplates["builder"])
 	if !strings.Contains(p, linkMentions) || strings.Contains(p, "%!") {
 		t.Fatalf("prompt:\n%s", p)
+	}
+}
+
+// "#42" reads the same for an issue and a pull request. Somebody who names a pull
+// request does not make the session one about an issue.
+func TestNamedPRIsNotBoundAsIssue(t *testing.T) {
+	b, store := testBotSessions(t)
+	drainBotOnCleanup(t, b)
+	other := sessionstore.Entry{Project: "app"}
+	other.UpsertPR(sessionstore.TrackedPR{Owner: "acme", Repo: "app", Number: 42, State: "OPEN"})
+	for id, e := range map[string]sessionstore.Entry{"w_pr": other, "w_x": {Project: "app"}, "w_far": {Project: "elsewhere"}} {
+		if err := store.Set(id, e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	numbers := func(id, text, owner, repo string) (out []int) {
+		for _, iss := range b.bindIssuesFromText(id, text, owner, repo) {
+			out = append(out, iss.Number)
+		}
+		return out
+	}
+	if got := numbers("w_x", "look at #42 and acme/app#42", "", ""); got != nil {
+		t.Errorf("bound %v", got)
+	}
+	if got := numbers("w_x", "fix #42, fixes #7", "acme", "app"); !slices.Equal(got, []int{7}) {
+		t.Errorf("bound %v, want 7", got)
+	}
+	if got := numbers("w_far", "fix #42", "", ""); !slices.Equal(got, []int{42}) {
+		t.Errorf("a pull request of another project hides an issue: %v", got)
 	}
 }

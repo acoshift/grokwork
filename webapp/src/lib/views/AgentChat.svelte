@@ -20,6 +20,7 @@
 	const overview = new Resource<ProjectOverview>(() => path('projects', project));
 	const repos = $derived(overview.data?.githubRepos);
 	const near = $derived((c?.tasks ?? []).flatMap((t) => (t.prs ?? []).map((pr) => pr.url)));
+	const next = $derived(c?.busy ? undefined : c?.turns?.findLast((t) => t.runKind !== 'notice')?.next);
 	const write = (action: string, body?: Record<string, unknown>) => async () => {
 		await post(at + action, body);
 		await chat.reload();
@@ -87,6 +88,8 @@
 			<Composer
 				label="Message the {project} agent…"
 				draft={'agent:' + project}
+				{project}
+				{next}
 				{send}
 			/>
 		{/if}

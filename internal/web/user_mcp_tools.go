@@ -947,6 +947,7 @@ func (s *Server) userMCPTurns(sessionID string, limit, before int) (out []map[st
 			"sessionId": t.SessionID,
 			"files":     userMCPAttachmentJSON(t.Attachments),
 			"artifacts": userMCPAttachmentJSON(t.Artifacts),
+			"next":      t.Next,
 		})
 	}
 	return out, total, start > 0

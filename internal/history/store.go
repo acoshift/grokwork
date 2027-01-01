@@ -56,6 +56,8 @@ type Turn struct {
 	// session allowlist the download route serves from. This slice is the
 	// subset to render on the turn's assistant bubble.
 	Artifacts []Attachment `json:"artifacts,omitempty"`
+	// Next are messages that the agent suggests to send after this turn.
+	Next []string `json:"next,omitempty"`
 }
 
 // Attachment is one file persisted with a turn or the session.

@@ -307,6 +307,8 @@ export interface Turn {
 	sessionId?: string;
 	files?: SessionFile[];
 	artifacts?: SessionFile[];
+	/** Messages that the agent suggests to send after this one. */
+	next?: string[];
 }
 
 export interface SessionFile {
@@ -1698,6 +1700,7 @@ export interface ProjectAgentTurn {
 	status?: string;
 	error?: string;
 	runKind?: string;
+	next?: string[];
 }
 
 export interface ProjectAgentTask {

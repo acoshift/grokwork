@@ -71,7 +71,7 @@
 		{/if}
 	{/snippet}
 	{#snippet bottom()}
-		{#if c?.canWrite}{#key id}<Composer label="Reply to {others(c, me.id)}…" draft="message:{id}" send={reply} />{/key}{/if}
+		{#if c?.canWrite}{#key id}<Composer label="Reply to {others(c, me.id)}…" draft="message:{id}" project={c.project} send={reply} />{/key}{/if}
 	{/snippet}
 	<State of={one}>
 		{#snippet children(c)}
@@ -134,7 +134,7 @@
 		await open(path('projects', c!.project, 'sessions', c!.link!.sessionId!));
 	}}
 >
-	<Field label="Message to the agent" rows={9} bind:value={prompt} />
+	<Field label="Message to the agent" project={c?.project} rows={9} bind:value={prompt} />
 </FormSheet>
 
 <style>

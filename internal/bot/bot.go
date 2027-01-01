@@ -2734,12 +2734,13 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 	}
 	promptDirect := direct && promptBranch != "" && pol.AllowDirectShip
 	var prefix string
-	var summaries *caseSummaryFilter // set when the reply is to end with a case summary
+	// What the reply is to end with, and only grokwork reads.
+	blocks := &blockFilter{}
 	switch pol.PrefixKind {
 	case "investigate":
 		prefix = investigatePromptPrefix(wtBranch, pol.InvestigateShell)
 		if e, ok := b.sessions.Get(threadID); ok && e.IsCase() {
-			summaries = &caseSummaryFilter{}
+			blocks.fences = append(blocks.fences, caseSummaryFence)
 			prefix += caseSummaryPrompt(e.Dossier)
 		}
 	case "explain":
@@ -2749,7 +2750,8 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 	case "operate":
 		prefix = operatePromptPrefix(wtBranch)
 	case "chat":
-		prefix = projectAgentPromptPrefix(agentCLI.Agent, proj.Name, actor, b.cfg.ResolveCapabilities(proj.Name, actor.ID)) + b.projectAgentLimits(proj.Name, actor) + b.memoryPromptBlock(proj.Name, pol) +
+		blocks.fences = append(blocks.fences, nextPromptsFence)
+		prefix = projectAgentPromptPrefix(agentCLI.Agent, proj.Name, actor, b.cfg.ResolveCapabilities(proj.Name, actor.ID)) + b.projectAgentLimits(proj.Name, actor) + "\n" + nextPromptsPrompt + b.memoryPromptBlock(proj.Name, pol) +
 			b.projectAgentRecord(threadID) + b.agentTaskState(threadID)
 		if parsed.Kind == KindAgentReport {
 			prefix += agentReportPromptPrefix(actor)
@@ -2820,6 +2822,10 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 	}
 	secrets := b.secretsForRun(ctx, proj, threadID, pol)
 	prefix += secrets.prompt()
+	if !chat && b.suggestsNext(threadID, pol) {
+		blocks.fences = append(blocks.fences, nextPromptsFence)
+		prefix = strings.TrimRight(prefix, "\n") + "\n\n" + nextPromptsPrompt
+	}
 	prompt = assembleRunPrompt(prefix, prompt)
 	if pol.Coerced && present {
 		// One-line notice when D2 coerce applied (best-effort).
@@ -2909,10 +2915,8 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 		Timeout:         timeout,
 		ExtraArgs:       agentCLI.ExtraArgs,
 		OnTextDelta: func(delta string) {
-			if summaries != nil {
-				if delta = summaries.Feed(delta); delta == "" {
-					return
-				}
+			if delta = blocks.Feed(delta); delta == "" {
+				return
 			}
 			streamer.OnDelta(delta)
 			// Mirror Discord's live message into StatusSnapshot for the web session page.
@@ -2935,10 +2939,14 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 	})
 	fileChanges := b.projectFilesRunEnd(threadID, files, actor)
 	var caseSummary *sessionstore.Dossier
-	if summaries != nil {
-		if rest := summaries.Rest(); rest != "" {
-			streamer.OnDelta(rest)
-		}
+	if rest := blocks.Rest(); rest != "" {
+		streamer.OnDelta(rest)
+	}
+	if slices.Contains(blocks.fences, nextPromptsFence) {
+		// First: a summary without anything else becomes the reply.
+		result.Text, result.Next = takeNextPrompts(result.Text)
+	}
+	if slices.Contains(blocks.fences, caseSummaryFence) {
 		result.Text, caseSummary = takeCaseSummary(result.Text)
 	}
 	streamer.Flush()
@@ -3345,7 +3353,10 @@ func (b *Bot) recordTurnActorPolicy(threadID string, actor Actor, m *discordgo.M
 	// without a final reply (cancelled, max turns) records an empty response
 	// here. The per-unit timeline is what preserves that output —
 	// recordRunTimeline, called unconditionally by the task path.
-	response := result.Text
+	response, next := result.Text, result.Next
+	if status != "done" {
+		next = nil // they were written for an end that did not come
+	}
 	const maxResponse = 200_000
 	if len(response) > maxResponse {
 		response = response[:maxResponse] + "\n…(truncated)"
@@ -3377,6 +3388,7 @@ func (b *Bot) recordTurnActorPolicy(threadID string, actor Actor, m *discordgo.M
 		Model:     cli.Model,
 		Usage:     turnUsage(result),
 		Artifacts: artifacts,
+		Next:      next,
 	}, historyFiles(files)); err != nil {
 		log.Printf("error: history append thread=%s: %v", threadID, err)
 	}

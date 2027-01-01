@@ -136,6 +136,7 @@ func (s *Server) registerUserAPIRoutes(h func(string, userAPIHandler)) {
 	h("GET /projects", s.userAPIProjects)
 	h("GET /projects/{project}", s.userAPIProjectGet)
 	h("GET /projects/{project}/models", s.userAPIModels)
+	h("GET /projects/{project}/mentions", s.userAPIMentions)
 	h("GET /today", s.userAPIToday)
 	h("GET /projects/{project}/today", s.userAPITodayScoped)
 	h("GET /inbox", s.userAPIInbox)

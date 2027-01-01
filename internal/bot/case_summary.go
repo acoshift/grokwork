@@ -14,7 +14,7 @@ import (
 
 // An investigation of a case ends its reply with a summary for the case's page: a fenced
 // block that only grokwork reads. It is taken out of the reply while that streams, so
-// nobody sees it in the session or on Discord. A block works with every CLI, while a tool
+// nobody sees it in the session or on Discord (reply_block.go). A block works with every CLI, while a tool
 // would not: Grok attaches none to an investigation.
 
 const (
@@ -137,71 +137,4 @@ func (b *Bot) storeCaseSummary(threadID string, d *sessionstore.Dossier) {
 	}); err != nil {
 		log.Printf("warn: case summary thread=%s: %v", threadID, err)
 	}
-}
-
-// caseSummaryFilter drops the block from a reply that arrives in pieces. It holds back
-// only what could be the start of one.
-type caseSummaryFilter struct {
-	held    string
-	midLine bool // what was passed on does not end with a line break
-	inside  bool
-}
-
-// Feed returns what can be shown now.
-func (f *caseSummaryFilter) Feed(delta string) string {
-	f.held += delta
-	var out strings.Builder
-	pass := func(s string) {
-		if s != "" {
-			out.WriteString(s)
-			f.midLine = !strings.HasSuffix(s, "\n")
-		}
-	}
-	for {
-		if f.inside {
-			i := strings.Index(f.held, "\n```")
-			if i < 0 {
-				f.held = f.held[max(0, len(f.held)-len("\n``")):]
-				return out.String()
-			}
-			f.held, f.inside = f.held[i+len("\n```"):], false
-			f.midLine = true
-			continue
-		}
-		at, whole := f.fence()
-		pass(f.held[:at])
-		f.held = f.held[at:]
-		if !whole {
-			return out.String()
-		}
-		f.held, f.inside = f.held[len(caseSummaryFence):], true
-	}
-}
-
-// fence finds the first line that is the start of a block, or may become one. It is the
-// end of held when there is none.
-func (f *caseSummaryFilter) fence() (at int, whole bool) {
-	for i := 0; i < len(f.held); i++ {
-		if i == 0 && f.midLine || i > 0 && f.held[i-1] != '\n' {
-			continue
-		}
-		rest := f.held[i:]
-		if strings.HasPrefix(rest, caseSummaryFence) {
-			return i, true
-		}
-		if strings.HasPrefix(caseSummaryFence, rest) {
-			return i, false
-		}
-	}
-	return len(f.held), false
-}
-
-// Rest returns what is held when the reply is over.
-func (f *caseSummaryFilter) Rest() string {
-	if f.inside {
-		return ""
-	}
-	rest := f.held
-	f.held = ""
-	return rest
 }

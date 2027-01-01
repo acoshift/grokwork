@@ -149,7 +149,7 @@ func (s *Server) userAPIProjectAgentJSON(project string, p userMCPPrincipal, all
 				rows = append(rows, map[string]any{
 					"n": i + 1, "at": t.At, "user": t.User, "prompt": t.Prompt,
 					"response": t.Response, "status": t.Status, "error": t.Error,
-					"elapsed": t.Elapsed, "runKind": t.RunKind,
+					"elapsed": t.Elapsed, "runKind": t.RunKind, "next": t.Next,
 				})
 			}
 			out["turns"] = rows

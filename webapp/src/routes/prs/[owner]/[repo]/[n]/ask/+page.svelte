@@ -25,6 +25,8 @@
 		<Composer
 			label="Ask about this pull request…"
 			draft={'ask' + at}
+			project={pr.data?.project}
+			next={thread.data?.running ? undefined : thread.data?.turns?.at(-1)?.next}
 			send={async (prompt) => {
 				await post(at + '/ask', { prompt, ...(project ? { project } : {}), ...(model ? { model } : {}) });
 				await thread.reload();

@@ -35,6 +35,7 @@
 
 	const s = $derived(session.data);
 	const near = $derived([...(s?.prs ?? []), ...(s?.issues ?? [])].map((r) => r.url));
+	const next = $derived(s?.turns?.at(-1)?.next);
 	// The record holds the newest turns. The rest are read when asked for.
 	let earlier = $state(false);
 	const history = new Resource<{ turns?: Turn[] }>(() => (earlier ? path('history', id) : null), { live: ['history'] });
@@ -164,7 +165,7 @@
 	{/snippet}
 	{#snippet bottom()}
 		{#if s && canWrite && !closedCase}
-			{#key id}<Composer label={running ? 'Queue a follow-up…' : 'Follow up…'} draft={id} attach send={(text, files) => send(text, files)} />{/key}
+			{#key id}<Composer label={running ? 'Queue a follow-up…' : 'Follow up…'} draft={id} attach project={s.project} next={running ? undefined : next} send={(text, files) => send(text, files)} />{/key}
 		{/if}
 	{/snippet}
 
@@ -269,7 +270,7 @@
 	bind:open={fixing}
 	submit={() => send(fix.trim(), [], 'fix')}
 >
-	<Field label="What to fix" rows={5} bind:value={fix} autofocus />
+	<Field label="What to fix" rows={5} bind:value={fix} project={s?.project} autofocus />
 </FormSheet>
 
 <Sheet title="Edit goal" bind:open={editing}>

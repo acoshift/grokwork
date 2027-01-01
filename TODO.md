@@ -199,6 +199,8 @@ Values that tests need, such as the address of a test database.
 - [ ] Check in two weeks whether agents write notes by themselves now, and whether the notes are good
 - [ ] **Weekly summary** in the web app and inbox: merges, time waiting for a person, rework, spend. The board digest is Discord-only and counts 24 hours from process start
 - [x] **Status of links** (2027-01-01): a link to a pull request, session, case, issue, deploy, or run shows what it is now, and a plain `#42` becomes a link when it is certain which repository it means. The iOS app and Discord do not have it
+- [x] **Help while writing a message** (2027-01-01): `#` and Control-Space list pull requests, issues, cases, and sessions, and the agent suggests what to send next. The iOS app does not have it
+- [ ] `@` for files of the project, `/` for saved prompts, and the last message again with the up arrow
 
 ### On hold until someone needs them
 

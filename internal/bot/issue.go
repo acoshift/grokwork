@@ -1,9 +1,11 @@
 package bot
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"log"
+	"slices"
 	"strings"
 	"time"
 
@@ -141,8 +143,33 @@ func (b *Bot) bindIssuesFromText(threadID, text, defaultOwner, defaultRepo strin
 	if len(parsed) == 0 {
 		return nil
 	}
+	if parsed = b.withoutPRs(threadID, parsed, defaultOwner, defaultRepo); len(parsed) == 0 {
+		return nil
+	}
 	sessionstore.FillIssueOwnerRepo(parsed, defaultOwner, defaultRepo)
 	return b.upsertIssues(threadID, parsed)
+}
+
+// withoutPRs leaves out the numbers of pull requests. "#42" reads the same for both,
+// and a session told that it is about issue 42 writes that into its pull request.
+func (b *Bot) withoutPRs(threadID string, issues []sessionstore.TrackedIssue, owner, repo string) []sessionstore.TrackedIssue {
+	e, ok := b.sessions.Get(threadID)
+	if !ok || e.Project == "" {
+		return issues
+	}
+	prs, _ := b.KnownGitHubRefs([]string{e.Project})
+	return slices.DeleteFunc(issues, func(iss sessionstore.TrackedIssue) bool {
+		if in := cmp.Or(iss.Owner, owner); in != "" {
+			_, ok := prs[GitHubKey(in, cmp.Or(iss.Repo, repo), iss.Number)]
+			return ok
+		}
+		for _, pr := range prs {
+			if pr.Number == iss.Number {
+				return true
+			}
+		}
+		return false
+	})
 }
 
 // bindLinearIssuesFromText parses Linear refs when the project has Linear enabled.

@@ -69,7 +69,7 @@
 	submit={save}
 >
 	<Field label="Name" bind:value={f.name} autofocus placeholder="Weekly dependency update" />
-	<Field label="Task" rows={7} bind:value={f.prompt} placeholder="What should be done each time?" />
+	<Field label="Task" {project} rows={7} bind:value={f.prompt} placeholder="What should be done each time?" />
 	<Field
 		label="Mode"
 		bind:value={f.mode}

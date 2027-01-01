@@ -149,6 +149,9 @@ type Result struct {
 	// Agent is the CLI that ran.
 	Agent Agent
 	Text  string
+	// Next are the messages that the agent suggests to send next. The bot takes them out
+	// of Text.
+	Next []string
 	// Error is the reason the CLI itself gave for a failure (usage limit, API
 	// error), or the timeout notice. It is also folded into Text, after whatever
 	// the agent had already said, so it cannot be recovered from there.

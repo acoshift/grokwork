@@ -89,7 +89,7 @@
 	{/if}
 	{#if handOver && people.data && !choice.length}<p class="sec">Nobody else on this project can take it over.</p>{/if}
 	{#if !handOver}<Field label="Subject" bind:value={title} />{/if}
-	<Field label="Message" rows={handOver ? 9 : 6} bind:value={text} help="Only the people in it can read it. Whoever runs this server could open the files." />
+	<Field label="Message" project={where} rows={handOver ? 9 : 6} bind:value={text} help="Only the people in it can read it. Whoever runs this server could open the files." />
 </FormSheet>
 
 <style>
