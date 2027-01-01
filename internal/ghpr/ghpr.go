@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -62,9 +63,21 @@ func execRunner(ctx context.Context, dir, name string, args ...string) ([]byte, 
 		if msg == "" {
 			msg = err.Error()
 		}
-		return out, fmt.Errorf("%s %s: %s", name, strings.Join(args, " "), msg)
+		return out, fmt.Errorf("%s %s: %s", name, strings.Join(withoutTitle(args), " "), msg)
 	}
 	return out, nil
+}
+
+// withoutTitle is args for an error message. Errors go to the audit log, which must
+// not hold what people wrote.
+func withoutTitle(args []string) []string {
+	shown := slices.Clone(args)
+	for i, a := range shown {
+		if a == "--title" && i+1 < len(shown) {
+			shown[i+1] = "[title]"
+		}
+	}
+	return shown
 }
 
 func looksLikeJSON(b []byte) bool {
