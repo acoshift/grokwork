@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/acoshift/grokwork/internal/gitworktree"
+	"github.com/acoshift/grokwork/internal/sessionstore"
 )
 
 // CommitReviewOpts starts a new work unit from the web Commit Review action.
@@ -76,6 +77,9 @@ func (b *Bot) StartCommitReview(opts CommitReviewOpts) (FixStartResult, error) {
 	return b.startWebNativeUnit(project, cwd, BuildCommitReviewPrompt(opts), KindTask, opts.Actor, nil,
 		func(unitID string) error {
 			if err := b.bindWebStartedSession(unitID, project, goal, opts.Actor, "", true); err != nil {
+				return err
+			}
+			if _, _, err := b.sessions.Patch(unitID, func(e *sessionstore.Entry) { e.NoSecrets = true }); err != nil {
 				return err
 			}
 			return b.stampNewSessionCLI(unitID, cli)

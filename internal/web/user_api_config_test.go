@@ -43,6 +43,8 @@ func TestUserAPIConfigWritesAudit(t *testing.T) {
 		{"project-figma", `{"project":"proj","enabled":false,"accountLabel":"design","apiKey":"SECRET"}`, audit.ActionConfigSetFigma, map[string]any{"accountLabel": "design"}},
 		{"project-claude", `{"project":"proj","token":"sk-ant-oat01-SECRET"}`, audit.ActionConfigSetProjectClaude, map[string]any{"tokenSet": true}},
 		{"project-claude", `{"project":"proj","clearToken":true}`, audit.ActionConfigSetProjectClaude, map[string]any{"cleared": true, "tokenSet": false}},
+		{"project-secret", `{"project":"proj","key":"TEST_KEY","value":"long-SECRET"}`, audit.ActionConfigSetProjectSecret, map[string]any{"key": "TEST_KEY"}},
+		{"project-secret-remove", `{"project":"proj","key":"TEST_KEY"}`, audit.ActionConfigRemoveProjectSecret, map[string]any{"key": "TEST_KEY"}},
 		{"project-github", `{"project":"proj","repos":[{"owner":"a","repo":"b"}]}`, "config.set_project_github", map[string]any{"count": 1.0}},
 		{"project-fetch", `{"project":"proj","repoFetchIntervalMinutes":0}`, "config.set_project_fetch", map[string]any{"repoFetchIntervalMinutes": 0.0}},
 		{"project-agent-mcp", `{"project":"proj","enabled":true}`, "config.set_project_agent_mcp", map[string]any{"agentMCPAlways": true}},

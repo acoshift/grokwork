@@ -187,6 +187,7 @@ func (b *Bot) initAgentPlane() {
 			b.NotifyTeamReviewRequested(req)
 		},
 		Operate: b,
+		Mask:    b.secretMask,
 	}
 	sock := agentmcp.ShortUnixPath(filepath.Join(b.cfg.DataDir, "agent.sock"))
 	b.agent = &agentPlane{Auth: auth, API: api, Storage: storage, Bridge: &agentmcp.Bridge{Service: api}, Sock: sock}

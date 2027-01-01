@@ -21,6 +21,8 @@
 		many?: boolean;
 		/** Hidden while typed, and sent exactly as typed. */
 		secret?: boolean;
+		/** For a secret that can have several lines. */
+		rows?: number;
 		placeholder?: string;
 	}
 	// A button that asks for a few values and posts them.
@@ -64,7 +66,7 @@
 					/>
 				{/each}
 			</div>
-		{:else}<Field placeholder={a.placeholder} label={a.label} help={a.help} mono={a.mono} rows={a.lines ? 4 : 0} options={a.options} autofocus={i === 0} type={a.secret ? 'password' : a.number ? 'number' : 'text'} bind:value={() => v[a.key] ?? '', (x) => (v[a.key] = x)} />{/if}
+		{:else}<Field placeholder={a.placeholder} label={a.label} help={a.help} mono={a.mono} rows={a.rows ?? (a.lines ? 4 : 0)} options={a.options} autofocus={i === 0} type={a.secret ? 'password' : a.number ? 'number' : 'text'} bind:value={() => v[a.key] ?? '', (x) => (v[a.key] = x)} />{/if}
 	{/each}
 </FormSheet>
 

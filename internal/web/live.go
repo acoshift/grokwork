@@ -352,6 +352,9 @@ func appendSessionLiveChrome(b *strings.Builder, sessions []sessionstore.Listed)
 		if e.ShipBlocked != "" {
 			fmt.Fprintf(b, "|sb|%s", e.ShipBlocked)
 		}
+		for _, f := range e.SecretFinds {
+			fmt.Fprintf(b, "|sf|%s|%s|%s", f.Name, f.File, f.Commit)
+		}
 		if e.LastVerify != nil {
 			fmt.Fprintf(b, "|v|%s|%v|%s", e.LastVerify.At, e.LastVerify.OK, e.LastVerify.Name)
 		}

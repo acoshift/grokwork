@@ -133,6 +133,11 @@ type Entry struct {
 	// FilesOnly keeps the investigations of this session to reading files, whoever
 	// asks: it was started by itself, about text that strangers can write.
 	FilesOnly bool `json:"filesOnly,omitzero"`
+	// NoSecrets keeps the project's secrets away from every run of this session: it was
+	// started to read what others wrote.
+	NoSecrets bool `json:"noSecrets,omitzero"`
+	// SecretFinds are the secrets that are in commits of this session.
+	SecretFinds []SecretFind `json:"secretFinds,omitempty"`
 
 	// WebhookURL gets a POST each time this session goes idle, signed with
 	// WebhookSecret. WebhookActorID is the account that asked for it. The URL can

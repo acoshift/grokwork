@@ -568,6 +568,10 @@ func preserveWorkflowFields(next *sessionstore.Entry, prev sessionstore.Entry) {
 		next.ScheduleID = prev.ScheduleID
 	}
 	next.FilesOnly = next.FilesOnly || prev.FilesOnly
+	next.NoSecrets = next.NoSecrets || prev.NoSecrets
+	if next.SecretFinds == nil {
+		next.SecretFinds = prev.SecretFinds
+	}
 	if next.WakeAgentID == "" {
 		next.WakeAgentID, next.WakeActorID = prev.WakeAgentID, prev.WakeActorID
 	}

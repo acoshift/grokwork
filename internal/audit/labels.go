@@ -43,6 +43,8 @@ var labels = map[string]string{
 	ActionConfigSetClickUp:                  "Change ClickUp settings",
 	ActionConfigSetFigma:                    "Change Figma settings",
 	ActionConfigSetProjectClaude:            "Change a project’s Claude account",
+	ActionConfigSetProjectSecret:            "Set a secret of a project",
+	ActionConfigRemoveProjectSecret:         "Remove a secret of a project",
 	ActionConfigSetErrorsGCP:                "Change Google Cloud error settings",
 	ActionConfigSetErrorsSentry:             "Change Sentry settings",
 	ActionConfigSetErrorsDeploys:            "Change deploys.app error settings",

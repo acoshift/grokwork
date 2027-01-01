@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| **Status** | Plan. Nothing is built |
+| **Status** | Steps 1 and 2 are built. Step 3 is for later |
 | **Date** | 2027-01-01 |
 
 ## Goal
@@ -67,20 +67,21 @@ Letters, digits, and `_`, at most 50 per project, 32 KB each. Names that would c
 
 ## Keeping values out of sight
 
-Values are replaced by `••••` with the redactor that deploys use (`internal/deploy/redact.go`). It holds back text that can be the start of a value, so one that arrives in two pieces is found too. It also finds the decoded form of a base64 value. New: each long line of a value with several lines, because a log prints a key line by line.
+Values are replaced by `••••` in one place for deploys, checks, and agents (`internal/redact`). It holds back text that can be the start of a value, so one that arrives in two pieces is found too. It also finds the forms in which tools print a value: the decoded base64, the password of a URL by itself, the value as it is in JSON, and each long line of a key, because a log prints a key line by line.
 
 | Place | Where it is masked |
 |---|---|
 | Live text, activity, the reply, the history, Discord | In `grokrun`, as the text leaves the program, like the local paths of Gemini. New code gets it without doing anything |
 | Errors and grokwork's own log | The same place: `Result.Text`, `Error`, and `Stderr` |
 | Logs of checks | Around the log file, as in deploys |
-| What an agent writes through grokwork's tools: messages, project memory, files | In the bridge (`internal/agentapi`) |
+| What an agent writes through grokwork's tools: messages, project memory, storage | In the bridge (`Service.MaskArgs`) |
+| Files that an agent hands out | A file with a value in it is refused (`persistSessionFile`), since a changed file would be worse than none |
 | The audit log | Never has a value. It says who set or removed which name |
 | The settings API, `config_get`, every agent tool | Names only. No agent tool can set or read a secret |
 
-A value shorter than 4 characters is refused, because it cannot be masked.
+A value shorter than 8 characters is refused. To hide one such as `test` would also hide that word in every reply about tests.
 
-**Commits.** An agent pushes by itself, so grokwork cannot stop a value in a commit. After each run that changed code it looks for the values in the changes of the session. When it finds one, the session and the inbox of its owner say so, with the file and the name of the secret, and that it has to be replaced. Before a direct ship, where grokwork pushes, it holds the push back.
+**Commits.** An agent pushes by itself, so grokwork cannot stop a value in a commit. After each run that changed code it looks for the values in every commit of the session that the main branch does not have (`gitworktree.AddedLines`), in the messages too, and also when a later commit takes the line out again. When it finds one, the session and the inbox of its owner say so, with the file and the name of the secret, and that it has to be replaced. It goes away when the secret gets a new value. Before a direct ship, where grokwork pushes, it holds the push back.
 
 ## What this does not protect against
 
@@ -92,7 +93,7 @@ This is why the page asks for test accounts only.
 
 ## How it is stored
 
-`projects.<name>.secrets` in `config.json`, a name with its value and the time of the last change. The file is readable by its owner only and written in one step, and it holds the secrets of deploys already. The field gets the care that those have: `Snapshot` has names only, and a save of other settings keeps it.
+`projects.<name>.secrets` in `config.json`: a name with its value and the time of the last change, and a number that goes up with each one (`config.ProjectSecrets`). The file is readable by its owner only and written in one step, and it holds the secrets of deploys already. The field gets the care that those have: `Snapshot` has names only, and a save of other settings keeps it.
 
 ## Checks and results that are taken over
 

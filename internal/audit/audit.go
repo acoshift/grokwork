@@ -25,6 +25,10 @@ const (
 	ActionConfigSetErrorsSentry   = "config.set_project_errors_sentry"
 	ActionConfigSetErrorsDeploys  = "config.set_project_errors_deploys"
 
+	// Both rows name the secret and never have its value.
+	ActionConfigSetProjectSecret    = "config.set_project_secret"
+	ActionConfigRemoveProjectSecret = "config.remove_project_secret"
+
 	ActionConfigGenerateErrorsDeploysToken = "config.generate_project_errors_deploys_token"
 
 	ActionConfigRemoveUser       = "config.remove_user"
@@ -66,31 +70,31 @@ const (
 	ActionConfigSetGitHubApp        = "config.set_github_app"
 	ActionConfigSetProjectGitHubApp = "config.set_project_github_app"
 	// Checks of a pull request that a person started or stopped.
-	ActionPRChecksRun           = "pr.checks.run"
-	ActionPRChecksStop          = "pr.checks.stop"
-	ActionPRMerge               = "pr.merge"
-	ActionPRMergeCancel         = "pr.merge.cancel"  // taken out of the merge queue
-	ActionPRUpdateBranch        = "pr.update_branch" // GitHub merge or rebase of the base into the PR head; not a PR merge
-	ActionPRReviewSubmit        = "pr.review.submit"
-	ActionPRReviewRequest       = "pr.review.request"
-	ActionPRReviewCancel        = "pr.review.cancel"
-	ActionPRReviewGitHub        = "pr.review.github"  // real gh pr review as the host gh user; unlike ActionPRReviewSubmit it can satisfy branch protection
-	ActionPRImport              = "pr.import"         // background importer bound a GitHub PR grokwork did not open
-	ActionAttachmentUpload      = "attachment.upload" // file sent for a later session start
-	ActionSessionFileLink       = "session.file.link" // one-time URL to download a session file over user MCP
-	ActionSessionStart          = "session.start"     // Fix with Grok / web session start
-	ActionSessionCancel         = "session.cancel"
-	ActionSessionReset          = "session.reset"
-	ActionSessionDequeue        = "session.dequeue"
-	ActionSessionLabel          = "session.label"
-	ActionSessionGoal           = "session.goal"
-	ActionSessionClaim          = "session.claim"
-	ActionSessionHandOff        = "session.handoff"
+	ActionPRChecksRun      = "pr.checks.run"
+	ActionPRChecksStop     = "pr.checks.stop"
+	ActionPRMerge          = "pr.merge"
+	ActionPRMergeCancel    = "pr.merge.cancel"  // taken out of the merge queue
+	ActionPRUpdateBranch   = "pr.update_branch" // GitHub merge or rebase of the base into the PR head; not a PR merge
+	ActionPRReviewSubmit   = "pr.review.submit"
+	ActionPRReviewRequest  = "pr.review.request"
+	ActionPRReviewCancel   = "pr.review.cancel"
+	ActionPRReviewGitHub   = "pr.review.github"  // real gh pr review as the host gh user; unlike ActionPRReviewSubmit it can satisfy branch protection
+	ActionPRImport         = "pr.import"         // background importer bound a GitHub PR grokwork did not open
+	ActionAttachmentUpload = "attachment.upload" // file sent for a later session start
+	ActionSessionFileLink  = "session.file.link" // one-time URL to download a session file over user MCP
+	ActionSessionStart     = "session.start"     // Fix with Grok / web session start
+	ActionSessionCancel    = "session.cancel"
+	ActionSessionReset     = "session.reset"
+	ActionSessionDequeue   = "session.dequeue"
+	ActionSessionLabel     = "session.label"
+	ActionSessionGoal      = "session.goal"
+	ActionSessionClaim     = "session.claim"
+	ActionSessionHandOff   = "session.handoff"
 	// Messages between people. Their rows never hold a subject or text.
-	ActionMessageSend    = "message.send"
-	ActionMessageDiscord = "message.discord"
-	ActionHandOverOffer  = "handover.offer"
-	ActionHandOverAnswer = "handover.answer"
+	ActionMessageSend           = "message.send"
+	ActionMessageDiscord        = "message.discord"
+	ActionHandOverOffer         = "handover.offer"
+	ActionHandOverAnswer        = "handover.answer"
 	ActionSessionWatch          = "session.watch"
 	ActionSessionUnwatch        = "session.unwatch"
 	ActionSessionWebhook        = "session.webhook"      // set or clear the URL called on idle

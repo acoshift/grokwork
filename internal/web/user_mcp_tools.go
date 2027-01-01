@@ -756,6 +756,11 @@ func (s *Server) userMCPSessionJSON(id, project string, ent sessionstore.Entry) 
 		live["verifyRunId"], live["verifying"] = s.bot.Verifying(id)
 		live["canVerify"] = s.bot.CanVerify(ent)
 		live["shipBlocked"] = ent.ShipBlocked
+		finds := []map[string]any{}
+		for _, f := range s.bot.SecretFindsNow(ent) {
+			finds = append(finds, map[string]any{"name": f.Name, "repo": f.Repo, "file": f.File, "commit": f.Commit, "at": userMCPTimeJSON(f.At)})
+		}
+		live["secretFinds"] = finds
 	}
 	if ent.LastVerify != nil {
 		live["lastVerify"] = map[string]any{

@@ -1703,6 +1703,7 @@ func userMCPProjectConfigJSON(item config.ProjectItem) map[string]any {
 		"clickUpCustomIdPrefix":    item.ClickUpCustomIdPrefix,
 		"clickUpAPIKeySet":         item.ClickUpAPIKeySet,
 		"claudeTokenSet":           item.ClaudeTokenSet,
+		"secrets":                  secretsJSON(item.Secrets),
 		"figmaEnabled":             item.FigmaEnabled,
 		"figmaAccountLabel":        item.FigmaAccountLabel,
 		"figmaAPIKeySet":           item.FigmaAPIKeySet,

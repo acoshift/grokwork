@@ -304,6 +304,18 @@ func (b *Bot) persistSessionFile(threadID string, src history.File) (history.Att
 	if b == nil || b.history == nil {
 		return history.Attachment{}, fmt.Errorf("history unavailable")
 	}
+	if e, ok := b.sessions.Get(threadID); ok {
+		raw := src.Bytes
+		if src.Path != "" && len(b.cfg.ProjectSecrets(e.Project).Names()) > 0 {
+			var err error
+			if raw, err = os.ReadFile(src.Path); err != nil {
+				return history.Attachment{}, errors.New("the file could not be read")
+			}
+		}
+		if err := b.refuseSecretsIn(e.Project, raw); err != nil {
+			return history.Attachment{}, err
+		}
+	}
 	att, err := b.history.PutArtifact(threadID, src)
 	if err != nil {
 		return history.Attachment{}, err

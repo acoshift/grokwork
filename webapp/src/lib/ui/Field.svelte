@@ -4,7 +4,8 @@
 		label: string;
 		value?: string;
 		type?: 'text' | 'password' | 'number' | 'date';
-		/** More than 0 makes a text area. */
+		/** More than 0 makes a text area. With type password its text is hidden, and unlike
+		 * in a password field, line breaks stay. */
 		rows?: number;
 		options?: Option[];
 		placeholder?: string;
@@ -36,7 +37,7 @@
 			{/each}
 		</select>
 	{:else if rows}
-		<textarea {id} bind:value {rows} {placeholder} class={{ mono }} {onchange} aria-describedby={help ? id + 'h' : undefined} {@attach focus}></textarea>
+		<textarea {id} bind:value {rows} {placeholder} class={{ mono, hide: type === 'password' }} {onchange} aria-describedby={help ? id + 'h' : undefined} {@attach focus} {...type === 'password' ? { autocomplete: 'off', autocapitalize: 'off', autocorrect: 'off', spellcheck: false } : {}}></textarea>
 	{:else}
 		<!-- A number stays a string here: an empty field and 0 mean different things. -->
 		<input
@@ -87,6 +88,9 @@
 	textarea {
 		resize: vertical;
 		line-height: 1.4;
+	}
+	.hide {
+		-webkit-text-security: disc;
 	}
 	input.mono,
 	textarea.mono {

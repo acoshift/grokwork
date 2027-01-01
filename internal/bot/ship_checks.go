@@ -55,6 +55,9 @@ var errShipStopped = errors.New("stopped")
 // checkBeforeShip runs the checks of every repository that has some, and waits. It
 // returns what they looked at, and an error for people when nothing may be pushed.
 func (b *Bot) checkBeforeShip(ctx context.Context, threadID, project string, repos []shipRepo) ([]shipTested, error) {
+	if err := b.shipSecrets(ctx, project, repos); err != nil {
+		return nil, err
+	}
 	b.endAgentChecks(threadID)
 	for start := time.Now(); ; {
 		if _, busy := b.verifying.LoadOrStore(threadID, ""); !busy {
@@ -134,6 +137,26 @@ func (b *Bot) checkBeforeShip(ctx context.Context, threadID, project string, rep
 		return nil, fmt.Errorf("These checks fail: %s.", strings.Join(failed, ", "))
 	}
 	return tested, nil
+}
+
+// shipSecrets holds a push back that would bring a secret of the project to GitHub. When
+// it cannot look, it holds it back too.
+func (b *Bot) shipSecrets(ctx context.Context, project string, repos []shipRepo) error {
+	places := make([]sessionstore.SessionRepo, 0, len(repos))
+	for _, r := range repos {
+		places = append(places, r.SessionRepo)
+	}
+	finds, err := b.findSecrets(ctx, project, places)
+	switch {
+	case ctx.Err() != nil:
+		return errShipStopped
+	case len(finds) > 0:
+		return fmt.Errorf("A secret of this project is in a commit: %s. Nothing was pushed, so it is enough to take it out of the commits of this session, also out of the older ones.", finds[0].Where())
+	case err != nil:
+		log.Printf("ship: look for secrets: %v", err)
+		return errors.New("The commits could not be searched for the project's secrets.")
+	}
+	return nil
 }
 
 // startShipChecks gives no run for a repository without checks, or without a change.

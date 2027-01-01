@@ -95,6 +95,9 @@ type Run struct {
 	// Ship is set for the checks before a push to the primary branch without a pull
 	// request.
 	Ship bool `json:"ship,omitzero"`
+	// SecretsRev says which secrets of the project the run had, as a number that says
+	// nothing about them.
+	SecretsRev int `json:"secretsRev,omitzero"`
 	// Reuse takes over checks that passed on the same files before.
 	Reuse     bool      `json:"-"`
 	QueuedAt  time.Time `json:"queuedAt"`

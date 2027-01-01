@@ -815,6 +815,18 @@ func (s *Server) userAPIApplyConfig(p userMCPPrincipal, action string, args map[
 		clear, _ := opsArgBool(args, "clearToken")
 		err := s.cfg.SetProjectClaudeToken(project, argString(args, "token"), clear)
 		return map[string]any{"ok": err == nil}, err
+	case "project-secret":
+		err := s.cfg.SetProjectSecret(project, argString(args, "key"), argString(args, "value"))
+		return map[string]any{"ok": err == nil}, err
+	case "project-secret-remove":
+		err := s.cfg.RemoveProjectSecret(project, argString(args, "key"))
+		return map[string]any{"ok": err == nil}, err
+	case "project-secrets-host":
+		// Starts a shell on the host, so the page asks for it by itself.
+		if _, ok := s.cfg.ProjectPath(project); !ok {
+			return nil, errUserMCPNotFound
+		}
+		return map[string]any{"names": userMCPStringList(s.bot.SecretsSetByHost(context.Background(), project))}, nil
 	case "project-github":
 		repos := githubReposFromArgs(args)
 		if _, ok := args["repos"]; !ok {

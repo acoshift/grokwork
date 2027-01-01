@@ -42,6 +42,8 @@ const (
 	KindChecksDisk = "checks.disk"
 	// KindNotes says that notes from past sessions wait for an answer.
 	KindNotes = "memory.suggested"
+	// KindSecretFound says that a secret of the project is in a commit.
+	KindSecretFound = "secret.found"
 	// KindSpendLimit says how much of a project's spending limit is used.
 	KindSpendLimit = "spend.limit"
 	// KindMessage says that a person wrote (internal/messages). The page of notices

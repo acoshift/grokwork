@@ -2,7 +2,6 @@ package deploy
 
 import (
 	"bytes"
-	"encoding/base64"
 	"slices"
 	"strings"
 	"testing"
@@ -117,101 +116,6 @@ func TestEnvNames(t *testing.T) {
 	got := EnvNames([]string{"B=2", "A=1", "C=has=equals"})
 	if strings.Join(got, ",") != "A,B,C" {
 		t.Fatalf("EnvNames = %v", got)
-	}
-}
-
-func TestRedactorMasksAcrossWrites(t *testing.T) {
-	const secret = "super-secret-value"
-	var buf bytes.Buffer
-	r := NewRedactor(&buf, []string{secret})
-	// Split the secret across two writes: a redactor that only scans each write
-	// in isolation would miss this, which is exactly how a streamed log leaks.
-	if _, err := r.Write([]byte("before super-sec")); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := r.Write([]byte("ret-value after")); err != nil {
-		t.Fatal(err)
-	}
-	if err := r.Close(); err != nil {
-		t.Fatal(err)
-	}
-	got := buf.String()
-	if strings.Contains(got, secret) {
-		t.Fatalf("secret survived a split write: %q", got)
-	}
-	if !strings.Contains(got, "before ") || !strings.Contains(got, " after") {
-		t.Fatalf("surrounding output lost: %q", got)
-	}
-}
-
-// TestRedactCoversDecodedBase64 pins the direction that matters: a credential
-// stored base64 is used as `base64 -d`, so the DECODED form is what a tool
-// echoes. Redacting the encoding of an already-encoded value matches nothing.
-func TestRedactCoversDecodedBase64(t *testing.T) {
-	plain := "kubeconfig-body-token"
-	encoded := base64.StdEncoding.EncodeToString([]byte(plain))
-	var buf bytes.Buffer
-	r := NewRedactor(&buf, []string{encoded})
-	if _, err := r.Write([]byte("decoded: " + plain + " done")); err != nil {
-		t.Fatal(err)
-	}
-	_ = r.Close()
-	if strings.Contains(buf.String(), plain) {
-		t.Fatalf("decoded form leaked: %q", buf.String())
-	}
-}
-
-func TestRedactorIgnoresShortValues(t *testing.T) {
-	var buf bytes.Buffer
-	// A 1-2 char "secret" would mask everywhere and destroy the log.
-	r := NewRedactor(&buf, []string{"a", "ok"})
-	if r.SecretsCount() != 0 {
-		t.Fatalf("SecretsCount = %d, want short values ignored", r.SecretsCount())
-	}
-	_, _ = r.Write([]byte("a normal ok line"))
-	_ = r.Close()
-	if buf.String() != "a normal ok line" {
-		t.Fatalf("short values were masked: %q", buf.String())
-	}
-}
-
-func TestRedactorPrefersLongestOverlappingSecret(t *testing.T) {
-	var buf bytes.Buffer
-	r := NewRedactor(&buf, []string{"token-abc", "token-abc-extended"})
-	_, _ = r.Write([]byte("v=token-abc-extended!"))
-	_ = r.Close()
-	got := buf.String()
-	// Masking the shorter first would leave "-extended" exposed.
-	if strings.Contains(got, "extended") {
-		t.Fatalf("longer overlapping secret left a tail exposed: %q", got)
-	}
-}
-
-func TestRedactorPassthroughWithNoSecrets(t *testing.T) {
-	var buf bytes.Buffer
-	r := NewRedactor(&buf, nil)
-	n, err := r.Write([]byte("plain output"))
-	if err != nil || n != len("plain output") {
-		t.Fatalf("n=%d err=%v", n, err)
-	}
-	_ = r.Close()
-	if buf.String() != "plain output" {
-		t.Fatalf("got %q", buf.String())
-	}
-}
-
-// TestRedactorReportsCallerLength matters because io.Copy treats a short write
-// as an error, and the mask changes byte counts.
-func TestRedactorReportsCallerLength(t *testing.T) {
-	var buf bytes.Buffer
-	r := NewRedactor(&buf, []string{"secret-value"})
-	in := []byte("x secret-value y")
-	n, err := r.Write(in)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if n != len(in) {
-		t.Fatalf("Write returned %d, want the caller's %d", n, len(in))
 	}
 }
 

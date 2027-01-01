@@ -295,6 +295,7 @@ type Bot struct {
 	quickRunning  map[quickreview.PR]bool
 	quickRev      atomic.Uint64
 	quickSlots    chan struct{}
+	hostShell     hostShellCache
 	quickAnswer   quickAnswerFunc // nil is grokrun.AnswerOnce
 	readyNotifyMu sync.Mutex
 	// readyNotices is nil when its file could not be read (ready_follow.go).
@@ -2816,6 +2817,8 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 	if !chat && b.borrowedPRCheckout(proj, threadID, runCwd, wtBranch) {
 		prefix += borrowedCheckoutNote()
 	}
+	secrets := b.secretsForRun(ctx, proj, threadID, pol)
+	prefix += secrets.prompt()
 	prompt = assembleRunPrompt(prefix, prompt)
 	if pol.Coerced && present {
 		// One-line notice when D2 coerce applied (best-effort).
@@ -2856,6 +2859,9 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 		}
 		childEnv = b.ghRead.Env(childEnv)
 	}
+	// After the filter, which would take out a name such as AWS_ACCESS_KEY_ID. Of two
+	// with the same name the last one counts.
+	childEnv = append(childEnv, secrets.env...)
 	if len(droppedEnv) > 0 {
 		log.Printf("task: child env dropped names=%v includeGH=%v projectClaude=%v includeAgent=%v",
 			droppedEnv, envPol.IncludeGHToken, envPol.ClaudeToken != "", envPol.IncludeAgentToken)
@@ -2894,6 +2900,7 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 		NoPlan:          pol.NoPlan,
 		NoMemory:        pol.NoMemory,
 		Env:             childEnv,
+		Mask:            b.secretMask(proj.Name), // also for a run without them: a file can have the same value
 		MCPConfigPath:   mcpPath,
 		AgentToken:      agentTok,
 		Model:           agentCLI.Model,
@@ -3134,6 +3141,11 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 		b.appendTimeline(threadID, timeline.KindNotice, timeline.Notice{
 			Level: "warn", Text: strings.Join(artifactNotes, "\n"),
 		})
+	}
+
+	// A direct ship looks by itself, before it pushes.
+	if len(secrets.names) > 0 && pol.AllowPR {
+		b.noteSecretsInCommits(s, present, threadID, proj.Name, actor)
 	}
 
 	histM := m

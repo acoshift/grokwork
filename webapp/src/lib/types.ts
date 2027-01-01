@@ -227,6 +227,8 @@ export interface SessionDetail {
 	canVerify?: boolean;
 	verifying?: boolean;
 	verifyRunId?: string;
+	/** Secrets of the project that are in commits of this session. */
+	secretFinds?: { name: string; repo?: string; file?: string; commit: string; at?: string }[];
 	/** Why the work of a session without a pull request was not pushed. */
 	shipBlocked?: string;
 	completion?: SessionCompletion;

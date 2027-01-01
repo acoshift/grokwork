@@ -2,6 +2,7 @@ package checks
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -370,6 +371,43 @@ func TestPrune(t *testing.T) {
 	}
 	if _, _, err := e.store.ReadLog(r.ID, "../../x", 0); err == nil {
 		t.Error("read a log outside of the run")
+	}
+}
+
+// A check that prints a secret shows that it has it, and the log must not.
+func TestSecretsReachTheCheckAndNotItsLog(t *testing.T) {
+	e, repo, sha := testEngine(t, &Limits{})
+	secrets := map[string]Secrets{"app": {Rev: 1, Env: []string{"TEST_DB_URL=db-one-secret"}, Values: []string{"db-one-secret"}}}
+	e.SetSecrets(func(project string) Secrets { return secrets[project] })
+	specs := specsOf(t, map[string]string{"db": `printf 'db-one-'; sleep 0.1; printf 'secret\n'; echo "${TEST_DB_URL:-none} ${#TEST_DB_URL}"`})
+	start := func(project string) Run {
+		t.Helper()
+		pr := testPR
+		pr.Project = project
+		r, work, err := e.Start(t.Context(), Run{PR: pr, SHA: sha, Branch: "b", Tree: "t1", Reuse: true}, repo, specs, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		work()
+		r, _ = e.store.Get(r.ID)
+		return r
+	}
+	first := start("app")
+	if log := logOf(t, e, first, "db"); log != "••••\n•••• 13\n" {
+		t.Fatalf("log=%q", log)
+	}
+	if raw, err := json.Marshal(first); err != nil || strings.Contains(string(raw), "db-one-secret") {
+		t.Fatalf("the run is stored with the secret: %s %v", raw, err)
+	}
+	if log := logOf(t, e, start("else"), "db"); log != "db-one-secret\nnone 0\n" {
+		t.Fatalf("another project: %q", log)
+	}
+	if c := byName(start("app"), "db"); c.From != first.ID {
+		t.Fatalf("the same secrets: %+v", c)
+	}
+	secrets["app"] = Secrets{Rev: 2, Env: []string{"TEST_DB_URL=db-two-secret"}, Values: []string{"db-two-secret"}}
+	if c := byName(start("app"), "db"); c.From != "" {
+		t.Fatal("a result with other secrets was taken over")
 	}
 }
 

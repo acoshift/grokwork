@@ -856,6 +856,14 @@ func seedPreviewReady(t *testing.T, srv *Server) {
 			t.Fatal(err)
 		}
 	}
+	if err := srv.cfg.SetProjectSecret("webapp", "STRIPE_TEST_KEY", "sk_test_preview_only"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := srv.sessions.Patch("1390000000000000001", func(e *sessionstore.Entry) {
+		e.SecretFinds = []sessionstore.SecretFind{{Name: "STRIPE_TEST_KEY", File: "internal/payment/refund_test.go", Commit: previewHeadSHA, At: time.Now().Add(time.Minute)}}
+	}); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := srv.bot.StartMerge(bot.StartMergeOpts{
 		Project: "webapp", Owner: "acme", Repo: "webapp", Number: 155,
 		Runner: func(_ context.Context, _, _ string, args ...string) ([]byte, error) {

@@ -5,6 +5,7 @@ package agentapi
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -20,6 +21,7 @@ import (
 	"github.com/acoshift/grokwork/internal/linear"
 	"github.com/acoshift/grokwork/internal/projmemory"
 	"github.com/acoshift/grokwork/internal/projstore"
+	"github.com/acoshift/grokwork/internal/redact"
 	"github.com/acoshift/grokwork/internal/reviewstore"
 	"github.com/acoshift/grokwork/internal/sessionstore"
 )
@@ -46,6 +48,8 @@ type Service struct {
 	Files    SessionFileSink
 	Audit    *audit.Logger
 	Memory   *projmemory.Store
+	// Mask has the secrets of a project, which an agent must not write anywhere.
+	Mask func(project string) *redact.Set
 	// MemoryEnabled is read on every call, so turning notes off also reaches a
 	// run that already started.
 	MemoryEnabled func(project string) bool
@@ -166,6 +170,22 @@ func (s *Service) verify(token string) (agentauth.Cred, error) {
 		return agentauth.Cred{}, fmt.Errorf("agent auth unavailable")
 	}
 	return s.Auth.Verify(token)
+}
+
+func (s *Service) mask(project string) *redact.Set {
+	if s == nil || s.Mask == nil {
+		return nil
+	}
+	return s.Mask(project)
+}
+
+// MaskArgs takes the secrets of the token's project out of what an agent sends.
+func (s *Service) MaskArgs(token string, args map[string]any) map[string]any {
+	cred, err := s.verify(token)
+	if err != nil || args == nil {
+		return args
+	}
+	return s.mask(cred.Project).Value(args).(map[string]any)
 }
 
 func (s *Service) deny(cred agentauth.Cred, action string, err error, detail map[string]any) {
@@ -434,6 +454,10 @@ func (s *Service) StoragePut(token, key, content, contentType, encoding string) 
 		}
 	default:
 		return projstore.Meta{}, fmt.Errorf("unknown encoding %q (use text or base64)", encoding)
+	}
+	// The bridge has masked the text. What was base64 is readable only here.
+	if s.mask(cred.Project).In(raw) {
+		return projstore.Meta{}, errors.New("the content has a secret of this project in it: take it out first")
 	}
 	meta, err := s.Storage.Put(cred.Project, key, raw, contentType, cred.ThreadID, cred.ActorID)
 	s.deny(cred, audit.ActionAgentStoragePut, err, map[string]any{"key": key, "size": meta.Size})

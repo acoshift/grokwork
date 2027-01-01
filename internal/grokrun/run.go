@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/acoshift/grokwork/internal/quota"
+	"github.com/acoshift/grokwork/internal/redact"
 )
 
 type Options struct {
@@ -64,6 +65,9 @@ type Options struct {
 	// os.Environ() without the host's credentials.
 	// Callers should pass a fully built env (Layer A filter, token omit, etc.).
 	Env []string
+	// Mask has the secrets in Env. They are taken out of everything that leaves Run:
+	// the callbacks, the Result, and the log.
+	Mask *redact.Set
 	// MCPConfigPath, when set, is passed to claude as --mcp-config (and
 	// --strict-mcp-config so only that file's servers attach). The file must
 	// name its server MCPServerName: that is the one whose tools are approved.
@@ -258,10 +262,46 @@ type streamEvent struct {
 // grok only needs the second half: its -s is create-or-attach, but --resume fails
 // on an id it has no session for.
 func Run(ctx context.Context, opt Options) Result {
-	res := runWithRetry(ctx, opt)
+	masked, flush := maskOutput(opt)
+	res := runWithRetry(ctx, masked)
+	flush()
 	res.Agent = opt.Agent
 	res.Outage = outageOf(res)
+	res.Text, res.Error, res.Stderr = opt.Mask.String(res.Text), opt.Mask.String(res.Error), opt.Mask.String(res.Stderr)
 	return res
+}
+
+// maskOutput takes the secrets out of what the callbacks get. Text comes in pieces, so
+// the start of a secret is held back until the next one; call flush for the last.
+func maskOutput(opt Options) (masked Options, flush func()) {
+	if opt.Mask.Empty() {
+		return opt, func() {}
+	}
+	var open []*redact.Writer
+	stream := func(show func(string)) func(string) {
+		if show == nil {
+			return nil
+		}
+		w := opt.Mask.Writer(writerFunc(show))
+		open = append(open, w)
+		return func(delta string) { _, _ = w.Write([]byte(delta)) }
+	}
+	opt.OnTextDelta, opt.OnThought = stream(opt.OnTextDelta), stream(opt.OnThought)
+	if show := opt.OnActivity; show != nil {
+		opt.OnActivity = func(line string) { show(opt.Mask.Line(line)) }
+	}
+	return opt, func() {
+		for _, w := range open {
+			_ = w.Close()
+		}
+	}
+}
+
+type writerFunc func(string)
+
+func (f writerFunc) Write(p []byte) (int, error) {
+	f(string(p))
+	return len(p), nil
 }
 
 func runWithRetry(ctx context.Context, opt Options) Result {
@@ -381,7 +421,7 @@ func runOnce(ctx context.Context, opt Options) Result {
 	})
 
 	log.Printf("grokrun: exec agent=%s bin=%q cwd=%q format=%s promptFile=%s promptLen=%d promptPreview=%q args=%v",
-		opt.Agent, opt.Bin, opt.Cwd, format, promptPath, len(opt.Prompt), truncate(opt.Prompt, 200), args)
+		opt.Agent, opt.Bin, opt.Cwd, format, promptPath, len(opt.Prompt), truncate(opt.Mask.String(opt.Prompt), 200), args)
 
 	cmd := exec.CommandContext(ctx, opt.Bin, args...)
 	cmd.Dir = opt.Cwd
@@ -531,9 +571,9 @@ func runOnce(ctx context.Context, opt Options) Result {
 		if ee, ok := waitErr.(*exec.ExitError); ok {
 			code = ee.ExitCode()
 			log.Printf("grokrun: exit code=%d err=%v stderr=%q textLen=%d",
-				code, waitErr, truncate(stderr.String(), 1000), len(text))
+				code, waitErr, truncate(opt.Mask.String(stderr.String()), 1000), len(text))
 		} else {
-			log.Printf("grokrun: wait failed: %v stderr=%q", waitErr, truncate(stderr.String(), 1000))
+			log.Printf("grokrun: wait failed: %v stderr=%q", waitErr, truncate(opt.Mask.String(stderr.String()), 1000))
 			res := Result{
 				Text:      fmt.Sprintf("Failed to run %s: %v", opt.Agent, waitErr),
 				SessionID: sessionID,
@@ -552,7 +592,7 @@ func runOnce(ctx context.Context, opt Options) Result {
 	}
 
 	if parseErr != nil {
-		log.Printf("grokrun: stream parse note: %v", parseErr)
+		log.Printf("grokrun: stream parse note: %s", opt.Mask.String(parseErr.Error()))
 	}
 
 	if text == "" {
@@ -605,9 +645,9 @@ func finishResult(ctx context.Context, opt Options, d driver, err error, stdout 
 		if ee, ok := err.(*exec.ExitError); ok {
 			code = ee.ExitCode()
 			log.Printf("grokrun: exit code=%d err=%v stderr=%q stdoutLen=%d",
-				code, err, truncate(stderr, 1000), len(stdout))
+				code, err, truncate(opt.Mask.String(stderr), 1000), len(stdout))
 		} else {
-			log.Printf("grokrun: start failed: %v stderr=%q", err, truncate(stderr, 1000))
+			log.Printf("grokrun: start failed: %v stderr=%q", err, truncate(opt.Mask.String(stderr), 1000))
 			return Result{
 				Text:      fmt.Sprintf("Failed to start %s: %v", opt.Agent, err),
 				SessionID: opt.SessionID,
@@ -698,7 +738,7 @@ func ensureMaxTurnsMessage(res *Result) {
 func contextResult(ctx context.Context, opt Options, stderr string, timeout time.Duration) (Result, bool) {
 	switch {
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
-		log.Printf("grokrun: timeout after %s stderr=%q", timeout, truncate(stderr, 1000))
+		log.Printf("grokrun: timeout after %s stderr=%q", timeout, truncate(opt.Mask.String(stderr), 1000))
 		msg := fmt.Sprintf("Timed out after %s. Partial work may exist in the %s.", timeout, opt.Agent.SessionLabel())
 		return Result{
 			Text:      msg,
@@ -708,7 +748,7 @@ func contextResult(ctx context.Context, opt Options, stderr string, timeout time
 			Stderr:    stderr,
 		}, true
 	case ctx.Err() != nil:
-		log.Printf("grokrun: cancelled stderr=%q", truncate(stderr, 1000))
+		log.Printf("grokrun: cancelled stderr=%q", truncate(opt.Mask.String(stderr), 1000))
 		return Result{
 			Text:      "Cancelled. Partial work may exist in the " + opt.Agent.SessionLabel() + ".",
 			SessionID: opt.SessionID,

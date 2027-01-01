@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/acoshift/grokwork/internal/redact"
 )
 
 // Log caps per step. Head streams live; the tail is retained and flushed at the
@@ -85,7 +87,7 @@ func RunStep(ctx context.Context, spec StepSpec, logFile io.Writer, secrets []st
 	defer cancel()
 
 	capped := newCapWriter(logFile, StepLogHeadBytes, StepLogTailBytes)
-	red := NewRedactor(capped, secrets)
+	red := redact.New(secrets...).Writer(capped)
 	finishLog := func() {
 		// Order matters: flush the redactor's held partial first, then the cap's
 		// retained tail, or the tail would be written before the bytes that

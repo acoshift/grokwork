@@ -56,6 +56,26 @@ type Engine struct {
 	free func(dir string) (int64, error)
 
 	onChange func()
+	secrets  func(project string) Secrets
+}
+
+// Secrets are environment variables for the checks of a project. Their values are taken
+// out of the logs.
+type Secrets struct {
+	// Rev differs after every change.
+	Rev    int
+	Env    []string // NAME=value
+	Values []string
+}
+
+// SetSecrets says where they come from. Set it before the first Start.
+func (e *Engine) SetSecrets(fn func(project string) Secrets) { e.secrets = fn }
+
+func (e *Engine) secretsOf(project string) Secrets {
+	if e.secrets == nil {
+		return Secrets{}
+	}
+	return e.secrets(project)
 }
 
 // OnChange has fn called when a run starts or ends, or a check of it ends. It must
@@ -162,7 +182,7 @@ var (
 // does the work and returns when all is over.
 func (e *Engine) Start(ctx context.Context, r Run, repo string, specs []Spec, changed []string) (Run, func(), error) {
 	r.ID, r.QueuedAt, r.Status = newRunID(), time.Now().UTC(), Queued
-	r.Checks = nil
+	r.Checks, r.SecretsRev = nil, e.secretsOf(r.Project).Rev
 	for _, s := range specs {
 		c := Check{Name: s.Name, Dir: s.Dir, Run: s.Run, TimeoutMs: int(s.timeout / time.Millisecond), Status: Queued}
 		if !s.Wants(changed) {
@@ -203,15 +223,15 @@ var usesCommitRe = regexp.MustCompile(`GW_(SHA|BRANCH|BASE|PR)\b|\bgit\b`)
 // reuseLook is how many earlier runs are compared.
 const reuseLook = 30
 
-// reuse takes over what passed with the same script when no file has changed since that
-// the check depends on: none at all, or none that its paths name. A failure runs again,
-// since it may have been bad luck.
+// reuse takes over what passed with the same script and the same secrets when no file has
+// changed since that the check depends on: none at all, or none that its paths name. A
+// failure runs again, since it may have been bad luck.
 func (e *Engine) reuse(ctx context.Context, r *Run, repo string, specs []Spec) {
 	if r.Tree == "" {
 		return
 	}
 	earlier := e.store.List(func(x Run) bool {
-		return x.Tree != "" && x.Project == r.Project && strings.EqualFold(x.Owner, r.Owner) && strings.EqualFold(x.Repo, r.Repo) &&
+		return x.Tree != "" && x.Project == r.Project && x.SecretsRev == r.SecretsRev && strings.EqualFold(x.Owner, r.Owner) && strings.EqualFold(x.Repo, r.Repo) &&
 			r.QueuedAt.Sub(x.QueuedAt) < reuseFor
 	})
 	earlier = earlier[:min(len(earlier), reuseLook)]
@@ -392,11 +412,13 @@ func (e *Engine) exec(ctx context.Context, r Run, c Check, repo string) (deploy.
 	}
 	defer logFile.Close()
 	pid := 0
+	// Read now, so that nothing but the running check has them.
+	secrets := e.secretsOf(r.Project)
 	res := deploy.RunStep(ctx, deploy.StepSpec{
-		Name: c.Name, Dir: dir, Env: e.env(r, c, tmp), TimeoutMs: c.TimeoutMs,
+		Name: c.Name, Dir: dir, Env: append(e.env(r, c, tmp), secrets.Env...), TimeoutMs: c.TimeoutMs,
 		// People work on this machine too.
 		Command: "renice -n 10 $$ >/dev/null 2>&1\nset -e\n" + c.Run,
-	}, logFile, nil, func(p int) { pid = p })
+	}, logFile, secrets.Values, func(p int) { pid = p })
 	// What the script left running in the background would go on for ever.
 	deploy.KillGroup(pid)
 	return res, nil

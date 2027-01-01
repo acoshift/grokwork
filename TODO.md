@@ -185,12 +185,13 @@ Plan: `docs/design-user-mcp-code-reading.md`
 - [x] Step 2 (2026-12-31): read-only login tokens, only for the user MCP
 - [x] Step 3 (2026-12-31): search filters, an overview of a project's code, and the history of a file
 
-### N10. Project secrets — **planned 2027-01-01** ([plan](docs/design-project-secrets.md))
+### N10. Project secrets — **shipped 2027-01-01** ([design](docs/design-project-secrets.md))
 
 Values that tests need, such as the address of a test database.
 
-- [ ] Step 1: secrets for sessions that change code and for checks, never shown again, and masked in replies, logs, and history
-- [ ] Step 2: say so when a value is in a commit, and hold back a direct ship
+- [x] Step 1: secrets for sessions that change code and for checks, never shown again, and masked in replies, logs, and history
+- [x] Step 2: say so when a value is in a commit, and hold back a direct ship
+- [ ] Later, if somebody needs it: a check that names the secrets it wants, and secrets for one repository of a project
 
 ### Small ones
 

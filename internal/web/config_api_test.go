@@ -20,12 +20,14 @@ func TestConfigAPIWritesNeedAdmin(t *testing.T) {
 	member := signIn(t, srv, "member-1", config.WebRoleMember)
 	before := srv.fpConfig()
 	for action, args := range map[string]map[string]any{
-		"project-disabled":   {"project": "proj", "disabled": true},
-		"models":             {"disabled": []string{"claude-opus-5-high"}},
-		"project-team-set":   {"project": "proj", "key": "eng", "capabilities": "builder"},
-		"project-deploy-var": {"project": "proj", "env": "prod", "key": "A", "value": "b"},
-		"worktrees":          {"worktreeIdleTTLDays": 3},
-		"api-tokens":         {"label": "x"},
+		"project-disabled":     {"project": "proj", "disabled": true},
+		"models":               {"disabled": []string{"claude-opus-5-high"}},
+		"project-team-set":     {"project": "proj", "key": "eng", "capabilities": "builder"},
+		"project-deploy-var":   {"project": "proj", "env": "prod", "key": "A", "value": "b"},
+		"worktrees":            {"worktreeIdleTTLDays": 3},
+		"project-secret":       {"project": "proj", "key": "A", "value": "long-enough"},
+		"project-secrets-host": {"project": "proj"},
+		"api-tokens":           {"label": "x"},
 	} {
 		member.post("/config/"+action, args).want(403).wantNot("gw_")
 	}
@@ -178,6 +180,36 @@ func TestConfigAPIDeployVariables(t *testing.T) {
 		t.Fatal("variable survived removal")
 	}
 	assertAuditAction(t, srv, "config.remove_project_deploy_env_var", true)
+}
+
+// A secret goes in and never comes out, and a refused one is not in the audit log either,
+// also when somebody mixes the two fields up.
+func TestConfigAPISecrets(t *testing.T) {
+	srv, cfg, _ := testServer(t)
+	c := signInOpen(t, srv)
+	const value = "db-hunter2-secret"
+	c.post("/config/project-secret", map[string]any{"project": "proj", "key": "TEST_DB_URL", "value": value}).want(200).wantNot("hunter2")
+	if got := cfg.ProjectSecrets("proj").Values(); !slices.Equal(got, []string{value}) {
+		t.Fatalf("stored %d", len(got))
+	}
+	c.get("/config?project=proj").want(200, "TEST_DB_URL", "changedAt").wantNot("hunter2")
+	for _, path := range []string{"/config", "/projects/proj/deploys", "/projects", "/projects/proj"} {
+		c.get(path).want(200).wantNot("hunter2")
+	}
+	c.post("/config/project-secret", map[string]any{"project": "proj", "key": "db-hunter2-secret", "value": "TEST_DB_URL"}).want(400).wantNot("hunter2")
+	c.post("/config/project-secret", map[string]any{"project": "proj", "key": "PATH", "value": value}).want(400).wantNot("hunter2")
+	c.post("/config/project-secret", map[string]any{"project": "proj", "key": "github_pat_hunter2", "value": value}).want(400).wantNot("hunter2")
+	c.post("/config/project-secret-remove", map[string]any{"project": "proj", "key": "db-hunter2-secret"}).want(400).wantNot("hunter2")
+	assertAuditAction(t, srv, audit.ActionConfigSetProjectSecret, true)
+	assertAuditAction(t, srv, audit.ActionConfigSetProjectSecret, false)
+	assertAuditDetailContains(t, srv, "TEST_DB_URL")
+	assertAuditDetailOmits(t, srv, "hunter2")
+	c.post("/config/project-secret-remove", map[string]any{"project": "proj", "key": "TEST_DB_URL"}).want(200)
+	if names := cfg.ProjectSecrets("proj").Names(); len(names) != 0 {
+		t.Fatalf("left: %q", names)
+	}
+	assertAuditAction(t, srv, audit.ActionConfigRemoveProjectSecret, true)
+	c.post("/config/project-secrets-host", map[string]any{"project": "proj"}).want(200, `"names":[]`)
 }
 
 func TestConfigAPIDeployEnvironment(t *testing.T) {

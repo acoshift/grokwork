@@ -486,6 +486,7 @@ export const PROJECT: Pane[] = [
 			}
 		]
 	},
+	{ id: 'secrets', title: 'Secrets', icon: 'lock', forms: [] },
 	{ id: 'deploys', title: 'Deploys', icon: 'deploys', forms: [{ action: 'project-deploy-enabled', title: 'Deploys', fields: [{ key: 'enabled', label: 'Allow deploys', type: 'toggle', from: get('deployEnabled') }] }] },
 	{ id: 'actions', title: 'Workflow rules', icon: 'play', forms: [] }
 ];

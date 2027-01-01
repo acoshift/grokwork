@@ -108,6 +108,9 @@ type ProjectConfig struct {
 	// its account in place of the one signed in on the host. Secret: never log it
 	// or send it to a client.
 	ClaudeToken string `json:"claudeToken,omitempty"`
+	// Secrets are values for the project's tests. Secret: never log them or send them to
+	// a client.
+	Secrets *ProjectSecrets `json:"secrets,omitempty"`
 	// GitHubApp says which app sends the project's check results to GitHub. Nil is that
 	// of all projects.
 	GitHubApp *ProjectGitHubApp `json:"githubApp,omitempty"`
@@ -313,6 +316,7 @@ func (m ProjectsMap) MarshalJSON() ([]byte, error) {
 		RepoWorktrees            *bool                   `json:"repoWorktrees,omitempty"`
 		Memory                   *bool                   `json:"memory,omitempty"`
 		ClaudeToken              string                  `json:"claudeToken,omitempty"`
+		Secrets                  *ProjectSecrets         `json:"secrets,omitempty"`
 		GitHubApp                *ProjectGitHubApp       `json:"githubApp,omitempty"`
 		SafeTeamMode             *bool                   `json:"safeTeamMode,omitempty"`
 		SafeTeamDefaultTemplate  string                  `json:"safeTeamDefaultTemplate,omitempty"`
@@ -357,6 +361,7 @@ func (m ProjectsMap) MarshalJSON() ([]byte, error) {
 			RepoWorktrees:            cloneBoolPtr(pc.RepoWorktrees),
 			Memory:                   cloneBoolPtr(pc.Memory),
 			ClaudeToken:              pc.ClaudeToken,
+			Secrets:                  pc.Secrets.clone(),
 			GitHubApp:                cloneProjectGitHubApp(pc.GitHubApp),
 			SafeTeamMode:             cloneBoolPtr(pc.SafeTeamMode),
 			SafeTeamDefaultTemplate:  pc.SafeTeamDefaultTemplate,
@@ -433,6 +438,7 @@ func cloneProjectsMap(m ProjectsMap) ProjectsMap {
 			RepoWorktrees:            cloneBoolPtr(v.RepoWorktrees),
 			Memory:                   cloneBoolPtr(v.Memory),
 			ClaudeToken:              v.ClaudeToken,
+			Secrets:                  v.Secrets.clone(),
 			GitHubApp:                cloneProjectGitHubApp(v.GitHubApp),
 			SafeTeamMode:             cloneBoolPtr(v.SafeTeamMode),
 			SafeTeamDefaultTemplate:  v.SafeTeamDefaultTemplate,

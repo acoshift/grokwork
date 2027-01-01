@@ -206,6 +206,15 @@ func userAPIConfigAudit(action, project string, args map[string]any) (string, ma
 		detail["cleared"] = clear
 		detail["tokenSet"] = !clear && strings.TrimSpace(argString(args, "token")) != ""
 		return audit.ActionConfigSetProjectClaude, detail
+	case "project-secret", "project-secret-remove":
+		// Somebody can paste the value into the field for the name.
+		if name := strings.TrimSpace(argString(args, "key")); config.ValidateSecretName(name) == nil {
+			detail["key"] = name
+		}
+		if action == "project-secret-remove" {
+			return audit.ActionConfigRemoveProjectSecret, detail
+		}
+		return audit.ActionConfigSetProjectSecret, detail
 	case "project-github":
 		if raw, ok := args["repos"].([]any); ok {
 			detail["count"] = len(raw)

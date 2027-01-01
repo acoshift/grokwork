@@ -282,8 +282,9 @@ type ProjectItem struct {
 	ClickUpListID         string
 	ClickUpCustomIdPrefix string
 	ClickUpAPIKeySet      bool
-	ClickUpEnvHint        string // e.g. CLICKUP_API_KEY_APP
-	ClaudeTokenSet        bool   // true when the project has its own Claude account (never expose the token)
+	ClickUpEnvHint        string       // e.g. CLICKUP_API_KEY_APP
+	ClaudeTokenSet        bool         // true when the project has its own Claude account (never expose the token)
+	Secrets               []SecretItem // names only
 	FigmaEnabled          bool
 	FigmaAccountLabel     string
 	FigmaAPIKeySet        bool   // true when config or env has a token (never expose the secret)
@@ -1731,6 +1732,7 @@ func (c *Config) Snapshot() Snapshot {
 			item.ClickUpAPIKeySet = true
 		}
 		item.ClaudeTokenSet = strings.TrimSpace(pc.ClaudeToken) != ""
+		item.Secrets = pc.Secrets.list()
 		item.FigmaEnvHint = "FIGMA_TOKEN_" + ProjectEnvKeySuffix(n)
 		if pc.Figma != nil {
 			item.FigmaEnabled = pc.Figma.Enabled

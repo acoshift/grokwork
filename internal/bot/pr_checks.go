@@ -56,6 +56,13 @@ func (b *Bot) openPRChecks(dataDir string) {
 	}
 	b.prChecks = e
 	e.OnChange(b.queueChecksReport)
+	e.SetSecrets(func(project string) checks.Secrets {
+		s := b.cfg.ProjectSecrets(project)
+		if s == nil {
+			return checks.Secrets{}
+		}
+		return checks.Secrets{Rev: s.Rev, Env: s.Env(), Values: s.Values()}
+	})
 }
 
 // startPRChecks starts the checks of commits that have none yet. It runs after each

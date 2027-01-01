@@ -54,7 +54,8 @@ func (b *Bridge) projectAgentCred(token string) (agentauth.Cred, bool) {
 func (b *Bridge) call(ctx context.Context, req toolReq) (any, error) {
 	cred, ok := b.projectAgentCred(req.Token)
 	if !ok {
-		return Call(ctx, b.Service, req.Token, req.Name, req.Args)
+		// What an agent writes here is read by people and by other agents.
+		return Call(ctx, b.Service, req.Token, req.Name, b.Service.MaskArgs(req.Token, req.Args))
 	}
 	if b.ProjectAgent == nil {
 		return nil, errNoProjectAgent

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { path, post } from '#lib/api.ts';
 	import { device } from '#lib/device.svelte.ts';
-	import { ago, exact, person, plural, title } from '#lib/format.ts';
+	import { ago, exact, person, plural, sha7, title } from '#lib/format.ts';
 	import { me } from '#lib/me.svelte.ts';
 	import { sessionPath, to } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
@@ -187,6 +187,17 @@
 						<span class="grow">{plural(warn.length, 'other session')} {warn.length === 1 ? 'changes' : 'change'} the same files as this one{conflicts ? `, and ${conflicts === warn.length ? (conflicts === 1 ? 'it conflicts' : 'they conflict') : conflicts === 1 ? '1 of them conflicts' : `${conflicts} of them conflict`}` : ''}.</span>
 						{#if !details || device.phone}<Btn onclick={toggleDetails}>Show</Btn>{/if}
 					</div>
+				{/if}
+				{#if s.secretFinds?.length}
+					<section class="question">
+						<div class="who"><Icon name="warn" size={17} /><strong>A secret is in a commit</strong></div>
+						<ul>
+							{#each s.secretFinds as f (f.name + f.repo + f.file + f.commit)}
+								<li><span class="mono">{f.name}</span> in {#if f.file}<span class="mono">{f.file}</span>{:else}the message{/if} of <span class="mono">{sha7(f.commit)}</span></li>
+							{/each}
+						</ul>
+						<p class="small sec">Give it a new value where it comes from, and then in the project’s settings. To take the line out again is not enough, because the commit keeps it.</p>
+					</section>
 				{/if}
 				{#if s.shipBlocked && !running}
 					<section class="question">
