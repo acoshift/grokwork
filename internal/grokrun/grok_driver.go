@@ -180,13 +180,15 @@ func splitEffortSuffix(name string) (base, effort string) {
 // The prefix stays in RateModel: another account pays, so the price is its own row.
 const grokClaudePrefix = "grok-claude-"
 
+// grokFastModel is our name for Grok 4.7 Fast. CLI 2.0.31 refuses it, and has one id
+// for each effort instead: grok-4.7-high-fast.
+const grokFastModel = "grok-4.7-build-fast"
+
 // grokCLIModel maps a picker/stamp name onto the grok CLI's -m value and an
 // optional --effort. The CLI catalog is model ids only (`grok models` lists
-// grok-4.7, grok-4.7-build-fast, grok-4.6, grok-4.5); effort is a flag. Passing
-// grok-4.7-xhigh as -m fails with "unknown model id". grok-4.7-build-fast is
-// a catalog id (Grok 4.7 Fast), so only the trailing effort peels off and
-// "fast" stays on -m. A retired cursor-grok-* alias is rewritten to that grok
-// id first; any other cursor-only id is dropped so -m is omitted.
+// grok-4.7, grok-4.6, grok-4.5); effort is a flag. Only Grok 4.7 Fast has the
+// effort in its id (grokFastModel). A retired cursor-grok-* alias is rewritten
+// to that grok id first; any other cursor-only id is dropped so -m is omitted.
 // grok-claude-opus-5-6-low becomes claude-opus-5-6 with effort low.
 func grokCLIModel(name string) (model, effort string) {
 	name = strings.TrimSpace(name)
@@ -206,7 +208,11 @@ func grokCLIModel(name string) (model, effort string) {
 	if effort == "" {
 		return name, ""
 	}
-	return strings.ToLower(base), effort
+	base = strings.ToLower(base)
+	if base == grokFastModel {
+		return "grok-4.7-" + effort + "-fast", ""
+	}
+	return base, effort
 }
 
 // RateModel is the name rates are stored and looked up under. The picker aliases

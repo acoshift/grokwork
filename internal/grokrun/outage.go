@@ -58,7 +58,7 @@ var outagePatterns = []struct {
 }{
 	{OutageLimit, regexp.MustCompile(`(?i)you've hit your [^.]*limit|usage limit reached|credit balance is too low|"http_status":\s*429|\(status 429|RESOURCE_EXHAUSTED`)},
 	{OutageAccount, regexp.MustCompile(`(?i)not signed in|please sign in|please run /login|invalid api key|"http_status":\s*401|\(status 401|background service was not ready|API Error: (connection|unable to connect)|error sending request`)},
-	{OutageModel, regexp.MustCompile(`(?i)API Error: 5\d\d|overloaded|"error_kind":\s*"retry_deadline"|"http_status":\s*5\d\d|\(status 5\d\d|unknown model id|not recognized as a known model|\bUNAVAILABLE\b`)},
+	{OutageModel, regexp.MustCompile(`(?i)API Error: 5\d\d|overloaded|"error_kind":\s*"retry_deadline"|"http_status":\s*5\d\d|\(status 5\d\d|unknown model id|cannot use this model|not recognized as a known model|\bUNAVAILABLE\b`)},
 }
 
 // outageOf classifies a finished run. It reads only what the CLI itself reported:

@@ -151,11 +151,12 @@ type ModelOption struct {
 // survives a save.
 func ModelOptions() []ModelOption {
 	return []ModelOption{
-		// grok. `grok models` lists catalog ids (grok-4.7, grok-4.7-build-fast,
-		// grok-4.6, grok-4.5). Each name appends an effort that id advertises.
-		// grokCLIModel passes -m <id> --effort <level>. grok-4.7-build-fast is
-		// Grok 4.7 Fast, its own id: "fast" stays on -m, and the rate key is
-		// that id (RateModel), not grok-4.7.
+		// grok. `grok models` lists catalog ids (grok-4.7, grok-4.6, grok-4.5).
+		// Each name appends an effort that id advertises. grokCLIModel passes
+		// -m <id> --effort <level>. grok-4.7-build-fast is Grok 4.7 Fast, which
+		// the CLI now calls grok-4.7-<effort>-fast. Our name stays, because saved
+		// sessions, settings, and prices use it, and its rate key is its own
+		// (RateModel), not grok-4.7.
 		{Value: "grok-4.7-xhigh", Label: "grok-4.7-xhigh", Agent: AgentGrok},
 		{Value: "grok-4.7-high", Label: "grok-4.7-high", Agent: AgentGrok},
 		{Value: "grok-4.7-medium", Label: "grok-4.7-medium", Agent: AgentGrok},

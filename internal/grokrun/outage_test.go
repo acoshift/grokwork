@@ -21,6 +21,7 @@ func TestOutageOf(t *testing.T) {
 		{"grok service", Result{Code: 1, Stderr: "Grok's background service was not ready within 60s and printed nothing."}, OutageAccount},
 		{"grok signed out", Result{Code: 1, Stderr: "Error: Not signed in. Run `grok login` to authenticate"}, OutageAccount},
 		{"agy offline", Result{Code: 1, Error: `invalid model selection (--model "gemini-helium-low" --effort ""): model gemini-helium-low is not recognized as a known model or custom model in settings`}, OutageModel},
+		{"grok without the model", Result{Code: 1, Error: `Couldn't create session: Invalid params: "Cannot use this model: grok-4.7-build-fast. Available models: default, grok-4.7-low"`}, OutageModel},
 		{"the reply is about an outage", Result{Code: 1, Text: "The log says API Error: 529 Overloaded.", Stderr: "exit status 1"}, OutageNone},
 		{"success", Result{Stderr: "API Error: 529"}, OutageNone},
 		{"timeout", Result{Code: 124, Error: "Timed out after 1m0s. API Error: 529"}, OutageNone},
