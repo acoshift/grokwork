@@ -20,6 +20,10 @@ function notify(changed: Domain[]) {
 	for (const fn of fns) fn();
 }
 
+/** Reads again what shows domain, after this page changed something in it. The server
+ * says so too, but up to two seconds later. */
+export const changed = (domain: Domain) => notify([domain]);
+
 export function connect() {
 	if (source) return;
 	source = new EventSource('/events');

@@ -3,6 +3,7 @@ package bot
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -776,7 +777,9 @@ func (b *Bot) finishPollWork(s *discordgo.Session, ctx context.Context, work []p
 		}
 		b.alignMergeBase(ctx, w.project, w.repoDir, &sh.info)
 		if err := b.applyPRInfo(s, w.threadID, sh.info); err != nil {
-			log.Printf("pr-status: apply thread=%s: %v", w.threadID, err)
+			if !errors.Is(err, errPREnded) {
+				log.Printf("pr-status: apply thread=%s: %v", w.threadID, err)
+			}
 			continue
 		}
 		stats.Updated++
@@ -1192,6 +1195,9 @@ func (b *Bot) applyPRInfo(s *discordgo.Session, threadID string, info ghpr.Info)
 		}
 	}
 
+	if prevSnap.State != "" && b.beforeItsEnd(prevSnap.State, info) {
+		return errPREnded
+	}
 	card := ghpr.FormatCard(b.withDiscordPRURL(info))
 	msgID, err := b.upsertPRStatusMessage(s, threadID, pr.StatusMsgID, card)
 	if err != nil {
@@ -1201,14 +1207,23 @@ func (b *Bot) applyPRInfo(s *discordgo.Session, threadID string, info ghpr.Info)
 	}
 
 	if ok {
+		ended := false
 		if _, _, pErr := b.sessions.Patch(threadID, func(ent *sessionstore.Entry) {
 			ent.NormalizePRs()
+			// Again, since it can end while the card is sent.
+			if now, found := ent.FindPR(pr.Selector()); found && b.beforeItsEnd(now.State, info) {
+				ended = true
+				return
+			}
 			ent.UpsertPR(pr)
 			if !ent.IsImportedPR() {
 				ent.ApplyAutoLabel(ent.SuggestAutoLabel(false))
 			}
 		}); pErr != nil {
 			return pErr
+		}
+		if ended {
+			return errPREnded
 		}
 	} else if e.Project != "" || e.SessionID != "" {
 		e.UpsertPR(pr)

@@ -279,6 +279,8 @@ type Bot struct {
 	// viewAt is the last successful gh pr view for a pull request.
 	viewMu sync.Mutex
 	viewAt map[string]time.Time
+	// endedAt is when a pull request was known to have ended (pr_ended.go).
+	endedAt map[string]time.Time
 
 	// mergeJobs is the in-flight (and last finished) human-requested PR merge
 	// for each pull request. Persisted under data/merge-jobs.json so a restart

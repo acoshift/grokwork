@@ -307,6 +307,19 @@ func TestRefsSeeAMergeOnGitHub(t *testing.T) {
 	if got := status(askRefs(t, c, "proj", true, first.pending...)); got != "Open, Merged, Open, " {
 		t.Fatalf("with GitHub: %s", got)
 	}
+	// The record follows, and with it the ship page and everything else.
+	merged := false
+	for range 200 {
+		if e, _ := srv.sessions.Get("w_a"); e.PRs[1].State == "MERGED" && e.PRs[0].State == "OPEN" && e.PRs[2].State == "OPEN" {
+			merged = true
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !merged {
+		e, _ := srv.sessions.Get("w_a")
+		t.Fatalf("record=%+v", e.PRs)
+	}
 	if got := askRefs(t, c, "proj", false, "#12", "#13", "#15"); status(got) != "Open, Merged, , Merged" || len(got.pending) != 0 || len(asked()) != 1 {
 		t.Fatalf("again: %v asked=%d", got, len(asked()))
 	}

@@ -172,6 +172,7 @@ func (s *Server) userMCPPRGet(p userMCPPrincipal, args map[string]any) (map[stri
 		return nil, viewErr
 	}
 	s.applyCachedMergeStatus(ctx, ref.Project, ref.CWD, ref.Owner, ref.Repo, ref.Number, &detail)
+	s.bot.NotePREnded(ref.Owner, ref.Repo, ref.Number, detail.State)
 
 	out := userMCPPRJSON(ref, detail)
 	if store := s.reviewsStore(); store != nil {

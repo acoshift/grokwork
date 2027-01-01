@@ -24,6 +24,7 @@ func (b *Bot) ApplyPRTerminalState(owner, repo string, number int, state string)
 	if state != "MERGED" && state != "CLOSED" {
 		return nil
 	}
+	b.markPREnded(owner, repo, number)
 	var affected []string
 	for _, listed := range b.sessions.List() {
 		threadID := listed.ThreadID

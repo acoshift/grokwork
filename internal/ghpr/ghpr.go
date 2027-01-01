@@ -39,6 +39,9 @@ type Info struct {
 	// snapshot did not ask for it. PR numbers are only ordered inside one
 	// repo, so the ship board sorts on this instead.
 	CreatedAt time.Time
+	// ReadAt is when GitHub was asked. Zero means that it was not: the snapshot is a
+	// copy of what was known already.
+	ReadAt time.Time
 }
 
 // Runner runs a command in dir and returns stdout. Tests inject fakes.
@@ -268,6 +271,7 @@ func ViewSnapshotWith(ctx context.Context, run Runner, repoDir, selector string)
 	if selector == "" {
 		return Info{}, fmt.Errorf("empty PR selector")
 	}
+	at := time.Now()
 	raw, err := run(ctx, repoDir, "gh", "pr", "view", selector, "--json", prStatusFields)
 	if err != nil {
 		return Info{}, err
@@ -277,6 +281,7 @@ func ViewSnapshotWith(ctx context.Context, run Runner, repoDir, selector string)
 		return Info{}, err
 	}
 	fillOwnerRepo(&info)
+	info.ReadAt = at
 	return info, nil
 }
 

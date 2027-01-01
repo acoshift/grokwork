@@ -5,6 +5,7 @@
 	import { me } from '#lib/me.svelte.ts';
 	import { fromServer, isExternal, param, prPath, sessionPath, to } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
+	import { watchPRs } from '#lib/refs.svelte.ts';
 	import type { ShipRow, TodayBoard, TodayItem } from '#lib/types.ts';
 	import { Btn, Empty, Page, Row, Section, State, Status } from '#lib/ui/index.ts';
 	import ProjectPick from './ProjectPick.svelte';
@@ -14,6 +15,7 @@
 
 	const project = $derived(param('project'));
 	const today = new Resource<TodayBoard>(() => withQuery('/today', { project }), { live: ['cases', 'ship', 'inbox', 'history', 'dashboard'] });
+	watchPRs(() => [...(today.data?.ready ?? []), ...(today.data?.conflicts ?? [])]);
 
 	function href(i: TodayItem) {
 		if (i.caseKey) return to(`/cases/${encodeURIComponent(i.caseKey)}`);

@@ -210,6 +210,10 @@ func (e *Entry) UpsertPR(pr TrackedPR) {
 			if pr.CIAutoFixSHA == "" {
 				pr.CIAutoFixSHA = prev.CIAutoFixSHA
 			}
+			// A merge is the end. Something else here was read before it.
+			if strings.EqualFold(prev.State, "MERGED") {
+				pr.State, pr.IsDraft = prev.State, false
+			}
 			// Created time does not change. A refresh that did not ask GitHub
 			// for it must not wipe the stamp the poller already stored.
 			if pr.CreatedAt.IsZero() {

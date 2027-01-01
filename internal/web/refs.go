@@ -289,8 +289,8 @@ func (rd *refReader) number(repo refRepo, n int, onlyKnown bool) (refInfo, refAs
 		if ghpr.IsTerminal(row.RawState) {
 			return prRef(repo, n, row), refAsk{}, true
 		}
-		// The poller reads it every 90 seconds, and not while its session works. Somebody
-		// who just merged it on GitHub and comes back should see that.
+		// The poller reads a quiet one every ten minutes, and none while its session works.
+		// Somebody who just merged it on GitHub and comes back should see that.
 		if ok {
 			if got.ref.IsPR && ghpr.IsTerminal(got.ref.State) {
 				row.State = got.ref.State
@@ -523,6 +523,9 @@ func (s *Server) askGitHubRefs(ctx context.Context, pending map[string]refAsk) {
 				keep := 30 * time.Second
 				if ghpr.IsTerminal(ref.State) {
 					keep = 15 * time.Minute
+					if ref.IsPR {
+						s.bot.NotePREnded(repo.Owner, repo.Repo, n, ref.State)
+					}
 				}
 				s.refs.put(bot.GitHubKey(repo.Owner, repo.Repo, n), refGitHub{ref: ref}, keep)
 			}

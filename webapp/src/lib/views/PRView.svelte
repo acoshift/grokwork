@@ -2,6 +2,7 @@
 	import { page } from '$app/state';
 	import { path, post, withQuery } from '#lib/api.ts';
 	import { ago, exact, label, person, plural, sha7 } from '#lib/format.ts';
+	import { changed } from '#lib/live.ts';
 	import { me } from '#lib/me.svelte.ts';
 	import { param, prPath, sessionPath, to } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
@@ -64,6 +65,7 @@
 	};
 	async function send(action: string[], body: Record<string, unknown> = {}) {
 		await post(at(...action), { ...body, project: one.data?.project });
+		changed('ship'); // the table beside this
 		await one.reload();
 	}
 

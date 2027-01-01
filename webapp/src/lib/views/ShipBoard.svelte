@@ -5,6 +5,7 @@
 	import { me } from '#lib/me.svelte.ts';
 	import { param, prPath, sessionPath, setParam } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
+	import { watchPRs } from '#lib/refs.svelte.ts';
 	import type { ReadyNotices, ShipBoard, ShipRow } from '#lib/types.ts';
 	import { Board, Empty, Menu, Page, Pop, State, type Col } from '#lib/ui/index.ts';
 	import { needWords } from './need.ts';
@@ -15,6 +16,7 @@
 	const show = $derived(param('state') || 'open');
 	const board = new Resource<ShipBoard>(() => withQuery('/ship', { project: project || param('project'), state: show }), { live: ['ship', 'dashboard'] });
 	const b = $derived(board.data);
+	watchPRs(() => b?.rows);
 	const one = $derived(project || param('project'));
 	const notices = new Resource<ReadyNotices>(() => (one && me.who?.authEnabled ? path('projects', one, 'ready-notices') : null));
 	const choose = (all: boolean) => async () => {

@@ -96,6 +96,19 @@ onChange(['ship', 'cases', 'history', 'deploy', 'checks'], again);
 setInterval(again, 60_000);
 document.addEventListener('visibilitychange', again);
 
+/** Has GitHub asked about open pull requests, for lists of them. What it says about one
+ * that ended goes to the server's own record, which refreshes the list. */
+export const watchPRs = (rows: () => { ghOwner?: string; ghRepo?: string; number?: number; state?: string }[] | undefined) => {
+	// As text, because every read makes new rows.
+	const key = $derived(
+		(rows() ?? [])
+			.filter((r) => r.ghOwner && r.ghRepo && r.number && !['MERGED', 'CLOSED'].includes(r.state ?? ''))
+			.map((r) => number(r.ghOwner!, r.ghRepo!, String(r.number)))
+			.join(' ')
+	);
+	$effect(() => (key ? watchRefs('', key.split(' ')) : undefined));
+};
+
 const number = (owner: string, repo: string, n: string) => `${owner}/${repo}#${n}`;
 
 /** The server's name for what an address shows, or nothing for a page without a
