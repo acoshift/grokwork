@@ -91,3 +91,36 @@ esac
 		t.Fatalf("remove: %d %v", code, out)
 	}
 }
+
+// Gemini's program offers Claude models too, under the names that Claude Code has here.
+func TestModelListKnowsWhichProgramHasAModel(t *testing.T) {
+	f := newAuthFixture(t, nil)
+	enableUserAPI(t, f.cfg)
+	bin := filepath.Join(t.TempDir(), "agy")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\nprintf 'gemini-4-neon-high\\tNeon\\nclaude-opus-5-5-high\\tOpus\\nclaude-sonnet-5-5-low\\tSonnet\\n'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	f.cfg.AgyBin = bin
+	admin := mintUserAPIAdminToken(t, f.srv)
+	check := func(want ...string) {
+		t.Helper()
+		code, out := configAPI(t, f, admin, "model-list", `{"agent":"gemini"}`)
+		models, _ := out["models"].([]any)
+		if code != http.StatusOK || len(models) != 3 || !slices.Equal(jsonStringsOf(out["listed"]), want) {
+			t.Fatalf("status=%d %v, want listed %q", code, out, want)
+		}
+	}
+	check("gemini-4-neon-high")
+	if code, out := configAPI(t, f, admin, "model-add", `{"agent":"gemini","model":"claude-opus-5-5-high"}`); code != http.StatusOK {
+		t.Fatalf("add: %d %v", code, out)
+	}
+	check("gemini-4-neon-high", "claude-opus-5-5-high")
+}
+
+func jsonStringsOf(v any) []string {
+	var out []string
+	for _, x := range v.([]any) {
+		out = append(out, x.(string))
+	}
+	return out
+}

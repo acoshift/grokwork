@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { post } from '#lib/api.ts';
+	import { plural } from '#lib/format.ts';
 	import { Btn, Field, FormSheet, Toggle } from '#lib/ui/index.ts';
 
 	interface Result {
@@ -10,7 +11,7 @@
 	}
 	// Adds a model that a program knows and Grok Work does not. It is tested first,
 	// because only the program can say whether its account may use it.
-	let { agents, names, saved }: { agents: string[]; names: string[]; saved: () => Promise<unknown> } = $props();
+	let { agents, saved }: { agents: string[]; saved: () => Promise<unknown> } = $props();
 
 	const OTHER = '…';
 	const EFFORTS = [
@@ -26,10 +27,16 @@
 	let typed = $state('');
 	let efforts = $state<string[]>([]);
 	let results = $state<Record<string, Result>>({});
-	let list = $state.raw<{ agent: string; models: string[]; error?: string }>();
+	let list = $state.raw<{ agent: string; models: string[]; listed: string[]; error?: string }>();
 
-	const loading = $derived(open && agent !== 'Claude' && list?.agent !== agent);
-	const offered = $derived(list?.agent === agent ? list.models.filter((m) => !names.includes(m)) : []);
+	const mine = $derived(list?.agent === agent ? list : undefined);
+	const loading = $derived(open && agent !== 'Claude' && !mine);
+	const offered = $derived(mine?.models.filter((m) => !mine.listed.includes(m)) ?? []);
+	const hidden = $derived.by(() => {
+		if (!mine?.listed.length) return undefined;
+		if (!offered.length) return `Every model that ${agent} offers is in your list already.`;
+		return `${agent} has ${plural(mine.listed.length, 'more model')}, not shown here because ${mine.listed.length === 1 ? 'it is' : 'they are'} in your list already.`;
+	});
 	const byHand = $derived(!offered.length || picked === OTHER);
 	const model = $derived((byHand ? typed : picked).trim());
 	// One without an effort leaves it to the program.
@@ -43,9 +50,9 @@
 		if (a === 'Claude' || list?.agent === a) return;
 		let next: typeof list;
 		try {
-			next = { agent: a, models: (await post<{ models: string[] }>('/config/model-list', { agent: a })).models };
+			next = { agent: a, ...(await post<{ models: string[]; listed: string[] }>('/config/model-list', { agent: a })) };
 		} catch (err) {
-			next = { agent: a, models: [], error: err instanceof Error ? err.message : String(err) };
+			next = { agent: a, models: [], listed: [], error: err instanceof Error ? err.message : String(err) };
 		}
 		if (agent === a) list = next;
 	}
@@ -69,8 +76,10 @@
 	const help = $derived(
 		loading
 			? `Asking the ${agent} program for its models…`
-			: list?.agent === agent && list.error
-				? `The ${agent} program did not give its list: ${list.error}`
+			: mine?.error
+				? `The ${agent} program did not give its list: ${mine.error}`
+				: !offered.length && hidden
+				? `${hidden} You can still type a name.`
 				: agent === 'Claude'
 					? 'The name that Claude Code knows, such as claude-opus-5-6.'
 					: `The name that the ${agent} program knows, without the effort.`
@@ -81,7 +90,7 @@
 <FormSheet title="Add a model" ok={failed.length ? 'Add anyway' : 'Test and add'} disabled={!model} done="Model added. Set its price in Model prices." bind:open {submit}>
 	<Field label="Program" options={agents} bind:value={() => agent, (v) => void load(v)} />
 	{#if offered.length}
-		<Field label="Model" options={[{ value: '', label: 'Choose a model' }, ...offered.map((m) => ({ value: m, label: m })), { value: OTHER, label: 'Type another name…' }]} bind:value={() => picked, (v) => ((picked = v), (results = {}))} />
+		<Field label="Model" options={[{ value: '', label: 'Choose a model' }, ...offered.map((m) => ({ value: m, label: m })), { value: OTHER, label: 'Type another name…' }]} bind:value={() => picked, (v) => ((picked = v), (results = {}))} help={hidden} />
 	{/if}
 	{#if byHand}<Field label={offered.length ? 'Name' : 'Model'} mono bind:value={() => typed, (v) => ((typed = v), (results = {}))} {help} />{/if}
 	{#if agent !== 'Gemini'}
@@ -96,7 +105,7 @@
 		{const r = $derived(results[e])}
 		{#if r}<p class={['small', { bad: !r.ok }]}>{r.name}: {r.ok ? 'works' : r.error}</p>{/if}
 	{/each}
-	<p class="sec small">The test sends one short message for each effort. That uses a little of the plan.</p>
+	<p class="sec small">The test sends one short message{agent === 'Gemini' ? '' : ' for each effort'}. That uses a little of the plan.</p>
 </FormSheet>
 
 <style>

@@ -119,7 +119,7 @@
 				{/each}
 			</Section>
 			<Section title="Added models" foot="For models that did not come with Grok Work. People can choose one as soon as it is added. Sessions keep a model that is removed.">
-				{#snippet actions()}<ModelAdd {agents} names={names.map((m) => m.value)} saved={reload} />{/snippet}
+				{#snippet actions()}<ModelAdd {agents} saved={reload} />{/snippet}
 				{#each names.filter((m) => m.custom) as m (m.value)}
 					<Row title={m.label} mono sub={m.priced ? m.agent : `${m.agent}. No price yet, so its cost is not in spend totals or limits. Set it in Model prices.`}>
 						{#snippet end()}<Remove what={m.label} action="model-remove" body={{ model: m.value }} message="People can’t choose it for new sessions. If you save the model prices later, its price goes too. To keep the price for work already done, turn the model off instead." saved={reload} />{/snippet}

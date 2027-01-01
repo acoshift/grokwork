@@ -48,7 +48,9 @@ func (s *Server) newModelNames(args map[string]any) (names, efforts []string, er
 	return names, efforts, s.cfg.CheckNewModels(names)
 }
 
-// listProgramModels asks a program which models its account has.
+// listProgramModels asks a program which models its account has. listed are the ones that
+// can be chosen already: another program may have a model of the same name, so names alone
+// do not tell.
 func (s *Server) listProgramModels(args map[string]any) (map[string]any, error) {
 	agent, err := argAgent(args)
 	if err != nil {
@@ -58,7 +60,15 @@ func (s *Server) listProgramModels(args map[string]any) (map[string]any, error) 
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"models": userMCPStringList(models), "efforts": userMCPStringList(grokrun.Efforts(agent))}, nil
+	options := s.cfg.ModelOptions()
+	var listed []string
+	for _, id := range models {
+		name, err := grokrun.CustomModelName(agent, id, "")
+		if err == nil && slices.ContainsFunc(options, func(o grokrun.ModelOption) bool { return grokrun.SameModel(o.Value, name) }) {
+			listed = append(listed, id)
+		}
+	}
+	return map[string]any{"models": userMCPStringList(models), "listed": userMCPStringList(listed), "efforts": userMCPStringList(grokrun.Efforts(agent))}, nil
 }
 
 // testModels asks each new model for one word. It costs a little, and nothing is saved.
