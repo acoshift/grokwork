@@ -19,6 +19,7 @@ import (
 	"github.com/acoshift/grokwork/internal/ghpr"
 	"github.com/acoshift/grokwork/internal/gitworktree"
 	"github.com/acoshift/grokwork/internal/history"
+	"github.com/acoshift/grokwork/internal/inbox"
 	"github.com/acoshift/grokwork/internal/reviewstore"
 	"github.com/acoshift/grokwork/internal/sessionstore"
 	"github.com/acoshift/grokwork/internal/usermcp"
@@ -1397,6 +1398,9 @@ func (s *Server) userMCPInboxList(p userMCPPrincipal) (map[string]any, error) {
 	}
 	cur := store.ReadCursor(p.ActorID)
 	for _, it := range items {
+		if p.ReadOnly && it.Kind == inbox.KindMessage {
+			continue // its subject is part of a message, which such a token may not read
+		}
 		if strings.TrimSpace(it.Project) != "" {
 			if err := s.userMCPBrowseEnsureProject(p, it.Project); err != nil {
 				continue

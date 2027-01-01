@@ -134,3 +134,22 @@ Projects are created with `POST /config/project-create`: `name`, and optionally 
 ## Operator notes
 
 Keep `webAuth` on. Point the app at `webPublicBaseURL` (HTTPS). The load balancer must forward `Authorization` on `/api/user/v1`. Device tokens live in `data/ios-devices.json` and are dropped when the registering `gl_` is revoked.
+
+## Messages between people
+
+Mail inside Grok Work, for people who share a project. It needs the web role member to write. Every route answers 404 for a conversation that the caller is not in, also to web admins.
+
+| Route | What it does |
+|---|---|
+| `GET /projects/{project}/people` | `people` (`id`, `name`, `canAnswer`), `me`, and `canWrite` |
+| `GET /messages` | `conversations`, newest first, `matched`, and `unread`, which counts the whole inbox. `box` is `inbox` (default), `sent`, or `archived`; `project` narrows it. `waitsForYou` means that someone offers the caller work |
+| `GET /messages/{id}` | One conversation with its `messages`, and `link`, what it is about (`kind`, `ref`, `title`, `url`). It marks nothing as read |
+| `POST /projects/{project}/messages` | Starts one: `to` (ids), `subject`, `text` (Markdown), and at most one of `sessionId`, `caseKey`, `pr`, and `issue` (`owner/repo#12`) |
+| `POST /messages/{id}/reply` | `text`, to everyone in it |
+| `POST /messages/{id}/update` | `read` and `archived`, for the caller only |
+| `GET /sessions/{sessionId}/handover` | `note`, a text to start from, and `open`, an offer that waits already |
+| `POST /sessions/{sessionId}/handover` | Offers the session, or the case it is, to one person: `to` and `text`. It moves when they accept |
+| `POST /messages/{id}/answer` | `messageId` of the offer, `answer` (`accept`, `decline`, or for whoever offered it `withdraw`), and an optional `text` |
+| `POST /account/settings/message-discord` | `on`: a direct message on Discord for each new message. `GET /account/settings` has it in `messages` |
+
+Sending takes an `idempotencyKey`: the same request with the same key is sent once. A message has `via` (`project agent`, `session agent`, or `agent`) when an agent wrote it in that person's name, and `event` when it is the answer to an offer. A new message is also an inbox item of kind `message.new`. The live stream names a change `messages`.

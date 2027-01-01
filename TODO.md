@@ -80,6 +80,8 @@ Order is suggested priority, not a commitment. **Code on `main` wins** if this f
 - [x] **Audit reader UI** (`/audit`, web admins only) — newest first, with filters by person, project, kind of action, result, and dates; bounded reads that say when a search stopped early
   - [ ] No audit page in the iOS app. `GET /api/user/v1/audit` is there for it
 - [x] **Spending limits** (`projects.<name>.spendLimit`) — a monthly limit in dollars for each project: only warn, or stop new agent work. Notices at 80% and 100%, and once a month when a model has no price
+- [x] **Messages between people** (`docs/design-messages.md`) — write to colleagues from the inbox, or from a session, case, pull request, or issue; hand work over with an offer they accept or decline; agents send when asked, always marked as an agent
+- [ ] Messages, later: screens in the iOS app, attached files, search, a reminder when nobody answers
 - [x] **Add and remove models in Settings** (`models`) — one list that web admins control, the models that Grok Work comes with too. New ones come from what the Grok or Gemini program offers, or are typed, and each effort is tested before it is added
   - [ ] A run's cost is known only at its end, so runs that are going on can take a project over its limit
   - [ ] The iOS app shows the refusals and the notices, but not the limit itself

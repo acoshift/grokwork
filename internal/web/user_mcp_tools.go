@@ -89,6 +89,8 @@ func (s *Server) callUserMCPTool(ctx context.Context, p userMCPPrincipal, name s
 		return s.callUserMCPGit(ctx, p, name, args)
 	case usermcp.ToolModelsList, usermcp.ToolInboxRead, usermcp.ToolIssuesBulkFix, usermcp.ToolSpendGet, usermcp.ToolDeploysBoard, usermcp.ToolProjectAgentNew:
 		return s.callUserMCPMore(ctx, p, name, args)
+	case usermcp.ToolPeopleList, usermcp.ToolMessagesList, usermcp.ToolMessageGet, usermcp.ToolMessageSend, usermcp.ToolMessageUpdate, usermcp.ToolHandOverOffer:
+		return s.callUserMCPMessages(ctx, p, name, args)
 	default:
 		if out, err, ok := s.callUserMCPBrowse(p, name, args); ok {
 			return out, err
@@ -652,6 +654,7 @@ func (s *Server) userMCPLiveStatusJSON(sessionID string, ent sessionstore.Entry,
 		"goal":              strings.TrimSpace(ent.Goal),
 		"caseKey":           ent.CaseKey,
 		"casePhase":         ent.CasePhase(),
+		"engineerId":        ent.EngineerID,
 		"openQuestionCount": openQ,
 		"project":           ent.Project,
 	}

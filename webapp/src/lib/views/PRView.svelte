@@ -10,6 +10,7 @@
 	import BoundSessions from './BoundSessions.svelte';
 	import Comments from './Comments.svelte';
 	import Dispatch from './Dispatch.svelte';
+	import MessageForm from './MessageForm.svelte';
 	import QuickReview from './QuickReview.svelte';
 	import RecordHead from './RecordHead.svelte';
 	import ServerChecks from './ServerChecks.svelte';
@@ -57,6 +58,7 @@
 		form = f;
 	}
 	const is = (f: Form) => () => form === f;
+	let writing = $state(false);
 	const shut = (v: boolean) => {
 		if (!v) form = undefined;
 	};
@@ -85,6 +87,7 @@
 						{plural(pr.changedFiles, 'file')} <span class="add nums">+{pr.additions ?? 0}</span> <span class="del nums">−{pr.deletions ?? 0}</span>
 					</Btn>
 					{#if me.canStart(pr.project)}<Btn icon="ask" href={to(at('ask'), { project })}>Ask</Btn>{/if}
+					{#if me.canWrite && pr.project}<Btn onclick={() => (writing = true)}>Send to someone…</Btn><MessageForm bind:open={writing} project={pr.project} subject={pr.title} about={{ pr: `${owner}/${repo}#${n}` }} />{/if}
 				</RecordHead>
 				{#if moved}
 					<div class="note">

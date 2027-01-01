@@ -584,7 +584,7 @@ func (b *Bot) startMergeConflictFix(job MergeJob, detail ghpr.PRDetail) (string,
 	}
 	res, err := b.StartResolveConflicts(ResolveConflictsOpts{
 		Project: job.Project,
-		Actor:   Actor{ID: job.ActorID, DisplayName: job.ActorName},
+		Actor:   Actor{ID: job.ActorID, DisplayName: job.ActorName, Via: ViaMergeQueue},
 		Owner:   job.Owner,
 		Repo:    job.Repo,
 		Number:  job.Number,
@@ -607,7 +607,7 @@ func (b *Bot) startMergeCIFix(job MergeJob, detail ghpr.PRDetail, checks string)
 	}
 	opts := AddressCIOpts{
 		Project: job.Project,
-		Actor:   Actor{ID: job.ActorID, DisplayName: job.ActorName},
+		Actor:   Actor{ID: job.ActorID, DisplayName: job.ActorName, Via: ViaMergeQueue},
 		Owner:   job.Owner,
 		Repo:    job.Repo,
 		Number:  job.Number,

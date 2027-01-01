@@ -34,6 +34,7 @@ import (
 	"github.com/acoshift/grokwork/internal/history"
 	"github.com/acoshift/grokwork/internal/identity"
 	"github.com/acoshift/grokwork/internal/inbox"
+	"github.com/acoshift/grokwork/internal/messages"
 	"github.com/acoshift/grokwork/internal/projfiles"
 	"github.com/acoshift/grokwork/internal/projmemory"
 	"github.com/acoshift/grokwork/internal/quickreview"
@@ -136,6 +137,12 @@ type Bot struct {
 	runs         *runjournal.Store
 	events       *timeline.Store
 	inbox        *inbox.Store
+	messages     *messages.Store // what people write to each other (messages.go)
+	personNames  func(actorID string) string
+	messageDM    dmSend // tests; nil is Discord
+	// agentMessageTurns counts by session what its agent sent in this turn.
+	agentMessagesMu   sync.Mutex
+	agentMessageTurns map[string]agentMessageTurn
 	// identity resolves a login to the account it belongs to. Installed once at
 	// startup via SetIdentity and read-only thereafter; see identity.go for why
 	// every Discord-born actor id passes through it.
@@ -417,6 +424,11 @@ func New(cfg *config.Config, sessions *sessionstore.Store, hist *history.Store) 
 			log.Printf("warn: inbox: %v", err)
 		} else {
 			b.inbox = ib
+		}
+		if ms, err := messages.New(cfg.DataDir); err != nil {
+			log.Printf("error: messages: %v", err)
+		} else {
+			b.messages = ms
 		}
 		if al, err := audit.New(cfg.DataDir); err != nil {
 			log.Printf("warn: audit: %v", err)
@@ -2811,6 +2823,7 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 
 	maxTurns := b.cfg.MaxTurnsValue()
 	timeout := time.Duration(b.cfg.TimeoutMsValue()) * time.Millisecond
+	pol.Unattended = !actor.asked()
 	mcpPath, agentTok, mcpOK := b.prepareAgentMCP(threadID, proj.Name, actor.ID, agentCLI.Agent, pol)
 	if mcpOK {
 		prompt += b.agentMCPPromptForToken(agentTok)

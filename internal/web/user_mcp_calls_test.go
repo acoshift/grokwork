@@ -76,10 +76,11 @@ func TestUserMCPPickerErrorNamesTheChoice(t *testing.T) {
 }
 
 // What the project agent treats as a read and what the MCP marks as one must agree.
+// Messages are apart: a turn that nobody asked for may not even read them.
 func TestProjectAgentReadsMatchAnnotations(t *testing.T) {
 	for _, d := range usermcp.ToolDefs() {
 		need, ok := projectAgentTools[d.Name]
-		if ok && (need == readsOnly) != d.Annotations.ReadOnlyHint {
+		if ok && need != writesPeople && (need == readsOnly) != d.Annotations.ReadOnlyHint {
 			t.Errorf("%s: readsOnly is %v, readOnlyHint is %v", d.Name, need == readsOnly, d.Annotations.ReadOnlyHint)
 		}
 	}

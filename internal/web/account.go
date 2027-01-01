@@ -338,6 +338,9 @@ func (s *Server) absorbActor(alias, canonical string) (grants, units, inboxItems
 	if err := s.bot.Schedules().RewriteActor(same, canonical); err != nil {
 		return grants, units, inboxItems, 0, err
 	}
+	if err := s.bot.Messages().RewriteActor(same, canonical); err != nil {
+		return grants, units, inboxItems, 0, err
+	}
 	if err := s.bot.RewriteReadyNotices(alias, canonical); err != nil {
 		return grants, units, inboxItems, 0, err
 	}

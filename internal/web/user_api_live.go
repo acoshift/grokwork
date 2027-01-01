@@ -148,6 +148,9 @@ func (s *Server) userAPIAccountSettings(w http.ResponseWriter, _ *http.Request, 
 
 func (s *Server) userAPIAccountSettingsJSON(p userMCPPrincipal) map[string]any {
 	out := map[string]any{"available": false, "cursorKeySet": false, "wakeOn": false, "actorId": p.ActorID}
+	if s.bot.Messages() != nil {
+		out["messages"] = map[string]any{"discord": s.bot.Messages().WantsDiscord(p.ActorID), "canDiscord": s.bot.CanMessageOnDiscord(p.ActorID)}
+	}
 	if s.bot == nil || s.bot.CursorKeys() == nil {
 		return out
 	}

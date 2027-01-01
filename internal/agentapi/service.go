@@ -65,6 +65,8 @@ type Service struct {
 	OpenRepo func(ctx context.Context, threadID, project, name string) (OpenedRepo, error)
 	// Checks runs the checks of a session.
 	Checks ChecksHost
+	// Messages writes to people.
+	Messages MessageHost
 	// RunFolder is where the session's current run works. Empty means nowhere.
 	RunFolder func(threadID string) string
 	// Operate is set by the bot. Nil means operation tools are unavailable.

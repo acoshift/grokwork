@@ -86,6 +86,11 @@ const (
 	ActionSessionGoal           = "session.goal"
 	ActionSessionClaim          = "session.claim"
 	ActionSessionHandOff        = "session.handoff"
+	// Messages between people. Their rows never hold a subject or text.
+	ActionMessageSend    = "message.send"
+	ActionMessageDiscord = "message.discord"
+	ActionHandOverOffer  = "handover.offer"
+	ActionHandOverAnswer = "handover.answer"
 	ActionSessionWatch          = "session.watch"
 	ActionSessionUnwatch        = "session.unwatch"
 	ActionSessionWebhook        = "session.webhook"      // set or clear the URL called on idle

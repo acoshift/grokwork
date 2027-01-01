@@ -33,6 +33,7 @@ import (
 	"github.com/acoshift/grokwork/internal/identity"
 	"github.com/acoshift/grokwork/internal/inbox"
 	"github.com/acoshift/grokwork/internal/logintoken"
+	"github.com/acoshift/grokwork/internal/messages"
 	"github.com/acoshift/grokwork/internal/projmemory"
 	"github.com/acoshift/grokwork/internal/quickreview"
 	"github.com/acoshift/grokwork/internal/quota"
@@ -548,6 +549,9 @@ func TestPreviewServer(t *testing.T) {
 	seedPreviewMemory(t, srv)
 	seedPreviewSuggestedNotes(t, srv)
 	seedPreviewReady(t, srv)
+	if previewAuth {
+		seedPreviewMessages(t, srv)
+	}
 	seedPreviewSchedules(t, srv)
 	seedPreviewErrors(t, srv)
 	seedPreviewChecks(t, srv)
@@ -737,6 +741,34 @@ const previewHeadSHA = "4f2c9ae0b17d43c2e8a95f61b2d4c8e9a1f03b57"
 
 // seedPreviewReady fills Today's "Ready to merge" and the merge queue: #155 waits
 // for checks, and the rest wait for a person.
+// seedPreviewMessages has poon write to the signed-in admin, and hand a session over.
+func seedPreviewMessages(t *testing.T, srv *Server) {
+	t.Helper()
+	const mint, poon = "111111111111111111", "222222222222222222"
+	if _, _, err := srv.LoginAs(poon, "poon", config.WebRoleMember); err != nil {
+		t.Fatal(err)
+	}
+	send := func(d bot.MessageDraft) messages.Conversation {
+		c, _, err := srv.bot.SendMessage(t.Context(), d)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	c := send(bot.MessageDraft{Project: "webapp", From: bot.Actor{ID: mint}, To: []string{poon}, CaseKey: "WEBAPP-22", Via: messages.BySessionAgent, ViaSession: "1390000000000000022",
+		Text: "The retry queue adds one job for each event, so one order can settle twice.\n\n- Should a job be unique per **order**, or per payment?\n- Is it safe to drop the extra jobs that wait now?"})
+	send(bot.MessageDraft{ConversationID: c.ID, From: bot.Actor{ID: poon}, Text: "Per payment: an order can have two after a refund. Dropping them is safe, they do nothing the second time."})
+	c = send(bot.MessageDraft{Project: "webapp", From: bot.Actor{ID: mint}, To: []string{poon}, PR: "acme/webapp#128", Subject: "Can you look before I merge?", Text: "Mostly the drain on shutdown."})
+	if _, err := srv.bot.SetConversationRead(c.ID, mint, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := srv.sessions.Patch("1390000000000000024", func(e *sessionstore.Entry) { e.OwnerID, e.OwnerName = poon, "poon" }); err != nil {
+		t.Fatal(err)
+	}
+	send(bot.MessageDraft{Project: "webapp", From: bot.Actor{ID: poon}, To: []string{mint}, CaseKey: "WEBAPP-24", HandOver: true,
+		Text: "I am away from tomorrow. The cause is known, and the fix needs a test on Safari 17.\n\n**Next:** set `Secure` and `SameSite=None` on the return cookie only."})
+}
+
 func seedPreviewReady(t *testing.T, srv *Server) {
 	t.Helper()
 	now := time.Now().UTC()

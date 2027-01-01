@@ -32,6 +32,9 @@ var idempotentTools = map[string]bool{
 	ToolScheduleSave:       true,
 	ToolScheduleRun:        true,
 
+	ToolMessageSend:   true,
+	ToolHandOverOffer: true,
+
 	ToolIssueCreate:  true,
 	ToolIssueComment: true,
 	ToolPRComment:    true,

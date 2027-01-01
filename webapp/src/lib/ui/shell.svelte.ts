@@ -1,5 +1,5 @@
 import type { Resource } from '#lib/query.svelte.ts';
-import type { InboxList, ProjectList } from '#lib/types.ts';
+import type { ConversationList, InboxList, ProjectList } from '#lib/types.ts';
 
 const FROM = 'from';
 function load(): Record<string, string> {
@@ -17,6 +17,7 @@ class Shell {
 	sidebar = $state(false);
 	projects = $state.raw<Resource<ProjectList>>();
 	inbox = $state.raw<Resource<InboxList>>();
+	messages = $state.raw<Resource<ConversationList>>();
 	/** The page before this one, for Back: its path, and its whole address with filters.
 	 * Empty when the app was opened here. */
 	previous = $state('');
@@ -54,8 +55,21 @@ class Shell {
 		return this.projects?.data?.runs?.length ?? 0;
 	}
 
+	/** Notices without the ones about messages, which have a list of their own. */
+	get notices() {
+		return this.inbox?.data?.items.filter((i) => i.kind !== 'message.new') ?? [];
+	}
+
+	get unreadNotices() {
+		return this.notices.filter((i) => i.unread).length;
+	}
+
+	get unreadMessages() {
+		return this.messages?.data?.unread ?? 0;
+	}
+
 	get unread() {
-		return this.inbox?.data?.items.filter((i) => i.unread).length ?? 0;
+		return this.unreadNotices + this.unreadMessages;
 	}
 }
 

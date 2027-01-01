@@ -35,6 +35,11 @@ class Me {
 		return this.isAdmin || this.who?.role === 'member';
 	}
 
+	/** Write to people on a project they are on. */
+	get canWrite() {
+		return this.isMember && !!this.who?.authEnabled;
+	}
+
 	/** Continue, stop, label, answer: any member, once sessions are on. */
 	get canControl() {
 		return this.isMember && !!this.#features?.startSessions;

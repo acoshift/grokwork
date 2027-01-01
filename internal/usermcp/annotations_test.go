@@ -39,10 +39,10 @@ func TestDestructiveTools(t *testing.T) {
 }
 
 // A viewer changes nothing, so what they may call must be a read. Marking their
-// own inbox read is the exception.
+// own inbox and messages is the exception.
 func TestViewerToolsReadOnly(t *testing.T) {
 	for _, d := range ToolsFor(Gates{Role: config.WebRoleViewer}) {
-		if d.Name != ToolInboxRead && !d.Annotations.ReadOnlyHint {
+		if d.Name != ToolInboxRead && d.Name != ToolMessageUpdate && !d.Annotations.ReadOnlyHint {
 			t.Errorf("%s is open to viewers but not marked read-only", d.Name)
 		}
 	}

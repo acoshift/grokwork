@@ -58,6 +58,8 @@ type RunPolicy struct {
 	// (role-gated: FileEscalation, SafeOps, or CanShip — not operator). Used for
 	// prompt contract, not CLI flags.
 	InvestigateShell bool
+	// Unattended is a run that no person asked for, such as one of a schedule.
+	Unattended bool
 	// FilesOnly runs also never get the tool servers of the operator's own settings.
 	FilesOnly bool
 }

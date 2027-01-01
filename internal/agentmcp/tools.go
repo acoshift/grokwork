@@ -57,6 +57,9 @@ const (
 	ToolGCPErrorsList     = "gcp_errors_list"
 	ToolGCPErrorsGet      = "gcp_errors_get"
 	ToolReviewersList     = "reviewers_list"
+	ToolPeopleList        = "people_list"
+	ToolMessageSend       = "message_send"
+	ToolHandOverOffer     = "handover_offer"
 	ToolOpsCatalog        = "ops_catalog"
 	ToolOpsWorkflows      = "ops_workflows"
 	ToolOpsLog            = "ops_log"
@@ -147,6 +150,13 @@ func ToolDefs() []ToolDef {
 		{Name: ToolGCPErrorsList, Description: "List Google Cloud Error Reporting groups for this project's configured GCP project. Do not call GCP HTTP.", InputSchema: obj(map[string]any{"period": str, "sort": str, "limit": num, "cursor": str, "service": str})},
 		{Name: ToolGCPErrorsGet, Description: "Get one GCP error group by id or Cloud Console URL. Do not call GCP HTTP.", InputSchema: obj(map[string]any{"ref": str, "period": str}, "ref")},
 		{Name: ToolReviewersList, Description: "List team-review-eligible project members (canonical actor ids for review_request).", InputSchema: obj(nil)},
+		{Name: ToolPeopleList, Description: "List the people on this project you can write to, with their ids.", InputSchema: obj(nil)},
+		{Name: ToolMessageSend, Description: "Write to people on this project in the name of the person you work for. They read it in Grok Work, marked as written by an agent, with a link to this session. to holds ids from people_list, at most 5. text is Markdown. It cannot be changed or taken back, and everyone who can open this session can see it here. You do not get the answer.", InputSchema: obj(map[string]any{
+			"to": map[string]any{"type": "array", "items": str}, "subject": str, "text": str,
+		}, "to", "subject", "text")},
+		{Name: ToolHandOverOffer, Description: "Offer this session, or the case it is, to one person on this project. It moves only if they accept. to is an id from people_list, and text tells them what they need to go on.", InputSchema: obj(map[string]any{
+			"to": str, "text": str,
+		}, "to", "text")},
 		{Name: ToolOpsCatalog, Description: "List deploy environments, cherry-pick targets, revert targets, repos, and the primary tip SHA for this session's project. When cherryPick.forcePush is true, move those targets with ops_fast_forward; otherwise use ops_cherry_pick. No local paths. Does not change anything.", InputSchema: obj(map[string]any{"owner": str, "repo": str})},
 		{Name: ToolOpsWorkflows, Description: "List dispatchable GitHub Actions workflows (name, path, inputs, allowed refs). Disabled workflows are omitted.", InputSchema: obj(map[string]any{"owner": str, "repo": str})},
 		{Name: ToolOpsLog, Description: "List recent commits on a ref (sha and subject) so you can pick SHAs or expectSha. Empty ref is the project primary; a branch name reads that branch on origin. Fetches first; fetchFailed means the answer may be old. Limit defaults to 15, max 30.", InputSchema: obj(map[string]any{"ref": str, "limit": num, "owner": str, "repo": str})},
@@ -214,6 +224,8 @@ func toolAllowed(name string, c agentauth.Caps) bool {
 		return c.SentryRead
 	case ToolGCPErrorsList, ToolGCPErrorsGet:
 		return c.GCPErrorsRead
+	case ToolPeopleList, ToolMessageSend, ToolHandOverOffer:
+		return c.MessageSend
 	case ToolOpsCatalog, ToolOpsWorkflows, ToolOpsLog, ToolOpsDeploy, ToolOpsDeployGet, ToolOpsDeployLog, ToolOpsDispatch, ToolOpsCherryPick, ToolOpsFastForward, ToolOpsRevert:
 		return c.Operate
 	default:
@@ -305,6 +317,12 @@ func Call(ctx context.Context, svc *agentapi.Service, token, name string, args m
 		return svc.MemoryWrite(token, strArg(args, "name"), strArg(args, "description"), strArg(args, "body"), int64(intArg(args, "revision")))
 	case ToolMemoryDelete:
 		return map[string]string{"status": "ok"}, svc.MemoryDelete(token, strArg(args, "name"), int64(intArg(args, "revision")))
+	case ToolPeopleList:
+		return svc.PeopleList(token)
+	case ToolMessageSend:
+		return svc.SendMessage(ctx, token, strsArg(args, "to"), strArg(args, "subject"), strArg(args, "text"), false)
+	case ToolHandOverOffer:
+		return svc.SendMessage(ctx, token, []string{strArg(args, "to")}, "", strArg(args, "text"), true)
 	case ToolRepoOpen:
 		return svc.RepoOpen(ctx, token, strArg(args, "repo"))
 	case ToolChecksRun:
@@ -420,6 +438,21 @@ func strArg(args map[string]any, k string) string {
 	default:
 		return strings.TrimSpace(fmt.Sprint(t))
 	}
+}
+
+// strsArg reads a list of strings. One string is a list of one.
+func strsArg(args map[string]any, k string) []string {
+	list, ok := args[k].([]any)
+	if !ok {
+		list = []any{args[k]}
+	}
+	var out []string
+	for _, v := range list {
+		if s, ok := v.(string); ok && strings.TrimSpace(s) != "" {
+			out = append(out, strings.TrimSpace(s))
+		}
+	}
+	return out
 }
 
 func shaListArg(args map[string]any, k string) []string {

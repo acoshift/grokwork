@@ -7,7 +7,7 @@
 	import { me } from '#lib/me.svelte.ts';
 	import { leaveByLink, open } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
-	import type { InboxList, ProjectList } from '#lib/types.ts';
+	import type { ConversationList, InboxList, ProjectList } from '#lib/types.ts';
 	import { Btn, Spinner } from '#lib/ui/index.ts';
 	import Overlays from '#lib/ui/Overlays.svelte';
 	import { shell } from '#lib/ui/shell.svelte.ts';
@@ -21,6 +21,7 @@
 	const ready = $derived(!!me.who);
 	shell.projects = new Resource<ProjectList>(() => (ready ? '/projects' : null), { live: ['dashboard', 'ship', 'history', 'config'] });
 	shell.inbox = new Resource<InboxList>(() => (ready ? '/inbox' : null), { live: ['inbox'] });
+	shell.messages = new Resource<ConversationList>(() => (ready && me.who?.authEnabled ? '/messages' : null), { live: ['messages', 'config'] });
 	$effect(() => {
 		if (ready) connect();
 	});
@@ -31,7 +32,7 @@
 	});
 
 	// A chat's message box takes the place of the tab bar.
-	const chat = $derived(['/sessions/[id]', '/projects/[project]/sessions/[id]', '/projects/[project]/agent', '/prs/[owner]/[repo]/[n]/ask'].includes(page.route.id ?? ''));
+	const chat = $derived(['/sessions/[id]', '/projects/[project]/sessions/[id]', '/projects/[project]/agent', '/prs/[owner]/[repo]/[n]/ask', '/messages/[id]'].includes(page.route.id ?? ''));
 
 	onNavigate((nav) => {
 		// After a deploy the running page's code is gone from the server. Moving on

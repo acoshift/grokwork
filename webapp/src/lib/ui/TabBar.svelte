@@ -12,7 +12,7 @@
 		{ p: '/more', icon: 'more', label: 'More' }
 	];
 	const current = $derived(
-		at === '/today' ? '/today' : at === '/inbox' ? '/inbox' : at === '/search' ? '/search' : at === '/' || at.startsWith('/projects/') || at.startsWith('/prs/') ? '/' : '/more'
+		at === '/today' ? '/today' : at === '/inbox' || at.startsWith('/messages/') ? '/inbox' : at === '/search' ? '/search' : at === '/' || at.startsWith('/projects/') || at.startsWith('/prs/') ? '/' : '/more'
 	);
 </script>
 

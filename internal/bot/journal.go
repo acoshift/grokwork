@@ -185,7 +185,7 @@ func taskRecordFromItem(item taskItem, status runjournal.Status) runjournal.Task
 		ProjectCwd:       item.proj.Cwd,
 		Source:           item.source,
 		Origin:           item.origin,
-		Actor:            runjournal.Actor{ID: item.actor.ID, DisplayName: item.actor.DisplayName},
+		Actor:            runjournal.Actor{ID: item.actor.ID, DisplayName: item.actor.DisplayName, Via: item.actor.Via},
 		CreatedBy:        item.createdBy,
 		CreatedByName:    item.createdByName,
 		DiscordURL:       item.discordURL,

@@ -26,6 +26,7 @@ const (
 	sseEventDeploy    = "deploy"
 	sseEventInbox     = "inbox"
 	sseEventMemory    = "memory"
+	sseEventMessages  = "messages"
 	sseEventSchedules = "schedules"
 	sseEventChecks    = "checks"
 )
@@ -42,6 +43,7 @@ type liveRevs struct {
 	Deploy    string `json:"deploy"`
 	Inbox     string `json:"inbox,omitempty"`
 	Memory    string `json:"memory"`
+	Messages  string `json:"messages"`
 	Schedules string `json:"schedules"`
 	Checks    string `json:"checks"`
 }
@@ -143,6 +145,7 @@ func (s *Server) computeLiveRevs() liveRevs {
 		Config:    s.fpConfig(),
 		Deploy:    s.fpDeploys(),
 		Memory:    s.fpMemory(),
+		Messages:  hashFingerprint(strconv.FormatInt(s.bot.Messages().Rev(), 10)),
 		Schedules: hashFingerprint(strconv.FormatUint(s.bot.Schedules().Rev(), 10)),
 		Checks:    hashFingerprint(strconv.FormatUint(s.bot.PRChecks().Store().Rev(), 10)),
 	}
@@ -507,6 +510,7 @@ func (s *Server) sse(w http.ResponseWriter, r *http.Request) {
 				{sseEventDeploy, curr.Deploy, prev.Deploy},
 				{sseEventInbox, curr.Inbox, prev.Inbox},
 				{sseEventMemory, curr.Memory, prev.Memory},
+				{sseEventMessages, curr.Messages, prev.Messages},
 				{sseEventSchedules, curr.Schedules, prev.Schedules},
 				{sseEventChecks, curr.Checks, prev.Checks},
 			} {

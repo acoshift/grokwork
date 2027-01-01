@@ -33,6 +33,7 @@ const SchemaVersion = 1
 type Actor struct {
 	ID          string `json:"id,omitempty"`
 	DisplayName string `json:"displayName,omitempty"`
+	Via         string `json:"via,omitempty"`
 }
 
 // TaskRecord is one durable task intent (active or queued).

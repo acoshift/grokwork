@@ -352,7 +352,7 @@ func TestCodeReadSeveralPlaces(t *testing.T) {
 	}
 }
 
-// Someone whose role is for questions reads and opens a case. Nothing else works,
+// Someone whose role is for questions reads, opens a case, and writes to people. Nothing else works,
 // whatever the web role would allow, and also for a role that no longer exists.
 func TestProjectAgentForQuestionsOnly(t *testing.T) {
 	f := projectAgentFixture(t)
@@ -365,11 +365,11 @@ func TestProjectAgentForQuestionsOnly(t *testing.T) {
 		for _, n := range names {
 			offered[n] = true
 		}
-		if !offered[usermcp.ToolCodeSearch] || !offered[usermcp.ToolCaseCreate] {
+		if !offered[usermcp.ToolCodeSearch] || !offered[usermcp.ToolCaseCreate] || !offered[usermcp.ToolMessageSend] {
 			t.Errorf("%s: cannot search or open a case: %v", role, names)
 		}
 		for name, need := range projectAgentTools {
-			if need == readsOnly || name == usermcp.ToolCaseCreate {
+			if need == readsOnly || need == writesPeople || name == usermcp.ToolCaseCreate {
 				continue
 			}
 			if offered[name] {
@@ -387,6 +387,14 @@ func TestProjectAgentForQuestionsOnly(t *testing.T) {
 	cred.Caps = agentauth.Caps{ProjectAgent: true, ProjectAgentReadOnly: true}
 	if _, err := f.srv.ProjectAgentCall(t.Context(), cred, usermcp.ToolCaseCreate, map[string]any{"title": "x"}); err == nil {
 		t.Error("a report turn opened a case")
+	}
+	for name, need := range projectAgentTools {
+		if need != writesPeople {
+			continue
+		}
+		if _, err := f.srv.ProjectAgentCall(t.Context(), cred, name, nil); err == nil || !strings.Contains(err.Error(), "only reports") {
+			t.Errorf("a report turn may use %s: %v", name, err)
+		}
 	}
 }
 

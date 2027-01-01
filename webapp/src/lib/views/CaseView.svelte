@@ -8,6 +8,7 @@
 	import { Btn, Field, FormSheet, KV, Markdown, Row, Section, State, Status } from '#lib/ui/index.ts';
 	import { dialogs } from '#lib/ui/dialogs.svelte.ts';
 	import Bullets from './Bullets.svelte';
+	import CaseMail from './CaseMail.svelte';
 	import RecordHead from './RecordHead.svelte';
 
 	let { id, pane, onload }: { id: string; pane?: boolean; onload?: (c: CaseDetail) => void } = $props();
@@ -66,6 +67,7 @@
 						{#if me.canDraft(c.project)}<Btn onclick={() => show('customer-update', c.customerUpdate)}>Customer update…</Btn>{/if}
 						{#if owns}<Btn danger onclick={() => show('close', '', 'answered')}>Close…</Btn>{/if}
 					{/if}
+					<CaseMail {c} {closed} {owns} />
 				</RecordHead>
 				<div class="record-grid">
 					<div class="stack">

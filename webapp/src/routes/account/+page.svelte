@@ -5,7 +5,8 @@
 	import { param, setParam } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
 	import type { AccountPage, AccountSettings } from '#lib/types.ts';
-	import { Btn, Field, FormSheet, KV, Page, Row, Section, State, Status } from '#lib/ui/index.ts';
+	import { Btn, Field, FormSheet, KV, Page, Row, Section, State, Status, Toggle } from '#lib/ui/index.ts';
+	import { act } from '#lib/ui/dialogs.svelte.ts';
 	import LoginTokens from '#lib/views/LoginTokens.svelte';
 	import { device } from '#lib/device.svelte.ts';
 
@@ -82,6 +83,12 @@
 			{/snippet}
 		</State>
 		{#if me.who?.authEnabled}<LoginTokens />{/if}
+		{#if settings.data?.messages && me.who?.authEnabled}
+			{const discord = $derived(settings.data.messages)}
+			<Section title="Messages" foot={discord.canDiscord ? 'It names the sender and has a link, and never the subject or text.' : 'Your account has no Discord login, so there is nowhere to send it.'} padded>
+				<Toggle label="Tell me on Discord about new messages" bind:checked={() => discord.discord && discord.canDiscord, (on) => void act(async () => (settings.data = await post('/account/settings/message-discord', { on })))} />
+			</Section>
+		{/if}
 		{#if settings.data?.available}
 			<Section title="Grok Build" foot={settings.data.wakeOn ? 'Used to tell your Grok Build agent that a session it waits for has finished.' : 'Not used: messages to Grok Build agents are turned off on this server, in grokBuildHook in config.json.'}>
 				<Row title="Cursor API key" sub={settings.data.cursorKeySet ? `Stored ${ago(settings.data.cursorKeySavedAt)}` : 'Not set. Add one to get these messages.'}>

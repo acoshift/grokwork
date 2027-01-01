@@ -96,6 +96,24 @@ func (s *Store) MarkRead(actorID string, seq int64) error {
 	})
 }
 
+// MarkLinkRead marks the unread items of kind that lead to url.
+func (s *Store) MarkLinkRead(actorID, kind, url string) error {
+	items, err := s.List(actorID)
+	if err != nil {
+		return err
+	}
+	cur := s.ReadCursor(actorID)
+	for _, it := range items {
+		if it.Kind != kind || it.URL != url || !cur.Unread(it.Seq) {
+			continue
+		}
+		if err := s.MarkRead(actorID, it.Seq); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // MarkAllRead sets Through to the current last seq and clears the per-seq set.
 func (s *Store) MarkAllRead(actorID string) error {
 	return s.mutateCursor(actorID, func(c Cursor, last int64) Cursor {

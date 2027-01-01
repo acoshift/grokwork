@@ -44,6 +44,9 @@ const (
 	KindNotes = "memory.suggested"
 	// KindSpendLimit says how much of a project's spending limit is used.
 	KindSpendLimit = "spend.limit"
+	// KindMessage says that a person wrote (internal/messages). The page of notices
+	// leaves these out, because messages have a list of their own.
+	KindMessage = "message.new"
 )
 
 // Item is one delivered notification.

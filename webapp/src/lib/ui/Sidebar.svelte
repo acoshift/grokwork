@@ -14,7 +14,7 @@
 	const projects = $derived(shell.projects?.data?.projects ?? []);
 	const active = $derived(projects.filter((p) => !p.inactive));
 	const inactive = $derived(projects.filter((p) => p.inactive));
-	const on = (p: string) => !inProject && (at === p || at.startsWith(p + '/'));
+	const on = (p: string) => !inProject && (at === p || at.startsWith(p + '/') || (p === '/inbox' && at.startsWith('/messages/')));
 </script>
 
 {#snippet item(p: string, icon: IconName, label: string, note = '')}

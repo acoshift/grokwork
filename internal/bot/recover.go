@@ -280,7 +280,7 @@ func (b *Bot) rehydrateTaskItem(rec runjournal.TaskRecord, proj projectRef, thre
 		parsed:           Parsed{Kind: KindTask, Prompt: rec.Prompt},
 		proj:             proj,
 		threadID:         threadID,
-		actor:            Actor{ID: rec.Actor.ID, DisplayName: rec.Actor.DisplayName},
+		actor:            Actor{ID: rec.Actor.ID, DisplayName: rec.Actor.DisplayName, Via: rec.Actor.Via},
 		source:           src,
 		attachmentPaths:  append([]string(nil), rec.AttachmentPaths...),
 		origin:           rec.Origin,

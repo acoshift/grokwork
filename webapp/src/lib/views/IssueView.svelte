@@ -9,6 +9,7 @@
 	import BoundSessions from './BoundSessions.svelte';
 	import Comments from './Comments.svelte';
 	import Dispatch from './Dispatch.svelte';
+	import MessageForm from './MessageForm.svelte';
 	import RecordHead from './RecordHead.svelte';
 	import { repoSlug } from './repo';
 	import { start } from './start';
@@ -18,6 +19,8 @@
 	const where = $derived(owner && repo ? { owner, repo } : {});
 	const one = new Resource<IssueRow>(() => withQuery(at(), where), { live: ['ship', 'history'] });
 
+	let writing = $state(false);
+	const ref = (url = '') => url.replace(/^https:\/\/github\.com\/([^/]+\/[^/]+)\/issues\/(\d+).*$|.*/, (_, r, n) => (r ? `${r}#${n}` : ''));
 	let form = $state<'comment' | 'close'>();
 	let text = $state('');
 	function show(f: 'comment' | 'close') {
@@ -44,6 +47,7 @@
 						<Btn onclick={() => show('comment')}>Comment…</Btn>
 						{#if isOpen}<Btn danger onclick={() => show('close')}>Close…</Btn>{/if}
 					{/if}
+					{#if me.canWrite && ref(i.url)}<Btn onclick={() => (writing = true)}>Send to someone…</Btn><MessageForm bind:open={writing} {project} subject={i.title} about={{ issue: ref(i.url) }} />{/if}
 				</RecordHead>
 				<div class="record-grid">
 					<div class="stack">

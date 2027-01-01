@@ -35,6 +35,15 @@ type Actor struct {
 // ViaMCP is Actor.Via for a call to the user MCP.
 const ViaMCP = "mcp"
 
+// ViaMergeQueue is Actor.Via for a fix that the merge queue starts.
+const ViaMergeQueue = "merge queue"
+
+// asked reports whether a person asked for this run now. The others act for somebody
+// too, but on their own: schedules, the error watch, the merge queue, and CI fixes.
+func (a Actor) asked() bool {
+	return a.ID != "" && a.ID != "0" && (a.Via == "" || a.Via == ViaMCP)
+}
+
 // starterLabel names the actor in the message that opens a Discord thread:
 // "Alice (web)", or "Alice (mcp)".
 func (a Actor) starterLabel() string {

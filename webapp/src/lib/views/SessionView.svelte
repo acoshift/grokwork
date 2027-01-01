@@ -11,6 +11,7 @@
 	import { shell } from '#lib/ui/shell.svelte.ts';
 	import type { Attachment } from '#lib/ui/files.ts';
 	import LiveTurn from './LiveTurn.svelte';
+	import MessageForm from './MessageForm.svelte';
 	import SessionDetails from './SessionDetails.svelte';
 	import SessionFiles from './SessionFiles.svelte';
 	import { stick } from './stick.svelte';
@@ -82,11 +83,15 @@
 		ok: 'Cancel run',
 		danger: true
 	};
+	let writing = $state<'send' | 'handover'>();
+	const mail = $derived(me.canWrite && !!s?.project && s.stored !== false);
 	const menu = $derived.by((): MenuItem[] => {
 		if (!s) return [];
 		const items: MenuItem[] = [];
 		if (canFix) items.push({ label: 'Fix & ship…', icon: 'ship', onclick: () => ((fix = ''), (fixing = true)) });
 		if (me.isMember && me.id && s.stored !== false) items.push(s.watching ? { label: 'Stop watching', icon: 'bell', onclick: run('unwatch'), done: 'You won’t be told when runs finish.' } : { label: 'Watch', icon: 'bell', onclick: run('watch'), done: 'You’ll be told when a run finishes.' });
+		if (mail) items.push({ label: 'Send to someone…', icon: 'inbox', gap: true, onclick: () => (writing = 'send') });
+		if (mail && !closedCase && s.label !== 'abandoned' && (controls || s.engineerId === me.id)) items.push({ label: 'Hand over…', icon: 'account', onclick: () => (writing = 'handover') });
 		if (s.discordUrl) items.push({ label: 'Open in Discord', icon: 'external', href: s.discordUrl });
 		if (canWrite)
 			items.push({
@@ -237,6 +242,10 @@
 		{/snippet}
 	</State>
 </Page>
+
+{#if s && mail}
+	<MessageForm bind:open={() => !!writing, (v) => { if (!v) writing = undefined; }} project={s.project} subject={heading} about={{ sessionId: id }} handOver={writing === 'handover' ? id : undefined} />
+{/if}
 
 <Sheet title="Details" bind:open={sheet}>{@render info()}</Sheet>
 

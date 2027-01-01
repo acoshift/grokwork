@@ -13,6 +13,7 @@ var toolGroups = []struct {
 	prefixes []string
 }{
 	{coreGroup, []string{"whoami", "project_", "projects_", "session", "search", "upload_", "models_", "inbox_"}},
+	{"messages", []string{"people_", "message", "handover_"}},
 	{"cases", []string{"case"}},
 	{"issues", []string{"issue", "linear_", "clickup_"}},
 	{"errors", []string{"error"}},

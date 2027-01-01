@@ -198,6 +198,7 @@ export interface SessionDetail {
 	turns?: Turn[];
 	caseKey?: string;
 	phase?: string;
+	engineerId?: string;
 	casePhase?: string;
 	closed?: boolean;
 	watcherIds?: string[];
@@ -344,6 +345,64 @@ export interface InboxItem {
 	unread?: boolean;
 }
 
+export interface MessagePerson {
+	id: string;
+	name: string;
+	canAnswer?: boolean;
+}
+
+export interface ConversationRow {
+	id: string;
+	project: string;
+	subject: string;
+	people: MessagePerson[];
+	unread: boolean;
+	archived: boolean;
+	count: number;
+	updatedAt: string;
+	/** Somebody offers them work and waits for an answer. */
+	waitsForYou: boolean;
+	last: { from: string; name: string; text: string; via?: string; event?: string; offer?: boolean };
+}
+
+export interface ConversationList {
+	box: string;
+	conversations: ConversationRow[];
+	matched: number;
+	/** In the whole inbox, whatever the box. */
+	unread: number;
+}
+
+export interface Offer {
+	sessionId: string;
+	to: string;
+	toName: string;
+	state: 'open' | 'accepted' | 'declined' | 'withdrawn' | 'ended';
+	asEngineer?: boolean;
+	canAnswer: boolean;
+	canWithdraw: boolean;
+}
+
+export interface PersonMessage {
+	id: string;
+	at: string;
+	from: string;
+	name: string;
+	mine: boolean;
+	text?: string;
+	/** Which agent wrote it, or empty for the person. */
+	via?: string;
+	event?: string;
+	sessionId?: string;
+	offer?: Offer;
+}
+
+export interface Conversation extends ConversationRow {
+	messages: PersonMessage[];
+	canWrite: boolean;
+	link?: { kind: 'session' | 'case' | 'pr' | 'issue'; ref?: string; title?: string; url?: string; sessionId?: string };
+}
+
 export interface TodayBoard {
 	project?: string;
 	waiting?: TodayItem[];
@@ -468,6 +527,7 @@ export interface CaseDetail {
 	resolution?: string;
 	reporterId?: string;
 	reporterName?: string;
+	engineerId?: string;
 	engineerName?: string;
 	ownerId?: string;
 	coOwnerIds?: string[];
@@ -1433,6 +1493,7 @@ export interface AccountSettings {
 	cursorKeySavedAt?: string;
 	wakeOn?: boolean;
 	actorId?: string;
+	messages?: { discord: boolean; canDiscord: boolean };
 }
 
 export interface AccountLogin {

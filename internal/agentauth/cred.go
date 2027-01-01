@@ -35,6 +35,10 @@ type Caps struct {
 	// RepoRead is listing and searching the run's own checkout. It is only for a CLI
 	// that cannot do that itself, so it is in no default set.
 	RepoRead bool
+	// MessageSend is writing to people in the name of the one who started the turn.
+	// The bot clears it where nobody asked for the turn, or where the run reads what
+	// strangers wrote.
+	MessageSend bool
 	// SessionFiles is sending a file to the bound session (not project storage).
 	SessionFiles      bool
 	ClickUpRead       bool
@@ -72,6 +76,7 @@ func DefaultShipCaps() Caps {
 		RepoOpen:          true,
 		ChecksRun:         true,
 		SessionFiles:      true,
+		MessageSend:       true,
 		ClickUpRead:       true,
 		LinearRead:        true,
 		FigmaRead:         true,
@@ -95,6 +100,7 @@ func DefaultInvestigateCaps() Caps {
 		StorageRead:       true,
 		MemoryRead:        true,
 		SessionFiles:      true,
+		MessageSend:       true,
 		ClickUpRead:       true,
 		LinearRead:        true,
 		FigmaRead:         true,

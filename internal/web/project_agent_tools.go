@@ -40,6 +40,9 @@ const (
 	// opensCase is the one way to act that a person who only asks questions has
 	// (Capabilities.AsksOnly).
 	opensCase
+	// writesPeople is the messages between people. Somebody who only asks questions
+	// asks colleagues too, but a turn that nobody asked for gets none of it.
+	writesPeople
 )
 
 // projectAgentTools is every tool the agent may call. A tool added to the user
@@ -125,6 +128,12 @@ var projectAgentTools = map[string]projectAgentNeed{
 	usermcp.ToolMemoryWrite:        needsNothingMore,
 	usermcp.ToolMemoryDelete:       needsNothingMore,
 
+	usermcp.ToolPeopleList:    writesPeople,
+	usermcp.ToolMessagesList:  writesPeople,
+	usermcp.ToolMessageGet:    writesPeople,
+	usermcp.ToolMessageSend:   writesPeople,
+	usermcp.ToolHandOverOffer: writesPeople,
+
 	usermcp.ToolIssueCreate:    needsGitHubWrites,
 	usermcp.ToolIssueComment:   needsGitHubWrites,
 	usermcp.ToolIssueClose:     needsGitHubWrites,
@@ -164,8 +173,8 @@ func (n projectAgentNeed) errFor(cred agentauth.Cred, caps config.Capabilities) 
 	switch {
 	case cred.Caps.ProjectAgentReadOnly && n != readsOnly:
 		return errors.New("this turn only reports on sessions that ended, so it can read but not change anything: suggest the next step instead")
-	case caps.AsksOnly() && n != readsOnly && n != opensCase:
-		return errors.New("your role on this project is for questions: here it can read and open a case, but not start or change anything else")
+	case caps.AsksOnly() && n != readsOnly && n != opensCase && n != writesPeople:
+		return errors.New("your role on this project is for questions: here it can read, open a case, and write to colleagues, but not start or change anything else")
 	case n == needsMerge && !caps.Merge:
 		return errors.New("your role on this project does not include the merge capability")
 	case n == needsGitHubWrites && !caps.GithubWrites:
@@ -264,6 +273,17 @@ func (s *Server) ProjectAgentCall(ctx context.Context, cred agentauth.Cred, name
 	if err := s.projectAgentScope(p, cred.Project, name, args); err != nil {
 		return deny("scope", err)
 	}
+	if name == usermcp.ToolMessageSend || name == usermcp.ToolHandOverOffer {
+		giveBack, err := s.bot.TakeAgentMessage(cred)
+		if err != nil {
+			return deny("limit", err)
+		}
+		out, err := s.callUserMCPToolOnce(ctx, p, name, args)
+		if err != nil {
+			giveBack()
+		}
+		return out, err
+	}
 	if !projectAgentStarts[name] {
 		out, err := s.callUserMCPToolOnce(ctx, p, name, args)
 		if err == nil {
@@ -333,8 +353,15 @@ func (s *Server) projectAgentScope(p userMCPPrincipal, project, name string, arg
 			return errUserMCPNotFound
 		}
 	}
+	if id := strings.TrimSpace(argString(args, "conversationId")); id != "" {
+		if c, err := s.bot.Conversation(id, p.ActorID); err != nil || !strings.EqualFold(c.Project, project) {
+			return errUserMCPNotFound
+		}
+	}
 	ref := ""
 	switch name {
+	case usermcp.ToolMessageSend:
+		ref = argString(args, "caseKey")
 	case usermcp.ToolCaseGet:
 		ref = argString(args, "key")
 	case usermcp.ToolSearch:

@@ -68,3 +68,20 @@ func (s *Server) resolveDiscordUserNames(ids []string) map[string]string {
 	}
 	return out
 }
+
+// personName is how an account is called in messages. Somebody who never signed in has no
+// profile here, so their name comes from past work or from Discord. That takes a while, so
+// the answer is kept until the next start.
+func (s *Server) personName(actorID string) string {
+	if name := s.displayNameFor(actorID); name != "" {
+		return name
+	}
+	if name, ok := s.foundNames.Load(actorID); ok {
+		return name.(string)
+	}
+	name := s.resolveDiscordUserNames([]string{actorID})[actorID]
+	if name != "" || s.bot.DiscordReady() {
+		s.foundNames.Store(actorID, name)
+	}
+	return name
+}
