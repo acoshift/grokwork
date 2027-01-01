@@ -342,6 +342,9 @@ func userAPIConfigAudit(action, project string, args map[string]any) (string, ma
 		if efforts := opsArgStringSlice(args, "efforts"); len(efforts) > 0 {
 			detail["efforts"] = strings.Join(efforts, ", ")
 		}
+		if models := opsArgStringSlice(args, "models"); len(models) > 0 {
+			detail["models"] = strings.Join(models, ", ")
+		}
 		return section(action)
 	case "pr-links":
 		return section("discordPRLink")

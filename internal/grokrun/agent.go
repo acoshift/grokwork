@@ -78,7 +78,7 @@ func AgentForModel(model string) (Agent, bool) {
 	}
 	// Curated names win first so a listed id cannot be stolen by a marker that
 	// happens to appear in some other spelling.
-	for _, opt := range ModelOptions() {
+	for _, opt := range DefaultModels() {
 		if strings.EqualFold(opt.Value, m) {
 			return opt.Agent, true
 		}
@@ -143,20 +143,20 @@ type ModelOption struct {
 	Value string
 	Label string
 	// Agent is the CLI this name belongs to, and must match what AgentForModel
-	// infers — TestModelOptionsMatchInference pins that.
+	// infers — TestDefaultModelsMatchInference pins that.
 	Agent Agent
 }
 
-// ModelOptions is the curated list offered in the config UI, newest first per
-// agent. It lives next to AgentForModel so the two cannot drift: a name added
-// here that the inference table does not recognize fails the tests.
+// DefaultModels is the list of models that Grok Work comes with, newest first per
+// agent. Admins add and remove models in Settings, so this is only where their list
+// starts: ask config.ModelOptions for what people can choose. It lives next to
+// AgentForModel so the two cannot drift: a name added here that the inference table
+// does not recognize fails the tests.
 //
 // Only pinned vendor ids are listed — no rolling aliases like "opus"/"sonnet".
-// The CLIs also accept names not listed here. Admins add those in Settings
-// (config.CustomModels, CustomModelName), so ask config.ModelOptions for what
-// people can choose. The config page also keeps whatever is already in
-// config.json as a selectable option, so a hand-edited value survives a save.
-func ModelOptions() []ModelOption {
+// The config page also keeps whatever is already in config.json as a selectable
+// option, so a hand-edited value survives a save.
+func DefaultModels() []ModelOption {
 	return []ModelOption{
 		// grok. `grok models` lists catalog ids (grok-4.7, grok-4.6, grok-4.5).
 		// Each name appends an effort that id advertises. grokCLIModel passes
@@ -239,17 +239,6 @@ func ModelOptions() []ModelOption {
 		{Value: "gemini-pro-orchestrator-neon", Label: "gemini-pro-orchestrator-neon", Agent: AgentAntigravity},
 		{Value: "gemini-pro-orchestrator", Label: "gemini-pro-orchestrator", Agent: AgentAntigravity},
 	}
-}
-
-// IsKnownModel reports whether name is one of the curated options.
-func IsKnownModel(name string) bool {
-	name = strings.TrimSpace(name)
-	for _, opt := range ModelOptions() {
-		if opt.Value == name {
-			return true
-		}
-	}
-	return false
 }
 
 // Resolve maps the zero value to the default agent.

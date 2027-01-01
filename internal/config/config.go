@@ -119,12 +119,15 @@ type Config struct {
 	// report tokens without a dollar figure rather than a wrong one — see
 	// ModelRate.Price.
 	ModelRates map[string]ModelRate `json:"modelRates,omitempty"`
-	// DisabledModels is the host-wide denylist of curated model names. Absent or
-	// empty leaves every curated model enabled for a new session. Already-stamped
+	// DisabledModels is the host-wide denylist of names in Models. Absent or
+	// empty leaves every one of them enabled for a new session. Already-stamped
 	// sessions keep their model even after it is listed here.
 	DisabledModels []string `json:"disabledModels,omitempty"`
-	// CustomModels are the names of models that admins added to the curated ones
-	// (see grokrun.CustomModelName).
+	// Models are the names of the models that people can choose. Nil is the list that
+	// Grok Work comes with; an empty list is stored, and means none (see models.go).
+	Models []string `json:"models,omitzero"`
+	// CustomModels is from the short time when admins could only add to that list. Load
+	// moves it into Models.
 	CustomModels []string `json:"customModels,omitempty"`
 	// ClaudeExtraArgs are extra claude CLI flags. ExtraArgs below is grok
 	// vocabulary and is never passed to claude.
@@ -959,7 +962,11 @@ func Load() (*Config, error) {
 		c.AgyBin = grokrun.AgentAntigravity.DefaultBin()
 	}
 	retireCursorSettings(&c)
-	c.CustomModels = normalizeCustomModels(c.CustomModels)
+	if c.Models == nil && len(c.CustomModels) > 0 {
+		c.Models = slices.Concat(c.CustomModels, defaultModelNames())
+	}
+	c.CustomModels = nil
+	c.Models = normalizeModels(c.Models)
 	c.DisabledModels = c.normalizeDisabledModelsLocked(c.DisabledModels)
 	if _, err := c.TaskAgentCLI(); err != nil {
 		fmt.Fprintf(os.Stderr, "[warn] new sessions cannot start: %v\n", err)
@@ -1058,7 +1065,7 @@ func (c *Config) saveLocked() error {
 		AutoModel              *AutoModel            `json:"autoModel,omitempty"`
 		ModelRates             map[string]ModelRate  `json:"modelRates,omitempty"`
 		DisabledModels         []string              `json:"disabledModels,omitempty"`
-		CustomModels           []string              `json:"customModels,omitempty"`
+		Models                 []string              `json:"models,omitzero"`
 		ClaudeExtraArgs        []string              `json:"claudeExtraArgs,omitempty"`
 		AgyExtraArgs           []string              `json:"agyExtraArgs,omitempty"`
 		Yolo                   *bool                 `json:"yolo"`
@@ -1127,7 +1134,7 @@ func (c *Config) saveLocked() error {
 		AutoModel:              c.AutoModel.clone(),
 		ModelRates:             cloneModelRates(c.ModelRates),
 		DisabledModels:         slices.Clone(c.DisabledModels),
-		CustomModels:           slices.Clone(c.CustomModels),
+		Models:                 slices.Clone(c.Models),
 		ClaudeExtraArgs:        slices.Clone(c.ClaudeExtraArgs),
 		AgyExtraArgs:           slices.Clone(c.AgyExtraArgs),
 		Yolo:                   c.Yolo,

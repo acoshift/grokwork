@@ -122,8 +122,8 @@ func TestAgentToolVocabularyDiffers(t *testing.T) {
 // The dropdown list and the inference table are two halves of one contract: a
 // model offered in the UI must route to the agent the UI claims it does, or the
 // user picks "claude-sonnet-5" and the run goes to grok.
-func TestModelOptionsMatchInference(t *testing.T) {
-	opts := ModelOptions()
+func TestDefaultModelsMatchInference(t *testing.T) {
+	opts := DefaultModels()
 	if len(opts) == 0 {
 		t.Fatal("no model options")
 	}
@@ -144,9 +144,6 @@ func TestModelOptionsMatchInference(t *testing.T) {
 			t.Errorf("%q listed twice", opt.Value)
 		}
 		seen[opt.Value] = true
-	}
-	if !IsKnownModel("claude-opus-5-high") || IsKnownModel("claude-opus-5") || IsKnownModel("not-a-model") || IsKnownModel("opus") {
-		t.Error("IsKnownModel disagrees with the option list")
 	}
 	// Every agent must be represented, or its CLI becomes unselectable in the UI.
 	count := map[Agent]int{}

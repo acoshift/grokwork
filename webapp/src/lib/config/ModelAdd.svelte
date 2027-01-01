@@ -9,9 +9,9 @@
 		ok: boolean;
 		error?: string;
 	}
-	// Adds a model that a program knows and Grok Work does not. It is tested first,
+	// Adds a model of one program to the list. It is tested first,
 	// because only the program can say whether its account may use it.
-	let { agents, saved }: { agents: string[]; saved: () => Promise<unknown> } = $props();
+	let { agent, saved }: { agent: string; saved: () => Promise<unknown> } = $props();
 
 	const OTHER = '…';
 	const EFFORTS = [
@@ -22,20 +22,18 @@
 		['max', 'Max']
 	];
 	let open = $state(false);
-	let agent = $state('');
 	let picked = $state('');
 	let typed = $state('');
 	let efforts = $state<string[]>([]);
 	let results = $state<Record<string, Result>>({});
-	let list = $state.raw<{ agent: string; models: string[]; listed: string[]; error?: string }>();
+	let list = $state.raw<{ models: string[]; listed: string[]; error?: string }>();
 
-	const mine = $derived(list?.agent === agent ? list : undefined);
-	const loading = $derived(open && agent !== 'Claude' && !mine);
-	const offered = $derived(mine?.models.filter((m) => !mine.listed.includes(m)) ?? []);
+	const loading = $derived(open && agent !== 'Claude' && !list);
+	const offered = $derived(list?.models.filter((m) => !list?.listed.includes(m)) ?? []);
 	const hidden = $derived.by(() => {
-		if (!mine?.listed.length) return undefined;
+		if (!list?.listed.length) return undefined;
 		if (!offered.length) return `Every model that ${agent} offers is in your list already.`;
-		return `${agent} has ${plural(mine.listed.length, 'more model')}, not shown here because ${mine.listed.length === 1 ? 'it is' : 'they are'} in your list already.`;
+		return `${agent} has ${plural(list.listed.length, 'more model')}, not shown here because ${list.listed.length === 1 ? 'it is' : 'they are'} in your list already.`;
 	});
 	const byHand = $derived(!offered.length || picked === OTHER);
 	const model = $derived((byHand ? typed : picked).trim());
@@ -43,24 +41,18 @@
 	const wants = $derived(agent === 'Gemini' || !efforts.length ? [''] : EFFORTS.map(([v]) => v).filter((v) => efforts.includes(v)));
 	const failed = $derived(wants.filter((e) => results[e] && !results[e].ok));
 
-	async function load(a: string) {
-		agent = a;
+	async function show() {
 		picked = typed = '';
-		results = {};
-		if (a === 'Claude' || list?.agent === a) return;
-		let next: typeof list;
-		try {
-			next = { agent: a, ...(await post<{ models: string[]; listed: string[] }>('/config/model-list', { agent: a })) };
-		} catch (err) {
-			next = { agent: a, models: [], listed: [], error: err instanceof Error ? err.message : String(err) };
-		}
-		if (agent === a) list = next;
-	}
-	function show() {
 		efforts = [];
+		results = {};
 		list = undefined;
 		open = true;
-		void load(agents[0]);
+		if (agent === 'Claude') return;
+		try {
+			list = await post<{ models: string[]; listed: string[] }>('/config/model-list', { agent });
+		} catch (err) {
+			list = { models: [], listed: [], error: err instanceof Error ? err.message : String(err) };
+		}
 	}
 	async function submit() {
 		const body = (e: string[]) => ({ agent, model, efforts: e.filter(Boolean) });
@@ -76,8 +68,8 @@
 	const help = $derived(
 		loading
 			? `Asking the ${agent} program for its models…`
-			: mine?.error
-				? `The ${agent} program did not give its list: ${mine.error}`
+			: list?.error
+				? `The ${agent} program did not give its list: ${list.error}`
 				: !offered.length && hidden
 				? `${hidden} You can still type a name.`
 				: agent === 'Claude'
@@ -86,9 +78,8 @@
 	);
 </script>
 
-<Btn onclick={show}>Add model…</Btn>
-<FormSheet title="Add a model" ok={failed.length ? 'Add anyway' : 'Test and add'} disabled={!model} done="Model added. Set its price in Model prices." bind:open {submit}>
-	<Field label="Program" options={agents} bind:value={() => agent, (v) => void load(v)} />
+<Btn onclick={() => void show()}>Add…</Btn>
+<FormSheet title="Add a {agent} model" ok={failed.length ? 'Add anyway' : 'Test and add'} disabled={!model} done="Model added. Set its price in Model prices." bind:open {submit}>
 	{#if offered.length}
 		<Field label="Model" options={[{ value: '', label: 'Choose a model' }, ...offered.map((m) => ({ value: m, label: m })), { value: OTHER, label: 'Type another name…' }]} bind:value={() => picked, (v) => ((picked = v), (results = {}))} help={hidden} />
 	{/if}

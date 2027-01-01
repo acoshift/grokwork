@@ -80,20 +80,27 @@ func TestAddModelsRefuses(t *testing.T) {
 			t.Errorf("AddModels(%q)=%v, want %q", c.names, err, c.want)
 		}
 	}
-	if got := cfg.CustomModelNames(); len(got) != 0 {
-		t.Errorf("added %q", got)
+	if cfg.Models != nil {
+		t.Errorf("a refusal stored %q", cfg.Models)
 	}
 }
 
-func TestRemoveModel(t *testing.T) {
+// remove takes one model out and returns why it stayed, if it did.
+func remove(t *testing.T, cfg *Config, name string) string {
+	t.Helper()
+	removed, kept, err := cfg.RemoveModels([]string{name})
+	if err != nil || len(removed)+len(kept) != 1 {
+		t.Fatalf("remove %s: removed=%q kept=%q err=%v", name, removed, kept, err)
+	}
+	return strings.Join(kept, "")
+}
+
+func TestRemoveModels(t *testing.T) {
 	cfg, err := loadAgentConfig(t, `, "model": "grok-4.5-high"`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	const name = "grok-9-low"
-	if err := cfg.AddModels([]string{name}); err != nil {
-		t.Fatal(err)
-	}
+	const name = "grok-4.6-low" // one that Grok Work comes with
 	base := AgentSettings{Model: "grok-4.5-high"}
 	for label, set := range map[string]func(*AgentSettings){
 		"Tasks":                       func(s *AgentSettings) { s.Model = name },
@@ -110,8 +117,8 @@ func TestRemoveModel(t *testing.T) {
 		if err := cfg.SetAgentSettings(in); err != nil {
 			t.Fatal(label, err)
 		}
-		if err := cfg.RemoveModel(name); err == nil || !strings.Contains(err.Error(), "used by "+label+":") {
-			t.Errorf("%s: %v", label, err)
+		if why := remove(t, cfg, name); !strings.Contains(why, "used by "+label+":") {
+			t.Errorf("%s: %q", label, why)
 		}
 	}
 	base.Auto = &AutoModel{}
@@ -119,27 +126,101 @@ func TestRemoveModel(t *testing.T) {
 		t.Fatal(err)
 	}
 	disableModel(t, cfg, name)
-	if err := cfg.RemoveModel(name); err != nil {
+	if why := remove(t, cfg, name); why != "" {
+		t.Fatal(why)
+	}
+	if cfg, err = Load(); err != nil {
 		t.Fatal(err)
 	}
-	if cfg.KnownModel(name) || len(cfg.DisabledModelNames()) != 0 {
-		t.Fatalf("left behind: known=%v off=%q", cfg.KnownModel(name), cfg.DisabledModelNames())
+	if cfg.KnownModel(name) || len(cfg.DisabledModelNames()) != 0 || !cfg.KnownModel("grok-4.6-high") {
+		t.Fatalf("list=%q off=%q", cfg.ModelNames(), cfg.DisabledModelNames())
+	}
+	if _, err := cfg.RequestedAgentCLI(name); err == nil {
+		t.Fatal("a removed model can still be chosen")
 	}
 	// A session that began with it goes on.
 	if cli := cfg.PinnedAgentCLI("grok", name); cli.Model != name {
 		t.Fatalf("pinned=%+v", cli)
 	}
-	if err := cfg.RemoveModel("grok-4.6-low"); err == nil || !strings.Contains(err.Error(), "turn it off") {
-		t.Fatalf("curated: %v", err)
+	if _, _, err := cfg.RemoveModels([]string{name}); err == nil {
+		t.Fatal("removed twice")
+	}
+	if err := cfg.AddModels([]string{name}); err != nil || !cfg.KnownModel(name) {
+		t.Fatalf("it cannot come back: %v", err)
+	}
+
+	removed, kept, err := cfg.RemoveModels([]string{"grok-4.6-high", "grok-4.5-high"})
+	if err != nil || !slices.Equal(removed, []string{"grok-4.6-high"}) || len(kept) != 1 || !strings.Contains(kept[0], "grok-4.5-high is still used by Tasks") {
+		t.Fatalf("several: removed=%q kept=%q err=%v", removed, kept, err)
 	}
 }
 
-func TestLoadCleansCustomModels(t *testing.T) {
-	cfg, err := loadAgentConfig(t, `, "customModels": [" grok-9-low ", "grok-9-low", "", "nonsense", "grok-4.6-low"]`)
+// An empty list is a choice, and must not bring back the one that Grok Work comes with.
+func TestAllModelsCanBeRemoved(t *testing.T) {
+	cfg, err := loadAgentConfig(t, `, "model": ""`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := cfg.CustomModelNames(); !slices.Equal(got, []string{"grok-9-low"}) {
+	if _, kept, err := cfg.RemoveModels(cfg.ModelNames()); err != nil || len(kept) != 0 {
+		t.Fatalf("kept=%q err=%v", kept, err)
+	}
+	if cfg, err = Load(); err != nil {
+		t.Fatal(err)
+	}
+	if got := cfg.ModelNames(); len(got) != 0 {
+		t.Fatalf("came back: %q", got)
+	}
+}
+
+func TestUnchangedListFollowsGrokWork(t *testing.T) {
+	cfg, err := loadAgentConfig(t, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.SetDisabledModels([]string{"grok-4.6-low"}); err != nil { // any save
+		t.Fatal(err)
+	}
+	if cfg, err = Load(); err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Models != nil || !slices.Equal(cfg.ModelNames(), defaultModelNames()) {
+		t.Fatalf("a save stored the list: %q", cfg.Models)
+	}
+}
+
+func TestAddedModelsComeFirst(t *testing.T) {
+	cfg, err := loadAgentConfig(t, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.AddModels([]string{"grok-9-low", "grok-9-high"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := cfg.ModelNames()[:3]; !slices.Equal(got, []string{"grok-9-high", "grok-9-low", defaultModelNames()[0]}) {
+		t.Errorf("top=%q", got)
+	}
+	if err := cfg.AddModels([]string{"grok-claude-opus-5-6-high"}); err != nil {
+		t.Fatal(err)
+	}
+	list := cfg.ModelNames()
+	if i := slices.Index(list, "grok-claude-opus-5-6-high"); list[i+1] != "grok-claude-opus-5-6-medium" {
+		t.Errorf("not with its other efforts: %q", list)
+	}
+}
+
+func TestLoadCleansModels(t *testing.T) {
+	cfg, err := loadAgentConfig(t, `, "models": [" grok-9-low ", "grok-9-low", "", "nonsense", "grok-4.6-low"]`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cfg.ModelNames(); !slices.Equal(got, []string{"grok-9-low", "grok-4.6-low"}) {
 		t.Fatalf("got %q", got)
+	}
+	cfg, err = loadAgentConfig(t, `, "customModels": ["grok-9-low"]`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.KnownModel("grok-9-low") || !cfg.KnownModel("grok-4.6-low") || cfg.CustomModels != nil {
+		t.Fatalf("an older setting was lost: %q", cfg.ModelNames())
 	}
 }

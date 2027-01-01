@@ -13,7 +13,7 @@ import (
 	"github.com/acoshift/grokwork/internal/grokrun"
 )
 
-// Models that admins add to the curated ones. The page tests a model before it adds it:
+// The list of models that people can choose. The page tests a model before it adds it:
 // only the CLI can say whether its account may use a name.
 
 const modelTestTimeout = 90 * time.Second
@@ -115,31 +115,58 @@ func (s *Server) addModels(args map[string]any) (map[string]any, error) {
 	return map[string]any{"ok": true, "models": names}, nil
 }
 
-func (s *Server) removeModel(args map[string]any) (map[string]any, error) {
-	name := strings.TrimSpace(argString(args, "model"))
-	if s.bot != nil {
-		// A schedule that names it would fail at its next run, when nobody looks.
-		for _, project := range s.cfg.ProjectNames() {
-			for _, x := range s.bot.Schedules().List(project) {
-				if x.Model == name {
-					return nil, fmt.Errorf("%s is still used by the schedule %q in %s: choose another model there first", name, x.Name, project)
-				}
+// removeModels takes model, or several models at once. What is in use stays, and kept says
+// why. One model that stays is an error.
+func (s *Server) removeModels(args map[string]any) (map[string]any, error) {
+	names := opsArgStringSlice(args, "models")
+	one := len(names) == 0
+	if one {
+		names = []string{argString(args, "model")}
+	}
+	var unused, kept []string
+	for _, name := range names {
+		name = strings.TrimSpace(name)
+		if why := s.scheduleWithModel(name); why != "" {
+			kept = append(kept, why)
+			continue
+		}
+		unused = append(unused, name)
+	}
+	removed, used, err := s.cfg.RemoveModels(unused)
+	kept = append(kept, used...)
+	if err == nil && one && len(kept) > 0 {
+		err = errors.New(kept[0])
+	}
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"ok": true, "removed": userMCPStringList(removed), "kept": userMCPStringList(kept)}, nil
+}
+
+// scheduleWithModel says which schedule names a model. It would fail at its next run,
+// when nobody looks.
+func (s *Server) scheduleWithModel(name string) string {
+	if s.bot == nil {
+		return ""
+	}
+	for _, project := range s.cfg.ProjectNames() {
+		for _, x := range s.bot.Schedules().List(project) {
+			if x.Model == name {
+				return fmt.Sprintf("%s is still used by the schedule %q in %s: choose another model there first", name, x.Name, project)
 			}
 		}
 	}
-	err := s.cfg.RemoveModel(name)
-	return map[string]any{"ok": err == nil}, err
+	return ""
 }
 
 // modelOptionsJSON lists every model that can be chosen, the disabled ones too: these are
-// the names that model settings and disabledModels take. custom marks the added ones, and
-// priced the ones whose cost counts in the spend report.
+// the names that model settings and disabledModels take. priced marks the ones whose cost counts in the spend report.
 func (s *Server) modelOptionsJSON() []map[string]any {
-	options, custom := s.cfg.ModelOptions(), s.cfg.CustomModelNames()
+	options := s.cfg.ModelOptions()
 	out := make([]map[string]any, 0, len(options))
 	for _, o := range options {
 		_, priced := s.cfg.ModelRateFor(o.Value)
-		out = append(out, map[string]any{"priced": priced, "value": o.Value, "label": o.Label, "agent": o.Agent.Label(), "custom": slices.Contains(custom, o.Value)})
+		out = append(out, map[string]any{"priced": priced, "value": o.Value, "label": o.Label, "agent": o.Agent.Label()})
 	}
 	return out
 }

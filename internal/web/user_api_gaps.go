@@ -1113,7 +1113,7 @@ func (s *Server) userAPIApplyConfig(p userMCPPrincipal, action string, args map[
 	case "model-add":
 		return s.addModels(args)
 	case "model-remove":
-		return s.removeModel(args)
+		return s.removeModels(args)
 	case "risky":
 		snap := s.cfg.Snapshot()
 		useDefault := argBoolOrStored(args, "useDefault", snap.RiskyPathUseDefault)

@@ -233,7 +233,7 @@ func TestModelGroupsCarryLimits(t *testing.T) {
 		"claude-opus-5-high": {agent: "claude", limits: ""},
 	}
 	seen := map[string]bool{}
-	for _, g := range modelGroups("", grokrun.ModelOptions(), nil) {
+	for _, g := range modelGroups("", grokrun.DefaultModels(), nil) {
 		for _, c := range g.Choices {
 			w, ok := want[c.Value]
 			if !ok {
@@ -633,7 +633,7 @@ func TestGeminiAvailable(t *testing.T) {
 		t.Fatal(err)
 	}
 	var gemini []string
-	for _, m := range grokrun.ModelOptions() {
+	for _, m := range grokrun.DefaultModels() {
 		if m.Agent == grokrun.AgentAntigravity {
 			gemini = append(gemini, m.Value)
 		}

@@ -454,7 +454,7 @@ type ModelGroup struct {
 // PickerModelGroups returns the enabled models grouped by agent, for a <select>.
 func (c *Config) PickerModelGroups(current string) []ModelGroup {
 	if c == nil {
-		return modelGroups(current, grokrun.ModelOptions(), nil)
+		return modelGroups(current, grokrun.DefaultModels(), nil)
 	}
 	c.mu.RLock()
 	defer c.mu.RUnlock()

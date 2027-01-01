@@ -48,8 +48,8 @@ esac
 	if low["ok"] != true || low["name"] != "grok/gpt-9-low" || high["ok"] != false || !strings.Contains(high["error"].(string), "Cannot use this model") {
 		t.Fatalf("results: %v", results)
 	}
-	if got := f.cfg.CustomModelNames(); len(got) != 0 {
-		t.Fatalf("a test added %q", got)
+	if f.cfg.Models != nil {
+		t.Fatalf("a test changed the list: %q", f.cfg.Models)
 	}
 
 	before := f.srv.fpConfig()
@@ -64,7 +64,7 @@ esac
 		t.Fatalf("row=%+v", ev)
 	}
 	if !slices.ContainsFunc(f.srv.modelOptionsJSON(), func(o map[string]any) bool {
-		return o["value"] == "grok/gpt-9-low" && o["custom"] == true && o["priced"] == false && o["agent"] == "Grok"
+		return o["value"] == "grok/gpt-9-low" && o["priced"] == false && o["agent"] == "Grok"
 	}) {
 		t.Fatal("the settings page does not list it")
 	}
@@ -83,6 +83,10 @@ esac
 	}
 	if code, out := configAPI(t, f, admin, "model-remove", `{"model":"grok/gpt-9-low"}`); code == http.StatusOK || !f.cfg.KnownModel("grok/gpt-9-low") {
 		t.Fatalf("removed under a schedule: %v", out)
+	}
+	code, out = configAPI(t, f, admin, "model-remove", `{"models":["grok/gpt-9-low","grok-4.6-low","claude-opus-4-8-high"]}`)
+	if kept := jsonStringsOf(out["kept"]); code != http.StatusOK || len(jsonStringsOf(out["removed"])) != 2 || len(kept) != 1 || !strings.Contains(kept[0], "Nightly") || f.cfg.KnownModel("grok-4.6-low") {
+		t.Fatalf("several: %d %v", code, out)
 	}
 	if err := f.srv.bot.Schedules().Delete("proj", x.ID); err != nil {
 		t.Fatal(err)

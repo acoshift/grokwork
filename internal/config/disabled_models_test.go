@@ -17,7 +17,7 @@ func TestFreshConfigTreatsEveryCuratedModelEnabled(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, opt := range grokrun.ModelOptions() {
+	for _, opt := range grokrun.DefaultModels() {
 		if !cfg.ModelAllowed(opt.Value) {
 			t.Errorf("%q disabled on a fresh config", opt.Value)
 		}

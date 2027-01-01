@@ -42,8 +42,10 @@
 	const projects = (c: Conf) => (c.projects as { name: string; path?: string; disabled?: boolean; memberIds?: string[] }[] | null) ?? [];
 	const channels = (c: Conf) => (c.channels as { channelId: string; project: string }[] | null) ?? [];
 	const off = (c: Conf) => (c.disabledModels as string[] | null) ?? [];
-	const names = $derived((conf.data?.modelOptions as { value: string; label: string; agent: string; custom?: boolean; priced?: boolean }[] | undefined) ?? []);
-	const agents = $derived([...new Set(names.map((m) => m.agent))]);
+	const names = $derived((conf.data?.modelOptions as { value: string; label: string; agent: string; priced?: boolean }[] | undefined) ?? []);
+	// All of them, or a program whose models are all removed could not get a new one.
+	const agents = ['Grok', 'Claude', 'Gemini'];
+	const removed = (them = false) => `People can’t choose ${them ? 'them' : 'it'} for new sessions. You can add ${them ? 'them' : 'it'} again later. The next time model prices are saved, the price goes too, and past work on a model without a price doesn’t count in spend. To keep the price, leave ${them ? 'them' : 'it'} turned off.`;
 	// Disabled models can't be chosen, so they are not offered.
 	const models = $derived(agents.map((agent) => ({ group: agent, options: names.filter((m) => m.agent === agent && !off(conf.data ?? {}).includes(m.value)) })));
 
@@ -118,31 +120,42 @@
 					</Row>
 				{/each}
 			</Section>
-			<Section title="Added models" foot="For models that did not come with Grok Work. People can choose one as soon as it is added. Sessions keep a model that is removed.">
-				{#snippet actions()}<ModelAdd {agents} saved={reload} />{/snippet}
-				{#each names.filter((m) => m.custom) as m (m.value)}
-					<Row title={m.label} mono sub={m.priced ? m.agent : `${m.agent}. No price yet, so its cost is not in spend totals or limits. Set it in Model prices.`}>
-						{#snippet end()}<Remove what={m.label} action="model-remove" body={{ model: m.value }} message="People can’t choose it for new sessions. If you save the model prices later, its price goes too. To keep the price for work already done, turn the model off instead." saved={reload} />{/snippet}
-					</Row>
-				{:else}<Empty title="No added models" />{/each}
-			</Section>
 			{#each agents as agent (agent)}
-			{const mine = $derived(names.filter((m) => m.agent === agent).map((m) => m.value))}
-			<Section title="{agent} models" foot="A model setting above that names a model turned off here counts as not set." padded>
-				{#snippet actions()}
-					<Btn disabled={mine.every((m) => !off(c).includes(m))} onclick={async () => (await post('/config/models', { disabled: off(c).filter((x) => !mine.includes(x)) }), reload())}>Turn all on</Btn>
-					<Btn disabled={mine.every((m) => off(c).includes(m))} onclick={async () => (await post('/config/models', { disabled: [...new Set([...off(c), ...mine])] }), reload())}>Turn all off</Btn>
-				{/snippet}
-				{#each names.filter((m) => m.agent === agent) as m (m.value)}
-					<Toggle
-						label={m.label}
-						bind:checked={
-							() => !off(c).includes(m.value),
-							(on) => void act(async () => (await post('/config/models', { disabled: on ? off(c).filter((x) => x !== m.value) : [...off(c), m.value] }), reload())).then((ok) => void (ok || reload()))
-						}
-					/>
-				{/each}
-			</Section>
+				{const mine = $derived(names.filter((m) => m.agent === agent))}
+				{const offHere = $derived(mine.filter((m) => off(c).includes(m.value)).map((m) => m.value))}
+				<Section title="{agent} models" foot="People can choose the models that are on. A model setting above that names one that is off counts as not set. Sessions keep a model that is removed." padded>
+					{#snippet actions()}<ModelAdd {agent} saved={reload} />{/snippet}
+					{#each mine as m (m.value)}
+						<div class="model">
+							<Toggle
+								label={m.label}
+								help={m.priced ? undefined : 'No price'}
+								bind:checked={
+									() => !off(c).includes(m.value),
+									(on) => void act(async () => (await post('/config/models', { disabled: on ? off(c).filter((x) => x !== m.value) : [...off(c), m.value] }), reload())).then((ok) => void (ok || reload()))
+								}
+							/>
+							<Remove what={m.label} action="model-remove" body={{ model: m.value }} message={removed()} saved={reload} />
+						</div>
+					{:else}<Empty title="No models" />{/each}
+					{#if mine.length}
+						<div class="hrow wrap">
+							<Btn disabled={!offHere.length} onclick={async () => (await post('/config/models', { disabled: off(c).filter((x) => !offHere.includes(x)) }), reload())}>Turn all on</Btn>
+							<Btn disabled={offHere.length === mine.length} onclick={async () => (await post('/config/models', { disabled: [...new Set([...off(c), ...mine.map((m) => m.value)])] }), reload())}>Turn all off</Btn>
+							{#if offHere.length}
+								<Btn
+									danger
+									confirm={{ title: `Remove ${plural(offHere.length, `${agent} model`)} that ${offHere.length === 1 ? 'is' : 'are'} off?`, message: removed(offHere.length > 1), ok: 'Remove', danger: true }}
+									onclick={async () => {
+										const r = await post<{ removed: string[]; kept: string[] }>('/config/model-remove', { models: offHere });
+										await reload();
+										if (r.kept.length) throw new Error(`${plural(r.removed.length, 'model')} removed. ${r.kept.join('. ')}.`);
+									}}>Remove all that are off…</Btn
+								>
+							{/if}
+						</div>
+					{/if}
+				</Section>
 			{/each}
 		{:else if pane === 'prices'}
 			<Section title="Dollars per million tokens" foot="An empty price is unknown, not free. Turns on that model are left out of the total.">
@@ -281,6 +294,19 @@
 </SettingsFrame>
 
 <style>
+	.model {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+	}
+	.model :global(.toggle) {
+		flex: 1;
+		min-width: 0;
+		overflow-wrap: anywhere;
+	}
+	.wrap {
+		flex-wrap: wrap;
+	}
 	.limit {
 		display: block;
 		color: var(--sec);
