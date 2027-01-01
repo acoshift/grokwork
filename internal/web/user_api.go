@@ -153,6 +153,7 @@ func (s *Server) registerUserAPIRoutes(h func(string, userAPIHandler)) {
 	h("POST /account/settings/message-discord", s.userAPIMessageDiscord)
 	h("GET /search", s.userAPISearch)
 	h("POST /refs", s.userAPIRefs)
+	h("GET /repos", s.userAPIRepos)
 	h("GET /reviews", s.userAPIReviews)
 	h("GET /history", s.userAPIHistoryList)
 	h("GET /history/{sessionId}", s.userAPIHistoryDetail)

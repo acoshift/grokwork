@@ -99,7 +99,7 @@ func TestRefsOfNumbers(t *testing.T) {
 		}
 	}
 	// The rest waits, except a number that may be no reference at all.
-	if !slices.Equal(got.pending, []string{"#3", "#6"}) || got.refs["~#3"] != nil || len(asked()) != 0 {
+	if !slices.Equal(got.pending, []string{"#12", "#3", "#6", "ACME/app#12", "app#12", "~#12"}) || got.refs["~#3"] != nil || len(asked()) != 0 {
 		t.Fatalf("pending=%v refs=%v asked=%v", got.pending, got.refs, asked())
 	}
 
@@ -253,5 +253,61 @@ func TestSessionNamesItsOnlyRepository(t *testing.T) {
 	}
 	if got := repo(sessionstore.SessionRepo{Name: "renamed", Branch: "b"}); got != nil {
 		t.Fatalf("a folder that is no repository's name: %v", got)
+	}
+}
+
+// The app opens the pull requests of these repositories itself, so the list may not name
+// one of a project that the viewer cannot see.
+func TestReposOfVisibleProjects(t *testing.T) {
+	srv, cfg, _ := refsServer(t, nil)
+	cfg.Projects["twin"] = config.ProjectConfig{Path: t.TempDir(), AllowedUserIDs: []string{"member-1"}}
+	if err := cfg.SetProjectGitHubRepos("twin", []config.GitHubRepoRef{{Owner: "Acme", Repo: "App"}, {Owner: "acme", Repo: "web"}}); err != nil {
+		t.Fatal(err)
+	}
+	names := func(c webAPIClient) string {
+		t.Helper()
+		var out []string
+		for _, r := range c.get(t, "/repos").want(t, 200).rows("repos") {
+			out = append(out, strings.ToLower(r["owner"].(string)+"/"+r["repo"].(string)))
+		}
+		slices.Sort(out)
+		return strings.Join(out, " ")
+	}
+	if got := names(webAPIAs(t, srv, "member-1", config.WebRoleMember)); got != "acme/app acme/web" {
+		t.Errorf("member: %s", got)
+	}
+	if got := names(webAPIAs(t, srv, "admin-1", config.WebRoleAdmin)); got != "acme/app acme/secret acme/web" {
+		t.Errorf("admin: %s", got)
+	}
+}
+
+// The poller is up to 90 seconds late, and later while the session works. A chip on an
+// open page shows a merge on GitHub before that, and nothing else of what it tracks changes.
+func TestRefsSeeAMergeOnGitHub(t *testing.T) {
+	answers := map[string]string{"12": failingPR, "13": mergedPR}
+	srv, _, asked := refsServer(t, answers)
+	e := sessionstore.Entry{Project: "proj", OwnerID: "member-1"}
+	for _, n := range []int{12, 13, 14} {
+		e.UpsertPR(sessionstore.TrackedPR{Owner: "acme", Repo: "app", Number: n, State: "OPEN", Checks: "✓ 1"})
+	}
+	e.UpsertPR(sessionstore.TrackedPR{Owner: "acme", Repo: "app", Number: 15, State: "MERGED"})
+	if err := srv.sessions.Set("w_a", e); err != nil {
+		t.Fatal(err)
+	}
+	c := webAPIAs(t, srv, "member-1", config.WebRoleMember)
+	refs := []string{"#12", "#13", "#14", "#15"}
+	status := func(a refsAnswer) string {
+		return strings.Join([]string{a.status("#12"), a.status("#13"), a.status("#14"), a.status("#15")}, ", ")
+	}
+	first := askRefs(t, c, "proj", false, refs...)
+	if got := status(first); got != "Open, Open, Open, Merged" || !slices.Equal(first.pending, []string{"#12", "#13", "#14"}) || len(asked()) != 0 {
+		t.Fatalf("first: %s pending=%v", got, first.pending)
+	}
+	// GitHub says nothing of 14, and its answer stays what grokwork knows.
+	if got := status(askRefs(t, c, "proj", true, first.pending...)); got != "Open, Merged, Open, " {
+		t.Fatalf("with GitHub: %s", got)
+	}
+	if got := askRefs(t, c, "proj", false, "#12", "#13", "#15"); status(got) != "Open, Merged, , Merged" || len(got.pending) != 0 || len(asked()) != 1 {
+		t.Fatalf("again: %v asked=%d", got, len(asked()))
 	}
 }

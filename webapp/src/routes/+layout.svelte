@@ -20,6 +20,7 @@
 	void me.load();
 	const ready = $derived(!!me.who);
 	shell.projects = new Resource<ProjectList>(() => (ready ? '/projects' : null), { live: ['dashboard', 'ship', 'history', 'config'] });
+	shell.repos = new Resource(() => (ready ? '/repos' : null), { live: ['config'] });
 	shell.inbox = new Resource<InboxList>(() => (ready ? '/inbox' : null), { live: ['inbox'] });
 	shell.messages = new Resource<ConversationList>(() => (ready && me.who?.authEnabled ? '/messages' : null), { live: ['messages', 'config'] });
 	$effect(() => {

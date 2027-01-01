@@ -1,5 +1,5 @@
 import type { Resource } from '#lib/query.svelte.ts';
-import type { ConversationList, InboxList, ProjectList } from '#lib/types.ts';
+import type { ConversationList, GitHubRepoRef, InboxList, ProjectList } from '#lib/types.ts';
 
 const FROM = 'from';
 function load(): Record<string, string> {
@@ -18,6 +18,11 @@ class Shell {
 	projects = $state.raw<Resource<ProjectList>>();
 	inbox = $state.raw<Resource<InboxList>>();
 	messages = $state.raw<Resource<ConversationList>>();
+	repos = $state.raw<Resource<{ repos: GitHubRepoRef[] }>>();
+	// Each read makes a new list, and every message on a page depends on this one.
+	#repoKey = $derived(JSON.stringify(this.repos?.data?.repos ?? []));
+	/** The repositories whose pull requests have a page here. */
+	repoList = $derived(JSON.parse(this.#repoKey) as GitHubRepoRef[]);
 	/** The page before this one, for Back: its path, and its whole address with filters.
 	 * Empty when the app was opened here. */
 	previous = $state('');

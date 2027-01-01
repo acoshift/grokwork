@@ -6,7 +6,7 @@
 	import { ago, exact, title } from '#lib/format.ts';
 	import { sessionPath, to } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
-	import type { ProjectAgentChat, ProjectOverview } from '#lib/types.ts';
+	import type { ProjectAgentChat } from '#lib/types.ts';
 	import { Act, Btn, Composer, Empty, Icon, Markdown, Menu, Page, Row, Section, Sheet, State, Status } from '#lib/ui/index.ts';
 	import { shell } from '#lib/ui/shell.svelte.ts';
 	import LiveTurn from './LiveTurn.svelte';
@@ -18,8 +18,6 @@
 	let all = $state(false);
 	const chat = new Resource<ProjectAgentChat>(() => withQuery(at, { all }), { live: ['history', 'dashboard'], poll: (d) => (d?.busy ? 2000 : 0) });
 	const c = $derived(chat.data);
-	const overview = new Resource<ProjectOverview>(() => path('projects', project));
-	const repos = $derived(overview.data?.githubRepos);
 	const near = $derived((c?.tasks ?? []).flatMap((t) => (t.prs ?? []).map((pr) => pr.url)));
 	let composer = $state<Composer>();
 	const lastSent = $derived(c?.turns?.findLast((t) => t.prompt && !['report', 'notice'].includes(t.runKind ?? '')));
@@ -101,12 +99,12 @@
 				{#if c.older && !all}<div class="hrow center"><Btn onclick={() => (all = true)}>Show {c.older} earlier messages</Btn></div>{/if}
 				{#each c.turns ?? [] as t, i (t.n ?? i)}
 					{#if t.runKind === 'notice'}
-						<div class="notice"><Markdown text={t.response} {project} {repos} plain /></div>
+						<div class="notice"><Markdown text={t.response} {project} plain /></div>
 					{:else}
 						<article>
-							{#if t.runKind !== 'report' && t.prompt}<div class="ask"><Markdown text={t.prompt} {project} {repos} {near} /></div>{/if}
+							{#if t.runKind !== 'report' && t.prompt}<div class="ask"><Markdown text={t.prompt} {project} {near} /></div>{/if}
 							{#if t === lastSent && composer}<div class="again"><Btn plain icon="pencil" onclick={() => composer?.again(t.prompt!)}>Edit and resend</Btn></div>{/if}
-							{#if t.response}<Markdown text={t.response} {project} {repos} {near} />{/if}
+							{#if t.response}<Markdown text={t.response} {project} {near} />{/if}
 							{#if t.error || t.status === 'cancelled' || t.status === 'error'}<p class="bad"><Icon name="warn" size={16} />{t.error || (t.status === 'cancelled' ? 'Stopped.' : 'This turn failed.')}</p>{/if}
 							<span class="small sec" title={exact(t.at)}>{ago(t.at)}</span>
 						</article>
@@ -120,7 +118,7 @@
 						<Empty icon="agent" title="Ask it to do something" text="It starts sessions, checks on them, files cases, and tells you what is going on in {project}. Only you see this chat." />
 					{/if}
 				{/each}
-				{#if c.busy}<LiveTurn run={c} {project} {repos} onstop={write('/cancel')} {stop} />{/if}
+				{#if c.busy}<LiveTurn run={c} {project} onstop={write('/cancel')} {stop} />{/if}
 				<Queued items={c.queue} {project} own edit={at + '/queue/edit'} remove={at + '/queue/remove'} changed={chat.reload} />
 			</div>
 		{/snippet}

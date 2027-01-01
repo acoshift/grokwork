@@ -4,8 +4,8 @@
 	import { fromServer, isExternal, prFromGitHub } from '#lib/nav.ts';
 	import { fileURL, path } from '#lib/api.ts';
 	import { colorBlock } from '#lib/highlight.svelte.ts';
+	import { shell } from './shell.svelte';
 	import { mentions, refInfo, refOf, watchRefs, type RefInfo } from '#lib/refs.svelte.ts';
-	import type { GitHubRepoRef } from '#lib/types.ts';
 
 	const marked = new Marked({ gfm: true, breaks: true });
 	// The class that names a block's language is dropped below, with every other one.
@@ -28,7 +28,8 @@
 	// server who is reading.
 	const GITHUB_IMAGE = /^https:\/\/(github\.com\/user-attachments\/assets\/|(private-)?user-images\.githubusercontent\.com\/)/;
 
-	function render(text: string, project?: string, repos: GitHubRepoRef[] = []): HTMLElement {
+	function render(text: string, project?: string): HTMLElement {
+		const repos = shell.repoList;
 		const html = marked.parse(text, { async: false });
 		const body = purify.sanitize(html, {
 			RETURN_DOM: true,
@@ -51,7 +52,7 @@
 			let href = fromServer(a.getAttribute('href') ?? '');
 			const pr = prFromGitHub(href, repos);
 			if (pr) {
-				// A bare address would still read as a link to GitHub.
+				// Its page here, and not GitHub's. A bare address would still read as that one.
 				if (prFromGitHub(a.textContent, repos)) a.textContent = pr.label;
 				href = pr.path;
 			}
@@ -185,8 +186,6 @@
 	interface Props {
 		text?: string;
 		project?: string;
-		/** Link their pull requests to the page here, not to GitHub. */
-		repos?: GitHubRepoRef[];
 		/** Addresses of what this is about. They say which repository a #42 is in. */
 		near?: (string | undefined)[];
 		/** The repository (owner/name) of a plain #42, when the project has several. */
@@ -194,11 +193,11 @@
 		/** No status beside the links, because the text is still being written or says it. */
 		plain?: boolean;
 	}
-	let { text, project, repos, near, repo, plain }: Props = $props();
+	let { text, project, near, repo, plain }: Props = $props();
 	// As one string, because the list is a new one after each read.
 	const about = $derived((near ?? []).filter(Boolean).join(' '));
 	const html = $derived.by(() => {
-		const body = render(text ?? '', project, repos);
+		const body = render(text ?? '', project);
 		if (!plain) mark(body, project ?? '', about ? about.split(' ') : [], repo ?? '');
 		color(body);
 		return body.innerHTML;

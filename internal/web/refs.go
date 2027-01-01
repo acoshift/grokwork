@@ -126,8 +126,9 @@ type refRepo struct {
 	project string
 }
 
-// userAPIRefs takes refs and answers for those it can. What only GitHub knows comes
-// back in pending, so that nothing waits for it, and a second request with wait reads it.
+// userAPIRefs takes refs and answers for those it can. What GitHub has to be asked for
+// comes back in pending, so that nothing waits for it, and a second request with wait
+// reads it. An open pull request is in both.
 func (s *Server) userAPIRefs(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
 	args, ok := s.userAPIBody(w, r)
 	if !ok {
@@ -151,11 +152,11 @@ func (s *Server) userAPIRefs(w http.ResponseWriter, r *http.Request, p userMCPPr
 			continue
 		}
 		info, ask, ok := rd.read(r.Context(), ref)
-		switch {
-		case ask.repo.Repo != "":
-			pending[ref] = ask
-		case ok:
+		if ok {
 			found[ref] = info
+		}
+		if ask.repo.Repo != "" {
+			pending[ref] = ask
 		}
 	}
 	later := []string{}
@@ -176,6 +177,26 @@ func (s *Server) userAPIRefs(w http.ResponseWriter, r *http.Request, p userMCPPr
 	s.writeUserAPIResult(w, nil, map[string]any{"refs": found, "pending": later})
 }
 
+// userAPIRepos lists the repositories of every project that the caller can see. The app
+// opens their pull requests itself, in place of GitHub's page.
+func (s *Server) userAPIRepos(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
+	seen := map[string]bool{}
+	all := []config.GitHubRepoRef{}
+	for _, project := range s.cfg.ProjectsVisibleTo(p.ActorID, p.Role) {
+		catalog, err := s.cfg.ProjectRepoCatalogWith(r.Context(), project, nil)
+		if err != nil {
+			continue
+		}
+		for _, c := range catalog {
+			if key := strings.ToLower(c.Slug()); !seen[key] {
+				seen[key] = true
+				all = append(all, c)
+			}
+		}
+	}
+	s.writeUserAPIResult(w, nil, map[string]any{"repos": userMCPCatalogReposJSON(all)})
+}
+
 // refAsk is what GitHub has to be asked: a number, or a run.
 type refAsk struct {
 	repo refRepo
@@ -190,7 +211,8 @@ func (a refAsk) key() string {
 	return bot.GitHubKey(a.repo.Owner, a.repo.Repo, a.n)
 }
 
-// read answers ref from what is here. With a repository in ask, only GitHub knows.
+// read answers ref from what is here. With a repository in ask, GitHub knows it, or for
+// a pull request that has an answer, may know something newer.
 func (rd *refReader) read(ctx context.Context, ref string) (info refInfo, ask refAsk, ok bool) {
 	if m := refNumberRE.FindStringSubmatch(ref); m != nil {
 		n, _ := strconv.Atoi(m[4])
@@ -261,14 +283,25 @@ func (rd *refReader) number(repo refRepo, n int, onlyKnown bool) (refInfo, refAs
 		rd.prs, rd.issues = rd.s.bot.KnownGitHubRefs(rd.visible)
 	}
 	key := bot.GitHubKey(repo.Owner, repo.Repo, n)
-	if row, ok := rd.prs[key]; ok {
-		return prRef(repo, n, row), refAsk{}, true
+	ask := refAsk{repo: repo, n: n}
+	got, ok := rd.s.refs.get(ask.key())
+	if row, tracked := rd.prs[key]; tracked {
+		if ghpr.IsTerminal(row.RawState) {
+			return prRef(repo, n, row), refAsk{}, true
+		}
+		// The poller reads it every 90 seconds, and not while its session works. Somebody
+		// who just merged it on GitHub and comes back should see that.
+		if ok {
+			if got.ref.IsPR && ghpr.IsTerminal(got.ref.State) {
+				row.State = got.ref.State
+			}
+			ask = refAsk{}
+		}
+		return prRef(repo, n, row), ask, true
 	}
 	if onlyKnown && !rd.issues[key] {
 		return refInfo{}, refAsk{}, false
 	}
-	ask := refAsk{repo: repo, n: n}
-	got, ok := rd.s.refs.get(ask.key())
 	if !ok {
 		return refInfo{}, ask, false
 	}
@@ -487,7 +520,7 @@ func (s *Server) askGitHubRefs(ctx context.Context, pending map[string]refAsk) {
 				log.Printf("refs: %s: %v", slug, err)
 			}
 			for n, ref := range got {
-				keep := time.Minute
+				keep := 30 * time.Second
 				if ghpr.IsTerminal(ref.State) {
 					keep = 15 * time.Minute
 				}

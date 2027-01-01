@@ -56,8 +56,9 @@ async function read(project: string, refs: string[], wait = false) {
 	}
 	const later = new Set(got.pending);
 	for (const ref of refs) {
-		// What GitHub does not answer now keeps what it was.
-		if (!later.has(ref) && (got.refs[ref] || !wait)) keep(id(project, ref), got.refs[ref] ?? null);
+		if (got.refs[ref]) keep(id(project, ref), got.refs[ref]);
+		// What GitHub has still to say, or does not say now, stays what it was.
+		else if (!later.has(ref) && !wait) keep(id(project, ref), null);
 	}
 	if (later.size) await read(project, got.pending, true);
 }

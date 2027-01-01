@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { GitHubRepoRef, LiveRun, SessionFile } from '#lib/types.ts';
+	import type { LiveRun, SessionFile } from '#lib/types.ts';
 	import { Btn, Markdown, Spinner } from '#lib/ui/index.ts';
 	import type { ConfirmOptions } from '#lib/ui/dialogs.svelte.ts';
 	import SessionFiles from './SessionFiles.svelte';
@@ -8,16 +8,15 @@
 		id?: string;
 		files?: SessionFile[];
 		project?: string;
-		repos?: GitHubRepoRef[];
 		onstop?: () => unknown;
 		stop?: ConfirmOptions;
 	}
-	let { run, id, files, project, repos, onstop, stop }: Props = $props();
+	let { run, id, files, project, onstop, stop }: Props = $props();
 </script>
 
 <article>
-	{#if run.prompt}<div class="ask"><Markdown text={run.prompt} {project} {repos} /></div>{/if}
-	{#if run.liveText}<Markdown text={run.liveText} {project} {repos} plain />{/if}
+	{#if run.prompt}<div class="ask"><Markdown text={run.prompt} {project} /></div>{/if}
+	{#if run.liveText}<Markdown text={run.liveText} {project} plain />{/if}
 	{#if id}<SessionFiles {id} {files} from="run" />{/if}
 	<!-- The server marks the current step in bold, as in Discord. -->
 	{#if run.phases}<p class="small sec">{#each run.phases.split('**') as part, i (i)}{#if i % 2}<strong>{part}</strong>{:else}{part}{/if}{/each}</p>{/if}
