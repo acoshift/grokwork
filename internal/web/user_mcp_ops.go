@@ -1603,6 +1603,8 @@ func (s *Server) userMCPConfigGet(p userMCPPrincipal, args map[string]any) (map[
 		"quickReviewModel":        snap.QuickReviewModel,
 		"quickReviewBackupModels": userMCPStringList(snap.QuickReviewBackupModels),
 
+		"projectAgentCompactTokens": snap.ProjectAgentCompactTokens,
+
 		"httpListen":             snap.HTTPListen,
 		"model":                  snap.Model,
 		"autoModel":              autoModelJSON(s.cfg),

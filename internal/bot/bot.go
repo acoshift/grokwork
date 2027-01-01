@@ -2874,7 +2874,10 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 	}
 
 	files = b.projectFilesRunStart(threadID, files)
+	compactAt, onCompact := b.chatCompaction(threadID)
 	result := grokrun.Run(ctx, grokrun.Options{
+		CompactAt:       compactAt,
+		OnCompact:       onCompact,
 		Agent:           agentCLI.Agent,
 		Bin:             agentCLI.Bin,
 		Prompt:          prompt,

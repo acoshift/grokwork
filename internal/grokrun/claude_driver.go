@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -71,6 +72,9 @@ func (claudeDriver) args(in argInput) []string {
 		if effort != "" {
 			args = append(args, "--effort", effort)
 		}
+	}
+	if opt.CompactAt >= MinCompactAt {
+		args = append(args, "--autocompact", strconv.Itoa(opt.CompactAt))
 	}
 	// Trimmed: the CLI validates the id as a UUID, so a padded value from config or
 	// a hand-edited sessions.json would be rejected outright.
@@ -373,8 +377,13 @@ func (claudeDriver) decodeLine(line []byte, acc *streamAccum) {
 
 	switch ev.Type {
 	case "system":
-		if ev.Subtype == "status" {
+		switch ev.Subtype {
+		case "status":
 			acc.status(claudeStatusActivity(ev.Status))
+		case "compact_boundary":
+			if acc.cb.onCompact != nil {
+				acc.cb.onCompact()
+			}
 		}
 	case "rate_limit_event":
 		if ev.RateLimit != nil && acc.cb.onRateLimit != nil {

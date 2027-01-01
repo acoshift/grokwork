@@ -238,6 +238,19 @@ func (b *Bot) refreshProjectAgentModel(threadID string) {
 	}
 }
 
+// The page still shows every message after the CLI has summarized the older ones, so
+// the chat says that the agent no longer has them.
+const compactedNotice = "The agent replaced the older messages with a short summary to make room. It may not remember every detail from before this."
+
+// chatCompaction is when a run summarizes its conversation, and what it does then. Only
+// chats have either: a session's work is in its files.
+func (b *Bot) chatCompaction(threadID string) (at int, did func()) {
+	if !b.isProjectAgentUnit(threadID) {
+		return 0, nil
+	}
+	return b.cfg.ProjectAgentCompactAt(), func() { b.appendChatNotice(threadID, compactedNotice) }
+}
+
 // conversationTurns returns the chat's messages since the last New conversation,
 // without the lines grokwork wrote.
 func (b *Bot) conversationTurns(threadID string) ([]history.Turn, error) {

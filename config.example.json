@@ -143,6 +143,7 @@
   "reviewBackupModels": [],
   "askBackupModels": [],
   "projectAgentModel": "",
+  "projectAgentCompactTokens": 0,
   "modelRates": {
     "claude-opus-5": {
       "inputPerMTok": null,

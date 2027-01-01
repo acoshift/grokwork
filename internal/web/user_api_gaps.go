@@ -1085,18 +1085,20 @@ func (s *Server) userAPIApplyConfig(p userMCPPrincipal, action string, args map[
 			QuickReviewModel:   argStringOrStored(args, "quickReviewModel", snap.QuickReviewModel),
 			QuickReviewBackups: argStringsOrStored(args, "quickReviewBackupModels", snap.QuickReviewBackupModels),
 
-			Auto:              auto,
-			Model:             argStringOrStored(args, "model", snap.Model),
-			SummarizeModel:    argStringOrStored(args, "summarizeModel", snap.SummarizeModel),
-			ReviewModel:       argStringOrStored(args, "reviewModel", snap.ReviewModel),
-			AskModel:          argStringOrStored(args, "askModel", snap.AskModel),
-			SummarizeBackups:  argStringsOrStored(args, "summarizeBackupModels", snap.SummarizeBackupModels),
-			ReviewBackups:     argStringsOrStored(args, "reviewBackupModels", snap.ReviewBackupModels),
-			AskBackups:        argStringsOrStored(args, "askBackupModels", snap.AskBackupModels),
-			ProjectAgentModel: argStringOrStored(args, "projectAgentModel", snap.ProjectAgentModel),
-			GrokBin:           argStringOrStored(args, "grokBin", snap.GrokBin),
-			ClaudeBin:         argStringOrStored(args, "claudeBin", snap.ClaudeBin),
-			AgyBin:            argStringOrStored(args, "agyBin", snap.AgyBin),
+			Auto:                auto,
+			Model:               argStringOrStored(args, "model", snap.Model),
+			SummarizeModel:      argStringOrStored(args, "summarizeModel", snap.SummarizeModel),
+			ReviewModel:         argStringOrStored(args, "reviewModel", snap.ReviewModel),
+			AskModel:            argStringOrStored(args, "askModel", snap.AskModel),
+			SummarizeBackups:    argStringsOrStored(args, "summarizeBackupModels", snap.SummarizeBackupModels),
+			ReviewBackups:       argStringsOrStored(args, "reviewBackupModels", snap.ReviewBackupModels),
+			AskBackups:          argStringsOrStored(args, "askBackupModels", snap.AskBackupModels),
+			ProjectAgentModel:   argStringOrStored(args, "projectAgentModel", snap.ProjectAgentModel),
+			ProjectAgentCompact: argIntOrStored(args, "projectAgentCompactTokens", snap.ProjectAgentCompactTokens),
+
+			GrokBin:   argStringOrStored(args, "grokBin", snap.GrokBin),
+			ClaudeBin: argStringOrStored(args, "claudeBin", snap.ClaudeBin),
+			AgyBin:    argStringOrStored(args, "agyBin", snap.AgyBin),
 		})
 		return map[string]any{"ok": err == nil}, err
 	case "models":

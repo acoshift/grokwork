@@ -114,6 +114,9 @@ type Config struct {
 	// existing chats on their next message, except that a chat already on claude
 	// keeps its model when the change leaves none named.
 	ProjectAgentModel string `json:"projectAgentModel,omitempty"`
+	// ProjectAgentCompactTokens is the size at which a chat's older messages become a
+	// summary. 0 leaves it to the CLI, which waits until the chat is almost full.
+	ProjectAgentCompactTokens int `json:"projectAgentCompactTokens,omitzero"`
 	// ModelRates prices token usage per model, in dollars per million tokens,
 	// keyed by normalized model name (see ModelRateKey). Absent or partial rates
 	// report tokens without a dollar figure rather than a wrong one — see
@@ -425,6 +428,8 @@ type Snapshot struct {
 	// a new project-agent chat gets, empty when the claude CLI picks.
 	ProjectAgentModel string
 	ProjectAgentRuns  string
+
+	ProjectAgentCompactTokens int
 	// ModelRates is the per-model price table (curated models first, then any
 	// uncurated name a model setting holds).
 	ModelRates []ModelRateItem
@@ -1062,6 +1067,7 @@ func (c *Config) saveLocked() error {
 		ReviewBackupModels     []string              `json:"reviewBackupModels,omitempty"`
 		AskBackupModels        []string              `json:"askBackupModels,omitempty"`
 		ProjectAgentModel      string                `json:"projectAgentModel,omitempty"`
+		ProjectAgentCompact    int                   `json:"projectAgentCompactTokens,omitzero"`
 		AutoModel              *AutoModel            `json:"autoModel,omitempty"`
 		ModelRates             map[string]ModelRate  `json:"modelRates,omitempty"`
 		DisabledModels         []string              `json:"disabledModels,omitempty"`
@@ -1131,6 +1137,7 @@ func (c *Config) saveLocked() error {
 		ReviewBackupModels:     slices.Clone(c.ReviewBackupModels),
 		AskBackupModels:        slices.Clone(c.AskBackupModels),
 		ProjectAgentModel:      c.ProjectAgentModel,
+		ProjectAgentCompact:    c.ProjectAgentCompactTokens,
 		AutoModel:              c.AutoModel.clone(),
 		ModelRates:             cloneModelRates(c.ModelRates),
 		DisabledModels:         slices.Clone(c.DisabledModels),
@@ -1842,21 +1849,24 @@ func (c *Config) Snapshot() Snapshot {
 		QuickReviewModel:        strings.TrimSpace(c.QuickReviewModel),
 		QuickReviewBackupModels: slices.Clone(c.QuickReviewBackupModels),
 
-		Projects:               projects,
-		Channels:               channels,
-		HTTPListen:             c.HTTPListen,
-		GrokBin:                c.GrokBin,
-		Model:                  c.Model,
-		ClaudeBin:              binOrDefault(c.ClaudeBin, grokrun.AgentClaude),
-		AgyBin:                 binOrDefault(c.AgyBin, grokrun.AgentAntigravity),
-		SummarizeModel:         strings.TrimSpace(c.SummarizeModel),
-		ReviewModel:            strings.TrimSpace(c.ReviewModel),
-		AskModel:               strings.TrimSpace(c.AskModel),
-		SummarizeBackupModels:  slices.Clone(c.SummarizeBackupModels),
-		ReviewBackupModels:     slices.Clone(c.ReviewBackupModels),
-		AskBackupModels:        slices.Clone(c.AskBackupModels),
-		ProjectAgentModel:      strings.TrimSpace(c.ProjectAgentModel),
-		ProjectAgentRuns:       c.projectAgentCLILocked().Model,
+		Projects:              projects,
+		Channels:              channels,
+		HTTPListen:            c.HTTPListen,
+		GrokBin:               c.GrokBin,
+		Model:                 c.Model,
+		ClaudeBin:             binOrDefault(c.ClaudeBin, grokrun.AgentClaude),
+		AgyBin:                binOrDefault(c.AgyBin, grokrun.AgentAntigravity),
+		SummarizeModel:        strings.TrimSpace(c.SummarizeModel),
+		ReviewModel:           strings.TrimSpace(c.ReviewModel),
+		AskModel:              strings.TrimSpace(c.AskModel),
+		SummarizeBackupModels: slices.Clone(c.SummarizeBackupModels),
+		ReviewBackupModels:    slices.Clone(c.ReviewBackupModels),
+		AskBackupModels:       slices.Clone(c.AskBackupModels),
+		ProjectAgentModel:     strings.TrimSpace(c.ProjectAgentModel),
+		ProjectAgentRuns:      c.projectAgentCLILocked().Model,
+
+		ProjectAgentCompactTokens: c.ProjectAgentCompactTokens,
+
 		ModelRates:             c.modelRateItemsLocked(),
 		MaxTurns:               maxTurns,
 		TimeoutMs:              timeoutMs,

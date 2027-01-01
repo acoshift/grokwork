@@ -84,6 +84,7 @@ type streamCallbacks struct {
 	onActivity  func(string)
 	onRateLimit func(quota.Update)
 	onSession   func(string)
+	onCompact   func()
 	// cwd is the run's working directory. Activity lines are shown in Discord and
 	// must never carry a local path (see AGENTS.md), so drivers whose tool payloads
 	// are absolute report them relative to this.

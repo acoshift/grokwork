@@ -558,11 +558,24 @@ type AgentSettings struct {
 	QuickReviewBackups []string
 	// ProjectAgentModel is for project-agent chats. Empty falls back to Model.
 	ProjectAgentModel string
-	GrokBin           string
-	ClaudeBin         string
-	AgyBin            string
+	// ProjectAgentCompact is Config.ProjectAgentCompactTokens.
+	ProjectAgentCompact int
+
+	GrokBin   string
+	ClaudeBin string
+	AgyBin    string
 	// Auto is what ModelAuto chooses from. Nil keeps the stored settings.
 	Auto *AutoModel
+}
+
+const maxCompactTokens = 1_000_000
+
+// ProjectAgentCompactAt is the size at which a chat's older messages become a summary,
+// or 0 to leave it to the CLI.
+func (c *Config) ProjectAgentCompactAt() int {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.ProjectAgentCompactTokens
 }
 
 // SetAgentSettings persists the agent defaults edited from the web UI.
@@ -596,6 +609,9 @@ func (c *Config) SetAgentSettings(in AgentSettings) error {
 			return err
 		}
 	}
+	if n := in.ProjectAgentCompact; n != 0 && (n < grokrun.MinCompactAt || n > maxCompactTokens) {
+		return fmt.Errorf("a chat can be summarized at %d to %d tokens, or at 0 to leave it to the program", grokrun.MinCompactAt, maxCompactTokens)
+	}
 	var backups [4][]string
 	for i, f := range []struct {
 		label             string
@@ -620,6 +636,7 @@ func (c *Config) SetAgentSettings(in AgentSettings) error {
 	c.ReviewModel = strings.TrimSpace(in.ReviewModel)
 	c.AskModel = strings.TrimSpace(in.AskModel)
 	c.ProjectAgentModel = strings.TrimSpace(in.ProjectAgentModel)
+	c.ProjectAgentCompactTokens = in.ProjectAgentCompact
 	c.GrokBin = binOrDefault(in.GrokBin, grokrun.AgentGrok)
 	c.ClaudeBin = binOrDefault(in.ClaudeBin, grokrun.AgentClaude)
 	c.AgyBin = binOrDefault(in.AgyBin, grokrun.AgentAntigravity)

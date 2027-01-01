@@ -148,6 +148,23 @@ func TestPickerModelGroupsOmitsADisabledDefault(t *testing.T) {
 	}
 }
 
+func TestProjectAgentCompactTokens(t *testing.T) {
+	cfg, err := loadAgentConfig(t, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range []int{-1, 1, 99_999, 1_000_001} {
+		if err := cfg.SetAgentSettings(AgentSettings{ProjectAgentCompact: n}); err == nil {
+			t.Errorf("%d was accepted", n)
+		}
+	}
+	for _, n := range []int{300_000, 0} {
+		if err := cfg.SetAgentSettings(AgentSettings{ProjectAgentCompact: n}); err != nil || cfg.ProjectAgentCompactAt() != n || cfg.Snapshot().ProjectAgentCompactTokens != n {
+			t.Errorf("%d: %v, now %d", n, err, cfg.ProjectAgentCompactAt())
+		}
+	}
+}
+
 func TestSetAgentSettingsRefusesDisabledName(t *testing.T) {
 	const off = "claude-opus-5-high"
 	cfg, err := loadAgentConfig(t, `, "reviewModel": "`+off+`", "disabledModels": ["`+off+`"]`)

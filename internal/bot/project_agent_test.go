@@ -386,6 +386,40 @@ func TestProjectAgentNewConversation(t *testing.T) {
 	}
 }
 
+// The page keeps every message, so it has to say when the agent lost the older ones.
+func TestProjectAgentSaysThatTheChatWasSummarized(t *testing.T) {
+	b, dir := projectAgentBot(t)
+	id := chatSays(t, b, "one")
+	if args := readChatFile(t, dir, "args.1"); strings.Contains(args, "--autocompact") {
+		t.Fatalf("the program decides unless the setting does: %q", args)
+	}
+	settings := config.AgentSettings{ClaudeBin: b.cfg.ClaudeBin, ProjectAgentCompact: 300_000}
+	if err := b.cfg.SetAgentSettings(settings); err != nil {
+		t.Fatal(err)
+	}
+	script, err := os.ReadFile(b.cfg.ClaudeBin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	line := `{"type":"system","subtype":"compact_boundary","session_id":"sess-chat","compact_metadata":{"trigger":"auto"}}`
+	changed := strings.Replace(string(script), `printf '%s\n' '{"type":"result"`, "printf '%s\\n' '"+line+"'\n"+`printf '%s\n' '{"type":"result"`, 1)
+	if err := os.WriteFile(b.cfg.ClaudeBin, []byte(changed), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	chatSays(t, b, "two")
+	if args := readChatFile(t, dir, "args.2"); !strings.Contains(args, "--autocompact\n300000\n") || !strings.Contains(args, "--resume") {
+		t.Fatalf("args=%q", args)
+	}
+	th, err := b.history.Get(id)
+	if err != nil || len(th.Turns) != 3 || th.Turns[1].RunKind != RunKindNotice || th.Turns[1].Response != compactedNotice || th.Turns[2].Prompt != "two" {
+		t.Fatalf("turns=%+v err=%v", th.Turns, err)
+	}
+	// An ordinary session has neither.
+	if at, did := b.chatCompaction("another"); at != 0 || did != nil {
+		t.Fatalf("at=%d", at)
+	}
+}
+
 // A chat has no end, so a changed model must reach the conversation in progress
 // on its next message: not the turn already running, and without a new session.
 func TestProjectAgentModelChangeReachesTheChat(t *testing.T) {

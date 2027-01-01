@@ -134,6 +134,13 @@ export const GLOBAL: Pane[] = [
 					{ key: 'askModel', label: 'Questions on a pull request', type: 'model' },
 					{ key: 'askBackupModels', label: 'Questions on a pull request: backup', type: 'models', help: `${BACKUP} The review models come before those.` },
 					{ key: 'projectAgentModel', label: 'Project agent', type: 'model', hint: (c) => (String(c.projectAgentRuns ?? '').startsWith('grok') ? 'Chats run on Grok now. Grok can’t attach one tool server alone, so a chat also reaches every server in the host’s Grok login. A Claude model keeps chats to Grok Work’s own tools.' : undefined) },
+					{
+						key: 'projectAgentCompactTokens',
+						label: 'Project agent: summarize a chat',
+						type: 'select',
+						options: opts(['0', 'Only when it is almost full'], ['100000', 'At about 100,000 tokens'], ['200000', 'At about 200,000 tokens'], ['300000', 'At about 300,000 tokens'], ['500000', 'At about 500,000 tokens']),
+						help: 'The agent reads the whole chat again for every message, so a long one uses more of the plan. At this size a short summary replaces the older messages, and the agent can forget details. The page still shows all of them, with a line where it happened. For chats on Claude only.'
+					},
 					{ key: 'summarizeModel', label: 'Session titles', type: 'model' },
 					{ key: 'summarizeBackupModels', label: 'Session titles: backup', type: 'models', help: BACKUP },
 					{ key: 'grokBin', label: 'Grok program', mono: true },

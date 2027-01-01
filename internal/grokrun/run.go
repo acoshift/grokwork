@@ -84,12 +84,21 @@ type Options struct {
 	// it. Only claude does, and only on a streaming run; this callback does not make
 	// the run a streaming one.
 	OnRateLimit func(quota.Update)
+	// CompactAt is the size of a conversation, in tokens, at which the CLI replaces its
+	// older messages with a summary. 0 leaves that to the CLI. Only claude has it, and
+	// takes nothing below MinCompactAt.
+	CompactAt int
+	// OnCompact is called when the CLI did that, for a streaming claude run.
+	OnCompact func()
 	// OnSessionID is called when the CLI names the run's session, which a CLI that
 	// makes its own ids does before any work.
 	OnSessionID func(id string)
 	// OnStartPID is called with the child process id after Start succeeds.
 	OnStartPID func(pid int)
 }
+
+// MinCompactAt is the smallest Options.CompactAt.
+const MinCompactAt = 100_000
 
 // MCPServerName is the server entry callers write into the MCPConfigPath file.
 const MCPServerName = "grokwork"
@@ -482,6 +491,7 @@ func runOnce(ctx context.Context, opt Options) Result {
 		onActivity:  opt.OnActivity,
 		onRateLimit: opt.OnRateLimit,
 		onSession:   opt.OnSessionID,
+		onCompact:   opt.OnCompact,
 		cwd:         opt.Cwd,
 	})
 	waitErr := cmd.Wait()
