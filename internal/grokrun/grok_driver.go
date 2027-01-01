@@ -175,6 +175,11 @@ func splitEffortSuffix(name string) (base, effort string) {
 	return name, ""
 }
 
+// grokClaudePrefix starts our name for a Claude model that runs on the grok CLI. The
+// CLI knows it without the "grok-", a name that AgentForModel gives to Claude Code.
+// The prefix stays in RateModel: another account pays, so the price is its own row.
+const grokClaudePrefix = "grok-claude-"
+
 // grokCLIModel maps a picker/stamp name onto the grok CLI's -m value and an
 // optional --effort. The CLI catalog is model ids only (`grok models` lists
 // grok-4.7, grok-4.7-build-fast, grok-4.6, grok-4.5); effort is a flag. Passing
@@ -182,6 +187,7 @@ func splitEffortSuffix(name string) (base, effort string) {
 // a catalog id (Grok 4.7 Fast), so only the trailing effort peels off and
 // "fast" stays on -m. A retired cursor-grok-* alias is rewritten to that grok
 // id first; any other cursor-only id is dropped so -m is omitted.
+// grok-claude-opus-5-6-low becomes claude-opus-5-6 with effort low.
 func grokCLIModel(name string) (model, effort string) {
 	name = strings.TrimSpace(name)
 	if name == "" {
@@ -189,6 +195,9 @@ func grokCLIModel(name string) (model, effort string) {
 	}
 	if next, changed := MigrateRetiredCursorModel(name); changed {
 		name = next
+	}
+	if lower := strings.ToLower(name); strings.HasPrefix(lower, grokClaudePrefix) {
+		name = strings.TrimPrefix(lower, "grok-")
 	}
 	if name == "" {
 		return "", ""

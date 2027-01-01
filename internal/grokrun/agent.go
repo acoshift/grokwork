@@ -171,6 +171,11 @@ func ModelOptions() []ModelOption {
 		{Value: "grok-4.5-high", Label: "grok-4.5-high", Agent: AgentGrok},
 		{Value: "grok-4.5-medium", Label: "grok-4.5-medium", Agent: AgentGrok},
 		{Value: "grok-4.5-low", Label: "grok-4.5-low", Agent: AgentGrok},
+		// The grok CLI also offers Claude models, paid by the grok account. They
+		// carry a "grok-" prefix here (grokClaudePrefix), because the plain names
+		// belong to Claude Code.
+		{Value: "grok-claude-opus-5-6-medium", Label: "grok-claude-opus-5-6-medium", Agent: AgentGrok},
+		{Value: "grok-claude-opus-5-6-low", Label: "grok-claude-opus-5-6-low", Agent: AgentGrok},
 
 		// claude (Claude Code CLI). Every name carries -high / -xhigh,
 		// and the latest Opus and Sonnet also -medium / -low:

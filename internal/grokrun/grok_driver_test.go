@@ -32,6 +32,11 @@ func TestGrokCLIModel(t *testing.T) {
 		{"grok-4.5-medium", "grok-4.5", "medium"},
 		{"grok-4.5-low", "grok-4.5", "low"},
 		{" GROK-4.5-LOW ", "grok-4.5", "low"},
+		// Claude models on the grok CLI go out under the CLI's own name.
+		{"grok-claude-opus-5-6-medium", "claude-opus-5-6", "medium"},
+		{"grok-claude-opus-5-6-low", "claude-opus-5-6", "low"},
+		{" GROK-CLAUDE-OPUS-5-6-LOW ", "claude-opus-5-6", "low"},
+		{"grok-claude-opus-5-6", "claude-opus-5-6", ""},
 		// Retired cursor-agent aliases for the same grok catalog id.
 		{"cursor-grok-4.7-xhigh", "grok-4.7", "xhigh"},
 		{"cursor-grok-4.6-xhigh", "grok-4.6", "xhigh"},
@@ -76,6 +81,9 @@ func TestRateModelStripsGrokAndClaudeEffort(t *testing.T) {
 		{"grok-4.7-build-fast", "grok-4.7-build-fast"},
 		{"grok-4.7-build-fast-xhigh", "grok-4.7-build-fast"},
 		{"grok-4.7-build-fast-low", "grok-4.7-build-fast"},
+		// The grok account pays for these, so they do not share Claude Code's row.
+		{"grok-claude-opus-5-6-medium", "grok-claude-opus-5-6"},
+		{"grok-claude-opus-5-6-low", "grok-claude-opus-5-6"},
 		{"claude-fable-5-2-xhigh", "claude-fable-5-2"},
 		{"claude-fable-5-1-xhigh", "claude-fable-5-1"},
 		{"claude-opus-5-high", "claude-opus-5"},

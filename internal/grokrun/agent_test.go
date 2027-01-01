@@ -172,6 +172,7 @@ func TestModelOptionsMatchInference(t *testing.T) {
 		"grok-4.7-build-fast-medium", "grok-4.7-build-fast-low",
 		"grok-4.6-xhigh", "grok-4.6-high", "grok-4.6-medium", "grok-4.6-low",
 		"grok-4.5-high", "grok-4.5-medium", "grok-4.5-low",
+		"grok-claude-opus-5-6-medium", "grok-claude-opus-5-6-low",
 	}
 	var gotGrok []string
 	for _, opt := range opts {
@@ -223,6 +224,8 @@ func TestAgentForModel(t *testing.T) {
 		{"grok-4.7-low", AgentGrok, true},
 		{"grok-4.7", AgentGrok, true},
 		{"grok-4.7-build-fast", AgentGrok, true},
+		{"grok-claude-opus-5-6-low", AgentGrok, true},
+		{"grok-claude-opus-5-6", AgentGrok, true},
 		{"grok-4.7-build-fast-xhigh", AgentGrok, true},
 		{"grok-4.7-build-fast-high", AgentGrok, true},
 		{"grok-4.6-xhigh", AgentGrok, true},
