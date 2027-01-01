@@ -167,6 +167,7 @@ func SeedQueuedFollowupForTest(b *Bot, threadID, project, taskID, authorID, auth
 		authorID:      authorID,
 		authorName:    authorName,
 		intentPreview: intent,
+		parsed:        Parsed{Kind: KindTask, Prompt: intent},
 	}
 	claimed, _, err := b.claimOrEnqueue(threadID, &runJob{cancel: func() {}}, it)
 	if err != nil {

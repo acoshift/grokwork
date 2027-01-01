@@ -122,7 +122,7 @@ func (s *Server) userAPIProjectAgentJSON(project string, p userMCPPrincipal, all
 			out["activity"] = run.Activity
 		}
 		if run.Prompt != "" {
-			out["prompt"] = run.Prompt
+			out["prompt"] = bot.TypedPrompt(run.Prompt)
 		}
 		if run.LiveText != "" {
 			out["liveText"] = run.LiveText
@@ -133,7 +133,7 @@ func (s *Server) userAPIProjectAgentJSON(project string, p userMCPPrincipal, all
 	qrows := make([]map[string]any, 0, len(queue))
 	for _, item := range queue {
 		qrows = append(qrows, map[string]any{
-			"taskId": item.TaskID, "intent": item.Intent, "position": item.Position,
+			"taskId": item.TaskID, "intent": item.Intent, "position": item.Position, "prompt": item.Prompt, "editable": item.Editable,
 		})
 	}
 	out["queue"] = qrows
@@ -147,7 +147,7 @@ func (s *Server) userAPIProjectAgentJSON(project string, p userMCPPrincipal, all
 			rows := make([]map[string]any, 0, len(turns))
 			for i, t := range turns {
 				rows = append(rows, map[string]any{
-					"n": i + 1, "at": t.At, "user": t.User, "prompt": t.Prompt,
+					"n": i + 1, "at": t.At, "user": t.User, "prompt": bot.TypedPrompt(t.Prompt),
 					"response": t.Response, "status": t.Status, "error": t.Error,
 					"elapsed": t.Elapsed, "runKind": t.RunKind, "next": t.Next,
 				})
@@ -296,6 +296,50 @@ func (s *Server) userAPIProjectAgentQueueRemove(w http.ResponseWriter, r *http.R
 		return
 	}
 	writeUserAPIJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// userAPIProjectAgentQueueEdit changes a message that waits in the caller's own chat.
+func (s *Server) userAPIProjectAgentQueueEdit(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
+	project := strings.TrimSpace(r.PathValue("project"))
+	if !s.userAPIProjectAgentGate(w, p, project) {
+		return
+	}
+	args, ok := s.userAPIBody(w, r)
+	if !ok {
+		return
+	}
+	chatID := s.bot.FindProjectAgent(project, p.ActorID)
+	if chatID == "" {
+		s.writeUserAPIResult(w, errUserMCPNotFound, nil)
+		return
+	}
+	s.editQueued(w, p, chatID, project, args)
+}
+
+// userAPISessionQueueEdit changes a message that waits in a session. Only its author
+// can, so it asks for no more than sending one does.
+func (s *Server) userAPISessionQueueEdit(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
+	args, ok := s.userAPIBody(w, r)
+	if !ok {
+		return
+	}
+	id := r.PathValue("sessionId")
+	_, project, err := s.userMCPLoadVisibleSession(p, id)
+	if err == nil && !config.RoleAtLeast(p.Role, config.WebRoleMember) {
+		err = errUserMCPForbidden
+	}
+	if err != nil {
+		s.writeUserAPIResult(w, err, nil)
+		return
+	}
+	s.editQueued(w, p, id, project, args)
+}
+
+func (s *Server) editQueued(w http.ResponseWriter, p userMCPPrincipal, threadID, project string, args map[string]any) {
+	taskID := argString(args, "taskId")
+	err := s.bot.EditQueuedTask(threadID, taskID, p.ActorID, argString(args, "prompt"))
+	s.auditUserP(p, audit.ActionSessionQueueEdit, err, map[string]any{"threadId": threadID, "project": project, "taskId": taskID})
+	s.writeUserAPIResult(w, err, map[string]any{"ok": true})
 }
 
 func (s *Server) writeUserAPIProjectAgentErr(w http.ResponseWriter, err error) {

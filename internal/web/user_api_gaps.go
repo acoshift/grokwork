@@ -265,7 +265,7 @@ func (s *Server) userAPIHistoryDetail(w http.ResponseWriter, r *http.Request, p 
 	turns := make([]map[string]any, 0, len(th.Turns))
 	for i, t := range th.Turns {
 		turns = append(turns, map[string]any{
-			"n": i + 1, "at": t.At, "user": t.User, "prompt": t.Prompt,
+			"n": i + 1, "at": t.At, "user": t.User, "userId": t.UserID, "prompt": bot.TypedPrompt(t.Prompt),
 			"response": t.Response, "status": t.Status, "error": t.Error, "elapsed": t.Elapsed,
 			"exitCode": t.ExitCode, "sessionId": t.SessionID,
 			"files":     userMCPAttachmentJSON(t.Attachments),

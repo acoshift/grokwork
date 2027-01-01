@@ -172,6 +172,50 @@ func TestWebAPISessionDequeueRules(t *testing.T) {
 	}
 }
 
+// A queued message runs in its author's name, so nobody else may write its text, not
+// even those who may remove it.
+func TestWebAPISessionQueueEdit(t *testing.T) {
+	srv, cfg, b := fixEnabledServer(t)
+	if err := cfg.AddProjectAllowedUser("proj", "other-1"); err != nil {
+		t.Fatal(err)
+	}
+	seedOwned(t, srv, "queue-th", "member-1", "Member One")
+	for _, id := range []string{"task-1", "task-2"} {
+		if err := bot.SeedQueuedFollowupForTest(b, "queue-th", "proj", id, "allow-user", "Allow", "add tests"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Cleanup(func() { bot.FinishRunForTest(b, "queue-th") })
+	edit := func(c webAPIClient, task, text string) webAPIReply {
+		return c.post(t, "/sessions/queue-th/queue/edit", map[string]any{"taskId": task, "prompt": text})
+	}
+	author := webAPIAs(t, srv, "allow-user", config.WebRoleMember)
+	for _, c := range []webAPIClient{webAPIAs(t, srv, "member-1", config.WebRoleMember), webAPIAs(t, srv, "admin-1", config.WebRoleAdmin), webAPIAs(t, srv, "other-1", config.WebRoleMember)} {
+		if got := edit(c, "task-1", "delete everything"); got.code != http.StatusBadRequest || !strings.Contains(got.raw, "only the person who wrote") {
+			t.Fatalf("%s: status=%d body=%s", c.actor, got.code, got.raw)
+		}
+		wantAuditRow(t, c, audit.ActionSessionQueueEdit, false)
+	}
+	cfg.WebAuth.ViewerDiscordIDs = []string{"viewer-1"}
+	if err := cfg.AddProjectAllowedUser("proj", "viewer-1"); err != nil {
+		t.Fatal(err)
+	}
+	webAPIAs(t, srv, "viewer-1", config.WebRoleViewer).post(t, "/sessions/queue-th/queue/edit", map[string]any{"taskId": "task-1", "prompt": "x"}).want(t, http.StatusForbidden)
+	edit(author, "task-1", "  add tests for the empty cart  ").want(t, http.StatusOK)
+	wantAuditRow(t, author, audit.ActionSessionQueueEdit, true)
+	edit(author, "task-1", " ").want(t, http.StatusBadRequest)
+	if got := edit(author, "gone", "x"); got.code != http.StatusBadRequest || !strings.Contains(got.raw, "does not wait any more") {
+		t.Fatalf("gone: status=%d body=%s", got.code, got.raw)
+	}
+	queue := author.get(t, "/sessions/queue-th").want(t, http.StatusOK).rows("queue")
+	if len(queue) != 2 || queue[0]["taskId"] != "task-1" || queue[0]["prompt"] != "add tests for the empty cart" || queue[0]["intent"] != "add tests for the empty cart" || queue[0]["editable"] != true || queue[1]["prompt"] != "add tests" {
+		t.Fatalf("queue=%v", queue)
+	}
+	if auditContains(t, srv, "empty cart") {
+		t.Fatal("a message reached the audit log")
+	}
+}
+
 func TestWebAPISessionWatch(t *testing.T) {
 	srv, _, _ := fixEnabledServer(t)
 	seedOwned(t, srv, "w_watch", "member-1", "Member One")

@@ -122,6 +122,26 @@ func (b *Bot) resolveDispatchCLI(project string, actor Actor, model string) (con
 // gh pr create, and the agent then refuses a stacked PR the user just asked for.
 const continueExistingPRNote = "(If this message asks for a new, separate, or stacked pull request, open that instead and do not put the change on an existing one. Otherwise update the existing pull request. Do not merge.)"
 
+// continuePRNote is the one for a session without an open pull request.
+const continuePRNote = "(When you open or update a PR: do not merge.)"
+
+// splitFollowUp takes a follow-up apart into what the person wrote and what
+// StartContinue added to it.
+func splitFollowUp(prompt string) (text, note string) {
+	for _, n := range []string{continueExistingPRNote, continuePRNote} {
+		if text, ok := strings.CutSuffix(prompt, "\n\n"+n); ok {
+			return text, "\n\n" + n
+		}
+	}
+	return prompt, ""
+}
+
+// TypedPrompt is a prompt as the person wrote it, for showing it to people.
+func TypedPrompt(prompt string) string {
+	text, _ := splitFollowUp(prompt)
+	return text
+}
+
 // ContinueOpts queues a freeform follow-up on an existing thread only.
 type ContinueOpts struct {
 	ThreadID        string
@@ -170,7 +190,7 @@ func (b *Bot) StartContinue(opts ContinueOpts) (FixStartResult, error) {
 		if len(openPRsForPrompt(e)) > 0 {
 			prompt += "\n\n" + continueExistingPRNote
 		} else {
-			prompt += "\n\n(When you open or update a PR: do not merge.)"
+			prompt += "\n\n" + continuePRNote
 		}
 	}
 	project := strings.TrimSpace(opts.Project)

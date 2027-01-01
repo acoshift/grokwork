@@ -12,6 +12,7 @@
 	import type { Attachment } from '#lib/ui/files.ts';
 	import LiveTurn from './LiveTurn.svelte';
 	import MessageForm from './MessageForm.svelte';
+	import Queued from './Queued.svelte';
 	import SessionDetails from './SessionDetails.svelte';
 	import SessionFiles from './SessionFiles.svelte';
 	import { stick } from './stick.svelte';
@@ -41,6 +42,10 @@
 	const history = new Resource<{ turns?: Turn[] }>(() => (earlier ? path('history', id) : null), { live: ['history'] });
 	const first = $derived(s?.turns?.[0]?.n ?? 1);
 	const turns = $derived([...(history.data?.turns ?? []).filter((t) => (t.n ?? 0) < first), ...(s?.turns ?? [])]);
+	// What the viewer sent, the newest last.
+	const sent = $derived([...turns.filter((t) => (t.userId ?? '') === (me.id ?? '')), ...(s?.queue ?? []).filter((q) => (q.authorId ?? '') === (me.id ?? ''))].map((t) => t.prompt ?? '').filter(Boolean));
+	const lastSent = $derived(turns.findLast((t) => t.prompt && (t.userId ?? '') === (me.id ?? '')));
+	let composer = $state<Composer>();
 	const canWrite = $derived(me.canControl && s?.stored !== false);
 	const controls = $derived(!!s && s.stored !== false && me.controls(s.ownerId, s.coOwnerIds));
 	const closedCase = $derived(!!s && (s.closed || (s.phase || s.casePhase) === 'closed'));
@@ -165,7 +170,7 @@
 	{/snippet}
 	{#snippet bottom()}
 		{#if s && canWrite && !closedCase}
-			{#key id}<Composer label={running ? 'Queue a follow-up…' : 'Follow up…'} draft={id} attach project={s.project} next={running ? undefined : next} send={(text, files) => send(text, files)} />{/key}
+			{#key id}<Composer bind:this={composer} label={running ? 'Queue a follow-up…' : 'Follow up…'} draft={id} attach project={s.project} next={running ? undefined : next} {sent} send={(text, files) => send(text, files)} />{/key}
 		{/if}
 	{/snippet}
 
@@ -220,6 +225,7 @@
 					<article>
 						<div class="who"><strong>{person(t.user)}</strong><span class="small sec" title={exact(t.at)}>{ago(t.at)}</span></div>
 						{#if t.prompt}<div class="ask"><Markdown text={t.prompt} project={s.project} {near} repo={s.repo} /></div>{/if}
+						{#if t === lastSent && composer}<div class="again"><Btn plain icon="pencil" onclick={() => composer?.again(t.prompt!)}>Edit and resend</Btn></div>{/if}
 						<SessionFiles {id} files={t.files} from={t.n ?? i + 1} />
 						{#if t.response}<Markdown text={t.response} project={s.project} {near} repo={s.repo} />
 						{:else if s.transcript && t.n === s.turnCount}
@@ -236,6 +242,7 @@
 				{#if live.data?.running}
 					<LiveTurn run={live.data} files={s.runFiles} {id} project={s.project} onstop={controls ? run('cancel') : undefined} stop={cancelRun} />
 				{/if}
+				<Queued items={s.queue} project={s.project} {controls} edit={at('queue', 'edit')} remove={at('dequeue')} {changed} />
 				{#each questions as q (q.id)}
 					<section class="question">
 						<div class="who"><Icon name="ask" size={17} /><strong>The agent needs a decision</strong></div>
@@ -338,6 +345,11 @@
 		flex-direction: column;
 		gap: 10px;
 		min-width: 0;
+	}
+	.again {
+		display: flex;
+		justify-content: flex-end;
+		margin-top: -6px;
 	}
 	.ask {
 		padding: 10px 15px;

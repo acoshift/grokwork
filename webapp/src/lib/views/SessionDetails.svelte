@@ -48,19 +48,6 @@
 			{/each}
 		</Section>
 	{/if}
-	{#if s.queue?.length}
-		<Section title="Queue">
-			{#each s.queue as item (item.taskId)}
-				<Row title={person(item.authorName, item.authorId)} sub={[item.position ? `#${item.position}` : '', label(item.mode), item.intent].filter(Boolean).join(' · ')}>
-					{#snippet end()}
-						{#if controls || item.authorId === me.id}
-							<Btn icon="close" plain label="Remove from the queue" onclick={async () => (await post(at('dequeue'), { taskId: item.taskId }), changed())} />
-						{/if}
-					{/snippet}
-				</Row>
-			{/each}
-		</Section>
-	{/if}
 	{#if s.caseKey}
 		<Section title="Case">
 			<Row href={to(path('cases', s.caseKey))} title={s.caseKey} mono>{#snippet meta()}<Status text={s.phase || s.casePhase} />{/snippet}</Row>

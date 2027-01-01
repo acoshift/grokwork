@@ -18,9 +18,11 @@
 		project?: string;
 		/** Messages that the agent suggests. One that is picked can still be changed. */
 		next?: string[];
+		/** What this person sent here before, the newest last. The up arrow brings it back. */
+		sent?: string[];
 		send: (text: string, attachments: Attachment[]) => Promise<unknown>;
 	}
-	let { label, draft, attach, project, next, send }: Props = $props();
+	let { label, draft, attach, project, next, sent = [], send }: Props = $props();
 
 	const slot = $derived('draft:' + draft);
 	// svelte-ignore state_referenced_locally
@@ -40,22 +42,53 @@
 		box.style.height = `${box.scrollHeight}px`;
 	});
 
+	// What was sent from this box may not be in sent yet, because its run has not ended.
+	let here = $state.raw<string[]>([]);
+	const past = $derived([...sent, ...here.filter((t) => !sent.includes(t))].filter((t, i, all) => t !== all[i + 1]));
+	// How far back the up arrow has gone. What it brought counts as long as nobody changes it.
+	let back = 0;
+	const recalled = () => back > 0 && text === past.at(-back);
+
+	/** Goes through earlier messages, as a shell does. Inside a text the arrows still move
+	 * the caret: only the first line goes further back, and only the last one forward. */
+	function recall(ev: KeyboardEvent): boolean {
+		if (ev.metaKey || ev.ctrlKey || ev.altKey || ev.shiftKey || ev.isComposing || (text && !recalled())) return false;
+		if (!text) back = 0;
+		const at = box.selectionStart;
+		if (at !== box.selectionEnd) return false;
+		let to = back;
+		if (ev.key === 'ArrowUp' && !text.slice(0, at).includes('\n')) to = Math.min(back + 1, past.length);
+		else if (ev.key === 'ArrowDown' && back && !text.slice(at).includes('\n')) to = back - 1;
+		else if (ev.key === 'Escape' && back) to = 0;
+		if (to === back) return false;
+		back = to;
+		void take(to ? past.at(-to)! : '');
+		return true;
+	}
+
 	async function submit() {
 		if (!ready) return;
 		sending = true;
 		const ok = await act(async () => send(text.trim(), await encodeAll(files)));
 		sending = false;
 		if (!ok) return;
+		here = [...here, text.trim()];
+		back = 0;
 		text = '';
 		files = [];
 		box.focus();
 	}
 	function key(ev: KeyboardEvent) {
+		if (recall(ev)) return ev.preventDefault();
 		// A bare Return stays a new line: messages here run to several paragraphs.
 		if (ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey) && !ev.isComposing) {
 			ev.preventDefault();
 			void submit();
 		}
+	}
+	/** Puts an earlier message in the box. One that is being written stays before it. */
+	export function again(s: string) {
+		void take(text.trim() ? `${text.trimEnd()}\n\n${s}` : s);
 	}
 	async function take(s: string) {
 		text = s;

@@ -1,6 +1,7 @@
 package web
 
 import (
+	"github.com/acoshift/grokwork/internal/bot"
 	"net/http"
 	"time"
 
@@ -26,7 +27,7 @@ func (s *Server) userAPILiveRun(threadID string) map[string]any {
 		out["elapsed"] = run.Elapsed
 		out["activity"] = run.Activity
 		out["phases"] = run.Phases
-		out["prompt"] = run.Prompt
+		out["prompt"] = bot.TypedPrompt(run.Prompt)
 		out["liveText"] = run.LiveText
 		break
 	}

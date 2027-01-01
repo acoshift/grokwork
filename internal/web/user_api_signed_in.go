@@ -267,6 +267,8 @@ func userMCPQueueJSON(items []bot.QueueItem) []map[string]any {
 			"mode":       it.Mode,
 			"intent":     it.Intent,
 			"position":   it.Position,
+			"prompt":     it.Prompt,
+			"editable":   it.Editable,
 		})
 	}
 	return out

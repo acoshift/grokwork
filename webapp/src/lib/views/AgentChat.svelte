@@ -10,6 +10,7 @@
 	import { Act, Btn, Composer, Empty, Icon, Markdown, Menu, Page, Row, Section, Sheet, State, Status } from '#lib/ui/index.ts';
 	import { shell } from '#lib/ui/shell.svelte.ts';
 	import LiveTurn from './LiveTurn.svelte';
+	import Queued from './Queued.svelte';
 	import { stick } from './stick.svelte';
 
 	let { project }: { project: string } = $props();
@@ -20,6 +21,10 @@
 	const overview = new Resource<ProjectOverview>(() => path('projects', project));
 	const repos = $derived(overview.data?.githubRepos);
 	const near = $derived((c?.tasks ?? []).flatMap((t) => (t.prs ?? []).map((pr) => pr.url)));
+	let composer = $state<Composer>();
+	const lastSent = $derived(c?.turns?.findLast((t) => t.prompt && !['report', 'notice'].includes(t.runKind ?? '')));
+	// What the viewer sent, the newest last.
+	const sent = $derived([...(c?.turns ?? []).filter((t) => !['report', 'notice'].includes(t.runKind ?? '')), ...(c?.busy && c.prompt ? [c] : []), ...(c?.queue ?? [])].map((t) => t.prompt ?? '').filter(Boolean));
 	const next = $derived(c?.busy ? undefined : c?.turns?.findLast((t) => t.runKind !== 'notice')?.next);
 	const write = (action: string, body?: Record<string, unknown>) => async () => {
 		await post(at + action, body);
@@ -53,13 +58,6 @@
 				<Row href={to(sessionPath(t.sessionId))} title={title(t.goal, t.caseKey || t.sessionId)}>{#snippet meta()}<Status text={t.running ? 'running' : t.label} />{#if t.caseKey}<span class="mono">{t.caseKey}</span>{/if}{#each t.prs ?? [] as pr (pr.url || pr.number)}<span class="mono">#{pr.number}</span>{/each}<span>{ago(t.updatedAt)}</span>{/snippet}</Row>
 			{/each}
 		</Section>
-		{#if c?.queue?.length}
-			<Section title="Queue">
-				{#each c.queue as q (q.taskId)}
-					<Row title={q.intent || 'Message'} sub="Number {q.position}">{#snippet end()}<Btn plain icon="close" label="Remove from the queue" onclick={write('/queue/remove', { taskId: q.taskId })} />{/snippet}</Row>
-				{/each}
-			</Section>
-		{/if}
 	</div>
 {/snippet}
 
@@ -86,10 +84,12 @@
 	{#snippet bottom()}
 		{#if c && !c.off}
 			<Composer
+				bind:this={composer}
 				label="Message the {project} agent…"
 				draft={'agent:' + project}
 				{project}
 				{next}
+				{sent}
 				{send}
 			/>
 		{/if}
@@ -105,6 +105,7 @@
 					{:else}
 						<article>
 							{#if t.runKind !== 'report' && t.prompt}<div class="ask"><Markdown text={t.prompt} {project} {repos} {near} /></div>{/if}
+							{#if t === lastSent && composer}<div class="again"><Btn plain icon="pencil" onclick={() => composer?.again(t.prompt!)}>Edit and resend</Btn></div>{/if}
 							{#if t.response}<Markdown text={t.response} {project} {repos} {near} />{/if}
 							{#if t.error || t.status === 'cancelled' || t.status === 'error'}<p class="bad"><Icon name="warn" size={16} />{t.error || (t.status === 'cancelled' ? 'Stopped.' : 'This turn failed.')}</p>{/if}
 							<span class="small sec" title={exact(t.at)}>{ago(t.at)}</span>
@@ -120,6 +121,7 @@
 					{/if}
 				{/each}
 				{#if c.busy}<LiveTurn run={c} {project} {repos} onstop={write('/cancel')} {stop} />{/if}
+				<Queued items={c.queue} {project} own edit={at + '/queue/edit'} remove={at + '/queue/remove'} changed={chat.reload} />
 			</div>
 		{/snippet}
 	</State>
@@ -148,6 +150,11 @@
 		padding: 10px 15px;
 		border-radius: 20px;
 		background: light-dark(#e6e6ec, #26262a);
+	}
+	.again {
+		display: flex;
+		justify-content: flex-end;
+		margin-top: -6px;
 	}
 	.notice {
 		text-align: center;

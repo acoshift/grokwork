@@ -86,6 +86,7 @@ const (
 	ActionSessionCancel    = "session.cancel"
 	ActionSessionReset     = "session.reset"
 	ActionSessionDequeue   = "session.dequeue"
+	ActionSessionQueueEdit = "session.queue_edit"
 	ActionSessionLabel     = "session.label"
 	ActionSessionGoal      = "session.goal"
 	ActionSessionClaim     = "session.claim"

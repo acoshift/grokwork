@@ -1,8 +1,10 @@
 package bot
 
 import (
+	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -196,6 +198,9 @@ type QueueItem struct {
 	Mode       string
 	Intent     string
 	Position   int // 1-based, matching the Discord /queue numbering
+	// Prompt is the whole message, and Editable says that its author can change it.
+	Prompt   string
+	Editable bool
 }
 
 // QueueItems returns the pending follow-up queue for a thread (Discord-free).
@@ -228,6 +233,8 @@ func (b *Bot) QueueItems(threadID string) []QueueItem {
 			Mode:       queueItemMode(it),
 			Intent:     queueItemIntent(it),
 			Position:   i + 1,
+			Prompt:     TypedPrompt(it.parsed.Prompt),
+			Editable:   queueItemEditable(it),
 		})
 	}
 	return items
@@ -267,6 +274,61 @@ func (b *Bot) RemoveQueuedTask(threadID, taskID, actorID string, canControl bool
 	}
 	if b.runs != nil && it.taskID != "" {
 		b.runs.RemoveTaskFiles(threadID, it.taskID)
+	}
+	return nil
+}
+
+// ErrQueuedTaskGone means that a queued message is no longer waiting: its run has begun,
+// or somebody removed it.
+var ErrQueuedTaskGone = errors.New("this message does not wait any more: it has started, or somebody removed it. Nothing was changed")
+
+// ErrQueuedTaskNotYours is for a message of somebody else. Who controls the session may
+// remove one, but text that somebody else wrote would run in the author's name.
+var ErrQueuedTaskNotYours = errors.New("not allowed: only the person who wrote a queued message can change it")
+
+// queueItemEditable reports whether the item is a message that somebody wrote, and not
+// work that grokwork started for them.
+func queueItemEditable(it taskItem) bool {
+	return it.parsed.Kind != KindShip && it.parsed.Kind != KindAgentReport && (it.actor.Via == "" || it.actor.Via == ViaMCP)
+}
+
+// EditQueuedTask gives a pending follow-up a new text. Its place, files, and mode stay.
+// By TaskID, like RemoveQueuedTask: a run that starts meanwhile takes the old text, and
+// this then finds nothing.
+func (b *Bot) EditQueuedTask(threadID, taskID, actorID, text string) error {
+	if b == nil {
+		return fmt.Errorf("bot is nil")
+	}
+	text, taskID = strings.TrimSpace(text), strings.TrimSpace(taskID)
+	if text == "" {
+		return ErrEmptyPrompt
+	}
+	v, ok := b.states.Load(threadID)
+	if !ok || taskID == "" {
+		return ErrQueuedTaskGone
+	}
+	st := v.(*threadState)
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	i := slices.IndexFunc(st.queue, func(it taskItem) bool { return it.taskID == taskID })
+	if i < 0 {
+		return ErrQueuedTaskGone
+	}
+	it := &st.queue[i]
+	if it.authorID != actorID {
+		return ErrQueuedTaskNotYours
+	}
+	if !queueItemEditable(*it) {
+		return errors.New("grokwork wrote this message, so it cannot be changed")
+	}
+	old, oldIntent := it.parsed.Prompt, it.intentPreview
+	_, note := splitFollowUp(old)
+	it.parsed.Prompt, it.intentPreview = text+note, intentPreview(text, 80)
+	// Unlike a removal, this has to be stored: after a restart the old text would run.
+	if err := b.saveJournalFromState(threadID, st, taskItem{}, false); err != nil {
+		it.parsed.Prompt, it.intentPreview = old, oldIntent
+		log.Printf("warn: journal edit thread=%s: %v", threadID, err)
+		return errors.New("could not store the change. Nothing was changed")
 	}
 	return nil
 }

@@ -115,7 +115,9 @@
 		const moved = () => {
 			if (now) look();
 		};
-		const gone = () => close();
+		// Not at once: a sheet that closes takes the focus away while the page is being
+		// drawn, and nothing may change then.
+		const gone = () => queueMicrotask(close);
 		el.addEventListener('keydown', key, { capture: true });
 		el.addEventListener('input', look);
 		el.addEventListener('blur', gone);

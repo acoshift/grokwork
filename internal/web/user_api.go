@@ -168,6 +168,7 @@ func (s *Server) registerUserAPIRoutes(h func(string, userAPIHandler)) {
 	h("POST /sessions/{sessionId}/cancel", s.userAPISessionCancel)
 	h("POST /sessions/{sessionId}/reset", s.userAPISessionReset)
 	h("POST /sessions/{sessionId}/dequeue", s.userAPISessionDequeue)
+	h("POST /sessions/{sessionId}/queue/edit", s.userAPISessionQueueEdit)
 	h("POST /sessions/{sessionId}/claim", s.userAPISessionClaim)
 	h("POST /sessions/{sessionId}/label", s.userAPISessionLabel)
 	h("POST /sessions/{sessionId}/verify", s.userAPISessionVerify)
@@ -199,6 +200,7 @@ func (s *Server) registerUserAPIRoutes(h func(string, userAPIHandler)) {
 	h("POST /projects/{project}/agent/cancel", s.userAPIProjectAgentCancel)
 	h("POST /projects/{project}/agent/new", s.userAPIProjectAgentNew)
 	h("POST /projects/{project}/agent/queue/remove", s.userAPIProjectAgentQueueRemove)
+	h("POST /projects/{project}/agent/queue/edit", s.userAPIProjectAgentQueueEdit)
 	h("GET /projects/{project}/github-images", s.userAPIGitHubImage)
 
 	h("GET /projects/{project}/issues", s.userAPIIssues)

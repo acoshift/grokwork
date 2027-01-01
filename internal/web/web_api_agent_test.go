@@ -49,6 +49,11 @@ func TestWebAPIAgentConversation(t *testing.T) {
 		t.Fatalf("queue=%d", n)
 	}
 
+	other.post(t, agentPath+"/queue/edit", map[string]any{"taskId": queue[0]["taskId"], "prompt": "x"}).want(t, 404)
+	c.post(t, agentPath+"/queue/edit", map[string]any{"taskId": queue[0]["taskId"], "prompt": "and the download bug"}).want(t, 200)
+	if q := c.get(t, agentPath).want(t, 200).rows("queue"); len(q) != 1 || q[0]["prompt"] != "and the download bug" || q[0]["editable"] != true {
+		t.Fatalf("queue=%v", q)
+	}
 	c.post(t, agentPath+"/queue/remove", map[string]any{"taskId": queue[0]["taskId"]}).want(t, 200)
 	if n := len(f.srv.bot.QueueItems(chat)); n != 0 {
 		t.Fatalf("queue=%d", n)

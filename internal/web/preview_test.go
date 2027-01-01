@@ -592,6 +592,16 @@ func TestPreviewServer(t *testing.T) {
 	// changeset: /projects/webapp/commits → commit detail (lazy per-file
 	// hunks), /prs/acme/webapp/128/diff for the PR surface.
 	srv.ghRunner = previewGitRunner()
+	// The chat and a session are at work, with messages that wait.
+	for _, q := range [][4]string{
+		{"w_preview_agent", "q1", "111111111111111111", "When that is done, merge #140 and tell me what is left for this week."},
+		{"1390000000000000003", "q2", "111111111111111111", "Also add a test for Safari 17.\n\nIt is the one that customers use."},
+		{"1390000000000000003", "q3", "222222222222222222", "Please keep the flag off by default."},
+	} {
+		if err := bot.SeedQueuedFollowupForTest(b, q[0], "webapp", q[1], q[2], map[string]string{"111111111111111111": "mint", "222222222222222222": "poon"}[q[2]], q[3]); err != nil {
+			t.Fatal(err)
+		}
+	}
 	// Agents work this repo in parallel worktrees, so a hardcoded port means the
 	// second preview to boot dies on "address already in use" — or, worse, the
 	// operator kills someone else's server to free it. GROKWORK_WEB_PREVIEW_PORT

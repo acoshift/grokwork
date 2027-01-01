@@ -117,6 +117,10 @@ export interface QueueItem {
 	mode?: string;
 	intent?: string;
 	position?: number;
+	/** The whole message. */
+	prompt?: string;
+	/** Its author can change it. */
+	editable?: boolean;
 }
 
 export interface SessionRow {
@@ -298,6 +302,7 @@ export interface Turn {
 	n?: number;
 	at?: string;
 	user?: string;
+	userId?: string;
 	prompt?: string;
 	response?: string;
 	status?: string;
@@ -1680,7 +1685,7 @@ export interface ProjectAgentChat {
 	older?: number;
 	turns?: ProjectAgentTurn[];
 	tasks?: ProjectAgentTask[];
-	queue?: ProjectAgentQueueItem[];
+	queue?: QueueItem[];
 }
 
 /** The viewer's chat with one project's agent, with the last thing said in it. */
@@ -1714,11 +1719,6 @@ export interface ProjectAgentTask {
 	updatedAt?: string;
 }
 
-export interface ProjectAgentQueueItem {
-	taskId: string;
-	intent?: string;
-	position?: number;
-}
 /** GET …/live and the same fields on a pull request's Ask thread. */
 export interface LiveRun {
 	sessionId?: string;

@@ -84,6 +84,7 @@ var labels = map[string]string{
 	ActionSessionCancel:       "Stop a run",
 	ActionSessionReset:        "Reset a session",
 	ActionSessionDequeue:      "Remove a queued message",
+	ActionSessionQueueEdit:    "Change a queued message",
 	ActionSessionLabel:        "Change a session’s label",
 	ActionSessionGoal:         "Change a session’s goal",
 	ActionSessionClaim:        "Take over a session",
