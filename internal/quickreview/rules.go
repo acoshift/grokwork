@@ -26,7 +26,7 @@ const (
 	fullLines = 600
 
 	// rulesVersion goes up when older results have to be worked out again.
-	rulesVersion = 1
+	rulesVersion = 2
 
 	maxReasonFiles = 20
 )
@@ -112,6 +112,11 @@ var (
 	docPath   = regexp.MustCompile(`(?i)(\.(md|mdx|txt|rst|adoc)$|(^|/)(license|notice|changelog|authors)$)`)
 	deployAny = regexp.MustCompile(`(?i)((^|/)\.(github|grokwork|gitlab|circleci|buildkite)/|(^|/)(\.gitlab-ci\.ya?ml|dockerfile[^/]*|[^/]*\.dockerfile|docker-compose[^/]*|compose\.ya?ml|makefile|justfile|cloudbuild[^/]*|\.tool-versions|jenkinsfile|procfile)$|(^|/)(docker|k8s|kubernetes|helm|terraform)/|^(deploy|infra|ops)/|\.tf$)`)
 	dataPath  = regexp.MustCompile(`(?i)(\.sql$|(^|/)schema/|\.prisma$)`)
+	// What a user reads names money and passwords all the time.
+	langPath = regexp.MustCompile(`(?i)(^|/)(translations?|locales?|i18n|lang|languages?|messages)/`)
+	// A route group or a parameter in the name of a folder says nothing of the page in it:
+	// every page behind a sign-in can be under (auth).
+	routePart = regexp.MustCompile(`(^|/)(\([^/]*\)|\[[^/]*\])`)
 	// A list of dependencies can look like a document.
 	dependsOn = regexp.MustCompile(`(?i)(^|/)(go\.(mod|work)|package\.json|requirements[^/]*\.(txt|in)|pyproject\.toml|pipfile|cargo\.toml|gemfile|pom\.xml|build\.gradle(\.kts)?|package\.swift|podfile)$`)
 	agentPath = regexp.MustCompile(`(?i)((^|/)(agents|claude|gemini)\.md$|(^|/)\.(claude|grok|agents|cursor)/)`)
@@ -189,6 +194,10 @@ func Rate(c Change, in RuleInput) Rules {
 			continue
 		}
 		p := scan(f.Patch)
+		if langPath.MatchString(f.Path) {
+			p.money, p.access, p.drops, p.temp = false, false, false, false
+		}
+		name := routePart.ReplaceAllString(f.Path, "/")
 		lines += p.added + p.removed
 		if testPath.MatchString(f.Path) {
 			if p.deleted || p.removed > p.added || p.skips {
@@ -196,18 +205,20 @@ func Rate(c Change, in RuleInput) Rules {
 			}
 			continue
 		}
-		code = append(code, f.Path)
-		if hasWord(f.Path, accessWords) {
+		if !deployAny.MatchString(f.Path) {
+			code = append(code, f.Path)
+		}
+		if hasWord(name, accessWords) {
 			access = append(access, f.Path)
 		} else if p.access {
 			accessCode = append(accessCode, f.Path)
 		}
-		if hasWord(f.Path, moneyWords) {
+		if hasWord(name, moneyWords) {
 			money = append(money, f.Path)
 		} else if p.money {
 			moneyCode = append(moneyCode, f.Path)
 		}
-		if hasWord(f.Path, dataWords) || dataPath.MatchString(f.Path) {
+		if hasWord(name, dataWords) || dataPath.MatchString(f.Path) {
 			data = append(data, f.Path)
 		} else if p.drops {
 			drops = append(drops, f.Path)
