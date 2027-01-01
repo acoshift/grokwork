@@ -2732,9 +2732,14 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 	}
 	promptDirect := direct && promptBranch != "" && pol.AllowDirectShip
 	var prefix string
+	var summaries *caseSummaryFilter // set when the reply is to end with a case summary
 	switch pol.PrefixKind {
 	case "investigate":
 		prefix = investigatePromptPrefix(wtBranch, pol.InvestigateShell)
+		if e, ok := b.sessions.Get(threadID); ok && e.IsCase() {
+			summaries = &caseSummaryFilter{}
+			prefix += caseSummaryPrompt(e.Dossier)
+		}
 	case "explain":
 		prefix = explainPromptPrefix()
 	case "plan":
@@ -2892,6 +2897,11 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 		Timeout:         timeout,
 		ExtraArgs:       agentCLI.ExtraArgs,
 		OnTextDelta: func(delta string) {
+			if summaries != nil {
+				if delta = summaries.Feed(delta); delta == "" {
+					return
+				}
+			}
 			streamer.OnDelta(delta)
 			// Mirror Discord's live message into StatusSnapshot for the web session page.
 			b.publishRunLiveText(threadID, streamer.Text())
@@ -2912,6 +2922,13 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 		},
 	})
 	fileChanges := b.projectFilesRunEnd(threadID, files, actor)
+	var caseSummary *sessionstore.Dossier
+	if summaries != nil {
+		if rest := summaries.Rest(); rest != "" {
+			streamer.OnDelta(rest)
+		}
+		result.Text, caseSummary = takeCaseSummary(result.Text)
+	}
 	streamer.Flush()
 	b.patchJournal(threadID, func(j *runjournal.Journal) {
 		j.GrokPID = 0
@@ -3133,8 +3150,9 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 		if replyText == "" {
 			replyText = streamer.Text()
 		}
-		// Merge dossier from investigate-style replies
-		if pol.PostCompletion == "dossier" || pol.Mode == ModeCase && !pol.AllowPR {
+		if caseSummary != nil {
+			b.storeCaseSummary(threadID, caseSummary)
+		} else if pol.PostCompletion == "dossier" || pol.Mode == ModeCase && !pol.AllowPR {
 			if d := ParseDossierFromReply(replyText); d != nil {
 				_, _, _ = b.sessions.Patch(threadID, func(e *sessionstore.Entry) {
 					e.Dossier = MergeDossier(e.Dossier, d)

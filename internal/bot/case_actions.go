@@ -108,7 +108,7 @@ func (b *Bot) EscalateCase(opts EscalateCaseOpts) (EscalateOutcome, error) {
 			if ent.Dossier == nil {
 				ent.Dossier = &sessionstore.Dossier{}
 			}
-			ent.Dossier.NextActions = append(ent.Dossier.NextActions, "Escalate note: "+note)
+			ent.Dossier.NextActions = append(ent.Dossier.NextActions, escalateNotePrefix+note)
 		}
 		if ent.Label == sessionstore.LabelBlocked || ent.Label == sessionstore.LabelOpen {
 			ent.Label = sessionstore.LabelInProgress

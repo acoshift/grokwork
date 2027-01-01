@@ -9,6 +9,9 @@ import (
 	"github.com/acoshift/grokwork/internal/sessionstore"
 )
 
+// escalateNotePrefix starts a next action that a person wrote with /escalate.
+const escalateNotePrefix = "Escalate note: "
+
 var fencedJSONRE = regexp.MustCompile("(?s)```(?:json)?\\s*(\\{.*?\\})\\s*```")
 
 // ParseDossierFromReply extracts a dossier JSON object from model output.
@@ -96,7 +99,7 @@ func MergeDossier(dst *sessionstore.Dossier, src *sessionstore.Dossier) *session
 		// Preserve escalate notes from dst (handleEscalate stores them here).
 		var keep []string
 		for _, a := range dst.NextActions {
-			if strings.HasPrefix(a, "Escalate note:") {
+			if strings.HasPrefix(a, escalateNotePrefix) {
 				keep = append(keep, a)
 			}
 		}
