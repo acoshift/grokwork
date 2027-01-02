@@ -1,4 +1,4 @@
-// What a message can name: pull requests, issues, cases, and sessions of a project. Read
+// What a message can name: pull requests, issues, cases, sessions, and skills of a project. Read
 // once and searched here, so that the list keeps up with typing.
 import { get, path, post } from './api';
 import type { Tone } from './format';
@@ -19,6 +19,7 @@ interface Loaded {
 	at: number;
 	rows: Promise<MentionRow[]>;
 	issues?: Promise<MentionRow[]>;
+	skills: Promise<MentionRow[]>;
 }
 
 const KEEP = 60_000;
@@ -36,8 +37,10 @@ export function load(project: string): Loaded {
 		issues: answer
 			.then((a) => (a.repos === 1 ? get<IssueList>(path('projects', project, 'issues')) : undefined))
 			.then((l) => (l?.issues ?? []).map((i) => ({ kind: 'issue', insert: `#${i.number}`, ref: `#${i.number}`, title: i.title ?? '', status: 'Open', tone: 'good' as const })))
-			.catch(() => [])
+			.catch(() => []),
+		skills: get<{ rows: MentionRow[] }>(path('projects', project, 'skills')).then((a) => a.rows)
 	};
+	now.skills.catch(() => all.delete(project));
 	now.rows.catch(() => all.delete(project));
 	all.set(project, now);
 	return now;
@@ -56,19 +59,23 @@ export interface Wanted {
 	/** What to search for, and for a number the repository before it. */
 	q: string;
 	repo: string;
-	/** Typed with #, so only what has a number fits. */
-	number: boolean;
+	/** What it was typed with: only what has a number fits #, and only skills fit /. */
+	by: '#' | '/' | '';
 }
 
 const HASH = /(?<![\w/&#.-])((?:[\w.-]+\/)?[A-Za-z][\w.-]*)?#([^\s#]*)$/;
+// Not in and/or, and not after another part of an address or a folder.
+const SLASH = /(?<![^\s(])\/([\w:.-]*)$/;
 
 /** What somebody is typing. forced is for the keys that ask for the list. */
 export function wanted(before: string, forced: boolean): Wanted | undefined {
 	const m = HASH.exec(before);
-	if (m) return { from: m.index, repo: m[1] ?? '', q: m[2], number: true };
+	if (m) return { from: m.index, repo: m[1] ?? '', q: m[2], by: '#' };
+	const s = SLASH.exec(before);
+	if (s) return { from: s.index, repo: '', q: s[1], by: '/' };
 	if (!forced) return;
 	const word = /[^\s([{"']*$/.exec(before)!;
-	return { from: word.index, repo: '', q: word[0], number: false };
+	return { from: word.index, repo: '', q: word[0], by: '' };
 }
 
 const MAX = 30;
@@ -76,10 +83,17 @@ const EACH = 5;
 
 export function search(rows: MentionRow[], w: Wanted): MentionRow[] {
 	const q = w.q.toLowerCase();
+	if (w.by === '/') {
+		// By name only: what starts with a slash is often an address, and Return in such a
+		// sentence must not pick a skill that has the word in its description.
+		const at = (r: MentionRow) => ` ${r.insert.slice(1).toLowerCase()}`.replace(/[:._-]/g, ' ').indexOf(` ${q.replace(/[:._-]/g, ' ')}`);
+		const all = rows.filter((r) => r.kind === 'skill' && at(r) >= 0);
+		return q ? all.sort((a, b) => Math.min(at(a), 1) - Math.min(at(b), 1)) : all;
+	}
 	const repo = w.repo.toLowerCase();
-	const fits = rows.filter((r) => (!w.number || r.kind === 'pr' || r.kind === 'issue') && (!repo || r.ref?.toLowerCase().split('#')[0].endsWith(repo)));
+	const fits = rows.filter((r) => (w.by !== '#' || r.kind === 'pr' || r.kind === 'issue') && (!repo || r.ref?.toLowerCase().split('#')[0].endsWith(repo)));
 	if (!q) {
-		if (w.number) return fits.slice(0, MAX);
+		if (w.by) return fits.slice(0, MAX);
 		// A few of each kind, because the first would fill the list.
 		const n: Record<string, number> = {};
 		return fits.filter((r) => (n[r.kind] = (n[r.kind] ?? 0) + 1) <= EACH);

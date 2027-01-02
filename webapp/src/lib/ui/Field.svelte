@@ -13,11 +13,13 @@
 		help?: string;
 		mono?: boolean;
 		autofocus?: boolean;
-		/** For a text area: what this project has can be picked with #. */
+		/** For a text area: what this project has can be picked with #, and skills with /. */
 		project?: string;
+		/** Off where a person reads the text and not an agent. */
+		skills?: boolean;
 		onchange?: () => void;
 	}
-	let { label, value = $bindable(''), type = 'text', rows = 0, options, placeholder, help, mono, autofocus, project, onchange }: Props = $props();
+	let { label, value = $bindable(''), type = 'text', rows = 0, options, placeholder, help, mono, autofocus, project, skills, onchange }: Props = $props();
 	const id = $props.id();
 	let box = $state<HTMLTextAreaElement>();
 
@@ -42,7 +44,7 @@
 		</select>
 	{:else if rows}
 		<textarea bind:this={box} {id} bind:value {rows} {placeholder} class={{ mono, hide: type === 'password' }} {onchange} aria-describedby={help ? id + 'h' : undefined} {@attach focus} {...type === 'password' ? { autocomplete: 'off', autocapitalize: 'off', autocorrect: 'off', spellcheck: false } : {}}></textarea>
-		{#if project}<Complete {box} {project} />{/if}
+		{#if project}<Complete {box} {project} {skills} />{/if}
 	{:else}
 		<!-- A number stays a string here: an empty field and 0 mean different things. -->
 		<input

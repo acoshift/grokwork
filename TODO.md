@@ -201,7 +201,8 @@ Values that tests need, such as the address of a test database.
 - [x] **Status of links** (2027-01-01): a link to a pull request, session, case, issue, deploy, or run shows what it is now, and a plain `#42` becomes a link when it is certain which repository it means. The iOS app and Discord do not have it
 - [x] **Help while writing a message** (2027-01-01): `#` and Control-Space list pull requests, issues, cases, and sessions, and the agent suggests what to send next. The iOS app does not have it
 - [x] **Queued and earlier messages** (2027-01-02): a message that waits can be changed by its author, and the up arrow, or a button on a phone, brings back what was sent before
-- [ ] `/` for saved prompts, and `@` for files of the project
+- [x] **Skills with `/`** (2027-01-02): a list of the skills of the project and the server, and each works with Grok, Claude, and Gemini. The iOS app and Discord do not have the list
+- [ ] `@` for files of the project
 
 ### On hold until someone needs them
 

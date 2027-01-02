@@ -71,7 +71,7 @@
 		{/if}
 	{/snippet}
 	{#snippet bottom()}
-		{#if c?.canWrite}{#key id}<Composer label="Reply to {others(c, me.id)}…" draft="message:{id}" project={c.project} send={reply} />{/key}{/if}
+		{#if c?.canWrite}{#key id}<Composer label="Reply to {others(c, me.id)}…" draft="message:{id}" project={c.project} skills={false} send={reply} />{/key}{/if}
 	{/snippet}
 	<State of={one}>
 		{#snippet children(c)}

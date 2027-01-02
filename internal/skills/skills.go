@@ -25,13 +25,16 @@ type Info struct {
 	// RealPath is Path after EvalSymlinks when resolvable; used to collapse
 	// duplicate installs that are the same file via different roots.
 	RealPath string
+	// Hidden is a skill that its author keeps from being called by name
+	// (user-invocable: false). The model still loads it by itself.
+	Hidden bool
 }
 
 // ListOpts configures discovery. Empty Home uses os.UserHomeDir.
 type ListOpts struct {
 	Home string
 	// Projects maps project name → absolute checkout path. Each path is
-	// scanned for repo-local skills (.grok/skills, .agents/skills, .claude/skills).
+	// scanned for repo-local skills (.grok, .agents, .claude, .cursor).
 	Projects map[string]string
 }
 
@@ -72,7 +75,9 @@ func List(opts ListOpts) []Info {
 	addRoot(filepath.Join(home, ".grok", "bundled", "skills"), "bundled (grok)")
 	addRoot(filepath.Join(home, ".cursor", "skills"), "user (cursor)")
 	addRoot(filepath.Join(home, ".claude", "skills"), "user (claude)")
+	addRoot(filepath.Join(home, ".claude", "commands"), "user (claude)")
 	addRoot(filepath.Join(home, ".grok", "skills"), "user (grok)")
+	addRoot(filepath.Join(home, ".agents", "skills"), "user (agents)")
 
 	// Extra dirs from ~/.grok/config.toml [skills].paths (best-effort).
 	for _, p := range configSkillPaths(filepath.Join(home, ".grok", "config.toml")) {
@@ -83,7 +88,7 @@ func List(opts ListOpts) []Info {
 	// ~/.claude/plugins/installed_plugins.json — not the marketplace
 	// clones under …/plugins/marketplaces/. Each installPath/skills is
 	// one plugin's skill root.
-	for _, p := range claudeInstalledPluginSkills(home) {
+	for _, p := range claudeInstalledPluginSkills(home, opts.Projects) {
 		addRoot(p.root, p.source)
 	}
 
@@ -99,10 +104,10 @@ func List(opts ListOpts) []Info {
 			continue
 		}
 		label := "project:" + name
-		addRoot(filepath.Join(projPath, ".grok", "skills"), label)
-		addRoot(filepath.Join(projPath, ".agents", "skills"), label)
-		addRoot(filepath.Join(projPath, ".claude", "skills"), label)
-		addRoot(filepath.Join(projPath, ".cursor", "skills"), label)
+		for _, dir := range []string{".grok", ".agents", ".claude", ".cursor"} {
+			addRoot(filepath.Join(projPath, dir, "skills"), label)
+			addRoot(filepath.Join(projPath, dir, "commands"), label)
+		}
 	}
 
 	slices.SortFunc(out, func(a, b Info) int {
@@ -122,8 +127,9 @@ type pluginSkillRoot struct {
 // claudeInstalledPluginSkills reads Claude's installed-plugin index and
 // returns each plugin's skills/ directory. Missing or unreadable JSON is
 // skipped (same as a missing skill root). Marketplace clones that are
-// not in the index are not scanned.
-func claudeInstalledPluginSkills(home string) []pluginSkillRoot {
+// not in the index are not scanned, and neither are those that Claude has only
+// in a folder that is none of projects.
+func claudeInstalledPluginSkills(home string, projects map[string]string) []pluginSkillRoot {
 	data, err := os.ReadFile(filepath.Join(home, ".claude", "plugins", "installed_plugins.json"))
 	if err != nil {
 		return nil
@@ -131,22 +137,27 @@ func claudeInstalledPluginSkills(home string) []pluginSkillRoot {
 	var file struct {
 		Plugins map[string][]struct {
 			InstallPath string `json:"installPath"`
+			ProjectPath string `json:"projectPath"` // empty for one of the user
 		} `json:"plugins"`
 	}
 	if json.Unmarshal(data, &file) != nil || len(file.Plugins) == 0 {
 		return nil
 	}
+	off := claudeDisabledPlugins(home)
 	var out []pluginSkillRoot
 	for _, key := range slices.Sorted(maps.Keys(file.Plugins)) {
 		name, _, _ := strings.Cut(key, "@")
 		name = strings.TrimSpace(name)
-		if name == "" {
+		if name == "" || off[key] {
 			continue
 		}
 		source := "plugin:" + name
 		for _, inst := range file.Plugins[key] {
 			p := expandHome(inst.InstallPath, home)
-			if p == "" {
+			elsewhere := inst.ProjectPath != "" && !slices.ContainsFunc(slices.Collect(maps.Values(projects)), func(dir string) bool {
+				return filepath.Clean(dir) == filepath.Clean(inst.ProjectPath)
+			})
+			if p == "" || elsewhere {
 				continue
 			}
 			out = append(out, pluginSkillRoot{
@@ -156,6 +167,27 @@ func claudeInstalledPluginSkills(home string) []pluginSkillRoot {
 		}
 	}
 	return out
+}
+
+// claudeDisabledPlugins lists the plugins that are installed and turned off.
+func claudeDisabledPlugins(home string) map[string]bool {
+	data, err := os.ReadFile(filepath.Join(home, ".claude", "settings.json"))
+	if err != nil {
+		return nil
+	}
+	var file struct {
+		EnabledPlugins map[string]any `json:"enabledPlugins"`
+	}
+	if json.Unmarshal(data, &file) != nil {
+		return nil
+	}
+	off := map[string]bool{}
+	for key, v := range file.EnabledPlugins {
+		if v == false {
+			off[key] = true
+		}
+	}
+	return off
 }
 
 func expandHome(p, home string) string {
@@ -233,7 +265,7 @@ func readSkillFile(path, source, dirName string) (Info, bool) {
 	if err != nil {
 		return Info{}, false
 	}
-	name, desc := parseFrontmatter(string(data))
+	name, desc, hidden := parseFrontmatter(string(data))
 	if name == "" {
 		name = strings.TrimSpace(dirName)
 	}
@@ -257,31 +289,34 @@ func readSkillFile(path, source, dirName string) (Info, bool) {
 		Source:      source,
 		Path:        abs,
 		RealPath:    real,
+		Hidden:      hidden,
 	}, true
 }
 
 // parseFrontmatter extracts name and description from YAML frontmatter when
 // present; otherwise uses the first non-empty markdown paragraph as description.
-func parseFrontmatter(body string) (name, desc string) {
+func parseFrontmatter(body string) (name, desc string, hidden bool) {
 	body = strings.TrimPrefix(body, "\ufeff")
 	if !strings.HasPrefix(body, "---") {
-		return "", firstParagraph(body)
+		return "", firstParagraph(body), false
 	}
-	rest := body[3:]
-	// Allow --- immediately followed by newline.
-	if i := strings.Index(rest, "\n"); i >= 0 {
-		rest = rest[i+1:]
-	} else {
-		return "", firstParagraph(body)
+	_, rest, ok := strings.Cut(body[3:], "\n")
+	if !ok {
+		return "", firstParagraph(body), false
 	}
 	end := strings.Index(rest, "\n---")
 	if end < 0 {
-		return "", firstParagraph(body)
+		return "", firstParagraph(body), false
 	}
-	fm := rest[:end]
-	sc := bufio.NewScanner(strings.NewReader(fm))
-	for sc.Scan() {
-		line := strings.TrimSpace(sc.Text())
+	// Strict YAML would lose the many descriptions that have a bare ": " in them.
+	block := false // the lines under "description: >"
+	for raw := range strings.SplitSeq(rest[:end], "\n") {
+		line := strings.TrimSpace(raw)
+		if block && (line == "" || raw[0] == ' ' || raw[0] == '\t') {
+			desc += line + " "
+			continue
+		}
+		block = false
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
@@ -289,24 +324,27 @@ func parseFrontmatter(body string) (name, desc string) {
 		if !ok {
 			continue
 		}
-		key = strings.TrimSpace(strings.ToLower(key))
-		val = strings.TrimSpace(val)
-		val = strings.Trim(val, `"'`)
-		switch key {
+		val = strings.Trim(strings.TrimSpace(val), `"'`)
+		switch strings.ToLower(strings.TrimSpace(key)) {
 		case "name":
 			if name == "" {
 				name = val
 			}
 		case "description":
-			if desc == "" {
+			if desc != "" {
+				continue
+			}
+			if block = val != "" && strings.Trim(val, ">|+-0123456789") == ""; !block {
 				desc = val
 			}
+		case "user-invocable":
+			hidden = strings.EqualFold(val, "false")
 		}
 	}
-	if desc == "" {
+	if strings.TrimSpace(desc) == "" {
 		desc = firstParagraph(rest[end+4:]) // after closing ---
 	}
-	return name, truncate(desc, 240)
+	return name, truncate(desc, 240), hidden
 }
 
 func firstParagraph(s string) string {

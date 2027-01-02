@@ -1,6 +1,8 @@
 package web
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -59,5 +61,28 @@ func TestMentions(t *testing.T) {
 	}
 	if len(asked()) != 0 {
 		t.Fatalf("GitHub was asked: %v", asked())
+	}
+}
+
+func TestProjectSkillsList(t *testing.T) {
+	srv, _, _ := refsServer(t, nil)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	dir := filepath.Join(home, ".claude", "skills", "tidy")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte("---\ndescription: Cleans up\n---\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	c := webAPIAs(t, srv, "member-1", config.WebRoleMember)
+	res := c.get(t, "/projects/proj/skills").want(t, 200)
+	rows := res.rows("rows")
+	if len(rows) != 1 || rows[0]["insert"] != "/tidy" || rows[0]["title"] != "Cleans up" || rows[0]["status"] != "Server" {
+		t.Fatalf("rows=%v", rows)
+	}
+	c.get(t, "/projects/hidden/skills").want(t, 404)
+	if rows := webAPIAs(t, srv, "viewer-1", config.WebRoleViewer).get(t, "/projects/proj/skills").want(t, 200).rows("rows"); len(rows) != 0 {
+		t.Fatalf("a viewer got %v", rows)
 	}
 }

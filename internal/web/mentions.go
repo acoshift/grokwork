@@ -22,7 +22,7 @@ const (
 )
 
 type mentionRow struct {
-	Kind string `json:"kind"` // pr, case, session
+	Kind string `json:"kind"` // pr, case, session, skill
 	// Insert is what goes into the message, in a form that becomes a link there.
 	Insert string `json:"insert"`
 	// Ref is what the row shows as its id, and is searched with the title.
@@ -60,6 +60,24 @@ func (s *Server) userAPIMentions(w http.ResponseWriter, r *http.Request, p userM
 	}
 	rows = append(append(rows, cases...), sessions...)
 	s.writeUserAPIResult(w, nil, map[string]any{"rows": rows, "repos": len(catalog)})
+}
+
+// userAPIProjectSkills lists the skills that a message can name with a slash. They are for
+// those who can start a run with them.
+func (s *Server) userAPIProjectSkills(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
+	project, err := s.userMCPOpsProject(p, r.PathValue("project"))
+	if err != nil {
+		s.writeUserAPIResult(w, err, nil)
+		return
+	}
+	rows := []mentionRow{}
+	if config.RoleAtLeast(p.Role, config.WebRoleMember) {
+		for _, sk := range s.bot.ProjectSkills(project) {
+			name := "/" + sk.Name
+			rows = append(rows, mentionRow{Kind: "skill", Insert: name, Ref: name, Title: sk.Description, Status: sk.From})
+		}
+	}
+	s.writeUserAPIResult(w, nil, map[string]any{"rows": rows})
 }
 
 // mentionPRs lists the project's pull requests, the open ones first and then the newest.

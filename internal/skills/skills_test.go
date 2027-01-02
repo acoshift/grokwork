@@ -148,13 +148,13 @@ func TestListClaudePluginSkillsCollapseWithUserCopy(t *testing.T) {
 func TestClaudeInstalledPluginSkillsSkipsBadJSON(t *testing.T) {
 	home := t.TempDir()
 	writeFile(t, filepath.Join(home, ".claude", "plugins", "installed_plugins.json"), `{not json`)
-	if got := claudeInstalledPluginSkills(home); got != nil {
+	if got := claudeInstalledPluginSkills(home, nil); got != nil {
 		t.Fatalf("got %#v", got)
 	}
 }
 
 func TestParseFrontmatter(t *testing.T) {
-	name, desc := parseFrontmatter(`---
+	name, desc, _ := parseFrontmatter(`---
 name: scrutinize
 description: Outsider review. Trigger on /scrutinize.
 when-to-use: /scrutinize
@@ -203,4 +203,36 @@ func names(in []Info) []string {
 		out[i] = sk.Name + "@" + sk.Source
 	}
 	return out
+}
+
+func TestParseFrontmatterBlockAndHidden(t *testing.T) {
+	name, desc, hidden := parseFrontmatter("---\nname: a\ndescription: >-\n  First: line\n  second\n\n  third\nuser-invocable: false\n---\nbody")
+	if name != "a" || desc != "First: line second third" || !hidden {
+		t.Fatalf("name=%q desc=%q hidden=%v", name, desc, hidden)
+	}
+}
+
+func TestListSkipsDisabledPlugins(t *testing.T) {
+	home := t.TempDir()
+	on, off := filepath.Join(home, "on"), filepath.Join(home, "off")
+	writeSkill(t, filepath.Join(on, "skills", "one"), "one", "x")
+	writeSkill(t, filepath.Join(off, "skills", "two"), "two", "x")
+	writeFile(t, filepath.Join(home, ".claude", "plugins", "installed_plugins.json"), `{"plugins":{"on@m":[{"installPath":"`+on+`"}],"off@m":[{"installPath":"`+off+`"}]}}`)
+	writeFile(t, filepath.Join(home, ".claude", "settings.json"), `{"enabledPlugins":{"on@m":true,"off@m":false}}`)
+	if got := names(List(ListOpts{Home: home})); len(got) != 1 || got[0] != "one@plugin:on" {
+		t.Fatalf("got %v", got)
+	}
+}
+
+func TestListKeepsPluginsOfOtherProjectsOut(t *testing.T) {
+	home := t.TempDir()
+	plugin, app := filepath.Join(home, "p"), filepath.Join(home, "app")
+	writeSkill(t, filepath.Join(plugin, "skills", "one"), "one", "x")
+	writeFile(t, filepath.Join(home, ".claude", "plugins", "installed_plugins.json"), `{"plugins":{"p@m":[{"scope":"project","projectPath":"`+app+`","installPath":"`+plugin+`"}]}}`)
+	if got := names(List(ListOpts{Home: home, Projects: map[string]string{"other": home}})); len(got) != 0 {
+		t.Fatalf("got %v", got)
+	}
+	if got := names(List(ListOpts{Home: home, Projects: map[string]string{"app": app}})); len(got) != 1 {
+		t.Fatalf("got %v", got)
+	}
 }

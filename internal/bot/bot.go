@@ -2758,6 +2758,7 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 		if parsed.Kind == KindAgentReport {
 			prefix += agentReportPromptPrefix(actor)
 		} else {
+			prefix += b.chatSkillsPrompt(proj.Name, prompt)
 			prefix += "The message:\n\n"
 		}
 	case "none":
@@ -2827,6 +2828,13 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 	if !chat && b.suggestsNext(threadID, pol) {
 		blocks.fences = append(blocks.fences, nextPromptsFence)
 		prefix = strings.TrimRight(prefix, "\n") + "\n\n" + nextPromptsPrompt
+	}
+	if !chat && b.suggestsNext(threadID, pol) {
+		// Gemini ends a run with limited tools at the first read outside its folders.
+		inline := agentCLI.Agent == grokrun.AgentAntigravity && pol.Tools != nil
+		if block := b.skillsPrompt(proj.Name, prompt, inline); block != "" {
+			prefix = strings.TrimRight(prefix, "\n") + "\n\n" + block
+		}
 	}
 	prompt = assembleRunPrompt(prefix, prompt)
 	if pol.Coerced && present {

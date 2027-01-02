@@ -16,13 +16,15 @@
 		attach?: boolean;
 		/** Its pull requests, issues, cases, and sessions can be picked while typing. */
 		project?: string;
+		/** Off where a person reads the message: skills (/) are for agents. */
+		skills?: boolean;
 		/** Messages that the agent suggests. One that is picked can still be changed. */
 		next?: string[];
 		/** What this person sent here before, the newest last. The up arrow brings it back. */
 		sent?: string[];
 		send: (text: string, attachments: Attachment[]) => Promise<unknown>;
 	}
-	let { label, draft, attach, project, next, sent = [], send }: Props = $props();
+	let { label, draft, attach, project, skills = true, next, sent = [], send }: Props = $props();
 
 	const slot = $derived('draft:' + draft);
 	// svelte-ignore state_referenced_locally
@@ -132,7 +134,11 @@
 {#snippet mention()}
 	{#if project}
 		<!-- It must not take the focus, or the phone's keyboard goes. -->
-		<button type="button" class="attach hash" title="Mention a pull request, issue, case, or session (# or ⌃Space)" aria-label="Mention" onpointerdown={(ev) => ev.preventDefault()} onmousedown={(ev) => ev.preventDefault()} onclick={() => complete?.hash()}>#{#if device.mac}<span>Mention</span>{/if}</button>
+		<button type="button" class="attach hash" title="Mention a pull request, issue, case, or session (# or ⌃Space)" aria-label="Mention" onpointerdown={(ev) => ev.preventDefault()} onmousedown={(ev) => ev.preventDefault()} onclick={() => complete?.start('#')}>#{#if device.mac}<span>Mention</span>{/if}</button>
+		<!-- On a phone only in an empty box, where a skill goes, to leave room for the text. -->
+		{#if skills && (device.mac || !text)}
+			<button type="button" class="attach hash" title="Use a skill (/)" aria-label="Skill" onpointerdown={(ev) => ev.preventDefault()} onmousedown={(ev) => ev.preventDefault()} onclick={() => complete?.start('/')}>/{#if device.mac}<span>Skill</span>{/if}</button>
+		{/if}
 	{/if}
 {/snippet}
 
@@ -184,7 +190,7 @@
 			<Btn primary type="submit" disabled={!ready} busy={sending}>Send</Btn>
 		</div>
 	{/if}
-	{#if project}<Complete bind:this={complete} {box} {project} />{/if}
+	{#if project}<Complete bind:this={complete} {box} {project} {skills} />{/if}
 </form>
 
 <style>
@@ -219,6 +225,11 @@
 		background: none;
 		font-size: 16px;
 		line-height: 22px;
+	}
+	textarea::placeholder {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
 	form:focus-within {
 		box-shadow:

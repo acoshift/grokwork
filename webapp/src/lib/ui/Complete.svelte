@@ -5,30 +5,35 @@
 	import type { IconName } from './icons';
 	import Status from './Status.svelte';
 
-	// The list that opens while somebody types # in a text area, as in a code editor.
+	// The list that opens while somebody types # in a text area, as in a code editor,
+	// and / for a skill.
 	// Control-Space opens it anywhere, and so does Option-Escape, because macOS takes
 	// Control-Space for itself where there are several keyboards.
 	interface Props {
 		box?: HTMLTextAreaElement;
 		project: string;
+		/** Off where a person reads the message and not an agent. */
+		skills?: boolean;
 	}
-	let { box, project }: Props = $props();
+	let { box, project, skills = true }: Props = $props();
 
 	const id = $props.id();
-	const icons: Record<string, IconName> = { pr: 'pull', issue: 'issue', case: 'cases', session: 'sessions' };
+	const icons: Record<string, IconName> = { pr: 'pull', issue: 'issue', case: 'cases', session: 'sessions', skill: 'bolt' };
 	let pop: HTMLDivElement;
 	let now = $state.raw<Wanted>();
 	let forced = false;
 	// Where the list was closed with Escape. It stays closed for that word.
 	let closed = -1;
 	let rows = $state.raw<MentionRow[]>([]);
+	let known = $state.raw<MentionRow[]>([]); // skills
 	let found = $state.raw<MentionRow>();
 	let loading = $state(false);
+	let loadingSkills = $state(false);
 	let at = $state(0);
 
-	const fits = $derived(now ? search(rows, now) : []);
+	const fits = $derived(now ? search(now.by === '/' ? known : now.by ? rows : [...rows, ...known], now) : []);
 	const list = $derived(found && !fits.some((r) => r.ref === found!.ref) ? [found, ...fits] : fits);
-	const open = $derived(!!now && (list.length > 0 || loading));
+	const open = $derived(!!now && (list.length > 0 || (now.by === '/' ? loadingSkills : loading)));
 
 	function close() {
 		now = undefined;
@@ -38,12 +43,15 @@
 	function look() {
 		if (!box || box.selectionStart !== box.selectionEnd || document.activeElement !== box) return close();
 		const w = wanted(box.value.slice(0, box.selectionStart), forced);
-		if (!w || (w.from === closed && !forced)) {
+		if (!w || (w.by === '/' && !skills) || (w.from === closed && !forced)) {
 			if (!w) closed = -1;
 			return close();
 		}
 		if (w.from !== now?.from || w.q !== now.q || w.repo !== now.repo) at = 0;
-		if (!now) void read();
+		if (!now) {
+			void read();
+			if (skills) void readSkills();
+		}
 		now = w;
 		ask(w);
 	}
@@ -62,11 +70,17 @@
 		loading = false;
 	}
 
+	async function readSkills() {
+		loadingSkills = !known.length;
+		known = await load(project).skills.catch(() => known);
+		loadingSkills = false;
+	}
+
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	function ask(w: Wanted) {
 		clearTimeout(timer);
 		found = undefined;
-		if (!w.number || !/^[1-9]\d{0,6}$/.test(w.q)) return;
+		if (w.by !== '#' || !/^[1-9]\d{0,6}$/.test(w.q)) return;
 		const ref = `${w.repo}#${w.q}`;
 		timer = setTimeout(async () => {
 			if (rows.some((r) => r.ref?.toLowerCase() === ref.toLowerCase())) return;
@@ -173,13 +187,13 @@
 		else box.removeAttribute('aria-activedescendant');
 	});
 
-	/** Types a # for somebody without a keyboard that has one close by. */
-	export function hash() {
+	/** Types a # or a / for somebody without a keyboard that has one close by. */
+	export function start(sign: '#' | '/') {
 		if (!box) return;
 		box.focus();
 		closed = -1;
 		const before = box.value.slice(0, box.selectionStart);
-		document.execCommand('insertText', false, /[^\s(]$/.test(before) ? ' #' : '#');
+		document.execCommand('insertText', false, /[^\s(]$/.test(before) ? ' ' + sign : sign);
 		look();
 	}
 </script>
@@ -189,11 +203,11 @@
 	{#if open}
 		{#each list as r, i (r.kind + r.insert)}
 			<!-- svelte-ignore a11y_click_events_have_key_events -->
-			<div class="row" id="{id}-{i}" role="option" tabindex="-1" aria-selected={i === at} onclick={() => choose(r)}>
+			<div class={['row', { skill: r.kind === 'skill' }]} id="{id}-{i}" role="option" tabindex="-1" aria-selected={i === at} onclick={() => choose(r)}>
 				<Icon name={icons[r.kind] ?? 'issue'} size={16} />
-				{#if r.ref}<span class="ref nums">{r.ref}</span>{/if}
+				{#if r.ref}<span class="ref nums trunc">{r.ref}</span>{/if}
 				<span class="title trunc">{r.title}</span>
-				<span class="status"><Status text={r.status} as={r.tone} /></span>
+				{#if r.kind === 'skill'}<span class="status from trunc">{r.status}</span>{:else}<span class="status"><Status text={r.status} as={r.tone} /></span>{/if}
 			</div>
 		{:else}
 			<p>Loading…</p>
@@ -250,6 +264,18 @@
 	.status {
 		grid-area: status;
 	}
+	/* A skill is known by its name, and not by what it is for. */
+	.skill {
+		grid-template: 'icon ref status' auto 'icon title title' auto / auto 1fr auto;
+	}
+	.skill .ref {
+		font-size: 15px;
+	}
+	.skill .title,
+	.from {
+		color: var(--sec);
+		font-size: 13px;
+	}
 	.row:not(:has(.ref)) .status {
 		grid-column: 2 / -1;
 	}
@@ -270,6 +296,10 @@
 	:global([data-ui='mac']) .ref {
 		flex: none;
 		font-size: inherit;
+	}
+	:global([data-ui='mac']) .skill .title,
+	:global([data-ui='mac']) .from {
+		font-size: 12px;
 	}
 	:global([data-ui='mac']) .title {
 		flex: 1;
