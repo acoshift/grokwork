@@ -22,6 +22,7 @@ func TestMain(m *testing.M) {
 	// runtime and push `go test ./internal/web` past a 300s timeout.
 	log.SetOutput(io.Discard)
 	setTestGitConfig()
+	avatarTransport = noPictures{}
 	dir, err := os.MkdirTemp("", "gw-poison-bin-")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "poison bin:", err)

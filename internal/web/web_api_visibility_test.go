@@ -80,6 +80,7 @@ var hiddenReads = map[string]string{
 	"/sessions/{sessionId}/artifacts/{name}":       "/sessions/th-secret/artifacts/out.xlsx",
 	"/cases/{key}":                                 "/cases/SECRET-1",
 	"/projects/{project}/people":                   "/projects/secret/people",
+	"/people/{id}/picture":                         "/people/other-user/picture",
 	"/messages/{id}":                               "/messages/" + hiddenConversation,
 	"/sessions/{sessionId}/handover":               "/sessions/th-secret/handover",
 	"/prs/{owner}/{repo}/{n}":                      "/prs/acme/secret/2?project=secret",

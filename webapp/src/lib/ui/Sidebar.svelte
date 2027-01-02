@@ -3,6 +3,7 @@
 	import { device } from '#lib/device.svelte.ts';
 	import { me } from '#lib/me.svelte.ts';
 	import { here, to } from '#lib/nav.ts';
+	import Avatar from './Avatar.svelte';
 	import Icon from './Icon.svelte';
 	import type { IconName } from './icons';
 	import Mark from './Mark.svelte';
@@ -74,6 +75,7 @@
 	</div>
 	<div class="foot">
 		<a class="item" href={to('/account')} aria-current={on('/account') ? 'page' : undefined}>
+			<Avatar id={me.id} name={me.who?.displayName} size={device.mac ? 24 : 28} />
 			<span class="grow trunc">{me.who?.displayName || 'Account'}</span>
 		</a>
 		{#if me.isAdmin}

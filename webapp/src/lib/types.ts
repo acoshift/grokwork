@@ -11,7 +11,6 @@ export interface WhoAmI {
 	authEnabled: boolean;
 	/** Where the server is reached from outside, when that is set. */
 	publicBaseURL?: string;
-	avatarUrl?: string;
 	projects: string[];
 	features: Features;
 	capabilities: Record<string, Caps>;
@@ -39,6 +38,13 @@ export interface Caps {
 	adminProject?: boolean;
 	canShip?: boolean;
 	canMergePRs?: boolean;
+}
+
+/** An account that has a picture. */
+export interface PersonPicture {
+	id: string;
+	version: string;
+	githubLogin?: string;
 }
 
 export interface ProjectList {
@@ -1822,6 +1828,8 @@ export interface AccountPage {
 	displayName?: string;
 	role?: string;
 	githubLogin?: string;
+	/** The provider that the picture is from, when it is known. */
+	pictureFrom?: string;
 	aliases?: string[];
 	logins?: AccountLogin[];
 	linkingAvailable?: boolean;

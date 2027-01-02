@@ -1,5 +1,6 @@
+import { fileURL, path } from '#lib/api.ts';
 import type { Resource } from '#lib/query.svelte.ts';
-import type { ConversationList, GitHubRepoRef, InboxList, NavCounts, ProjectList } from '#lib/types.ts';
+import type { ConversationList, GitHubRepoRef, InboxList, NavCounts, PersonPicture, ProjectList } from '#lib/types.ts';
 
 const FROM = 'from';
 function load(): Record<string, string> {
@@ -27,6 +28,22 @@ class Shell {
 	#repoKey = $derived(JSON.stringify(this.repos?.data?.repos ?? []));
 	/** The repositories whose pull requests have a page here. */
 	repoList = $derived(JSON.parse(this.#repoKey) as GitHubRepoRef[]);
+	people = $state.raw<Resource<{ people: PersonPicture[] }>>();
+	#pictures = $derived.by(() => {
+		const all = new Map<string, string>();
+		for (const p of this.people?.data?.people ?? []) {
+			const src = fileURL(path('people', p.id, 'picture'), { v: p.version });
+			all.set(p.id, src);
+			if (p.githubLogin) all.set('@' + p.githubLogin.toLowerCase(), src);
+		}
+		return all;
+	});
+	/** The address of somebody's picture, by account or by GitHub login, if there is one. */
+	picture = (id = '', login = '') => this.#pictures.get(id.replace(/^discord:/, '')) ?? this.#pictures.get('@' + login.toLowerCase());
+	/** True until it is known who has one. */
+	get picturesComing() {
+		return !!this.people && !this.people.data && !this.people.error;
+	}
 	/** The page before this one, for Back: its path, and its whole address with filters.
 	 * Empty when the app was opened here. */
 	previous = $state('');

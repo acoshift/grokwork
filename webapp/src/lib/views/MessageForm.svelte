@@ -4,7 +4,7 @@
 	import { open as openPage } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
 	import type { CaseList, MessagePerson, ShipBoard } from '#lib/types.ts';
-	import { Btn, Field, FormSheet, MultiSelect } from '#lib/ui/index.ts';
+	import { Avatar, Btn, Field, FormSheet, MultiSelect } from '#lib/ui/index.ts';
 	import { dialogs } from '#lib/ui/dialogs.svelte.ts';
 	import { shell } from '#lib/ui/shell.svelte.ts';
 	import { sendKey, type About } from './messages';
@@ -97,7 +97,9 @@
 			options={choice.map((p) => ({ value: p.id, label: p.name, help: p.canAnswer ? undefined : 'Can read, but not answer' }))}
 			note={people.error || (people.data ? 'Nobody else is on this project.' : 'Loading…')}
 			bind:value={() => chosen, (v) => (to = [...to.filter((id) => !chosen.includes(id)), ...v])}
-		/>
+		>
+			{#snippet lead(o, size)}<Avatar id={o.value} name={o.label} {size} />{/snippet}
+		</MultiSelect>
 	{/if}
 	{#if handOver && people.data && !choice.length}<p class="sec">Nobody else on this project can take it over.</p>{/if}
 	{#if !handOver}<Field label="Subject" bind:value={title} />{/if}

@@ -7,6 +7,8 @@
 	interface Props {
 		title?: string;
 		icon?: IconName;
+		/** What stands at the left in place of an icon: somebody's picture. */
+		lead?: Snippet;
 		sub?: string;
 		/** A status in front of the second line, in its color. */
 		status?: string;
@@ -27,11 +29,12 @@
 		end?: Snippet;
 		children?: Snippet;
 	}
-	let { title, icon, sub, status, tone, trail, href, external, onclick, danger, bold, mono, selected, clamp, meta, end, children }: Props = $props();
+	let { title, icon, lead, sub, status, tone, trail, href, external, onclick, danger, bold, mono, selected, clamp, meta, end, children }: Props = $props();
 </script>
 
 {#snippet inner()}
 	{#if icon}<span class="ic"><Icon name={icon} size={20} weight={1.7} /></span>{/if}
+	{#if lead}<span class="lead">{@render lead()}</span>{/if}
 	<span class="body">
 		{#if title}<span class={['title', { bold, mono }]}>{title}</span>{/if}
 		{#if sub || status}<span class={['sub facts', { clamp }]}><Status text={status} as={tone} /><span>{sub}</span></span>{/if}
@@ -131,6 +134,13 @@
 	}
 	.selected .title {
 		font-weight: 700;
+	}
+	.lead {
+		display: flex;
+	}
+	/* One line beside a picture that is taller. */
+	.lead + .body {
+		align-self: center;
 	}
 	.ic {
 		display: flex;

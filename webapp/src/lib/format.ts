@@ -114,3 +114,6 @@ export const sha7 = (s: string | undefined) => (s ?? '').slice(0, 7);
 
 /** People arrive as "mint#0" from Discord's old name format. */
 export const person = (name: string | undefined, id?: string) => (name || id || '').replace(/#0$/, '');
+
+/** Whether this is a name, and not the ID that stands in for one. */
+export const named = (name: string | undefined, id?: string) => !!name?.trim() && name !== id && !/^(\d{5,}|[a-z]+:\S+)$/.test(name);

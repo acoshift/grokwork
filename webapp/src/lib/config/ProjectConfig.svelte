@@ -5,7 +5,7 @@
 	import type { ChecksFiles, GrokOriginStatus, SpendReport } from '#lib/types.ts';
 	import { Resource } from '#lib/query.svelte.ts';
 	import { shell } from '#lib/ui/shell.svelte.ts';
-	import { Act, Btn, Empty, KV, Menu, Row, Section, Status, type MenuItem } from '#lib/ui/index.ts';
+	import { Act, Avatar, Btn, Empty, KV, Menu, Row, Section, Status, type MenuItem } from '#lib/ui/index.ts';
 	import { dialogs } from '#lib/ui/dialogs.svelte.ts';
 	import AskSheet, { type Ask, type AskSpec } from './AskSheet.svelte';
 	import ChecksFile from './ChecksFile.svelte';
@@ -182,6 +182,7 @@
 					{#each t.people ?? [] as m (m.id)}
 						{const own = $derived(all.members?.find((x) => x.id === m.id && x.template))}
 						<Row title={m.name || m.id} mono={!m.name} sub={[m.name && m.id, own && `also ${role(own.template)}`].filter(Boolean).join(', ')}>
+							{#snippet lead()}<Avatar id={m.id} name={m.name} size={36} />{/snippet}
 							{#snippet end()}<span class="flat"><Menu
 								label="Change {m.name || m.id}"
 								items={[
@@ -196,6 +197,7 @@
 			<Section title={all.teams?.length ? 'In no team' : 'Members'} foot="{standardShips(c) ? `Members without a role act as ${role(all.defaultTemplate)}, so they can change code. For someone who only asks questions, choose Operator. ` : ''}A project with no members and no team is closed to everyone but admins.">
 				{#each direct as p (p.id)}
 					<Row title={p.name || p.id} mono={!p.name} sub={p.templateUnknown ? does(c, p) : p.template ? role(p.template) : standard(c)}>
+						{#snippet lead()}<Avatar id={p.id} name={p.name} size={36} />{/snippet}
 						{#snippet meta()}{#if p.name}<span class="mono">{p.id}</span>{/if}{#if p.via}<span>{p.via}</span>{/if}{#if p.inert}<Status text="Not a member, so no access" as="warning" />{/if}{/snippet}
 						{#snippet end()}<span class="flat"><Menu items={memberMenu(c, p)} label="Change {p.name || p.id}" /></span>{/snippet}
 					</Row>

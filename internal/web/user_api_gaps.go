@@ -186,6 +186,11 @@ func (s *Server) userAPIAccount(w http.ResponseWriter, r *http.Request, p userMC
 			out["githubId"] = id
 		}
 	}
+	if u, ok := s.webUsers.Get(p.ActorID); ok && s.avatars.isFrom(p.ActorID, u.AvatarURL) {
+		if _, provider, ok := avatarSource(u.AvatarURL); ok {
+			out["pictureFrom"] = providerLabel(provider)
+		}
+	}
 	out["logins"] = s.userAPIAccountLogins(p)
 	links := []map[string]any{}
 	for _, o := range s.accountLinkOptions(s.accountIdentities(p.ActorID, p.DisplayName)) {

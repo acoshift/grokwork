@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { ago, exact } from '#lib/format.ts';
 	import type { CommentRow } from '#lib/types.ts';
-	import { Markdown, Section } from '#lib/ui/index.ts';
+	import { Avatar, Markdown, Section } from '#lib/ui/index.ts';
 	let { comments, omitted = 0, project, repo }: { comments?: CommentRow[]; omitted?: number; project?: string; repo?: string } = $props();
 </script>
 
@@ -10,6 +10,7 @@
 		{#each comments ?? [] as c, i (c.url || i)}
 			<article>
 				<div class="who">
+					<Avatar login={c.author} name={c.author} size={28} />
 					<strong>{c.author}</strong>
 					{#if c.url}<a href={c.url} target="_blank" rel="noopener noreferrer" title={exact(c.createdAt)}>{ago(c.createdAt) || 'GitHub'}</a>{:else}<span>{ago(c.createdAt)}</span>{/if}
 				</div>
@@ -28,6 +29,7 @@
 	}
 	.who {
 		display: flex;
+		align-items: center;
 		gap: 8px;
 		margin-bottom: 6px;
 		font-size: var(--sub);

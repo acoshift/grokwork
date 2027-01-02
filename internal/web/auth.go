@@ -544,6 +544,7 @@ func (s *Server) oauthCallback(ctx *hime.Context) error {
 	if s.webUsers != nil {
 		_ = s.webUsers.Upsert(actor, name, avatar)
 	}
+	s.avatars.refresh(actor, avatar)
 	s.auditLogin(actor, loginActor, string(role), true, "")
 	s.SetSessionCookie(ctx.ResponseWriter(), sess.ID)
 	return ctx.Redirect(flow.next)

@@ -1,6 +1,7 @@
 package web
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/base64"
@@ -279,7 +280,7 @@ func TestPreviewServer(t *testing.T) {
 			SessionID: "case-a", Project: "webapp", Mode: "case", Phase: "intake",
 			CaseKey:  "WEBAPP-21",
 			Severity: "critical", CustomerTitle: "Checkout 500s for EU Visa cards",
-			CustomerRef: "ZD-4821", ReporterName: "beam", Origin: "discord",
+			CustomerRef: "ZD-4821", ReporterID: "333333333333333333", ReporterName: "beam", Origin: "discord",
 			OwnerID: "222222222222222222", OwnerName: "poon",
 			// Filed three hours ago and still unanswered: past the one-hour
 			// critical first-response target, so this row wears the breach chip.
@@ -289,7 +290,7 @@ func TestPreviewServer(t *testing.T) {
 			SessionID: "case-b", Project: "webapp", Mode: "case", Phase: "investigate",
 			CaseKey:  "WEBAPP-22",
 			Severity: "high", CustomerTitle: "Webhook retries fire twice for one order",
-			CustomerRef: "ZD-4780", ReporterName: "mint", Origin: "discord",
+			CustomerRef: "ZD-4780", ReporterID: "333333333333333333", ReporterName: "beam", Origin: "discord",
 			OwnerID: "111111111111111111", OwnerName: "mint",
 			// Cross-reference to the older duplicate-charge case: same root
 			// cause, different module. Renders outbound here, inbound there.
@@ -625,6 +626,7 @@ func TestPreviewServer(t *testing.T) {
 	srv.ghRunner = previewGitRunner()
 	// Never the real push services.
 	srv.webPush.client = webpush.NewClient(previewPush{})
+	seedPreviewPictures(t, srv)
 	// Nothing that the bot does here may reach GitHub.
 	srv.bot.SetGHRunner(func(_ context.Context, _, _ string, args ...string) ([]byte, error) {
 		if strings.Contains(strings.Join(args, " "), "comment") {
@@ -1390,6 +1392,85 @@ func writePreviewShot(t *testing.T, path string) {
 	if err := png.Encode(f, img); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// seedPreviewPictures gives three people a picture. kai has a name only, and the last
+// member of the team only an ID.
+func seedPreviewPictures(t *testing.T, srv *Server) {
+	t.Helper()
+	srv.avatars.client = newAvatarClient(previewPictures{})
+	for _, u := range []struct{ id, name, picture string }{
+		{"111111111111111111", "mint", "https://cdn.discordapp.com/avatars/1/leaf.png?size=64"},
+		{"222222222222222222", "poon", "https://avatars.githubusercontent.com/u/7002?v=4"},
+		{"333333333333333333", "beam", "https://lh3.googleusercontent.com/a/ring=s96-c"},
+		{"555555555555555555", "kai", ""},
+	} {
+		if err := srv.webUsers.Upsert(u.id, u.name, u.picture); err != nil {
+			t.Fatal(err)
+		}
+		srv.avatars.refresh(u.id, u.picture)
+	}
+	for id, l := range map[string][2]string{"github:7002": {"222222222222222222", "poon"}, "github:7003": {"333333333333333333", "beam"}} {
+		if err := srv.identity.Link(id, l[0], l[1]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	waitPictures(t, srv.avatars)
+}
+
+// previewPictures draws a picture for each address in place of the providers.
+type previewPictures struct{}
+
+func (previewPictures) RoundTrip(r *http.Request) (*http.Response, error) {
+	disc := func(x, y, cx, cy, radius float64) bool { return (x-cx)*(x-cx)+(y-cy)*(y-cy) < radius*radius }
+	// Each takes a place from 0 to 1, from the top left.
+	paint := func(x, y float64) color.RGBA { // a ring
+		switch {
+		case disc(x, y, 0.5, 0.5, 0.14):
+			return color.RGBA{44, 62, 92, 255}
+		case disc(x, y, 0.5, 0.5, 0.3):
+			return color.RGBA{246, 241, 231, 255}
+		}
+		return color.RGBA{143, 183, 217, 255}
+	}
+	switch {
+	case strings.Contains(r.URL.Path, "leaf"):
+		paint = func(x, y float64) color.RGBA {
+			if disc(x, y, 0.2, 0.5, 0.45) && disc(x, y, 0.8, 0.5, 0.45) {
+				return color.RGBA{60, 138, 93, 255}
+			}
+			return color.RGBA{207, 230, 214, 255}
+		}
+	case strings.Contains(r.URL.Path, "7002"):
+		paint = func(x, y float64) color.RGBA { // hills and a sun
+			switch {
+			case disc(x, y, 0.75, 1.15, 0.5):
+				return color.RGBA{58, 47, 87, 255}
+			case disc(x, y, 0.25, 1.1, 0.55):
+				return color.RGBA{91, 74, 125, 255}
+			case disc(x, y, 0.66, 0.36, 0.14):
+				return color.RGBA{255, 241, 214, 255}
+			}
+			return color.RGBA{243, 178, 122, 255}
+		}
+	}
+	const size, fine = 256, 3
+	img := image.NewRGBA(image.Rect(0, 0, size, size))
+	for y := range size {
+		for x := range size {
+			var red, green, blue int
+			for i := range fine * fine {
+				c := paint((float64(x)+float64(i%fine)/fine)/size, (float64(y)+float64(i/fine)/fine)/size)
+				red, green, blue = red+int(c.R), green+int(c.G), blue+int(c.B)
+			}
+			img.SetRGBA(x, y, color.RGBA{uint8(red / (fine * fine)), uint8(green / (fine * fine)), uint8(blue / (fine * fine)), 255})
+		}
+	}
+	var b bytes.Buffer
+	if err := png.Encode(&b, img); err != nil {
+		return nil, err
+	}
+	return pictureReply(http.StatusOK, b.Bytes())(r)
 }
 
 // seedPreviewMemory leaves notes from an agent and a person, and one in the trash.

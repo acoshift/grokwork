@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { tick } from 'svelte';
+	import { tick, type Snippet } from 'svelte';
+	import { device } from '#lib/device.svelte.ts';
 	import Icon from './Icon.svelte';
 
 	// A field for several choices: what is chosen as chips, and a list that stays open
@@ -16,8 +17,10 @@
 		placeholder: string;
 		/** Said in the field while there is nothing to choose from: loading, an error, or none. */
 		note?: string;
+		/** In front of each choice, in the size that fits there: somebody's picture. */
+		lead?: Snippet<[Option, number]>;
 	}
-	let { label, options, value = $bindable(), placeholder, note }: Props = $props();
+	let { label, options, value = $bindable(), placeholder, note, lead }: Props = $props();
 
 	const id = $props.id();
 	let box: HTMLDivElement;
@@ -138,7 +141,8 @@
 		{#if chosen.length}
 			<ul class="chips" aria-label="Chosen">
 				{#each chosen as o (o.value)}
-					<li>
+					<li class={{ led: lead }}>
+						{@render lead?.(o, device.mac ? 20 : 24)}
 						<span class="trunc" title={o.label}>{o.label}</span>
 						<button type="button" aria-label="Remove {o.label}" onclick={() => remove(o.value)}><Icon name="close" size={12} weight={2.4} /></button>
 					</li>
@@ -204,6 +208,7 @@
 					}}
 				>
 					<span class="mark">{#if value.includes(o.value)}<Icon name="check" size={16} weight={2.4} />{/if}</span>
+					{@render lead?.(o, device.mac ? 24 : 30)}
 					<span class="text">
 						<span class="trunc" title={o.label}>{o.label}</span>
 						{#if o.help}<span class="help">{o.help}</span>{/if}
@@ -282,6 +287,14 @@
 		border-radius: 16px;
 		background: var(--ctl);
 		font-size: 15px;
+	}
+	li.led {
+		gap: 8px;
+		padding-left: 4px;
+	}
+	/* The name's own space does for the gap to this one. */
+	li.led button {
+		margin-left: -8px;
 	}
 	/* Thai has marks above and below the line, which a tight one cuts off. */
 	.trunc {
@@ -431,6 +444,13 @@
 		padding-left: 10px;
 		border-radius: 13px;
 		font-size: 13px;
+	}
+	:global([data-ui='mac']) li.led {
+		gap: 6px;
+		padding-left: 3px;
+	}
+	:global([data-ui='mac']) li.led button {
+		margin-left: -6px;
 	}
 	:global([data-ui='mac']) li button {
 		width: 26px;

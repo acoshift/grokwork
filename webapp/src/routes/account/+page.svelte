@@ -5,7 +5,8 @@
 	import { param, setParam } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
 	import type { AccountPage, AccountSettings, WeeklySummary } from '#lib/types.ts';
-	import { Btn, Field, FormSheet, KV, Page, Row, Section, State, Toggle } from '#lib/ui/index.ts';
+	import { Avatar, Btn, Field, FormSheet, KV, Page, Row, Section, State, Toggle } from '#lib/ui/index.ts';
+	import { shell } from '#lib/ui/shell.svelte.ts';
 	import { act } from '#lib/ui/dialogs.svelte.ts';
 	import PushSettings from '#lib/views/PushSettings.svelte';
 	import LoginTokens from '#lib/views/LoginTokens.svelte';
@@ -45,6 +46,15 @@
 			<div class={['result', { bad: param('err') }]} role="status">
 				<span>{result}</span>
 				<Btn plain icon="close" label="Dismiss" onclick={async () => { await setParam('ok', undefined); await setParam('err', undefined); }} />
+			</div>
+		{/if}
+		{#if me.who?.authEnabled}
+			<div class="face">
+				<Avatar id={me.id} name={me.who.displayName} size={76} />
+				<p class="sec">
+					{#if shell.picture(me.id)}Your picture{account.data?.pictureFrom ? ` from ${account.data.pictureFrom}` : ''}. It changes here when you sign in again.
+					{:else if !shell.picturesComing}You have no picture here. Set one at Discord, Google, or GitHub, and sign in again with that login.{/if}
+				</p>
 			</div>
 		{/if}
 		<State of={account}>
@@ -120,6 +130,13 @@
 		gap: 26px;
 		width: 100%;
 		max-width: 640px;
+	}
+	.face {
+		display: flex;
+		align-items: center;
+		gap: 16px;
+		font-size: var(--sub);
+		line-height: 20px;
 	}
 	.switch {
 		padding: 6px var(--bleed) 6px 0;

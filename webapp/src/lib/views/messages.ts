@@ -43,4 +43,7 @@ export const others = (c: ConversationRow, me: string) =>
 		.map((p) => p.name)
 		.join(', ');
 
+/** Whose picture a conversation has: the other person who wrote last, or the first one. */
+export const face = (c: ConversationRow, me: string) => c.people.find((p) => p.id !== me && p.id === c.last.from) ?? c.people.find((p) => p.id !== me);
+
 export const byline = (m: PersonMessage) => (m.via ? `written by ${m.mine ? 'your' : 'their'} ${m.via}` : '');

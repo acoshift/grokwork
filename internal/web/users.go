@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -126,6 +127,20 @@ func (st *userStore) Get(discordUserID string) (UserProfile, bool) {
 	defer st.mu.Unlock()
 	p, ok := st.users[id]
 	return p, ok
+}
+
+// withPicture returns the profiles that have the address of a picture, by id.
+func (st *userStore) withPicture() []UserProfile {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	var out []UserProfile
+	for _, p := range st.users {
+		if _, _, ok := avatarSource(p.AvatarURL); ok {
+			out = append(out, p)
+		}
+	}
+	slices.SortFunc(out, func(a, b UserProfile) int { return strings.Compare(a.DiscordUserID, b.DiscordUserID) })
+	return out
 }
 
 // displayNames returns Discord user id → display name for all known profiles.

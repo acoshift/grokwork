@@ -439,6 +439,8 @@ func (s *Server) fpConfig() string {
 		snap.WorktreeIdleTTLDays, snap.AutoFixCI, snap.AutoFixCIMax, snap.RiskyPathUseDefault,
 		snap.MaxTurns, snap.TimeoutMs)
 	fmt.Fprintf(&b, "%s\n", s.repoJobs.fingerprint())
+	// Who sees whose picture depends on the members below, so both are one event.
+	fmt.Fprintf(&b, "pictures=%d\n", s.avatars.rev.Load())
 	fmt.Fprintf(&b, "deployPath=%q\n", s.cfg.DeployPathValue())
 	fmt.Fprintf(&b, "models=%q off=%q\n", s.cfg.ModelNames(), s.cfg.DisabledModelNames())
 	fmt.Fprintf(&b, "risky=%s\n", snap.RiskyPathGlobsText)

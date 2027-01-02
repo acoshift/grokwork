@@ -1,4 +1,5 @@
 export { default as Act } from './Act.svelte';
+export { default as Avatar } from './Avatar.svelte';
 export { default as Board } from './Board.svelte';
 export type { Col } from './Board.svelte';
 export { default as Btn } from './Btn.svelte';
@@ -16,6 +17,7 @@ export { default as Menu } from './Menu.svelte';
 export type { MenuItem } from './Menu.svelte';
 export { default as MultiSelect } from './MultiSelect.svelte';
 export { default as Page } from './Page.svelte';
+export { default as Person } from './Person.svelte';
 export { default as Pop } from './Pop.svelte';
 export { default as Row } from './Row.svelte';
 export { default as Search } from './Search.svelte';

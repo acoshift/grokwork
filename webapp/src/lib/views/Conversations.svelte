@@ -5,8 +5,8 @@
 	import { param, setParam } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
 	import type { ConversationList } from '#lib/types.ts';
-	import { Btn, Chips, Empty, Row, Section, State, Status } from '#lib/ui/index.ts';
-	import { others, preview } from './messages';
+	import { Avatar, Btn, Chips, Empty, Row, Section, State, Status } from '#lib/ui/index.ts';
+	import { face, others, preview } from './messages';
 
 	let { onnew }: { onnew: () => void } = $props();
 	const box = $derived(param('box') || 'inbox');
@@ -31,6 +31,7 @@
 				<Section foot={d.matched > d.conversations.length ? `The newest ${d.conversations.length} of ${d.matched}.` : undefined}>
 					{#each d.conversations as c (c.id)}
 						<Row title={c.subject} bold={c.unread} trail={ago(c.updatedAt, true)} href={path('messages', c.id)}>
+							{#snippet lead()}{const p = $derived(face(c, me.id))}<Avatar id={p?.id} name={p?.name} size={44} />{/snippet}
 							<span class="last">
 								<Status text={c.waitsForYou ? 'Waits for your answer' : c.unread ? 'New' : undefined} as={c.waitsForYou ? 'warning' : 'active'} />
 								{preview(c, me.id)}

@@ -59,6 +59,7 @@ Global classes: `.glass` (with `.tint`), `.facts`, `.notice`, `.talk` and `.bubb
 | Filters | `Chips` with counts, `Segmented` for two to four views, `Pop` for a long list, `Menu` in the header for many |
 | On or off | `Toggle`. Many people or things by many rights: `TickGrid` |
 | A share of something | `FigureBar` |
+| Somebody | `Avatar` beside their name, with their account `id`, or the GitHub `login` of a comment; `Person` in a `KV`. It is for conversations, comments, details, and lists of people. Not in long lists of work (Ship, Sessions, Today, Cases), where the same few faces repeat on every row. Without a picture it is a grey letter, never a color. |
 | A form | `Field`, `MultiSelect`, and `FormSheet` or a page with its button in `main` |
 | One message from a page that is not its chat | `AskBar`: a glass bar over the phone's tab bar that opens a `Sheet` with `head` and a `Composer` with `sheet`. It uses the draft name of the chat. |
 | A diff | `DiffPage`, `DiffView`, `DiffFile` |

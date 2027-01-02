@@ -4,7 +4,7 @@
 	import { me } from '#lib/me.svelte.ts';
 	import { sessionPath, to } from '#lib/nav.ts';
 	import type { SessionDetail, SessionOverlap } from '#lib/types.ts';
-	import { Btn, KV, Row, Section, Status } from '#lib/ui/index.ts';
+	import { Btn, KV, Person, Row, Section, Status } from '#lib/ui/index.ts';
 	import { act } from '#lib/ui/dialogs.svelte.ts';
 	import IssueRows from './IssueRows.svelte';
 	import PullRows from './PullRows.svelte';
@@ -56,7 +56,7 @@
 	<Section title="Session">
 		{#if s.goal}<KV label="Goal" value={s.goal} />{/if}
 		{#if s.turnCount}<KV label="Turns" value={String(s.turnCount)} />{/if}
-		<KV label="Owner" value={person(s.ownerName, s.ownerId)} />
+		{#if s.ownerName || s.ownerId}<KV label="Owner"><Person id={s.ownerId} name={s.ownerName} /></KV>{/if}
 		{#if me.canControl && s.stored !== false}
 			<KV label="Label">
 				<select

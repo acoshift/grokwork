@@ -6,7 +6,7 @@
 	import { open } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
 	import type { Conversation, PersonMessage } from '#lib/types.ts';
-	import { Btn, Composer, Field, FormSheet, Markdown, Menu, Page, Row, Section, State, Status } from '#lib/ui/index.ts';
+	import { Avatar, Btn, Composer, Field, FormSheet, Markdown, Menu, Page, Row, Section, State, Status } from '#lib/ui/index.ts';
 	import { shell } from '#lib/ui/shell.svelte.ts';
 	import { byline, eventText, others, sendKey } from '#lib/views/messages.ts';
 
@@ -91,8 +91,9 @@
 						<div class="event small"><span>{eventText({ name: m.mine ? 'You' : m.name, event: m.event })}, <span title={exact(m.at)}>{ago(m.at, true)}</span></span>{#if m.text}<Markdown text={m.text} project={c.project} />{/if}</div>
 					{:else}
 						<article class={{ mine: m.mine }} {@attach n && n === c.messages.length - 1 ? newest : undefined}>
+							{#if !m.mine}<div class="from"><Avatar id={m.from} name={m.name} size={32} /><p><strong>{m.name}</strong> <span title={exact(m.at)}>{ago(m.at, true)}</span>{#if m.via}, {byline(m)}{/if}</p></div>{/if}
 							<div class={{ bubble: m.mine }}><Markdown text={m.text ?? ''} project={c.project} /></div>
-							<p class="by small">{m.mine ? 'You' : m.name}{#if m.via}, {byline(m)}{/if}, <span title={exact(m.at)}>{ago(m.at, true)}</span></p>
+							{#if m.mine}<p class="by small">You{#if m.via}, {byline(m)}{/if}, <span title={exact(m.at)}>{ago(m.at, true)}</span></p>{/if}
 							{#if m.offer}
 								{const o = $derived(m.offer)}
 								<div class="offer">
@@ -149,11 +150,25 @@
 		min-width: 0;
 		overflow-wrap: anywhere;
 	}
-	.by {
+	.from {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		font-size: var(--sub);
+		line-height: 20px;
 		color: var(--sec);
 	}
-	.mine .by {
+	.from p {
+		min-width: 0;
+	}
+	.from strong {
+		margin-right: 4px;
+		font-weight: 600;
+		color: var(--ink);
+	}
+	.by {
 		align-self: flex-end;
+		color: var(--sec);
 	}
 	/* Like the work cards of a chat, this asks for an answer in the middle of the text. */
 	.offer {

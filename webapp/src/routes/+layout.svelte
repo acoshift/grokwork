@@ -25,6 +25,8 @@
 	const ready = $derived(!!me.who);
 	shell.projects = new Resource<ProjectList>(() => (ready ? '/projects' : null), { live: ['dashboard', 'ship', 'history', 'config'] });
 	shell.repos = new Resource(() => (ready ? '/repos' : null), { live: ['config'] });
+	// A new picture is a change of config, so nobody has to ask for it.
+	shell.people = new Resource(() => (ready ? '/people' : null), { live: ['config'] });
 	shell.inbox = new Resource<InboxList>(() => (ready ? '/inbox' : null), { live: ['inbox'] });
 	shell.messages = new Resource<ConversationList>(() => (ready && me.who?.authEnabled ? '/messages' : null), { live: ['messages', 'config'] });
 	// A phone shows these on its More page only. A team review that is asked for comes with a notice.

@@ -6,7 +6,7 @@
 	import { sessionPath, to } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
 	import type { CaseDetail, SLAClock } from '#lib/types.ts';
-	import { Btn, Field, FormSheet, KV, Markdown, Menu, Page, type MenuItem, Row, Section, State, Status } from '#lib/ui/index.ts';
+	import { Btn, Field, FormSheet, KV, Markdown, Menu, Page, type MenuItem, Person, Row, Section, State, Status } from '#lib/ui/index.ts';
 	import { dialogs } from '#lib/ui/dialogs.svelte.ts';
 	import { shell } from '#lib/ui/shell.svelte.ts';
 	import Bullets from './Bullets.svelte';
@@ -178,9 +178,9 @@
 						<Section title="Details">
 							<KV label="Project" value={c.project} />
 							<KV label="Customer ref" value={c.customerRef} />
-							<KV label="Reporter" value={person(c.reporterName, c.reporterId)} />
-							<KV label="Owner" value={person(c.ownerName, c.ownerId)} />
-							{#if c.engineerName || c.engineerId || c.needsEngineer}<KV label="Engineer">{#if c.engineerName || c.engineerId}{person(c.engineerName, c.engineerId)}{:else}<span class="warning">Nobody yet</span>{/if}</KV>{/if}
+							{#if c.reporterName || c.reporterId}<KV label="Reporter"><Person id={c.reporterId} name={c.reporterName} /></KV>{/if}
+							{#if c.ownerName || c.ownerId}<KV label="Owner"><Person id={c.ownerId} name={c.ownerName} /></KV>{/if}
+							{#if c.engineerName || c.engineerId || c.needsEngineer}<KV label="Engineer">{#if c.engineerName || c.engineerId}<Person id={c.engineerId} name={c.engineerName} />{:else}<span class="warning">Nobody yet</span>{/if}</KV>{/if}
 							{#if c.openedAt}<KV label="Opened"><span title={exact(c.openedAt)}>{ago(c.openedAt, true)}</span></KV>{/if}
 							<KV label="Source" value={label(c.intakeSource)} />
 							<KV label="Session"><a href={to(sessionPath(c.sessionId))}>Open</a></KV>

@@ -1,12 +1,17 @@
 <script lang="ts">
 	import { me } from '#lib/me.svelte.ts';
 	import { to } from '#lib/nav.ts';
-	import { Page, Row, Section } from '#lib/ui/index.ts';
+	import { Avatar, Page, Row, Section } from '#lib/ui/index.ts';
 	import { shell } from '#lib/ui/shell.svelte.ts';
 	const count = (n = 0) => (n ? String(n) : undefined);
 </script>
 
 <Page title="More">
+	<Section>
+		<Row title={me.who?.displayName || 'Account'} sub="Account, logins, notifications" href={to('/account')}>
+			{#snippet lead()}<Avatar id={me.id} name={me.who?.displayName} size={48} />{/snippet}
+		</Row>
+	</Section>
 	<Section title="Work">
 		<Row title="Running" trail={count(shell.running)} href={to('/running')} />
 		<Row title="Sessions" href={to('/sessions')} />
@@ -21,8 +26,9 @@
 		<Row title="Worktrees" href={to('/worktrees')} />
 		{#if me.isAdmin}<Row title="Audit log" href={to('/audit')} />{/if}
 	</Section>
-	<Section title="You and this server">
-		<Row title={me.who?.displayName || 'Account'} sub="Account, logins, notifications" href={to('/account')} />
-		{#if me.isAdmin}<Row title="Settings" sub="For all projects" href={to('/config')} />{/if}
-	</Section>
+	{#if me.isAdmin}
+		<Section title="This server">
+			<Row title="Settings" sub="For all projects" href={to('/config')} />
+		</Section>
+	{/if}
 </Page>

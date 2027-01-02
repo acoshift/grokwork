@@ -156,6 +156,8 @@ func (s *Server) registerUserAPIRoutes(h func(string, userAPIHandler)) {
 	h("GET /search", s.userAPISearch)
 	h("POST /refs", s.userAPIRefs)
 	h("GET /repos", s.userAPIRepos)
+	h("GET /people", s.userAPIPictures)
+	h("GET /people/{id}/picture", s.userAPIPicture)
 	h("GET /reviews", s.userAPIReviews)
 	h("GET /history", s.userAPIHistoryList)
 	h("GET /history/{sessionId}", s.userAPIHistoryDetail)

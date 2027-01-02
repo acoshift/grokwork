@@ -53,6 +53,7 @@ type Server struct {
 	app         *hime.App
 	webSessions *sessionStore
 	webUsers    *userStore   // durable name/avatar; survives logout
+	avatars     *avatarStore // copies of the pictures
 	foundNames  sync.Map     // actor id → name, of people without a profile (personName)
 	oauth       DiscordOAuth // nil → HTTPDiscordOAuth
 	oauthGoogle GoogleOAuth  // nil → HTTPGoogleOAuth
@@ -194,7 +195,7 @@ func New(cfg *config.Config, sessions *sessionstore.Store, hist *history.Store, 
 	if err != nil {
 		panic("web: ios devices: " + err.Error())
 	}
-	s := &Server{cfg: cfg, sessions: sessions, history: hist, bot: b, webSessions: webSess, webUsers: webUsers, audit: auditLog, deploys: deployEngine, identity: b.Identity(), apiTokens: tokens, loginTokens: loginTokens, iosDevices: iosDevices, webPush: newWebPush(cfg.DataDir), mcpStarts: newStartKeys(cfg.DataDir), repoJobs: newRepoJobs()}
+	s := &Server{cfg: cfg, sessions: sessions, history: hist, bot: b, webSessions: webSess, webUsers: webUsers, avatars: newAvatarStore(cfg.DataDir), audit: auditLog, deploys: deployEngine, identity: b.Identity(), apiTokens: tokens, loginTokens: loginTokens, iosDevices: iosDevices, webPush: newWebPush(cfg.DataDir), mcpStarts: newStartKeys(cfg.DataDir), repoJobs: newRepoJobs()}
 	sweepIncoming(cfg.ReposRoot())
 	b.SetProjectAgentHost(s)
 	b.SetPersonNames(s.personName)

@@ -21,7 +21,7 @@ When `webAuth` is off the API refuses (404), even if `userAPI.enabled` is true.
 The web app at `/` uses the same routes under `/api/web/v1`. Only the way a caller is identified differs:
 
 - The browser session cookie, not a Bearer token. `Authorization` is ignored. It does not need `userAPI.enabled`.
-- Every write must send the session's CSRF token in `X-CSRF-Token`. `GET /whoami` returns it as `csrf`, with `authEnabled` and `avatarUrl`. A missing or wrong token is 403 `bad_csrf`.
+- Every write must send the session's CSRF token in `X-CSRF-Token`. `GET /whoami` returns it as `csrf`, with `authEnabled`. A missing or wrong token is 403 `bad_csrf`.
 - With `webAuth` off the caller is an unnamed admin, as on the HTML pages, and the CSRF token is the fixed word `open`.
 - Every response is an attachment with a sandbox CSP, so a session file opened directly cannot run as a page with the viewer's cookie.
 - Device and APNs routes do not exist here.
@@ -59,6 +59,8 @@ Queued messages: `POST /sessions/{sessionId}/queue/edit` and `POST /projects/{pr
 Mentions: `GET /projects/{project}/mentions` lists what a message about the project may name, as `rows`: the 300 newest pull requests, open ones first, then 60 cases and 60 sessions. Each has `kind` (`pr`, `case`, `session`), `insert` (what goes into the message), `ref`, `title`, `status`, and `tone`. `repos` is how many repositories the project has. `GET /projects/{project}/skills` lists the skills that a message can name, as rows with `kind` `skill`, `insert` and `ref` (`/name`), `title` (what it is for), and `status` (where it comes from: `Project` or the repository, `Server`, a plugin, or `Grok`). Empty for viewers. `GET /projects/{project}/mention-files` with `q`, and optional `session`, finds files by name or path: at most 30 rows with `kind` `file`, `insert` (the path in code marks), `ref` (the file's name), `title` (its folder), and `status` (`Project files` for a file that is in no repository). Without `q` it gives the files that were changed last. With `session`, the files that this session has committed count too. Turns of sessions and of the project agent have `next`: up to three messages that the agent suggests to send after this one. Show them as buttons that fill the message box, and never send one without the person.
 
 GitHub attachment images: `GET /projects/{project}/github-images?u=` is the Bearer equivalent of the cookie web proxy. The same allowlist applies. Hidden projects look missing.
+
+Profile pictures: `GET /people` lists the accounts that have one, as `people`: `id`, `version`, and `githubLogin` when they have signed in with GitHub in the last 30 days. `GET /people/{id}/picture` is the picture (PNG, JPEG, GIF, or WebP), from Grok Work's own copy. With the current `version` as `v` it can be kept for a year. An ID of a linked login gives the account's picture. The caller sees their own and those of people who share a project with them; admins see all. Everything else is a 404, also an account without a picture. `GET /account` has `pictureFrom`, the provider's name, when it is known.
 
 Sessions: `GET /sessions`, `GET /sessions/{sessionId}` (includes `openQuestions`), `GET /sessions/{sessionId}/status`, `POST /projects/{project}/sessions`, `POST /sessions/{sessionId}/continue|cancel|reset|dequeue|claim|label|goal|watch|unwatch`, `POST /sessions/{sessionId}/questions/{qid}/answer`, `GET /sessions/{sessionId}/diff`, turn/run/artifact file downloads.
 
