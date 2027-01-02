@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { device } from '#lib/device.svelte.ts';
 	import { here, to } from '#lib/nav.ts';
 	import { path } from '#lib/api.ts';
 	import { projectNav } from '#lib/projects.ts';
@@ -27,48 +26,58 @@
 	const isAt = (suffix: string) => at === base + suffix || (suffix !== '' && at.startsWith(base + suffix + '/'));
 </script>
 
-<button type="button" class={['item folder', { open, inactive: p.inactive }]} aria-expanded={open} onclick={toggle}>
-	<span class="tri"><Icon name={open ? 'down' : 'chev'} size={11} weight={2.6} /></span>
-	<Icon name="folder" size={device.mac ? 16 : 19} weight={1.7} />
-	<span class="grow trunc">{p.name}</span>
-	{#if p.running}<span class="note run">{p.running} running</span>{/if}
-</button>
+<div class="folder">
+	<a class={['item', { inactive: p.inactive }]} href={to(base)} aria-current={at === base ? 'page' : undefined}>
+		<span class="grow trunc">{p.name}</span>
+		{#if p.running}<span class="note">{p.running} running</span>{/if}
+	</a>
+	<button type="button" aria-expanded={open} aria-label="Pages of {p.name}" title="Pages of {p.name}" onclick={toggle}><Icon name={open ? 'down' : 'chev'} size={13} weight={2.2} /></button>
+</div>
 {#if open}
-	{#each projectNav(p.name, overview.data) as n (n.suffix)}
-		<a class="item sub" href={to(base + n.suffix)} aria-current={isAt(n.suffix) ? 'page' : undefined}>
-			<Icon name={n.icon} size={device.mac ? 16 : 18} weight={1.7} /><span class="grow">{n.label}</span>
-		</a>
+	{#each projectNav(p.name, overview.data).slice(1) as n (n.suffix)}
+		<a class="item sub" href={to(base + n.suffix)} aria-current={isAt(n.suffix) ? 'page' : undefined}><span class="grow">{n.label}</span></a>
 	{/each}
 {/if}
 
 <style>
-	/* The sidebar sets its own .item padding per layout. These have to outrank it. */
-	:global(.side) .item.folder,
-	:global([data-ui='mac'] .side) .item.folder {
-		gap: 5px;
-		padding-left: 4px;
+	.folder {
+		display: flex;
+		align-items: center;
+	}
+	.folder .item {
+		flex: 1;
+		min-width: 0;
 	}
 	.inactive {
 		color: var(--sec);
 	}
-	.inactive.open {
-		font-weight: 500;
-	}
-	.open {
-		font-weight: 600;
-	}
-	.tri {
+	button {
 		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 44px;
+		height: 44px;
+		padding: 0;
+		border: 0;
+		border-radius: 22px;
+		background: none;
 		color: var(--sec);
 	}
-	/* Lines the icons up with the project's name. */
+	:global([data-ui='mac']) button {
+		width: 28px;
+		height: 28px;
+	}
+	/* The sidebar sets its own .item padding per layout. This has to outrank it. */
 	:global(.side) .item.sub {
-		padding-left: 44px;
+		padding-left: 30px;
 	}
 	:global([data-ui='mac'] .side) .item.sub {
-		padding-left: 41px;
+		padding-left: 24px;
 	}
-	.run {
-		color: var(--blue);
+	@media (hover: hover) {
+		button:hover {
+			background: var(--pick);
+			color: var(--ink);
+		}
 	}
 </style>

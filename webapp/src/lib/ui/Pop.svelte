@@ -27,17 +27,18 @@
 		position: relative;
 		display: inline-flex;
 		align-items: center;
-		gap: 6px;
+		gap: 7px;
 		flex: none;
-		max-width: 220px;
-		height: 36px;
-		padding: 0 12px 0 14px;
-		border-radius: 99px;
+		max-width: 240px;
+		height: 44px;
+		padding: 0 14px 0 17px;
+		border-radius: 22px;
 		background: var(--fill);
-		font-size: 14px;
+		font-size: 15px;
+		font-weight: 600;
 	}
 	.pop:focus-within {
-		outline: 3px solid color-mix(in srgb, var(--blue) 65%, transparent);
+		outline: 3px solid color-mix(in srgb, var(--run) 65%, transparent);
 	}
 	select {
 		position: absolute;
@@ -48,13 +49,13 @@
 		cursor: pointer;
 	}
 	:global([data-ui='mac']) .pop {
-		height: 28px;
-		padding: 0 7px 0 10px;
-		border-radius: 8px;
-		background: var(--ctl);
-		box-shadow:
-			0 0 0 0.5px var(--line),
-			0 0.5px 1px rgba(0, 0, 0, 0.08);
-		font-size: 13px;
+		height: 36px;
+		padding: 0 12px 0 15px;
+		border-radius: 18px;
+		background: var(--glass);
+		-webkit-backdrop-filter: var(--blur);
+		backdrop-filter: var(--blur);
+		box-shadow: var(--lift);
+		font-size: 14px;
 	}
 </style>

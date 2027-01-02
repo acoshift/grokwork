@@ -1,11 +1,16 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import type { Tone } from '#lib/format.ts';
 	import Icon from './Icon.svelte';
 	import type { IconName } from './icons';
+	import Status from './Status.svelte';
 	interface Props {
 		title?: string;
 		icon?: IconName;
 		sub?: string;
+		/** A status in front of the second line, in its color. */
+		status?: string;
+		tone?: Tone;
 		/** Text at the end of the line. */
 		trail?: string;
 		href?: string;
@@ -15,22 +20,25 @@
 		bold?: boolean;
 		mono?: boolean;
 		selected?: boolean;
+		/** Cuts a long second line after two. */
+		clamp?: boolean;
+		/** The second line as <Status> and <span>, which get commas between them. */
 		meta?: Snippet;
 		end?: Snippet;
 		children?: Snippet;
 	}
-	let { title, icon, sub, trail, href, external, onclick, danger, bold, mono, selected, meta, end, children }: Props = $props();
+	let { title, icon, sub, status, tone, trail, href, external, onclick, danger, bold, mono, selected, clamp, meta, end, children }: Props = $props();
 </script>
 
 {#snippet inner()}
-	{#if icon}<span class="ic"><Icon name={icon} size={20} /></span>{/if}
+	{#if icon}<span class="ic"><Icon name={icon} size={20} weight={1.7} /></span>{/if}
 	<span class="body">
 		{#if title}<span class={['title', { bold, mono }]}>{title}</span>{/if}
-		{#if sub}<span class="sub">{sub}</span>{/if}
-		{#if meta}<span class="meta">{@render meta()}</span>{/if}
+		{#if sub || status}<span class={['sub facts', { clamp }]}><Status text={status} as={tone} /><span>{sub}</span></span>{/if}
+		{#if meta}<span class="sub facts">{@render meta()}</span>{/if}
 		{@render children?.()}
 	</span>
-	{#if trail}<span class="trail nums">{trail}</span>{/if}
+	{#if trail}<span class="trail">{trail}</span>{/if}
 {/snippet}
 
 <!-- end holds its own controls, so it sits beside the link and never inside it. -->
@@ -38,7 +46,7 @@
 	{#if href}
 		<a class="hit" {href} target={external ? '_blank' : undefined} rel={external ? 'noopener noreferrer' : undefined} aria-current={selected ? 'true' : undefined}>
 			{@render inner()}
-			<span class="chev"><Icon name={external ? 'external' : 'chev'} size={14} weight={external ? 2 : 2.6} /></span>
+			{#if external}<span class="ext"><Icon name="external" size={15} /></span>{/if}
 		</a>
 	{:else if onclick}
 		<button type="button" class="hit" {onclick} aria-pressed={selected}>{@render inner()}</button>
@@ -51,19 +59,20 @@
 <style>
 	.row {
 		display: flex;
-		align-items: center;
+		align-items: flex-start;
+		padding-right: var(--bleed);
 	}
 	.row + :global(.row) {
-		border-top: 0.5px solid var(--line);
+		border-top: 1px solid var(--line);
 	}
 	.hit {
 		flex: 1;
 		min-width: 0;
 		display: flex;
-		align-items: center;
-		gap: 12px;
+		align-items: flex-start;
+		gap: 14px;
 		min-height: 46px;
-		padding: 11px 16px;
+		padding: 12px 0;
 		border: 0;
 		background: none;
 		text-align: left;
@@ -73,82 +82,85 @@
 	.end {
 		display: flex;
 		align-items: center;
+		align-self: center;
 		gap: 8px;
-		padding-right: 12px;
+		min-height: 46px;
+		padding: 6px 0 6px 12px;
 	}
 	.body {
 		flex: 1;
 		min-width: 0;
 		display: flex;
 		flex-direction: column;
-		gap: 4px;
+		gap: 1px;
 	}
 	.title {
+		line-height: 22px;
+		font-weight: 500;
 		overflow-wrap: anywhere;
 	}
 	.bold {
-		font-weight: 600;
+		font-weight: 700;
 	}
 	.sub {
-		font-size: 15px;
+		font-size: var(--sub);
+		line-height: 20px;
 		color: var(--sec);
 		overflow-wrap: anywhere;
 	}
-	.meta {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 4px 8px;
-		font-size: 13px;
-		line-height: 18px;
-		color: var(--sec);
+	.clamp {
+		display: -webkit-box;
+		-webkit-box-orient: vertical;
+		-webkit-line-clamp: 2;
+		line-clamp: 2;
+		overflow: hidden;
 	}
 	.trail {
+		font-size: var(--sub);
+		line-height: 22px;
 		color: var(--sec);
 		white-space: nowrap;
 	}
-	.chev {
+	.ext {
 		display: flex;
-		color: var(--ter);
+		padding-top: 4px;
+		color: var(--sec);
 	}
 	.danger {
-		color: var(--red);
+		color: var(--stop);
 	}
-	.selected {
-		background: var(--sel);
+	.selected .title {
+		font-weight: 700;
 	}
 	.ic {
 		display: flex;
+		padding-top: 1px;
 	}
-	a.hit:active,
-	button.hit:active {
-		background: var(--fill);
-	}
-	:global([data-ui='pad']) .hit {
-		min-height: 42px;
-	}
-	:global([data-ui='pad']) .sub {
-		font-size: 13px;
+	a.hit:active .title,
+	button.hit:active .title {
+		opacity: 0.6;
 	}
 	:global([data-ui='mac']) .hit {
-		min-height: 32px;
-		padding: 7px 0;
-		gap: 8px;
+		min-height: 40px;
+		padding: 10px 0;
 	}
 	:global([data-ui='mac']) .end {
-		padding-right: 0;
+		min-height: 40px;
 	}
-	:global([data-ui='mac']) .sub,
-	:global([data-ui='mac']) .meta {
-		font-size: 12px;
+	:global([data-ui='mac']) :is(.title, .trail) {
+		line-height: 20px;
 	}
-	:global([data-ui='mac']) .body {
-		gap: 2px;
+	:global([data-ui='mac']) .sub {
+		line-height: 18px;
+	}
+	:global([data-ui='mac']) .ic {
+		padding-top: 0;
 	}
 	@media (hover: hover) {
-		:global([data-ui='mac']) a.hit:hover .title {
+		a.hit:hover .title,
+		button.hit:hover .title {
 			text-decoration: underline;
-			text-underline-offset: 2px;
+			text-underline-offset: 3px;
 		}
 	}
 </style>

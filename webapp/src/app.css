@@ -1,57 +1,80 @@
-/* One set of components, three looks. The root layout sets data-ui on <html>:
-   phone and pad follow iOS (inset grouped cards, floating glass), mac follows
-   AppKit (dense rows, hairlines, a toolbar). */
+/* One set of components, three layouts. The root layout sets data-ui on <html> to phone,
+   pad, or mac. Content is flat on the page: lists with hairlines, and no cards. Liquid
+   Glass is only for controls that float over it. See webapp/DESIGN.md. */
 
 :root {
 	color-scheme: light dark;
-	--bg: light-dark(#f2f2f7, #000);
-	--cell: light-dark(#fff, #1c1c1e);
-	--ink: light-dark(#1c1c1c, #ebebeb);
-	--onink: light-dark(#fff, #1c1c1c);
-	--sec: light-dark(#66666c, #a1a1a8);
-	--ter: light-dark(#b4b4ba, #5c5c62);
-	--line: light-dark(rgba(60, 60, 67, 0.2), rgba(120, 120, 128, 0.4));
-	--fill: light-dark(rgba(118, 118, 128, 0.13), rgba(118, 118, 128, 0.28));
-	--sel: var(--fill);
-	--ctl: light-dark(#fff, #3a3a3c);
-	--glass: light-dark(rgba(255, 255, 255, 0.78), rgba(44, 44, 46, 0.76));
-	--menu: light-dark(rgba(252, 252, 253, 0.96), rgba(44, 44, 46, 0.97));
-	--green: light-dark(#19722f, #30d158);
-	--blue: light-dark(#0060c7, #5aabff);
-	--orange: light-dark(#9a4a00, #ffb340);
-	--red: light-dark(#c01f2a, #ff7a72);
+	--bg: light-dark(#fff, #000);
+	--ink: light-dark(#0b0b0d, #f5f5f7);
+	/* Text on ink. */
+	--inv: light-dark(#fff, #0b0b0d);
+	--sec: light-dark(#5f5f66, #a0a0a8);
+	--line: light-dark(#e1e1e6, #2a2a2e);
+	/* A step that has not started, and a switch that is off. */
+	--off: light-dark(#cdcdd3, #48484d);
+	--fill: light-dark(#f0f0f3, #1c1c1f);
+	/* The chosen one in a list of places to go. */
+	--pick: light-dark(rgba(0, 0, 0, 0.08), rgba(255, 255, 255, 0.14));
+	/* Color is for a status and for nothing else. */
+	--run: light-dark(#0058d0, #6cacff);
+	--ok: light-dark(#157a34, #3fd46c);
+	--wait: light-dark(#9a5000, #ffb145);
+	--stop: light-dark(#c91f2c, #ff7b76);
+
+	--glass: light-dark(rgba(255, 255, 255, 0.58), rgba(58, 58, 62, 0.5));
+	--tint: light-dark(rgba(11, 11, 13, 0.86), rgba(245, 245, 247, 0.9));
+	--rim: light-dark(rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0.28));
+	--edge: light-dark(rgba(0, 0, 0, 0.1), rgba(255, 255, 255, 0.1));
+	--blur: blur(14px) saturate(1.9);
+	--lift: inset 0 0 0 0.5px var(--edge), inset 1px 1px 1px -0.5px var(--rim), inset -1px -1px 1px -0.5px var(--rim), 0 8px 28px rgba(0, 0, 0, 0.14);
+	/* Glass that text has to be read on: menus and sheets. */
+	--menu: light-dark(rgba(250, 250, 252, 0.95), rgba(36, 36, 39, 0.96));
+
+	/* Names from before the redesign. New code uses the ones above. */
+	--onink: var(--inv);
+	--cell: var(--bg);
+	--ter: var(--off);
+	--sel: var(--pick);
+	--ctl: light-dark(#fff, #3a3a3e);
+	--green: var(--ok);
+	--blue: var(--run);
+	--orange: var(--wait);
+	--red: var(--stop);
+	--pane: var(--bg);
+	--bar: var(--bg);
+	--shadow: var(--lift);
+	/* Only for the colors of code. */
 	--purple: light-dark(#7f35ad, #d08fff);
+
 	--mono: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace;
-	--shadow: 0 0 0 0.5px var(--line), 0 6px 24px rgba(0, 0, 0, 0.12);
 	--safe-t: env(safe-area-inset-top, 0px);
 	--safe-b: env(safe-area-inset-bottom, 0px);
 	/* Gap under the phone's floating bars. It goes into the home indicator's area,
 	   and stays clear of the indicator itself. */
-	--dock: max(14px, calc(var(--safe-b) - 8px));
+	--dock: max(16px, calc(var(--safe-b) - 8px));
 	--text: 17px;
+	/* The second line of a row. */
+	--sub: 15px;
 	--small: 13px;
-	--radius: 24px;
-	--gutter: 16px;
-}
-:root[data-ui='pad'] {
-	--text: 15px;
-	--small: 12px;
-	--radius: 16px;
+	--radius: 20px;
+	--gutter: 20px;
+	/* How far a list goes past its column, so that its lines reach the screen's edge. */
+	--bleed: 0px;
 }
 :root[data-ui='mac'] {
-	--bg: light-dark(#fff, #1e1e1e);
-	--cell: light-dark(#fff, #1e1e1e);
-	--sidebar: light-dark(#ececee, #29292b);
-	--bar: light-dark(#fbfbfc, #252527);
-	--pane: light-dark(#f8f8f9, #232325);
-	--ctl: light-dark(#fff, #4a4a4d);
-	--sel: light-dark(rgba(0, 0, 0, 0.1), rgba(255, 255, 255, 0.14));
-	--line: light-dark(rgba(0, 0, 0, 0.17), rgba(255, 255, 255, 0.17));
-	--sec: light-dark(#5f5f65, #a9a9af);
-	--text: 13px;
-	--small: 11px;
-	--radius: 8px;
-	--gutter: 18px;
+	--text: 14px;
+	--sub: 13px;
+	--small: 12px;
+	--radius: 14px;
+	--gutter: 28px;
+}
+@media (prefers-reduced-transparency: reduce) {
+	:root {
+		--glass: light-dark(#fff, #26262a);
+		--tint: var(--ink);
+		--menu: light-dark(#fff, #26262a);
+		--blur: none;
+	}
 }
 
 *,
@@ -68,9 +91,10 @@ body {
 	overflow: hidden;
 	background: var(--bg);
 	color: var(--ink);
-	font-family: -apple-system, BlinkMacSystemFont, Inter, system-ui, sans-serif;
+	font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', Inter, system-ui, sans-serif;
 	font-size: var(--text);
-	line-height: 1.35;
+	line-height: 1.4;
+	font-variant-numeric: tabular-nums;
 	-webkit-font-smoothing: antialiased;
 	-webkit-text-size-adjust: 100%;
 	overscroll-behavior: none;
@@ -106,7 +130,7 @@ a {
 	-webkit-tap-highlight-color: transparent;
 }
 :focus-visible {
-	outline: 3px solid color-mix(in srgb, var(--blue) 65%, transparent);
+	outline: 3px solid color-mix(in srgb, var(--run) 65%, transparent);
 	outline-offset: 1px;
 }
 ::placeholder {
@@ -130,26 +154,26 @@ svg {
 	font-variant-numeric: tabular-nums;
 }
 .add {
-	color: var(--green);
+	color: var(--ok);
 }
 .del {
-	color: var(--red);
+	color: var(--stop);
 }
 /* Code. The classes come from highlight.svelte.ts and from the server. */
 .tok-kw {
 	color: var(--purple);
 }
 .tok-str {
-	color: var(--green);
+	color: var(--ok);
 }
 .tok-com {
 	color: var(--sec);
 }
 .tok-num {
-	color: var(--orange);
+	color: var(--wait);
 }
 .tok-typ {
-	color: var(--blue);
+	color: var(--run);
 }
 .trunc {
 	overflow: hidden;
@@ -177,18 +201,35 @@ svg {
 .stack {
 	display: flex;
 	flex-direction: column;
-	gap: 22px;
+	gap: 26px;
 	min-width: 0;
 }
-[data-ui='mac'] .stack {
-	gap: 20px;
+
+/* Liquid Glass, for controls that float over the content. */
+.glass {
+	background: var(--glass);
+	-webkit-backdrop-filter: var(--blur);
+	backdrop-filter: var(--blur);
+	box-shadow: var(--lift);
 }
-/* Lines up free text with the text inside a card. */
-.inset {
-	padding: 0 var(--gutter);
+.glass.tint {
+	background: var(--tint);
+	color: var(--inv);
 }
-[data-ui='mac'] .inset {
-	padding: 0;
+
+/* The second line of a row: a status in its color, then facts with commas between them.
+   Each one is a <span> of its own. */
+.facts > * {
+	display: inline;
+}
+.facts > .status::after {
+	content: '\2002';
+}
+.facts > :not(:first-child).status {
+	margin-left: 0.5em;
+}
+.facts > span:not(.status, .sr, :empty):has(~ span:not(.status, .sr, :empty)):not(:has(+ .status))::after {
+	content: ', ';
 }
 
 /* A record's own page: facts beside the text when there is room for both, one
@@ -198,35 +239,84 @@ svg {
 }
 .record-grid {
 	display: grid;
-	gap: 22px;
+	gap: 26px;
 	grid-template-columns: minmax(0, 1fr);
 }
-@container (min-width: 860px) {
+@container (min-width: 820px) {
 	.record-grid {
-		grid-template-columns: minmax(0, 1fr) 320px;
+		grid-template-columns: minmax(0, 1fr) 280px;
 		align-items: start;
-		gap: 28px;
+		gap: 44px;
+		/* The lists end at the column here, and not at the screen's edge. */
+		--bleed: 0px;
 	}
 }
 
 .record-title {
-	font-size: 22px;
-	line-height: 1.25;
+	font-size: 28px;
+	line-height: 34px;
 	font-weight: 700;
-	letter-spacing: -0.01em;
+	letter-spacing: -0.02em;
 	overflow-wrap: anywhere;
 }
-[data-ui='mac'] .record-title {
-	font-size: 17px;
+/* In a pane beside a list. */
+aside .record-title {
+	font-size: 20px;
+	line-height: 26px;
+}
+
+/* A conversation: what the viewer wrote on the right, the agent's text on the page. */
+.talk {
+	display: flex;
+	flex-direction: column;
+	gap: 24px;
+	width: 100%;
+	max-width: 720px;
+	margin: 0 auto;
+}
+.bubble {
+	align-self: flex-end;
+	min-width: 0;
+	max-width: calc(100% - 52px);
+	padding: 10px 16px;
+	border-radius: 22px 22px 6px 22px;
+	background: var(--fill);
+}
+
+/* Something to know before the rest of the page. */
+.notice {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px 12px;
+	padding: 12px 0;
+	border-block: 1px solid var(--line);
+	overflow-wrap: anywhere;
+}
+.notice > svg {
+	color: var(--wait);
+}
+
+/* A log: a block of text as a program wrote it. */
+.log {
+	padding: 14px 16px;
+	border-radius: 18px;
+	background: var(--fill);
+	font-family: var(--mono);
+	font-size: 13px;
+	line-height: 20px;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+[data-ui='mac'] .log {
+	font-size: 12px;
+	line-height: 18px;
 }
 
 /* Markdown */
 .md {
 	overflow-wrap: anywhere;
-	line-height: 1.5;
-}
-[data-ui='mac'] .md {
-	font-size: 14px;
+	line-height: 1.45;
 }
 .md > :first-child {
 	margin-top: 0;
@@ -268,8 +358,8 @@ svg {
 	font-size: 0.86em;
 }
 .md pre {
-	padding: 10px 12px;
-	border-radius: 10px;
+	padding: 14px 16px;
+	border-radius: 18px;
 	background: var(--fill);
 	overflow-x: auto;
 	line-height: 1.45;
@@ -279,8 +369,8 @@ svg {
 	background: none;
 }
 .md blockquote {
-	padding-left: 12px;
-	border-left: 3px solid var(--line);
+	padding-left: 14px;
+	border-left: 2px solid var(--off);
 	color: var(--sec);
 }
 .md table {
@@ -305,7 +395,8 @@ svg {
 	border-radius: 8px;
 }
 .md a {
-	color: var(--blue);
+	text-underline-offset: 3px;
+	text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
 }
 /* The status of what a link points to (refs.svelte.ts). */
 .ref-end {
@@ -315,43 +406,29 @@ svg {
 	--c: var(--sec);
 	display: inline-block;
 	margin-left: 5px;
-	padding: 0 7px;
-	border-radius: 99px;
-	font-size: 12px;
-	line-height: 18px;
-	font-weight: 600;
-	vertical-align: 1.5px;
+	font-size: 0.88em;
+	font-weight: 500;
 	white-space: nowrap;
 	color: var(--c);
-	background: color-mix(in srgb, var(--c) 13%, transparent);
 	/* Text that somebody copies is what was written. */
 	-webkit-user-select: none;
 	user-select: none;
 }
-[data-ui='mac'] .ref-status {
-	padding: 0 6px;
-	font-size: 11px;
-	line-height: 16px;
-	vertical-align: 1px;
-}
 .ref-status.good {
-	--c: var(--green);
+	--c: var(--ok);
 }
 .ref-status.active {
-	--c: var(--blue);
+	--c: var(--run);
 }
 .ref-status.warning {
-	--c: var(--orange);
+	--c: var(--wait);
 }
 .ref-status.bad {
-	--c: var(--red);
-}
-.ref-status.merged {
-	--c: var(--purple);
+	--c: var(--stop);
 }
 .md hr {
 	border: 0;
-	border-top: 0.5px solid var(--line);
+	border-top: 1px solid var(--line);
 }
 
 @media (prefers-reduced-motion: reduce) {

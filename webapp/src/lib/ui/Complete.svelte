@@ -248,14 +248,12 @@
 		overscroll-behavior: contain;
 		padding: 5px;
 		border: 0;
-		border-radius: 18px;
+		border-radius: 24px;
 		background: var(--menu);
 		color: var(--ink);
 		-webkit-backdrop-filter: blur(24px);
 		backdrop-filter: blur(24px);
-		box-shadow:
-			0 0 0 0.5px var(--line),
-			0 10px 34px rgba(0, 0, 0, 0.24);
+		box-shadow: var(--lift), 0 10px 34px rgba(0, 0, 0, 0.18);
 		font-size: 15px;
 	}
 	/* Two lines on a phone, where the title needs the whole width. */
@@ -265,7 +263,7 @@
 		align-items: center;
 		gap: 2px 8px;
 		padding: 7px 12px 8px 10px;
-		border-radius: 13px;
+		border-radius: 19px;
 		cursor: pointer;
 		-webkit-tap-highlight-color: transparent;
 	}
@@ -308,14 +306,14 @@
 		color: var(--sec);
 	}
 	:global([data-ui='mac']) [popover] {
-		border-radius: 10px;
-		font-size: 13px;
+		border-radius: 20px;
+		font-size: 14px;
 	}
 	:global([data-ui='mac']) .row {
 		display: flex;
 		min-height: 28px;
-		padding: 3px 8px;
-		border-radius: 6px;
+		padding: 4px 11px;
+		border-radius: 14px;
 	}
 	:global([data-ui='mac']) .ref {
 		flex: none;

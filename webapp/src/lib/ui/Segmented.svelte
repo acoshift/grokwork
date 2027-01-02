@@ -12,34 +12,32 @@
 	.seg {
 		display: flex;
 		flex: none;
-		height: 36px;
+		height: 44px;
 		padding: 3px;
-		border-radius: 99px;
+		border-radius: 22px;
 		background: var(--fill);
 	}
 	button {
+		flex: 1;
 		padding: 0 14px;
 		border: 0;
-		border-radius: 99px;
+		border-radius: 19px;
 		background: none;
-		font-size: 14px;
+		font-size: 15px;
+		font-weight: 500;
 		white-space: nowrap;
 	}
 	[aria-pressed='true'] {
-		background: var(--ctl);
+		background: light-dark(#fff, #48484d);
 		font-weight: 600;
-		box-shadow:
-			0 0 0 0.5px var(--line),
-			0 1px 3px rgba(0, 0, 0, 0.1);
+		box-shadow: 0 1px 4px rgba(0, 0, 0, 0.14);
 	}
 	:global([data-ui='mac']) .seg {
-		height: 28px;
-		padding: 2px;
-		border-radius: 8px;
+		height: 34px;
+		border-radius: 17px;
 	}
 	:global([data-ui='mac']) button {
-		padding: 0 12px;
-		border-radius: 6px;
-		font-size: 13px;
+		padding: 0 16px;
+		font-size: 14px;
 	}
 </style>

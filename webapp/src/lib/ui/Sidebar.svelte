@@ -5,6 +5,7 @@
 	import { here, to } from '#lib/nav.ts';
 	import Icon from './Icon.svelte';
 	import type { IconName } from './icons';
+	import Mark from './Mark.svelte';
 	import SidebarProject from './SidebarProject.svelte';
 	import { shell } from './shell.svelte';
 
@@ -14,36 +15,53 @@
 	const projects = $derived(shell.projects?.data?.projects ?? []);
 	const active = $derived(projects.filter((p) => !p.inactive));
 	const inactive = $derived(projects.filter((p) => p.inactive));
-	const on = (p: string) => !inProject && (at === p || at.startsWith(p + '/') || (p === '/inbox' && at.startsWith('/messages/')));
+	// The pages that a tablet lists under More.
+	const under = ['/more', '/reviews', '/deploys', '/spend', '/weekly', '/worktrees', '/audit'];
+	const count = (n: number) => (n ? String(n) : '');
+	const ship = $derived(active.reduce((n, p) => n + (p.openPRs ?? 0), 0));
+	const on = (p: string) => {
+		if (inProject) return false;
+		if (p === '/more') return under.includes(at);
+		return at === p || (p !== '/' && at.startsWith(p + '/')) || (p === '/inbox' && at.startsWith('/messages/'));
+	};
 </script>
 
-{#snippet item(p: string, icon: IconName, label: string, note = '')}
+{#snippet item(p: string, icon: IconName | '', label: string, note = '')}
 	<a href={to(p)} class="item" aria-current={on(p) ? 'page' : undefined}>
-		<Icon name={icon} size={device.mac ? 16 : 19} weight={1.7} /><span class="grow">{label}</span>
-		{#if note}<span class="note nums">{note}</span>{/if}
+		{#if icon}<Icon name={icon} size={device.mac ? 16 : 21} weight={1.7} />{/if}<span class="grow">{label}</span>
+		{#if note}<span class="note">{note}</span>{/if}
 	</a>
 {/snippet}
 
 {#if shell.narrow && shell.sidebar}
 	<button type="button" class="scrim" aria-label="Hide sidebar" onclick={() => (shell.sidebar = false)}></button>
 {/if}
-<nav class={['side', { over: shell.narrow, shown: shell.sidebar }]} aria-label="Main" inert={shell.narrow && !shell.sidebar}>
-	<a class="brand" href={to('/')} aria-current={at === '/' ? 'page' : undefined}>Grok Work</a>
+<nav class={['side', 'glass', { over: shell.narrow, shown: shell.sidebar }]} aria-label="Main" inert={shell.narrow && !shell.sidebar}>
+	<a class="brand" href={to('/')}>{#if device.mac}<Mark size={22} />{/if}Grok Work</a>
 	<div class="list">
 		{@render item('/search', 'search', 'Search', device.mac ? '⌘K' : '')}
 		{@render item('/today', 'today', 'Today')}
-		{@render item('/inbox', 'inbox', 'Inbox', shell.unread ? String(shell.unread) : '')}
-		<h2>All projects</h2>
-		{@render item('/running', 'play', 'Running', shell.running ? String(shell.running) : '')}
-		{@render item('/sessions', 'sessions', 'Sessions')}
-		{@render item('/cases', 'cases', 'Cases')}
-		{@render item('/ship', 'ship', 'Ship')}
-		{@render item('/reviews', 'reviews', 'Reviews')}
-		{@render item('/deploys', 'deploys', 'Deploys')}
-		{@render item('/spend', 'spend', 'Spend')}
-		{@render item('/weekly', 'history', 'Weekly summary')}
-		{@render item('/worktrees', 'worktrees', 'Worktrees')}
-		{#if me.isAdmin}{@render item('/audit', 'list', 'Audit log')}{/if}
+		{@render item('/inbox', 'inbox', 'Inbox', count(shell.unread))}
+		{#if device.mac}
+			<h2>All projects</h2>
+			{@render item('/running', '', 'Running', count(shell.running))}
+			{@render item('/sessions', '', 'Sessions')}
+			{@render item('/cases', '', 'Cases')}
+			{@render item('/ship', '', 'Ship')}
+			{@render item('/reviews', '', 'Reviews')}
+			{@render item('/deploys', '', 'Deploys')}
+			{@render item('/spend', '', 'Spend')}
+			{@render item('/weekly', '', 'Weekly summary')}
+			{@render item('/worktrees', '', 'Worktrees')}
+			{#if me.isAdmin}{@render item('/audit', '', 'Audit log')}{/if}
+		{:else}
+			{@render item('/', 'projects', 'Projects')}
+			{@render item('/running', 'play', 'Running', count(shell.running))}
+			{@render item('/sessions', 'sessions', 'Sessions')}
+			{@render item('/ship', 'check', 'Ship', count(ship))}
+			{@render item('/cases', 'folder', 'Cases')}
+			{@render item('/more', 'more', 'More')}
+		{/if}
 		<h2>Projects</h2>
 		{#each active as p (p.name)}
 			<SidebarProject {p} current={inProject && project === p.name} />
@@ -57,10 +75,10 @@
 	</div>
 	<div class="foot">
 		<a class="item" href={to('/account')} aria-current={on('/account') ? 'page' : undefined}>
-			<Icon name="account" size={18} weight={1.7} /><span class="grow trunc">{me.who?.displayName || 'Account'}</span>
+			<span class="grow trunc">{me.who?.displayName || 'Account'}</span>
 		</a>
 		{#if me.isAdmin}
-			<a class="item gear" href={to('/config')} aria-label="Config" title="Config" aria-current={on('/config') ? 'page' : undefined}><Icon name="config" size={17} weight={1.7} /></a>
+			<a class="item gear" href={to('/config')} aria-label="Config" title="Config" aria-current={on('/config') ? 'page' : undefined}><Icon name="config" size={device.mac ? 16 : 20} weight={1.7} /></a>
 		{/if}
 	</div>
 </nav>
@@ -70,63 +88,69 @@
 		flex: none;
 		display: flex;
 		flex-direction: column;
-		width: 232px;
-		margin: calc(10px + var(--safe-t)) 0 calc(10px + var(--safe-b)) 10px;
-		border-radius: 26px;
-		background: var(--glass);
-		-webkit-backdrop-filter: blur(24px) saturate(1.6);
-		backdrop-filter: blur(24px) saturate(1.6);
-		box-shadow: var(--shadow);
+		width: 250px;
+		margin: calc(12px + var(--safe-t)) 0 calc(12px + var(--safe-b)) 12px;
+		border-radius: 32px;
 		z-index: 8;
 	}
 	.brand {
 		flex: none;
-		padding: 18px 20px 8px;
-		font-size: 17px;
+		display: flex;
+		align-items: center;
+		gap: 9px;
+		padding: 18px 24px 8px;
+		font-size: 20px;
+		line-height: 25px;
 		font-weight: 700;
+		letter-spacing: -0.01em;
 		text-decoration: none;
 	}
 	.list {
 		flex: 1;
 		min-height: 0;
 		overflow-y: auto;
-		padding: 0 10px 8px;
+		padding: 0 12px 8px;
+		scrollbar-width: none;
 	}
 	h2 {
-		padding: 14px 10px 5px;
-		font-size: 12px;
-		line-height: 15px;
+		padding: 18px 14px 6px;
+		font-size: 13px;
+		line-height: 17px;
 		font-weight: 600;
 		color: var(--sec);
 	}
 	.side :global(.item) {
 		display: flex;
 		align-items: center;
-		gap: 9px;
+		gap: 12px;
 		width: 100%;
-		min-height: 38px;
-		padding: 0 10px;
+		min-height: 46px;
+		padding: 0 14px;
 		border: 0;
-		border-radius: 12px;
+		border-radius: 23px;
 		background: none;
 		text-align: left;
 		text-decoration: none;
 	}
 	.side :global(.item[aria-current='page']) {
-		background: var(--sel);
+		background: var(--pick);
 		font-weight: 600;
 	}
 	.side :global(.note) {
-		font-size: 12px;
+		font-size: 15px;
 		font-weight: 400;
 		color: var(--sec);
+	}
+	@media (hover: hover) {
+		.side :global(.item:not([aria-current]):hover) {
+			background: color-mix(in srgb, var(--pick) 50%, transparent);
+		}
 	}
 	.foot {
 		flex: none;
 		display: flex;
 		gap: 2px;
-		padding: 6px 10px 10px;
-		border-top: 0.5px solid var(--line);
+		padding: 6px 12px 12px;
 	}
 	.foot .gear {
 		width: auto;
@@ -149,35 +173,35 @@
 		background: rgba(0, 0, 0, 0.2);
 	}
 	:global([data-ui='mac']) .side {
-		width: 216px;
-		margin: 0;
-		border-radius: 0;
-		border-right: 0.5px solid var(--line);
-		background: var(--sidebar);
-		-webkit-backdrop-filter: none;
-		backdrop-filter: none;
-		box-shadow: none;
+		width: 228px;
+		margin: 10px 0 10px 10px;
+		border-radius: 26px;
+	}
+	/* Nothing scrolls under it on the Mac, so the glass needs a color to be seen. */
+	:global([data-ui='mac']) .side:not(.over) {
+		background: color-mix(in srgb, var(--fill) 80%, var(--glass));
 	}
 	:global([data-ui='mac']) .brand {
-		padding: 17px 18px;
-		font-size: 13px;
-		line-height: 18px;
+		padding: 16px 20px 8px;
+		font-size: 15px;
+		line-height: 22px;
+	}
+	:global([data-ui='mac']) .list {
+		padding: 0 10px 8px;
 	}
 	:global([data-ui='mac']) h2 {
-		padding: 12px 8px 4px;
-		font-size: 11px;
-		line-height: 14px;
+		padding: 14px 10px 4px;
 	}
 	:global([data-ui='mac']) .side :global(.item) {
-		min-height: 26px;
-		gap: 7px;
-		padding: 0 8px;
-		border-radius: 6px;
+		min-height: 32px;
+		gap: 9px;
+		padding: 0 10px;
+		border-radius: 16px;
 	}
 	:global([data-ui='mac']) .side :global(.note) {
-		font-size: 11px;
+		font-size: 13px;
 	}
 	:global([data-ui='mac']) .foot {
-		padding: 6px 10px;
+		padding: 6px 10px 10px;
 	}
 </style>

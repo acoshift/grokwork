@@ -1,10 +1,9 @@
 <script lang="ts">
-	import { tick } from 'svelte';
+	import { tick, type Snippet } from 'svelte';
 	import { device } from '#lib/device.svelte.ts';
 	import { bytes } from '#lib/format.ts';
 	import { act } from './dialogs.svelte';
 	import { encodeAll, pickFiles, type Attachment } from './files';
-	import Btn from './Btn.svelte';
 	import Complete from './Complete.svelte';
 	import Icon from './Icon.svelte';
 	import Spinner from './Spinner.svelte';
@@ -25,8 +24,10 @@
 		/** What this person sent here before, the newest last. The up arrow brings it back. */
 		sent?: string[];
 		send: (text: string, attachments: Attachment[]) => Promise<unknown>;
+		/** A round button beside the box, such as Stop. */
+		beside?: Snippet;
 	}
-	let { label, draft, attach, project, session, people, next, sent = [], send }: Props = $props();
+	let { label, draft, attach, project, session, people, next, sent = [], send, beside }: Props = $props();
 
 	const slot = $derived('draft:' + draft);
 	// svelte-ignore state_referenced_locally
@@ -117,9 +118,9 @@
 
 {#snippet attachButton()}
 	{#if attach}
-		<label class="attach">
-			<Icon name={device.mac ? 'clip' : 'plus'} size={device.mac ? 15 : 22} />
-			{#if device.mac}Attach{:else}<span class="sr">Attach files</span>{/if}
+		<label class="attach" title="Attach files">
+			<Icon name="plus" size={device.mac ? 18 : 22} />
+			<span class="sr">Attach files</span>
 			<input
 				type="file"
 				multiple
@@ -137,7 +138,7 @@
 	{#if project}
 		{#snippet sign(what: '#' | '/' | '@', name: string, title: string)}
 			<!-- It must not take the focus, or the phone's keyboard goes. -->
-			<button type="button" class="attach hash" {title} aria-label={name} onpointerdown={(ev) => ev.preventDefault()} onmousedown={(ev) => ev.preventDefault()} onclick={() => complete?.start(what)}>{what}{#if device.mac}<span>{name}</span>{/if}</button>
+			<button type="button" class="attach hash" {title} aria-label={name} onpointerdown={(ev) => ev.preventDefault()} onmousedown={(ev) => ev.preventDefault()} onclick={() => complete?.start(what)}>{what}</button>
 		{/snippet}
 		<!-- On a phone only in an empty box, where a skill goes, to leave room for the text. -->
 		{#if !people && (device.mac || !text)}{@render sign('/', 'Skill', 'Use a skill (/)')}{/if}
@@ -151,9 +152,10 @@
 		{#each next as s (s)}<button type="button" onclick={() => take(s)}>{s}</button>{/each}
 	</div>
 {/if}
+<div class="dock">
 <form
 	data-box
-	class={{ over }}
+	class={['glass', { over, tall: files.length > 0 }]}
 	onsubmit={(ev) => {
 		ev.preventDefault();
 		void submit();
@@ -178,112 +180,116 @@
 		</ul>
 	{/if}
 	<div class="line">
-		{#if !device.mac}{@render attachButton()}{/if}
+		{@render attachButton()}
 		<textarea bind:this={box} bind:value={text} rows="1" aria-label={label} placeholder={label} onkeydown={key} onpaste={paste}></textarea>
-		{#if !device.mac}
-			{@render mention()}
-			<button type="submit" class="send" disabled={!ready} aria-label="Send">{#if sending}<Spinner size={16} label="Sending" />{:else}<Icon name="up" size={19} weight={2.4} />{/if}</button>
-		{/if}
+		{@render mention()}
+		<button type="submit" class="send" disabled={!ready} aria-label="Send" title={device.mac ? 'Send (⌘ Return)' : undefined}>{#if sending}<Spinner size={16} label="Sending" />{:else}<Icon name="up" size={19} weight={2.4} />{/if}</button>
 	</div>
-	{#if device.mac}
-		<div class="tools">
-			{@render attachButton()}
-			{@render mention()}
-			<span class="grow"></span>
-			<span class="small sec">⌘ Return</span>
-			<Btn primary type="submit" disabled={!ready} busy={sending}>Send</Btn>
-		</div>
-	{/if}
 	{#if project}<Complete bind:this={complete} {box} {project} {session} {people} />{/if}
 </form>
+{@render beside?.()}
+</div>
 
 <style>
-	form {
-		margin: 0 16px calc(12px + var(--safe-b));
-		padding: 5px;
-		border-radius: 26px;
-		background: var(--glass);
-		-webkit-backdrop-filter: blur(20px) saturate(1.6);
-		backdrop-filter: blur(20px) saturate(1.6);
-		box-shadow: var(--shadow);
+	.dock {
+		display: flex;
+		align-items: flex-end;
+		gap: 10px;
+		padding: 0 16px calc(12px + var(--safe-b));
 	}
-	:global([data-ui='phone']) form {
-		margin-bottom: var(--dock);
+	:global([data-ui='phone']) .dock {
+		padding-bottom: var(--dock);
+	}
+	.dock > :global(.btn) {
+		width: 50px;
+		min-height: 50px;
+		border-radius: 25px;
+		background: var(--glass);
+		-webkit-backdrop-filter: var(--blur);
+		backdrop-filter: var(--blur);
+		box-shadow: var(--lift);
+	}
+	:global([data-ui='mac']) .dock > :global(.btn) {
+		width: 44px;
+		min-height: 44px;
+	}
+	form {
+		flex: 1;
+		min-width: 0;
+		padding: 5px;
+		border-radius: 25px;
 	}
 	.over {
-		outline: 3px solid var(--blue);
+		outline: 3px solid var(--run);
 	}
 	.line {
 		display: flex;
 		align-items: flex-end;
-		gap: 4px;
+		gap: 2px;
 	}
 	textarea {
 		flex: 1;
 		min-width: 0;
 		max-height: 34dvh;
-		padding: 9px 10px;
+		padding: 9px 8px;
 		border: 0;
 		outline: 0;
 		resize: none;
 		background: none;
-		font-size: 16px;
+		font-size: 17px;
 		line-height: 22px;
+	}
+	textarea:first-child {
+		padding-left: 14px;
 	}
 	textarea::placeholder {
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
-	form:focus-within {
-		box-shadow:
-			0 0 0 1px var(--sec),
-			0 6px 24px rgba(0, 0, 0, 0.12);
-	}
 	.attach {
 		position: relative;
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
-		gap: 5px;
+		flex: none;
 		width: 40px;
 		height: 40px;
-		border-radius: 99px;
+		border-radius: 20px;
 		cursor: pointer;
 	}
 	.attach:focus-within {
-		outline: 3px solid color-mix(in srgb, var(--blue) 65%, transparent);
+		outline: 3px solid color-mix(in srgb, var(--run) 65%, transparent);
 	}
 	.hash {
-		flex: none;
 		width: 34px;
 		padding: 0;
 		border: 0;
 		background: none;
 		color: var(--sec);
-		font-size: 20px;
+		font-size: 19px;
+	}
+	/* While nobody writes, the box is only a box. */
+	:global([data-ui='phone']) form:not(:focus-within) .hash {
+		display: none;
 	}
 	.next {
 		display: flex;
+		flex-direction: column;
+		align-items: flex-end;
 		gap: 8px;
-		margin-bottom: 8px;
-		padding: 2px 16px;
-		overflow-x: auto;
-		scrollbar-width: none;
+		padding: 0 20px 12px;
 	}
 	.next button {
-		flex: none;
-		max-width: 78vw;
-		min-height: 36px;
-		padding: 7px 14px;
-		border: 0;
-		border-radius: 18px;
-		background: var(--glass);
-		-webkit-backdrop-filter: blur(20px) saturate(1.6);
-		backdrop-filter: blur(20px) saturate(1.6);
-		box-shadow: 0 0 0 0.5px var(--line);
+		max-width: 100%;
+		min-height: 44px;
+		padding: 9px 17px;
+		border: 1px solid var(--line);
+		border-radius: 22px;
+		background: var(--bg);
 		font-size: 15px;
 		line-height: 20px;
+		font-weight: 500;
 		text-align: left;
 	}
 	.send {
@@ -295,11 +301,11 @@
 		height: 40px;
 		border: 0;
 		border-radius: 50%;
-		background: var(--ink);
-		color: var(--onink);
+		background: var(--tint);
+		color: var(--inv);
 	}
 	.send:disabled {
-		opacity: 0.3;
+		opacity: 0.35;
 	}
 	ul {
 		display: flex;
@@ -313,80 +319,54 @@
 		align-items: center;
 		gap: 6px;
 		max-width: 100%;
-		padding: 4px 4px 4px 10px;
-		border-radius: 10px;
+		padding: 2px 2px 2px 12px;
+		border-radius: 16px;
 		background: var(--fill);
 		font-size: 13px;
 	}
 	li button {
 		display: flex;
-		padding: 5px;
+		padding: 8px;
 		border: 0;
 		background: none;
 	}
-	:global([data-ui='pad']) form {
-		width: calc(100% - 32px);
-		max-width: 720px;
+	:global([data-ui='pad']) :is(.dock, .next),
+	:global([data-ui='mac']) :is(.dock, .next) {
+		width: 100%;
+		max-width: 760px;
 		margin-inline: auto;
 	}
-	:global([data-ui='mac']) form {
-		width: calc(100% - 48px);
-		max-width: 632px;
-		margin: 12px auto 16px;
-		padding: 0;
-		border-radius: 10px;
-		background: var(--ctl);
-		-webkit-backdrop-filter: none;
-		backdrop-filter: none;
-	}
-	:global([data-ui='pad']) .next {
-		width: calc(100% - 32px);
-		max-width: 720px;
-		margin-inline: auto;
-		padding-inline: 2px;
+	:global([data-ui='mac']) .dock {
+		padding: 0 28px 18px;
 	}
 	:global([data-ui='mac']) .next {
-		flex-wrap: wrap;
-		gap: 6px;
-		width: calc(100% - 48px);
-		max-width: 632px;
-		margin: 10px auto -4px;
-		padding: 1px;
+		padding-inline: 28px;
 	}
 	:global([data-ui='mac']) .next button {
-		max-width: 100%;
-		min-height: 26px;
-		padding: 4px 10px;
-		border-radius: 8px;
-		background: var(--ctl);
-		font-size: 13px;
-		line-height: 18px;
-	}
-	:global([data-ui='mac']) .hash {
-		color: inherit;
-		font-size: 13px;
+		min-height: 32px;
+		padding: 5px 14px;
+		border-radius: 16px;
+		font-size: 14px;
 	}
 	:global([data-ui='mac']) textarea {
-		min-height: 48px;
-		padding: 10px 12px;
-		font-size: 13px;
-		line-height: 18px;
+		padding-block: 7px;
+		font-size: 14px;
+		line-height: 20px;
 	}
-	:global([data-ui='mac']) .tools {
-		display: flex;
-		align-items: center;
-		gap: 8px;
-		padding: 0 8px 8px;
+	:global([data-ui='mac']) :is(.attach, .send) {
+		width: 34px;
+		height: 34px;
 	}
-	:global([data-ui='mac']) .attach {
-		width: auto;
-		height: 24px;
-		padding: 0 6px;
-		border-radius: 6px;
+	:global([data-ui='mac']) .hash {
+		width: 28px;
+		font-size: 16px;
+	}
+	:global([data-ui='mac']) form {
+		border-radius: 22px;
 	}
 	@media (hover: hover) {
-		:global([data-ui='mac']) .attach:hover,
-		:global([data-ui='mac']) .next button:hover {
+		.attach:hover,
+		.next button:hover {
 			background: var(--fill);
 		}
 	}

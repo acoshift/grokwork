@@ -69,32 +69,34 @@
 	.field {
 		display: flex;
 		flex-direction: column;
-		gap: 5px;
+		gap: 6px;
 		min-width: 0;
 	}
 	label {
-		font-size: 13px;
-		font-weight: 500;
-		color: var(--sec);
+		font-size: 15px;
+		line-height: 20px;
+		font-weight: 600;
 	}
 	p {
-		font-size: 12px;
-		line-height: 16px;
+		font-size: 13px;
+		line-height: 18px;
 		color: var(--sec);
 	}
 	input,
 	select,
 	textarea {
 		width: 100%;
-		min-height: 44px;
-		padding: 9px 12px;
+		min-height: 48px;
+		padding: 9px 17px;
 		border: 0;
-		border-radius: 12px;
+		border-radius: 24px;
 		background: var(--fill);
 		/* Under 16px, iOS zooms the page when the field takes focus. */
-		font-size: 16px;
+		font-size: 17px;
 	}
 	textarea {
+		padding-block: 12px;
+		border-radius: 20px;
 		resize: vertical;
 		line-height: 1.4;
 	}
@@ -107,34 +109,36 @@
 	}
 	select {
 		appearance: none;
-		padding-right: 32px;
+		padding-right: 42px;
 		background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238a8a90' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m8 9.500 4-4 4 4M8 14.500l4 4 4-4'/%3E%3C/svg%3E");
 		background-repeat: no-repeat;
-		background-position: right 10px center;
-		background-size: 14px;
+		background-position: right 15px center;
+		background-size: 15px;
 		text-overflow: ellipsis;
 	}
 	:global([data-ui='mac']) label {
-		font-size: 12px;
+		font-size: 14px;
 	}
 	:global([data-ui='mac']) p {
-		font-size: 11px;
-		line-height: 15px;
+		font-size: 12px;
+		line-height: 17px;
 	}
 	:global([data-ui='mac']) :is(input, select, textarea) {
-		min-height: 26px;
-		padding: 4px 8px;
-		border-radius: 6px;
-		background-color: var(--ctl);
-		box-shadow: 0 0 0 0.5px var(--line);
-		font-size: 13px;
+		min-height: 36px;
+		padding: 6px 14px;
+		border-radius: 18px;
+		font-size: 14px;
+	}
+	:global([data-ui='mac']) textarea {
+		padding-block: 9px;
+		border-radius: 16px;
 	}
 	:global([data-ui='mac']) select {
-		padding-right: 24px;
-		background-position: right 6px center;
-		background-size: 12px;
+		padding-right: 34px;
+		background-position: right 11px center;
+		background-size: 13px;
 	}
 	:global([data-ui='mac']) .mono {
-		font-size: 12px;
+		font-size: 13px;
 	}
 </style>

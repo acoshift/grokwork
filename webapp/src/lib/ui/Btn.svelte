@@ -63,32 +63,31 @@
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
-		gap: 6px;
-		min-height: 36px;
-		padding: 0 14px;
+		gap: 7px;
+		min-height: 44px;
+		padding: 0 18px;
 		border: 0;
-		border-radius: 99px;
+		border-radius: 22px;
 		background: var(--fill);
 		color: var(--ink);
 		font-size: 15px;
-		font-weight: 500;
+		font-weight: 600;
 		text-decoration: none;
 		white-space: nowrap;
 	}
 	.icon-only {
-		width: 36px;
+		width: 44px;
 		padding: 0;
 	}
 	.plain {
 		background: none;
 	}
 	.danger {
-		color: var(--red);
+		color: var(--stop);
 	}
 	.primary {
 		background: var(--ink);
-		color: var(--onink);
-		font-weight: 600;
+		color: var(--inv);
 	}
 	.btn:disabled {
 		opacity: 0.45;
@@ -97,28 +96,18 @@
 		opacity: 0.7;
 	}
 	:global([data-ui='mac']) .btn {
-		min-height: 24px;
-		padding: 0 10px;
-		border-radius: 6px;
-		font-size: 13px;
-		font-weight: 400;
+		min-height: 30px;
+		padding: 0 13px;
+		border-radius: 15px;
+		font-size: 14px;
 	}
 	:global([data-ui='mac']) .icon-only {
-		width: 26px;
+		width: 30px;
 		padding: 0;
 	}
-	:global([data-ui='mac']) .btn:not(.plain, .primary) {
-		background: var(--ctl);
-		box-shadow:
-			0 0 0 0.5px var(--line),
-			0 0.5px 1px rgba(0, 0, 0, 0.08);
-	}
-	:global([data-ui='mac']) .primary {
-		font-weight: 600;
-	}
 	@media (hover: hover) {
-		.plain:hover {
-			background: var(--fill);
+		.btn:not(.primary, :disabled):hover {
+			background: var(--pick);
 		}
 	}
 </style>

@@ -103,7 +103,7 @@
 	<div class="shell">
 		{#if !device.phone}<Sidebar />{/if}
 		<main>{@render children()}</main>
-		{#if device.phone && !chat}<TabBar />{/if}
+		{#if device.phone && !chat && !shell.docked}<TabBar />{/if}
 	</div>
 {:else}
 	<div class="wait">

@@ -22,7 +22,7 @@
 	import Icon from './Icon.svelte';
 	import Status from './Status.svelte';
 
-	// Records as a sortable table on the Mac and as an inset list on touch. The
+	// Records as a sortable table on the Mac and as a list on touch. The
 	// first column is the record's name.
 	interface Props {
 		label: string;
@@ -171,7 +171,7 @@
 				>
 					<span class="body">
 						<span class="title">{cols[0].text(row)}</span>
-						<span class="meta">
+						<span class="meta facts">
 							{#each cols.slice(1) as col (col.label)}
 								{const text = $derived(inList(col, row))}
 								{#if text}
@@ -180,7 +180,6 @@
 							{/each}
 						</span>
 					</span>
-					{#if href && !picks}<span class="chev"><Icon name="chev" size={14} weight={2.6} /></span>{/if}
 				</svelte:element>
 			</li>
 		{/each}
@@ -196,43 +195,45 @@
 		border-collapse: separate;
 		border-spacing: 0;
 		table-layout: fixed;
-		font-variant-numeric: tabular-nums;
 	}
 	th,
 	td {
-		height: 32px;
-		padding: 0 8px;
-		border-bottom: 0.5px solid var(--line);
+		height: 44px;
+		padding: 0 14px 0 0;
+		border-top: 1px solid var(--line);
 		font-weight: 400;
 		text-align: left;
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
-	th:first-child,
-	td:first-child {
-		padding-left: 18px;
+	tbody tr:first-child > * {
+		border-top: 0;
+	}
+	tbody th {
+		font-weight: 500;
 	}
 	th:last-child,
 	td:last-child {
-		padding-right: 18px;
+		padding-right: 0;
 	}
 	td {
 		color: var(--sec);
 	}
 	thead th {
-		height: 26px;
-		font-size: 11px;
+		height: 32px;
+		border: 0;
+		font-size: 13px;
 		color: var(--sec);
 	}
 	thead button {
 		display: inline-flex;
 		align-items: center;
-		gap: 2px;
+		gap: 3px;
 		padding: 0;
 		border: 0;
 		background: none;
-		font-weight: 500;
+		font-weight: 400;
 		color: inherit;
 	}
 	thead .on {
@@ -249,24 +250,23 @@
 		text-decoration: none;
 	}
 	.none {
-		color: var(--ter);
+		opacity: 0.5;
 	}
 	.go {
 		cursor: default;
 	}
 	tr:focus-visible {
 		outline-offset: -3px;
+		border-radius: 10px;
 	}
 	@media (hover: hover) {
-		tbody tr.go:not(.selected):hover {
-			background: light-dark(rgba(0, 0, 0, 0.035), rgba(255, 255, 255, 0.045));
+		tbody tr.go:not(.selected):hover a {
+			text-decoration: underline;
+			text-underline-offset: 3px;
 		}
 	}
-	tr.selected,
-	tr.selected td,
-	tr.selected :global(.status) {
-		background: var(--ink);
-		color: var(--onink);
+	tr.selected > * {
+		background: var(--fill);
 	}
 	th.check,
 	td.check {
@@ -275,60 +275,59 @@
 		text-overflow: clip;
 	}
 	input {
-		width: 14px;
-		height: 14px;
+		width: 16px;
+		height: 16px;
 		margin: 0;
 		accent-color: var(--ink);
 		vertical-align: middle;
 	}
 
 	ul {
+		margin-right: calc(-1 * var(--bleed));
 		padding: 0;
 		list-style: none;
-		border-radius: var(--radius);
-		background: var(--cell);
-		overflow: clip;
 	}
 	li {
 		display: flex;
 		align-items: stretch;
 	}
 	li + li {
-		border-top: 0.5px solid var(--line);
+		border-top: 1px solid var(--line);
 	}
 	li.selected {
-		background: var(--sel);
+		background: var(--fill);
 	}
 	.tick {
 		display: flex;
 		align-items: center;
-		width: 46px;
-		padding-left: 16px;
+		width: 44px;
 	}
 	.tick input {
-		width: 22px;
-		height: 22px;
+		width: 24px;
+		height: 24px;
 	}
 	.hit {
 		flex: 1;
 		min-width: 0;
 		display: flex;
 		align-items: center;
-		gap: 12px;
-		padding: 11px 16px;
+		gap: 14px;
+		padding: 12px var(--bleed) 12px 0;
 		text-decoration: none;
 	}
-	a.hit:active {
-		background: var(--fill);
+	a.hit:active .title {
+		opacity: 0.6;
 	}
 	.body {
 		flex: 1;
 		min-width: 0;
 		display: flex;
 		flex-direction: column;
-		gap: 5px;
+		gap: 1px;
 	}
 	.title {
+		line-height: 22px;
+		font-weight: 500;
 		overflow-wrap: anywhere;
 		display: -webkit-box;
 		-webkit-box-orient: vertical;
@@ -337,16 +336,9 @@
 		overflow: hidden;
 	}
 	.meta {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 4px 8px;
-		font-size: 13px;
-		line-height: 18px;
+		font-size: var(--sub);
+		line-height: 20px;
 		color: var(--sec);
-	}
-	.chev {
-		display: flex;
-		color: var(--ter);
+		overflow-wrap: anywhere;
 	}
 </style>

@@ -36,13 +36,13 @@
 		align-items: center;
 		justify-content: center;
 		gap: 14px;
-		min-height: 200px;
-		padding: 24px;
+		min-height: 160px;
+		padding: 24px 0;
 		text-align: center;
 		color: var(--sec);
 	}
 	.stale {
-		padding: 10px 16px;
-		color: var(--red);
+		padding: 10px 0;
+		color: var(--stop);
 	}
 </style>

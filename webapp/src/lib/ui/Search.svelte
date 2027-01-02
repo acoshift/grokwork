@@ -35,45 +35,49 @@
 	.search {
 		display: flex;
 		align-items: center;
-		gap: 7px;
-		flex: 1 1 160px;
-		min-width: 130px;
-		height: 36px;
-		padding: 0 12px;
-		border-radius: 99px;
+		gap: 10px;
+		flex: 1 1 180px;
+		min-width: 150px;
+		height: 44px;
+		padding: 0 16px;
+		border-radius: 22px;
 		background: var(--fill);
 		color: var(--sec);
 	}
 	.wide {
 		width: 100%;
-		height: 44px;
+		height: 48px;
+		border-radius: 24px;
 	}
 	input {
 		flex: 1;
 		min-width: 0;
+		padding: 0;
 		border: 0;
 		outline: 0;
 		background: none;
-		font-size: 16px;
+		font-size: 17px;
 		color: var(--ink);
 	}
 	input::-webkit-search-decoration {
 		display: none;
 	}
 	.search:focus-within {
-		outline: 3px solid color-mix(in srgb, var(--blue) 65%, transparent);
+		outline: 3px solid color-mix(in srgb, var(--run) 65%, transparent);
 	}
 	:global([data-ui='mac']) .search {
-		flex: 0 1 190px;
-		height: 28px;
-		padding: 0 8px;
-		border-radius: 8px;
+		flex: 0 1 220px;
+		height: 36px;
+		padding: 0 14px;
+		gap: 8px;
+		border-radius: 18px;
 	}
 	:global([data-ui='mac']) .search.wide {
 		flex: 1;
-		height: 32px;
+		height: 40px;
+		border-radius: 20px;
 	}
 	:global([data-ui='mac']) input {
-		font-size: 13px;
+		font-size: 14px;
 	}
 </style>

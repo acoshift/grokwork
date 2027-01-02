@@ -14,7 +14,7 @@
 		<h2 id="alert-title">{c.title}</h2>
 		<p id="alert-text">{c.message ?? ''}</p>
 		<div class="buttons">
-			<button type="button" onclick={() => c.done(false)}>Not now</button>
+			<button type="button" onclick={() => c.done(false)}>Cancel</button>
 			<!-- svelte-ignore a11y_autofocus -->
 			<button type="button" class={['ok', { danger: c.danger }]} autofocus={!c.danger} onclick={() => c.done(true)}>{c.ok}</button>
 		</div>
@@ -35,28 +35,32 @@
 
 <style>
 	dialog {
-		width: 300px;
-		padding: 20px 16px 16px;
+		width: 320px;
+		padding: 22px 16px 16px;
 		border: 0;
-		border-radius: 26px;
-		text-align: center;
+		border-radius: 32px;
 		background: var(--menu);
+		-webkit-backdrop-filter: var(--blur);
+		backdrop-filter: var(--blur);
 		color: var(--ink);
-		box-shadow:
-			0 0 0 0.5px var(--line),
-			0 18px 50px rgba(0, 0, 0, 0.3);
+		box-shadow: var(--lift), 0 18px 50px rgba(0, 0, 0, 0.3);
 	}
 	dialog::backdrop {
-		background: rgba(0, 0, 0, 0.25);
+		background: rgba(0, 0, 0, 0.32);
 	}
 	h2 {
-		font-size: 17px;
+		padding: 0 8px;
+		font-size: 20px;
+		line-height: 25px;
 		font-weight: 700;
+		letter-spacing: -0.01em;
 	}
 	p {
-		margin: 6px 0 18px;
-		font-size: 14px;
-		line-height: 19px;
+		margin: 6px 0 20px;
+		padding: 0 8px;
+		font-size: 15px;
+		line-height: 20px;
+		color: var(--sec);
 	}
 	.buttons {
 		display: flex;
@@ -64,24 +68,25 @@
 	}
 	.buttons button {
 		flex: 1;
-		min-height: 44px;
+		min-height: 48px;
 		padding: 4px 10px;
 		border: 0;
-		border-radius: 99px;
+		border-radius: 24px;
 		background: var(--fill);
+		font-size: 17px;
+		font-weight: 600;
 	}
 	.buttons .ok {
-		background: var(--ink);
-		color: var(--onink);
-		font-weight: 600;
+		background: var(--tint);
+		color: var(--inv);
 	}
 	.buttons .ok.danger {
 		background: var(--fill);
-		color: var(--red);
+		color: var(--stop);
 	}
 	.toast {
 		position: fixed;
-		inset: auto auto calc(100px + var(--safe-b)) 50%;
+		inset: auto auto calc(104px + var(--safe-b)) 50%;
 		translate: -50% 0;
 		margin: 0;
 		display: flex;
@@ -89,43 +94,48 @@
 		gap: 10px;
 		width: max-content;
 		max-width: min(520px, calc(100vw - 32px));
-		padding: 10px 10px 10px 18px;
+		padding: 8px 8px 8px 20px;
 		border: 0;
-		border-radius: 24px;
-		background: var(--ink);
-		color: var(--onink);
-		font-size: 14px;
+		border-radius: 26px;
+		background: var(--tint);
+		-webkit-backdrop-filter: var(--blur);
+		backdrop-filter: var(--blur);
+		color: var(--inv);
+		font-size: 15px;
+		line-height: 20px;
 		box-shadow: 0 8px 30px rgba(0, 0, 0, 0.25);
 		overflow-wrap: anywhere;
 	}
 	.toast.bad {
 		background: light-dark(#a11720, #ff8d86);
-		color: light-dark(#fff, #1c1c1c);
+		color: light-dark(#fff, #0b0b0d);
 	}
 	.toast button {
 		display: flex;
-		padding: 8px;
+		padding: 11px;
 		border: 0;
 		background: none;
 	}
 	:global([data-ui='mac']) dialog {
-		border-radius: 14px;
+		border-radius: 26px;
 	}
 	:global([data-ui='mac']) h2 {
-		font-size: 13px;
+		font-size: 17px;
+		line-height: 22px;
 	}
 	:global([data-ui='mac']) p {
-		font-size: 11px;
-		line-height: 15px;
+		font-size: 14px;
 	}
 	:global([data-ui='mac']) .buttons button {
-		min-height: 28px;
-		border-radius: 7px;
+		min-height: 36px;
+		border-radius: 18px;
+		font-size: 14px;
 	}
 	:global([data-ui='mac']) .toast {
-		bottom: 40px;
-		border-radius: 10px;
-		font-size: 13px;
-		padding: 7px 6px 7px 14px;
+		bottom: 32px;
+		font-size: 14px;
+	}
+	:global([data-ui='mac']) .toast button {
+		padding: 7px;
 	}
 </style>

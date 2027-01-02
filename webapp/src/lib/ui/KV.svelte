@@ -18,38 +18,29 @@
 		align-items: baseline;
 		justify-content: space-between;
 		gap: 16px;
-		min-height: 46px;
-		padding: 11px 16px;
+		padding: 10px var(--bleed) 10px 0;
+		line-height: 22px;
 	}
 	.kv + :global(.row) {
-		border-top: 0.5px solid var(--line);
+		border-top: 1px solid var(--line);
+	}
+	.k {
+		color: var(--sec);
 	}
 	.v {
 		min-width: 0;
-		color: var(--sec);
 		text-align: right;
 		overflow-wrap: anywhere;
 	}
-	:global([data-ui='pad']) .kv {
-		min-height: 42px;
-	}
 	:global([data-ui='mac']) .kv {
 		display: grid;
-		grid-template-columns: 92px minmax(0, 1fr);
+		grid-template-columns: 90px minmax(0, 1fr);
 		gap: 10px;
-		min-height: 0;
 		padding: 4px 0;
 		border: 0;
-	}
-	:global([data-ui='mac']) .kv:first-child {
-		padding-top: 10px;
-	}
-	:global([data-ui='mac']) .k {
-		text-align: right;
-		color: var(--sec);
+		line-height: 20px;
 	}
 	:global([data-ui='mac']) .v {
 		text-align: left;
-		color: var(--ink);
 	}
 </style>

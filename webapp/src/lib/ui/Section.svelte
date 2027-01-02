@@ -2,23 +2,25 @@
 	import type { Snippet } from 'svelte';
 	interface Props {
 		title?: string;
+		/** How many there are, after the title. */
+		count?: number;
 		foot?: string;
-		/** Text and fields rather than rows: pads the card. */
+		/** Text and fields rather than rows: spaces them. */
 		padded?: boolean;
 		actions?: Snippet;
 		children: Snippet;
 	}
-	let { title, foot, padded, actions, children }: Props = $props();
+	let { title, count, foot, padded, actions, children }: Props = $props();
 </script>
 
 <section>
 	{#if title || actions}
 		<header>
-			{#if title}<h2>{title}</h2>{/if}
+			{#if title}<h2>{title}{#if count !== undefined}{' '}<span class="count">{count}</span>{/if}</h2>{/if}
 			{@render actions?.()}
 		</header>
 	{/if}
-	<div class={['card', { padded }]}>{@render children()}</div>
+	<div class={['list', { padded }]}>{@render children()}</div>
 	{#if foot}<p>{foot}</p>{/if}
 </section>
 
@@ -26,64 +28,50 @@
 	section {
 		display: flex;
 		flex-direction: column;
-		gap: 7px;
 		min-width: 0;
 	}
 	header {
 		display: flex;
 		align-items: center;
 		gap: 8px;
-		padding: 0 16px;
+		padding-bottom: 4px;
 	}
 	h2 {
 		flex: 1;
-		font-size: 16px;
-		line-height: 20px;
-		font-weight: 600;
+		font-size: 20px;
+		line-height: 25px;
+		font-weight: 700;
+		letter-spacing: -0.01em;
+	}
+	.count {
+		font-weight: 400;
 		color: var(--sec);
 	}
 	p {
-		padding: 0 16px;
+		padding-top: 8px;
 		font-size: 13px;
 		line-height: 18px;
 		color: var(--sec);
 	}
-	.card {
-		background: var(--cell);
-		border-radius: var(--radius);
-		overflow: clip;
+	/* A list starts at the column's left and ends at the screen's right. */
+	.list {
+		margin-right: calc(-1 * var(--bleed));
 	}
 	.padded {
 		display: flex;
 		flex-direction: column;
-		gap: 14px;
-		padding: 14px 16px 16px;
-	}
-	:global([data-ui='pad']) h2 {
-		font-size: 13px;
-	}
-	:global([data-ui='mac']) header,
-	:global([data-ui='mac']) p {
-		padding: 0;
+		gap: 18px;
+		padding: 8px var(--bleed) 0 0;
 	}
 	:global([data-ui='mac']) h2 {
-		font-size: 13px;
-		line-height: 18px;
-		font-weight: 700;
-		color: var(--ink);
+		font-size: 17px;
+		line-height: 22px;
 	}
 	:global([data-ui='mac']) p {
-		font-size: 11px;
-		line-height: 15px;
-	}
-	:global([data-ui='mac']) .card {
-		border-radius: 0;
-		background: none;
-		border-top: 0.5px solid var(--line);
-		overflow: visible;
+		font-size: 12px;
+		line-height: 17px;
 	}
 	:global([data-ui='mac']) .padded {
-		padding: 12px 0 2px;
-		gap: 12px;
+		gap: 14px;
 	}
 </style>

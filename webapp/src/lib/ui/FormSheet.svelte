@@ -33,7 +33,7 @@
 		{@render children()}
 	</form>
 	{#snippet footer()}
-		<Btn onclick={() => (open = false)}>Not now</Btn>
+		<Btn onclick={() => (open = false)}>Cancel</Btn>
 		<Btn primary type="submit" form={id} {busy} {disabled}>{ok}</Btn>
 	{/snippet}
 </Sheet>

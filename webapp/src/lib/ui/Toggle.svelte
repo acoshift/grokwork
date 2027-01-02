@@ -13,27 +13,29 @@
 		align-items: center;
 		justify-content: space-between;
 		gap: 16px;
-		min-height: 31px;
+		min-height: 44px;
 	}
 	.text {
 		display: flex;
 		flex-direction: column;
-		gap: 2px;
+		gap: 1px;
+		font-weight: 500;
 	}
 	.help {
-		font-size: 12px;
-		line-height: 16px;
+		font-size: var(--sub);
+		line-height: 20px;
+		font-weight: 400;
 		color: var(--sec);
 	}
 	input {
 		appearance: none;
 		position: relative;
 		flex: none;
-		width: 51px;
-		height: 31px;
+		width: 58px;
+		height: 30px;
 		margin: 0;
-		border-radius: 99px;
-		background: light-dark(rgba(118, 118, 128, 0.34), rgba(118, 118, 128, 0.5));
+		border-radius: 15px;
+		background: var(--off);
 		cursor: pointer;
 		transition: background 0.15s;
 	}
@@ -42,41 +44,33 @@
 		position: absolute;
 		top: 2px;
 		left: 2px;
-		width: 27px;
-		height: 27px;
-		border-radius: 50%;
+		width: 34px;
+		height: 26px;
+		border-radius: 13px;
 		background: #fff;
-		box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
 		transition: translate 0.15s;
 	}
 	input:checked {
-		background: light-dark(#248a3d, #30d158);
+		background: light-dark(#157a34, #2fae55);
 	}
 	input:checked::after {
 		translate: 20px 0;
 	}
 	:global([data-ui='mac']) .toggle {
-		min-height: 22px;
-		justify-content: flex-start;
-		flex-direction: row-reverse;
-		gap: 9px;
-	}
-	:global([data-ui='mac']) .text {
-		flex: 1;
+		min-height: 32px;
 	}
 	:global([data-ui='mac']) .help {
-		font-size: 11px;
-		line-height: 15px;
+		line-height: 18px;
 	}
 	:global([data-ui='mac']) input {
-		width: 30px;
-		height: 18px;
+		width: 44px;
+		height: 24px;
 	}
 	:global([data-ui='mac']) input::after {
-		width: 14px;
-		height: 14px;
+		width: 26px;
+		height: 20px;
 	}
 	:global([data-ui='mac']) input:checked::after {
-		translate: 12px 0;
+		translate: 14px 0;
 	}
 </style>

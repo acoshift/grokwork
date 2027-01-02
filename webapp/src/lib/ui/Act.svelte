@@ -2,8 +2,8 @@
 	import { device } from '#lib/device.svelte.ts';
 	import Icon from './Icon.svelte';
 	import type { IconName } from './icons';
-	// A toolbar action: a round glass button on touch layouts, a labelled toolbar
-	// button on the Mac.
+	// A toolbar action: an icon on touch layouts, where the header groups them in one
+	// capsule, and a glass button with words on the Mac.
 	interface Props {
 		icon: IconName;
 		label: string;
@@ -20,7 +20,7 @@
 </script>
 
 {#snippet inner()}
-	<Icon name={icon} size={device.mac ? 17 : 21} />
+	{#if !words || badge}<Icon name={icon} size={device.mac ? 17 : 21} />{/if}
 	{#if words}<span>{label}</span>{/if}
 	{#if badge}<span class="badge">{badge}</span>{/if}
 {/snippet}
@@ -45,63 +45,51 @@
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
-		gap: 5px;
+		gap: 6px;
 		flex: none;
 		width: 44px;
 		height: 44px;
 		padding: 0;
 		border: 0;
-		border-radius: 99px;
+		border-radius: 22px;
 		background: var(--glass);
-		-webkit-backdrop-filter: blur(20px) saturate(1.6);
-		backdrop-filter: blur(20px) saturate(1.6);
-		box-shadow:
-			0 0 0 0.5px var(--line),
-			0 2px 10px rgba(0, 0, 0, 0.08);
+		-webkit-backdrop-filter: var(--blur);
+		backdrop-filter: var(--blur);
+		box-shadow: var(--lift);
 		color: var(--ink);
 		text-decoration: none;
 		white-space: nowrap;
 	}
-	.primary {
-		background: var(--ink);
-		color: var(--onink);
-	}
 	.act:active {
-		opacity: 0.7;
+		opacity: 0.6;
 	}
 	.badge {
 		position: absolute;
-		top: -3px;
-		right: -3px;
-		min-width: 18px;
-		padding: 0 5px;
+		top: 2px;
+		right: 0;
+		min-width: 17px;
+		padding: 0 4px;
 		border-radius: 9px;
-		background: var(--red);
-		color: light-dark(#fff, #1c1c1c);
+		background: var(--stop);
+		color: var(--inv);
 		font-size: 11px;
-		line-height: 18px;
+		line-height: 17px;
 		font-weight: 600;
 		text-align: center;
 	}
 	:global([data-ui='mac']) .act {
-		width: 32px;
-		height: 28px;
-		border-radius: 8px;
-		-webkit-backdrop-filter: none;
-		backdrop-filter: none;
-	}
-	:global([data-ui='mac']) .act:not(.primary) {
-		background: var(--ctl);
-		box-shadow:
-			0 0 0 0.5px var(--line),
-			0 0.5px 1px rgba(0, 0, 0, 0.08);
+		width: 36px;
+		height: 36px;
+		border-radius: 18px;
+		font-size: 14px;
+		font-weight: 600;
 	}
 	:global([data-ui='mac']) .act.words {
 		width: auto;
-		padding: 0 11px;
+		padding: 0 15px;
 	}
 	:global([data-ui='mac']) .primary {
-		font-weight: 600;
-		box-shadow: none;
+		background: var(--tint);
+		color: var(--inv);
 	}
 </style>

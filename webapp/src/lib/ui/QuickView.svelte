@@ -244,12 +244,12 @@
 	}
 	header {
 		padding-top: calc(6px + var(--safe-t));
-		border-bottom: 0.5px solid var(--line);
+		border-bottom: 1px solid var(--line);
 	}
 	footer {
 		justify-content: space-between;
 		padding-bottom: max(6px, calc(var(--safe-b) - 6px));
-		border-top: 0.5px solid var(--line);
+		border-top: 1px solid var(--line);
 	}
 	.end {
 		height: var(--safe-b);
@@ -262,7 +262,7 @@
 	}
 	h2 {
 		font-size: 16px;
-		font-weight: 650;
+		font-weight: 600;
 	}
 	.tool,
 	.save :global(.btn) {
@@ -300,7 +300,7 @@
 	.pdf,
 	.image,
 	.svg {
-		background: light-dark(#dcdce1, #0c0c0d);
+		background: var(--fill);
 	}
 	.mid {
 		display: flex;
@@ -343,7 +343,7 @@
 		max-width: 1100px;
 		height: calc(100dvh - 56px - var(--safe-t) - var(--safe-b));
 		margin: auto;
-		border-radius: 20px;
+		border-radius: 32px;
 		box-shadow: 0 10px 50px rgba(0, 0, 0, 0.3);
 	}
 	:global([data-ui='pad']) header {
@@ -353,7 +353,7 @@
 		width: min(1080px, calc(100% - 80px));
 		height: calc(100dvh - 72px);
 		margin: auto;
-		border-radius: 12px;
+		border-radius: 26px;
 		box-shadow:
 			0 0 0 0.5px var(--line),
 			0 20px 60px rgba(0, 0, 0, 0.35);
@@ -363,17 +363,16 @@
 	}
 	:global([data-ui='mac']) header,
 	:global([data-ui='mac']) footer {
-		padding: 5px 10px;
-		background: var(--bar);
+		padding: 8px 14px;
 	}
 	:global([data-ui='mac']) h2 {
-		font-size: 13px;
+		font-size: 14px;
 	}
 	:global([data-ui='mac']) .tool,
 	:global([data-ui='mac']) .save :global(.btn) {
-		min-width: 30px;
-		height: 28px;
-		border-radius: 6px;
+		min-width: 34px;
+		height: 34px;
+		border-radius: 17px;
 		box-shadow: none;
 	}
 	:global([data-ui='mac']) .pct {

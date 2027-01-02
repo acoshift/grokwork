@@ -28,6 +28,7 @@
 
 	let { items, icon = 'more', label = 'More actions' }: { items: MenuItem[]; icon?: IconName; label?: string } = $props();
 
+	const marks = $derived(items.some((i) => i.icon || i.checked !== undefined));
 	let open = $state(false);
 	let anchor = $state<HTMLSpanElement>()!;
 	let pop = $state<HTMLDivElement>()!;
@@ -94,7 +95,7 @@
 {/if}
 
 {#snippet inner(item: MenuItem)}
-	<span class="mark">{#if item.checked}<Icon name="check" size={15} weight={2.4} />{:else if item.icon}<Icon name={item.icon} size={17} />{/if}</span>
+	{#if marks}<span class="mark">{#if item.checked}<Icon name="check" size={15} weight={2.4} />{:else if item.icon}<Icon name={item.icon} size={17} />{/if}</span>{/if}
 	<span class="grow">{item.label}</span>
 	{#if item.note}<span class="note">{item.note}</span>{/if}
 {/snippet}
@@ -108,41 +109,39 @@
 		inset: auto;
 		margin: 0;
 		width: max-content;
-		min-width: 230px;
-		max-width: min(320px, calc(100vw - 16px));
+		min-width: 240px;
+		max-width: min(330px, calc(100vw - 16px));
 		max-height: 70dvh;
 		overflow-y: auto;
-		padding: 6px;
+		padding: 8px;
 		border: 0;
-		border-radius: 22px;
+		border-radius: 28px;
 		background: var(--menu);
 		color: var(--ink);
 		-webkit-backdrop-filter: blur(24px);
 		backdrop-filter: blur(24px);
-		box-shadow:
-			0 0 0 0.5px var(--line),
-			0 10px 34px rgba(0, 0, 0, 0.24);
-		font-size: 16px;
+		box-shadow: var(--lift), 0 10px 34px rgba(0, 0, 0, 0.18);
+		font-size: 17px;
 	}
 	.item {
 		display: flex;
 		align-items: center;
-		gap: 10px;
+		gap: 12px;
 		width: 100%;
-		min-height: 42px;
-		padding: 6px 12px;
+		min-height: 44px;
+		padding: 6px 14px;
 		border: 0;
-		border-radius: 14px;
+		border-radius: 20px;
 		background: none;
 		text-align: left;
 		text-decoration: none;
 		color: inherit;
 	}
 	.item:disabled {
-		opacity: 0.4;
+		opacity: 0.45;
 	}
 	.danger {
-		color: var(--red);
+		color: var(--stop);
 	}
 	.mark {
 		width: 18px;
@@ -153,41 +152,32 @@
 		color: var(--sec);
 	}
 	hr {
-		margin: 5px 12px;
+		margin: 6px 14px;
 		border: 0;
-		border-top: 0.5px solid var(--line);
+		border-top: 1px solid var(--line);
 	}
 	.item:focus-visible {
 		outline: 0;
-		background: var(--fill);
+		background: var(--pick);
 	}
 	@media (hover: hover) {
 		.item:not(:disabled):hover {
-			background: var(--fill);
+			background: var(--pick);
 		}
 	}
 	:global([data-ui='mac']) .menu {
-		min-width: 210px;
-		padding: 5px;
-		border-radius: 10px;
-		font-size: 13px;
+		min-width: 220px;
+		padding: 6px;
+		border-radius: 20px;
+		font-size: 14px;
 	}
 	:global([data-ui='mac']) .item {
-		min-height: 24px;
-		padding: 2px 10px;
-		gap: 7px;
-		border-radius: 5px;
+		min-height: 32px;
+		padding: 4px 12px;
+		gap: 9px;
+		border-radius: 14px;
 	}
-	:global([data-ui='mac']) .mark {
-		width: 15px;
-	}
-	:global([data-ui='mac']) .item:not(:disabled):hover,
-	:global([data-ui='mac']) .item:focus-visible {
-		background: var(--ink);
-		color: var(--onink);
-	}
-	:global([data-ui='mac']) .item:not(:disabled):hover .note,
-	:global([data-ui='mac']) .item:focus-visible .note {
-		color: inherit;
+	:global([data-ui='mac']) hr {
+		margin: 5px 12px;
 	}
 </style>

@@ -15,6 +15,8 @@ class Shell {
 	/** Below this width the sidebar would leave no room, so it slides over. */
 	narrow = $state(false);
 	sidebar = $state(false);
+	/** Pages with a bar of their own at the bottom, which takes the tab bar's place. */
+	docked = $state(0);
 	projects = $state.raw<Resource<ProjectList>>();
 	inbox = $state.raw<Resource<InboxList>>();
 	messages = $state.raw<Resource<ConversationList>>();

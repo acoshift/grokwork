@@ -219,23 +219,23 @@
 	.field {
 		display: flex;
 		flex-direction: column;
-		gap: 5px;
+		gap: 6px;
 		min-width: 0;
 	}
 	.label {
-		font-size: 13px;
-		font-weight: 500;
-		color: var(--sec);
+		font-size: 15px;
+		line-height: 20px;
+		font-weight: 600;
 	}
 	.box {
 		position: relative;
 		display: flex;
 		align-items: center;
-		min-height: 44px;
-		padding: 6px 32px 6px 6px;
-		border-radius: 12px;
+		min-height: 48px;
+		padding: 8px 42px 8px 8px;
+		border-radius: 24px;
 		background: var(--fill);
-		font-size: 16px;
+		font-size: 17px;
 	}
 	.trigger {
 		position: absolute;
@@ -252,16 +252,16 @@
 		pointer-events: none;
 	}
 	.none {
-		padding: 0 6px;
+		padding: 0 9px;
 		color: var(--sec);
 	}
 	.chev {
 		position: absolute;
 		top: 0;
-		right: 10px;
+		right: 15px;
 		display: flex;
 		align-items: center;
-		height: 44px;
+		height: 48px;
 		color: #8a8a90; /* as in Field's select */
 	}
 	.chips {
@@ -279,7 +279,7 @@
 		max-width: 100%;
 		height: 32px;
 		padding-left: 11px;
-		border-radius: 9px;
+		border-radius: 16px;
 		background: var(--ctl);
 		font-size: 15px;
 	}
@@ -314,14 +314,12 @@
 		margin: 0;
 		padding: 5px;
 		border: 0;
-		border-radius: 18px;
+		border-radius: 24px;
 		background: var(--menu);
 		color: var(--ink);
 		-webkit-backdrop-filter: blur(24px);
 		backdrop-filter: blur(24px);
-		box-shadow:
-			0 0 0 0.5px var(--line),
-			0 10px 34px rgba(0, 0, 0, 0.24);
+		box-shadow: var(--lift), 0 10px 34px rgba(0, 0, 0, 0.18);
 		font-size: 16px;
 	}
 	.pop:popover-open {
@@ -339,7 +337,7 @@
 		gap: 8px;
 		margin-bottom: 5px;
 		padding: 0 11px;
-		border-radius: 13px;
+		border-radius: 19px;
 		background: var(--fill);
 		color: var(--sec);
 	}
@@ -373,7 +371,7 @@
 		gap: 9px;
 		min-height: 44px;
 		padding: 5px 12px 5px 9px;
-		border-radius: 13px;
+		border-radius: 19px;
 		cursor: pointer;
 		-webkit-tap-highlight-color: transparent;
 	}
@@ -385,7 +383,7 @@
 		justify-content: center;
 		flex: none;
 		width: 18px;
-		color: var(--blue);
+		color: var(--ink);
 	}
 	.text {
 		display: flex;
@@ -410,58 +408,55 @@
 		}
 	}
 	:global([data-ui='mac']) .label {
-		font-size: 12px;
+		font-size: 14px;
 	}
 	:global([data-ui='mac']) .box {
-		min-height: 26px;
-		padding: 3px 24px 3px 3px;
-		border-radius: 6px;
-		background: var(--ctl);
-		box-shadow: 0 0 0 0.5px var(--line);
-		font-size: 13px;
+		min-height: 36px;
+		padding: 5px 34px 5px 5px;
+		border-radius: 18px;
+		font-size: 14px;
 	}
 	:global([data-ui='mac']) .none {
 		padding: 0 5px;
 	}
 	:global([data-ui='mac']) .chev {
-		right: 6px;
-		height: 26px;
+		right: 11px;
+		height: 36px;
 	}
 	:global([data-ui='mac']) .chips {
 		gap: 3px;
 	}
 	:global([data-ui='mac']) li {
-		height: 20px;
-		padding-left: 7px;
-		border-radius: 4px;
-		background: var(--fill);
-		font-size: 12px;
+		height: 26px;
+		padding-left: 10px;
+		border-radius: 13px;
+		font-size: 13px;
 	}
 	:global([data-ui='mac']) li button {
-		width: 20px;
-		height: 20px;
-		border-radius: 4px;
+		width: 26px;
+		height: 26px;
+		border-radius: 13px;
 	}
 	:global([data-ui='mac']) li button::after {
 		content: none;
 	}
 	:global([data-ui='mac']) .pop {
-		border-radius: 10px;
-		font-size: 13px;
+		border-radius: 20px;
+		font-size: 14px;
 	}
 	:global([data-ui='mac']) .search {
-		padding: 0 8px;
-		border-radius: 6px;
+		padding: 0 12px;
+		border-radius: 15px;
 	}
 	:global([data-ui='mac']) input {
-		height: 26px;
-		font-size: 13px;
+		height: 32px;
+		font-size: 14px;
 	}
 	:global([data-ui='mac']) .row {
 		gap: 6px;
-		min-height: 26px;
-		padding: 2px 8px 2px 6px;
-		border-radius: 6px;
+		min-height: 32px;
+		padding: 3px 10px 3px 8px;
+		border-radius: 14px;
 	}
 	:global([data-ui='mac']) .help {
 		font-size: 11px;

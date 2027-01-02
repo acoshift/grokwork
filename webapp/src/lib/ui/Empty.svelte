@@ -1,12 +1,12 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import Icon from './Icon.svelte';
 	import type { IconName } from './icons';
-	let { icon, title, text, children }: { icon?: IconName; title: string; text?: string; children?: Snippet } = $props();
+	// Says what is not here and what to do about it, where the list would be. It draws no
+	// picture; icon is only still accepted.
+	let { title, text, children }: { icon?: IconName; title: string; text?: string; children?: Snippet } = $props();
 </script>
 
 <div class="empty">
-	{#if icon}<Icon name={icon} size={34} weight={1.4} />{/if}
 	<strong>{title}</strong>
 	{#if text}<p>{text}</p>{/if}
 	{@render children?.()}
@@ -16,20 +16,25 @@
 	.empty {
 		display: flex;
 		flex-direction: column;
-		align-items: center;
-		justify-content: center;
-		gap: 8px;
-		min-height: 180px;
-		padding: 28px 24px;
-		text-align: center;
-		color: var(--sec);
+		align-items: flex-start;
+		gap: 4px;
+		padding: 12px 0;
 	}
 	strong {
-		font-weight: 600;
-		color: var(--ink);
+		font-size: 20px;
+		line-height: 25px;
+		font-weight: 700;
+		letter-spacing: -0.01em;
 	}
 	p {
-		max-width: 42ch;
-		font-size: 0.93em;
+		max-width: 44ch;
+		color: var(--sec);
+	}
+	.empty > :global(.btn) {
+		margin-top: 14px;
+	}
+	:global([data-ui='mac']) strong {
+		font-size: 17px;
+		line-height: 22px;
 	}
 </style>
