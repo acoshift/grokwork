@@ -96,7 +96,7 @@ func TestNotifyReadyPRsOncePerCommit(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(items) != want || want == 1 && (items[0].Kind != inbox.KindPRReady || items[0].Subject != "Ready to merge · acme/app#1" || items[0].URL != "/prs/acme/app/1?project=app") {
+		if len(items) != want || want == 1 && (items[0].Kind != inbox.KindPRReady || items[0].Subject != "Ready to merge: acme/app#1" || items[0].URL != "/prs/acme/app/1?project=app") {
 			t.Fatalf("%s: %+v", id, items)
 		}
 	}

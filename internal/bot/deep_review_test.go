@@ -202,7 +202,7 @@ func TestDeepReviewResult(t *testing.T) {
 	if e.EffectiveLabel() != sessionstore.LabelDone {
 		t.Fatalf("%+v", e)
 	}
-	if n := d.notices(t, "u1"); len(n) != 1 || n[0] != "Deep review: 2 findings (1 high) · acme/app#9" {
+	if n := d.notices(t, "u1"); len(n) != 1 || n[0] != "Deep review: 2 findings (1 high), acme/app#9" {
 		t.Fatalf("notices=%q", n)
 	}
 

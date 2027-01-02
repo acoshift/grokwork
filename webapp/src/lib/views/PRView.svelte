@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { path, post, withQuery } from '#lib/api.ts';
-	import { ago, exact, label, person, sha7, type Tone } from '#lib/format.ts';
+	import { ago, exact, label, person, sha7, tokens, type Tone } from '#lib/format.ts';
 	import { device } from '#lib/device.svelte.ts';
 	import { changed } from '#lib/live.ts';
 	import { me } from '#lib/me.svelte.ts';
@@ -55,7 +55,7 @@
 
 	interface Todo {
 		title: string;
-		status: string;
+		status?: string;
 		tone: Tone;
 		sub?: string;
 		button?: string;
@@ -63,6 +63,14 @@
 		confirm?: ConfirmOptions;
 		run?: () => Promise<unknown>;
 	}
+	/** Who asked for changes here, by the newest verdict of each person. GitHub does not say who. */
+	const asked = $derived.by(() => {
+		const last = new Map<string, TeamReview>();
+		for (const r of (one.data?.teamReviews ?? []).toSorted((a, b) => Date.parse(a.at ?? '') - Date.parse(b.at ?? ''))) if (r.verdict !== 'commented') last.set(r.reviewerId || r.id, r);
+		const who = [...last.values()].filter((r) => r.verdict === 'changes_requested');
+		if (!who.length) return { title: 'A review on GitHub asked for changes' };
+		return { title: `${new Intl.ListFormat('en').format(who.map((r) => person(r.reviewerName, r.reviewerId)))} asked for changes`, sub: who.length === 1 ? who[0].body : undefined };
+	});
 	/** What is between this pull request and its merge, each with the way to deal with it. */
 	const todo = $derived.by((): Todo[] => {
 		const pr = one.data;
@@ -79,7 +87,7 @@
 			else if (c.status === 'running' || c.status === 'queued') list.push({ title: c.name, status: c.status === 'running' ? 'Running' : 'Waiting', tone: 'active', button: 'Log', href: to(path('projects', pr.project ?? '', 'checks', run!.id)) });
 		}
 		if (conflict) list.push({ title: `Conflicts with ${pr.baseRef}`, status: 'Cannot merge', tone: 'bad', ...(may ? { button: 'Resolve', confirm: { title: 'Resolve the conflicts?', message: 'A new session brings the branch up to date and resolves them.', ok: 'Resolve' }, run: go('resolve-conflicts') } : {}) });
-		if (pr.reviewDecision === 'CHANGES_REQUESTED' || pr.teamRollup === 'changes_requested') list.push({ title: 'Changes are asked for', status: 'In the way', tone: 'bad', ...(may ? { button: 'Fix', confirm: { title: 'Fix what the reviews ask for?', message: 'An agent reads the reviews, changes the code, and pushes to this branch.', ok: 'Fix' }, run: go('address-review') } : {}) });
+		if (pr.reviewDecision === 'CHANGES_REQUESTED' || pr.teamRollup === 'changes_requested') list.push({ ...asked, tone: 'bad', ...(may ? { button: 'Fix', confirm: { title: 'Fix what the reviews ask for?', message: 'An agent reads the reviews, changes the code, and pushes to this branch.', ok: 'Fix' }, run: go('address-review') } : {}) });
 		else if (pr.reviewDecision === 'REVIEW_REQUIRED') list.push({ title: 'A review on GitHub', status: 'Needed', tone: 'warning' });
 		const need = pr.quickReview?.old ? undefined : pr.quickReview?.need;
 		if (need === 'review' || need === 'look') list.push({ title: need === 'review' ? 'Read it first' : 'Take a quick look', status: 'Needs you', tone: 'warning', sub: pr.quickReview?.reasons?.[0]?.text, button: 'Files', href: to(at('diff')) });
@@ -108,6 +116,7 @@
 		}
 		return items;
 	});
+	const lines = (v = 0) => (device.phone && v >= 1000 ? tokens(v) : v);
 	let copier = $state<CopyLink>();
 
 	type Form = 'team' | 'github' | 'request' | 'comment' | 'update' | 'merge';
@@ -263,7 +272,7 @@
 		</div>
 
 		<FormSheet title="Merge {repo} {n}" ok={todo.some((t) => t.tone === 'bad') ? 'Fix and merge' : 'Merge'} done="Added to the merge queue." note="Merges into the same branch go one at a time. Grokwork waits for checks, starts a fix session if they fail or conflict, then merges. It runs in the background." bind:open={is('merge'), shut} submit={() => send(['merge'], { method: choice })}>
-			{#each todo.filter((t) => t.tone === 'bad') as t (t.title)}<p class="del">{t.title}: {t.status.toLowerCase()}.</p>{/each}
+			{#each todo.filter((t) => t.tone === 'bad') as t (t.title)}<p class="del">{t.title}{t.status ? `: ${t.status.toLowerCase()}` : ''}.</p>{/each}
 			<Segmented label="Method" options={METHODS} value={choice} onpick={(v) => (choice = v)} />
 		</FormSheet>
 		<FormSheet
@@ -304,7 +313,7 @@
 {/snippet}
 
 {#snippet files(pr: PRDetail)}
-	Files <span class="add nums">+{pr.additions ?? 0}</span> <span class="del nums">−{pr.deletions ?? 0}</span>
+	Files <span class="add nums">+{lines(pr.additions)}</span> <span class="del nums">−{lines(pr.deletions)}</span>
 {/snippet}
 
 {#if pane}{@render body()}

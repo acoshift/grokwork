@@ -61,7 +61,7 @@ type CaseSLA struct {
 	Held          bool
 	FirstResponse SLAClock
 	Resolution    SLAClock
-	// Badge is the board chip's text ("SLA · first response 2h over"), empty
+	// Badge is the board chip's text ("SLA: first response 2h over"), empty
 	// when no clock applies. Detail spells both clocks out for its tooltip.
 	Badge  string
 	Detail string
@@ -192,21 +192,21 @@ func caseSLAText(s CaseSLA) (badge, detail string) {
 		line := c.name + " " + formatCoarseDuration(c.clock.Elapsed) + " of " + formatCoarseDuration(c.clock.Target)
 		switch {
 		case c.clock.Breached:
-			line += " · breached"
+			line += ", breached"
 		case c.clock.Held:
-			line += " · on hold"
+			line += ", on hold"
 		case c.clock.Stopped:
-			line += " · met"
+			line += ", met"
 		}
 		parts = append(parts, line)
 	}
-	detail = strings.Join(parts, " · ")
+	detail = strings.Join(parts, "; ")
 
 	switch {
 	case s.FirstResponse.Breached:
-		return "SLA · first response " + formatCoarseDuration(s.FirstResponse.Over()) + " over", detail
+		return "SLA: first response " + formatCoarseDuration(s.FirstResponse.Over()) + " over", detail
 	case s.Resolution.Breached:
-		return "SLA · resolution " + formatCoarseDuration(s.Resolution.Over()) + " over", detail
+		return "SLA: resolution " + formatCoarseDuration(s.Resolution.Over()) + " over", detail
 	}
 	// Not breached: name the tightest clock still running, so a chip is a
 	// warning before it is a complaint.
@@ -229,10 +229,10 @@ func caseSLAText(s CaseSLA) (badge, detail string) {
 	switch {
 	case name == "":
 		// Every active clock has stopped inside its target.
-		return "SLA · met", detail
+		return "SLA: met", detail
 	case tightest.Held:
-		return "SLA · on hold", detail
+		return "SLA: on hold", detail
 	default:
-		return "SLA · " + name + " " + formatCoarseDuration(tightest.Remaining()) + " left", detail
+		return "SLA: " + name + " " + formatCoarseDuration(tightest.Remaining()) + " left", detail
 	}
 }

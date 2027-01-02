@@ -51,7 +51,7 @@
 		transition: translate 0.15s;
 	}
 	input:checked {
-		background: light-dark(#157a34, #2fae55);
+		background: light-dark(#0e6f2b, #2fae55);
 	}
 	input:checked::after {
 		translate: 20px 0;

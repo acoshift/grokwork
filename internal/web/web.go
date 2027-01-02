@@ -132,7 +132,8 @@ type Server struct {
 	spendReports map[spendCacheKey]spend.Report
 	refs         refCache // what GitHub said of links (refs.go)
 	// Short-TTL GitHub issue list cache (repeated reads share one gh call).
-	issueListMu sync.Mutex
+	issueListMu sync.Mutex // guards issueLists and openIssues
+	openIssues  map[string]openIssueCount
 	issueLists  map[string]issueListCacheEntry
 	// Short-TTL GitHub Actions caches (run list + workflows list).
 	actionsRunsMu      sync.Mutex

@@ -82,6 +82,17 @@ func (b *Bot) DiscordReady() bool {
 	return b.Discord() != nil
 }
 
+// DiscordConnected reports that the gateway is connected now.
+func (b *Bot) DiscordConnected() bool {
+	s := b.Discord()
+	if s == nil {
+		return false
+	}
+	s.RLock()
+	defer s.RUnlock()
+	return s.DataReady
+}
+
 func (b *Bot) setDiscord(s *discordgo.Session) {
 	if b == nil {
 		return

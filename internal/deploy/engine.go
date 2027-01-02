@@ -909,6 +909,19 @@ func (e *Engine) ActiveCount() int {
 	return n
 }
 
+// ActiveCountFor is ActiveCount for one project.
+func (e *Engine) ActiveCountFor(project string) int {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	n := 0
+	for lane, st := range e.lanes {
+		if st.activeID != "" && strings.HasPrefix(lane, project+"/") {
+			n++
+		}
+	}
+	return n
+}
+
 func shortSHAOf(sha string) string {
 	if len(sha) > 7 {
 		return sha[:7]

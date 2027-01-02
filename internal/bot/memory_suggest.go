@@ -124,7 +124,7 @@ func (b *Bot) SuggestNotes(project string, actor Actor, model string) error {
 		if ctx.Err() != nil {
 			return // nothing was recorded as read, so nothing is lost
 		}
-		subject, body := fmt.Sprintf("Suggested notes: %d · %s", added, project), "They come from past sessions. Choose which ones agents should know."
+		subject, body := fmt.Sprintf("Suggested notes: %d, %s", added, project), "They come from past sessions. Choose which ones agents should know."
 		switch {
 		case err != nil:
 			log.Printf("warn: suggest notes project=%s: %v", project, err)
@@ -132,7 +132,7 @@ func (b *Bot) SuggestNotes(project string, actor Actor, model string) error {
 			if err := b.memory.SuggestFailed(project, why); err != nil {
 				log.Printf("warn: suggest notes project=%s: record the failure: %v", project, err)
 			}
-			subject, body = "Could not suggest notes · "+project, why
+			subject, body = "Could not suggest notes: "+project, why
 		case added == 0:
 			body = "The sessions that were read hold nothing new that is worth a note."
 		}

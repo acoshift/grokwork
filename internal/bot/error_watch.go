@@ -113,7 +113,7 @@ func (b *Bot) stopErrorWatch(project string, w config.ProjectErrorWatchConfig, w
 			log.Printf("warn: audit %s: %v", audit.ActionErrorWatchStop, err)
 		}
 	}
-	b.errorWatchInbox([]string{w.OwnerID}, project, "", "Error watch stopped · "+project, why, "")
+	b.errorWatchInbox([]string{w.OwnerID}, project, "", "Error watch stopped: "+project, why, "")
 }
 
 // checkErrors reads every source of a project. A source that does not answer is noted
@@ -170,7 +170,7 @@ func (b *Bot) checkErrors(ctx context.Context, project string, w config.ProjectE
 			log.Printf("warn: error watch project=%s src=%s: %v", project, src.provider, err)
 		}
 		if down {
-			b.errorWatchInbox([]string{w.OwnerID}, project, "", "Error source does not answer · "+project,
+			b.errorWatchInbox([]string{w.OwnerID}, project, "", "Error source does not answer: "+project,
 				"New errors in "+errorSourceLabel(src.provider)+" are not seen: "+why, errorsPath(project))
 		}
 		if found > 0 {
@@ -250,7 +250,7 @@ func (b *Bot) investigateErrors(ctx context.Context, project string, w config.Pr
 	}); err != nil || noted {
 		return
 	}
-	b.errorWatchInbox([]string{w.OwnerID}, project, "", "Daily limit of the error watch reached · "+project,
+	b.errorWatchInbox([]string{w.OwnerID}, project, "", "Daily limit of the error watch reached: "+project,
 		fmt.Sprintf("Not investigated: %d. The limit is %d in 24 hours.", over, w.Limit()), errorsPath(project))
 }
 
@@ -404,7 +404,7 @@ func (b *Bot) reportWatchedError(threadID string, outcome runOutcome) {
 		}
 	}
 	title := truncateRunes(cmp.Or(f.Error.Title, f.Error.DisplayRef()), 80)
-	b.errorWatchInbox(people, project, threadID, "New error · "+title,
+	b.errorWatchInbox(people, project, threadID, "New error: "+title,
 		cmp.Or(cause, "The investigation failed. Open it to see why."), ErrorPath(project, f.Error.Provider, f.Error.ID, f.Error.Location, f.Error.Resource))
 }
 

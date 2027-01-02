@@ -12,8 +12,7 @@
 </script>
 
 <a href={href || undefined}>
-	<span class="title">{pr ? pr.title || `Pull request ${pr.number}` : title(session!.goal, session!.caseKey || session!.sessionId)}</span>
-	<Slashes steps={work.steps} />
+	<span class="head"><span class="title">{pr ? pr.title || `Pull request ${pr.number}` : title(session!.goal, session!.caseKey || session!.sessionId)}</span><span class="steps"><Slashes steps={work.steps} /></span></span>
 	<span class="sub facts"><span class="status"><Status text={work.text} as={work.tone} /></span><span>{where}</span></span>
 </a>
 
@@ -30,7 +29,17 @@
 	a:active {
 		background: var(--fill);
 	}
+	.head {
+		display: flex;
+		justify-content: space-between;
+		gap: 14px;
+	}
+	.steps {
+		padding-top: 4px;
+		line-height: 0;
+	}
 	.title {
+		min-width: 0;
 		line-height: 22px;
 		font-weight: 600;
 		overflow-wrap: anywhere;

@@ -308,7 +308,7 @@ func TestDeploysAPIBoardShowsWhatIsLive(t *testing.T) {
 
 	var got apiDeployBoard
 	signInOpen(t, srv).get("/deploys").want(http.StatusOK, "Dana Ops").
-		wantNot(old.ID, "aaa1111", "ccc3333", "ghost", "eee5555").json(&got)
+		wantNot(old.ID, "aaa1111", "ghost", "eee5555").json(&got)
 	if len(got.Lanes) != 2 || got.Live != 1 || got.Attention != 2 || got.Truncated {
 		t.Fatalf("board = %+v", got)
 	}

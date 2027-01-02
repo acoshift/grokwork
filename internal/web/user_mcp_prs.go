@@ -286,7 +286,25 @@ func userMCPPRJSON(ref userMCPPRRef, d ghpr.PRDetail) map[string]any {
 		"comments":         comments,
 		"commentsOmitted":  d.CommentsOmitted,
 		"truncated":        d.Truncated,
+		"createdAt":        userMCPTimeJSON(d.CreatedAt),
+		"updatedAt":        userMCPTimeJSON(d.UpdatedAt),
+		"checkRuns":        userMCPCheckRunsJSON(d.CheckRuns),
 	}
+}
+
+func userMCPCheckRunsJSON(list []ghpr.Check) []map[string]any {
+	out := make([]map[string]any, 0, len(list))
+	for _, c := range list {
+		row := map[string]any{"name": c.Name, "state": c.State, "result": c.Bucket, "url": c.Link}
+		if !c.StartedAt.IsZero() {
+			row["startedAt"] = userMCPTimeJSON(c.StartedAt)
+		}
+		if !c.CompletedAt.IsZero() {
+			row["finishedAt"] = userMCPTimeJSON(c.CompletedAt)
+		}
+		out = append(out, row)
+	}
+	return out
 }
 
 func (s *Server) userMCPMergeJobJSON(job bot.MergeJob) map[string]any {

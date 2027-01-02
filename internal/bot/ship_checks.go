@@ -244,7 +244,7 @@ func (b *Bot) blockShip(s *discordgo.Session, present bool, threadID string, by 
 	if by.ID == "" || present {
 		return // the thread has it
 	}
-	if err := b.QueueInbox(by.ID, inbox.KindShipBlocked, "Not shipped · "+truncateRunes(strings.TrimSpace(e.Goal), 120), reason, "/sessions/"+threadID, threadID, e.Project); err != nil {
+	if err := b.QueueInbox(by.ID, inbox.KindShipBlocked, "Not shipped: "+truncateRunes(strings.TrimSpace(e.Goal), 120), reason, "/sessions/"+threadID, threadID, e.Project); err != nil {
 		log.Printf("warn: inbox ship blocked actor=%s: %v", by.ID, err)
 	}
 }

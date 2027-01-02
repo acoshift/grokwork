@@ -62,6 +62,11 @@ func (s *Server) checksRunJSON(r checks.Run) map[string]any {
 		"queuedAt": userMCPTimeJSON(r.QueuedAt), "startedAt": userMCPTimeJSON(r.StartedAt), "endedAt": userMCPTimeJSON(r.EndedAt),
 		"seconds": checkSeconds(r.StartedAt, r.EndedAt), "by": r.By, "agent": r.Agent, "ship": r.Ship, "baseSha": r.BaseSHA, "merged": r.Commit != "", "conflict": r.Conflict, "ownFile": r.OwnFile, "reportError": r.ReportError,
 	}
+	// What a session runs for itself is never for GitHub.
+	if r.Session == "" {
+		out["reports"] = s.cfg.ProjectChecksReport(r.Project)
+		out["told"] = len(r.Reported) > 0
+	}
 	if r.By != "" {
 		out["byName"], _ = s.loginTokenProfile(r.By)
 	}

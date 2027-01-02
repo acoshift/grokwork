@@ -1307,7 +1307,7 @@ func (b *Bot) announcePRTimeline(s *discordgo.Session, threadID string, prev ghp
 	for _, ev := range events {
 		text := string(ev.Kind)
 		if ev.Detail != "" {
-			text += " · " + ev.Detail
+			text += ": " + ev.Detail
 		}
 		b.appendTimeline(threadID, timeline.KindPRStatus, timeline.Notice{Text: text})
 	}
