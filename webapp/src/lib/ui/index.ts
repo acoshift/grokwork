@@ -12,6 +12,7 @@ export { default as KV } from './KV.svelte';
 export { default as Markdown } from './Markdown.svelte';
 export { default as Menu } from './Menu.svelte';
 export type { MenuItem } from './Menu.svelte';
+export { default as MultiSelect } from './MultiSelect.svelte';
 export { default as Page } from './Page.svelte';
 export { default as Pop } from './Pop.svelte';
 export { default as Row } from './Row.svelte';

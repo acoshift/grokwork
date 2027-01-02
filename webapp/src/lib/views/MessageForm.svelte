@@ -4,7 +4,7 @@
 	import { open as openPage } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
 	import type { MessagePerson } from '#lib/types.ts';
-	import { Field, FormSheet, Toggle } from '#lib/ui/index.ts';
+	import { Field, FormSheet, MultiSelect } from '#lib/ui/index.ts';
 	import { dialogs } from '#lib/ui/dialogs.svelte.ts';
 	import { shell } from '#lib/ui/shell.svelte.ts';
 	import { sendKey, type About } from './messages';
@@ -76,33 +76,15 @@
 	{#if handOver}
 		<Field label="To" options={[{ value: '', label: 'Choose a person' }, ...choice.map((p) => ({ value: p.id, label: p.name }))]} bind:value={() => chosen[0] ?? '', (v) => (to = v ? [v] : [])} help="They get it only when they accept. You stay on it as co-owner." />
 	{:else if where}
-		<div class="to" role="group" aria-label="To">
-			<span class="sec small">To</span>
-			<div class="people">
-				{#each choice as p (p.id)}
-					<Toggle label={p.name} help={p.canAnswer ? undefined : 'Can read, but not answer'} bind:checked={() => chosen.includes(p.id), (on) => (to = on ? [...to, p.id] : to.filter((id) => id !== p.id))} />
-				{:else}
-					<span class="sec">{people.error || (people.data ? 'Nobody else is on this project.' : 'Loading…')}</span>
-				{/each}
-			</div>
-		</div>
+		<MultiSelect
+			label="To"
+			placeholder="Choose people"
+			options={choice.map((p) => ({ value: p.id, label: p.name, help: p.canAnswer ? undefined : 'Can read, but not answer' }))}
+			note={people.error || (people.data ? 'Nobody else is on this project.' : 'Loading…')}
+			bind:value={() => chosen, (v) => (to = [...to.filter((id) => !chosen.includes(id)), ...v])}
+		/>
 	{/if}
 	{#if handOver && people.data && !choice.length}<p class="sec">Nobody else on this project can take it over.</p>{/if}
 	{#if !handOver}<Field label="Subject" bind:value={title} />{/if}
 	<Field label="Message" project={where} people rows={handOver ? 9 : 6} bind:value={text} help="Only the people in it can read it. Whoever runs this server could open the files." />
 </FormSheet>
-
-<style>
-	.to {
-		display: flex;
-		flex-direction: column;
-		gap: 6px;
-	}
-	.people {
-		display: flex;
-		flex-direction: column;
-		gap: 8px;
-		max-height: 220px;
-		overflow-y: auto;
-	}
-</style>
