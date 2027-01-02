@@ -19,7 +19,10 @@ export function arrows(list: HTMLElement) {
 		if (!next) return;
 		ev.preventDefault();
 		next.focus();
-		if (!device.phone) next.dispatchEvent(new MouseEvent('click', { detail: 1, bubbles: true, cancelable: true }));
+		if (device.phone) return;
+		// A row that cannot be shown beside the list would open its page here.
+		next.addEventListener('click', (ev) => ev.preventDefault(), { once: true });
+		next.dispatchEvent(new MouseEvent('click', { detail: 1, bubbles: true, cancelable: true }));
 	};
 	list.addEventListener('keydown', key);
 	return () => list.removeEventListener('keydown', key);

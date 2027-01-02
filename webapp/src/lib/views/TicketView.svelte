@@ -54,9 +54,8 @@
 
 {#if pane}{@render body()}
 {:else}
-	<Page title={one.data?.title || one.data?.name || key} subtitle={key} inline late back={path('projects', project, kind)}>
+	<Page title={one.data?.title || one.data?.name || key} subtitle={key} inline late back={path('projects', project, kind)} main={canFix && one.data ? fix : undefined}>
 		{#snippet actions()}<Menu items={menu} label="More" />{/snippet}
-		{#snippet main()}{@render fix()}{/snippet}
 		{@render body()}
 	</Page>
 {/if}

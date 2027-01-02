@@ -64,6 +64,8 @@
 	{#if me.canStart(project)}<Btn primary={!work.fix} onclick={() => (starting = 'plan')}>{i.tasklist?.length ? 'Plan again' : 'Plan'}</Btn>{/if}
 {/snippet}
 
+{#snippet main()}{#if one.data}{@render mainFor(one.data)}{/if}{/snippet}
+
 {#snippet body()}
 <State of={one}>
 	{#snippet children(i)}
@@ -141,9 +143,8 @@
 {#if pane}{@render body()}
 {:else}
 	{const ref = $derived(`${inRepo.split('/')[1] || project} ${n}`)}
-	<Page title={one.data?.title || ref} subtitle={ref} inline late back={path('projects', project, 'issues')}>
+	<Page title={one.data?.title || ref} subtitle={ref} inline late back={path('projects', project, 'issues')} main={one.data && (work.fix || me.canStart(project)) ? main : undefined}>
 		{#snippet actions()}<Menu items={menu} label="Issue actions" />{/snippet}
-		{#snippet main()}{#if one.data}{@render mainFor(one.data)}{/if}{/snippet}
 		{@render body()}
 	</Page>
 {/if}

@@ -197,7 +197,8 @@
 					<div class="stack">
 						{#if todo.length}
 							<Section title="Before you merge" count={todo.length}>
-								{#each todo as t (t.title)}
+								<!-- A check can have the same name on GitHub and on this server. -->
+								{#each todo as t, i (i)}
 									{#snippet button()}{#if t.log}<Btn href={t.log}>Log</Btn>{/if}{#if t.href}<Btn href={t.href}>{t.button}</Btn>{:else if t.run}<Btn confirm={t.confirm} onclick={t.run}>{t.button}</Btn>{/if}{/snippet}
 									<Row title={t.title} status={t.status} tone={t.tone} sub={t.sub} end={t.href || t.run || t.log ? button : undefined} />
 								{/each}
@@ -287,8 +288,8 @@
 			</div>
 		</div>
 
-		<FormSheet title="Merge {repo} {n}" ok={todo.some((t) => t.tone === 'bad') ? 'Fix and merge' : 'Merge'} done="Added to the merge queue." note="Merges into the same branch go one at a time. Grokwork waits for checks, starts a fix session if they fail or conflict, then merges. It runs in the background." bind:open={is('merge'), shut} submit={() => send(['merge'], { method: choice })}>
-			{#each todo.filter((t) => t.tone === 'bad') as t (t.title)}<p class="del">{t.title}{t.status ? `: ${t.status.toLowerCase()}` : ''}.</p>{/each}
+		<FormSheet title="Merge {repo} {n}" ok={conflict || prCounts(pr).failed ? 'Fix and merge' : 'Merge'} done="Added to the merge queue." note="Merges into the same branch go one at a time. Grokwork waits for checks, starts a fix session if they fail or conflict, then merges. It runs in the background." bind:open={is('merge'), shut} submit={() => send(['merge'], { method: choice })}>
+			{#each todo.filter((t) => t.tone === 'bad') as t, i (i)}<p class="del">{t.title}{t.status ? `: ${t.status.toLowerCase()}` : ''}.</p>{/each}
 			<Segmented label="Method" options={METHODS} value={choice} onpick={(v) => (choice = v)} />
 		</FormSheet>
 		<FormSheet
