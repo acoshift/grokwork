@@ -6,6 +6,7 @@
 	import type { FolderChange } from '#lib/types.ts';
 	import { Btn, Code, Markdown, Row, Section, State } from '#lib/ui/index.ts';
 	import { fromBase64, saveAs } from '#lib/ui/files.ts';
+	import { quick } from '#lib/ui/quicklook.svelte.ts';
 	import { changedBy, NO_HISTORY } from './folder.ts';
 	import FolderDiff from './FolderDiff.svelte';
 	import RecordHead from './RecordHead.svelte';
@@ -22,7 +23,9 @@
 	const one = new Resource<Body>(() => withQuery(base + '/file', { path: file }), { live: ['history'] });
 	const past = new Resource<{ changes: FolderChange[] }>(() => withQuery(base + '/history', { path: file }), { live: ['history'] });
 	let shown = $state('');
-	const save = (b: Body) => saveAs(fromBase64(b.content, 'application/octet-stream'), b.name);
+	const bytesOf = (b: Body) => fromBase64(b.content, 'application/octet-stream');
+	const save = (b: Body) => saveAs(bytesOf(b), b.name);
+	const look = (b: Body) => quick.look([{ name: b.name, size: b.size, load: async () => bytesOf(b) }]);
 	const gone = (c: FolderChange) => c.files.some((f) => f.path === file && f.status === 'deleted');
 </script>
 
@@ -32,6 +35,7 @@
 			{#snippet children(b)}
 				<RecordHead title={b.name} href={pane ? withQuery(base + '/file', { path: file }) : undefined}>
 					{#snippet facts()}<span class="mono">{file}</span><span>{bytes(b.size)}</span>{/snippet}
+					{#if b.text === undefined}<Btn primary icon="file" onclick={() => look(b)}>Open</Btn>{/if}
 					<Btn icon="download" onclick={() => save(b)}>Download</Btn>
 					{#if canWrite}
 						<Btn
@@ -45,7 +49,7 @@
 						>
 					{/if}
 				</RecordHead>
-				{#if b.text === undefined}<Section><Row sub="This file can’t be shown here. Download it to open it." /></Section>
+				{#if b.text === undefined}<!-- It opens in the quick view. -->
 				{:else if /\.(md|markdown)$/i.test(file)}<Section padded><Markdown text={b.text} {project} /></Section>
 				{:else}{const colors = $derived(colorFile(file, b.text))}<Section><pre>{#if colors}{#each colors as line, i (i)}<Code tokens={line} />{'\n'}{/each}{:else}{b.text}{/if}</pre></Section>{/if}
 			{/snippet}

@@ -39,7 +39,8 @@ export const homeScreen = (navigator as Navigator & { standalone?: boolean }).st
 
 export async function saveAs(blob: Blob, name: string) {
 	if (homeScreen) return share(new File([blob], name, { type: blob.type }));
-	const url = URL.createObjectURL(blob);
+	// Only to download: under its own type it could open as a page of this site.
+	const url = URL.createObjectURL(new Blob([blob], { type: 'application/octet-stream' }));
 	const a = document.createElement('a');
 	a.href = url;
 	a.download = name;

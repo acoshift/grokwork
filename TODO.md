@@ -86,6 +86,7 @@ Order is suggested priority, not a commitment. **Code on `main` wins** if this f
 - **The iOS app is deprecated** (2027-01-02): push needs a paid Apple Developer account. The phone design of the web app takes its place, and nothing new goes into `ios/`
 - [x] **Push notifications from the web app**: the same notices as the inbox, on each device where a person turns them on, with a test button. Works for a web app on the iPhone Home Screen and needs no Apple Developer account
   - [ ] Delivery to a real iPhone is not tested yet
+- [x] **Quick view of files** in the web app: PDF, pictures, text, Markdown, CSV, sound, and video open over the page, on an iPhone too
 
 ### Linear L1
 

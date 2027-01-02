@@ -13,6 +13,7 @@
 	import type { ConversationList, InboxList, ProjectList } from '#lib/types.ts';
 	import { Btn, Spinner } from '#lib/ui/index.ts';
 	import Overlays from '#lib/ui/Overlays.svelte';
+	import QuickView from '#lib/ui/QuickView.svelte';
 	import { shell } from '#lib/ui/shell.svelte.ts';
 	import Sidebar from '#lib/ui/Sidebar.svelte';
 	import TabBar from '#lib/ui/TabBar.svelte';
@@ -69,7 +70,7 @@
 	onNavigate((nav) => {
 		// After a deploy the running page's code is gone from the server. Moving on
 		// is the moment to pick up the new one.
-		if (updated.current && nav.to) {
+		if (updated.current && nav.to && !nav.shallow) {
 			if (nav.from && nav.type !== 'popstate') shell.went(nav.from.url, nav.to.url);
 			sessionStorage.setItem('moved', '1');
 			location.href = nav.to.url.href;
@@ -112,6 +113,7 @@
 		{:else}<Spinner size={26} />{/if}
 	</div>
 {/if}
+<QuickView />
 <Overlays />
 
 <style>

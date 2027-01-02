@@ -6,9 +6,10 @@
 	import { leave, open, param } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
 	import type { FileList, StorageFile } from '#lib/types.ts';
-	import { Btn, Empty, Icon, Page, Section, Sheet, State } from '#lib/ui/index.ts';
+	import { Btn, Empty, Icon, Page, Section, State } from '#lib/ui/index.ts';
 	import { act, dialogs } from '#lib/ui/dialogs.svelte.ts';
-	import { base64, fromBase64, pickFiles, saveAs } from '#lib/ui/files.ts';
+	import { base64, fromBase64, pickFiles } from '#lib/ui/files.ts';
+	import { quick } from '#lib/ui/quicklook.svelte.ts';
 
 	let { project }: { project: string } = $props();
 	const base = $derived(path('projects', project, 'files'));
@@ -21,47 +22,30 @@
 		return up && prefix.endsWith('/') ? up + '/' : up;
 	});
 
-	interface Body {
-		name?: string;
-		content: string;
-		contentType?: string;
-		previewKind?: string;
-	}
-	let shown = $state.raw<{ name: string; url: string; kind: string; file: StorageFile }>();
-	let previewing = $state(false);
-	$effect(() => {
-		const url = shown?.url;
-		return () => url && URL.revokeObjectURL(url);
-	});
 	let busy = $state('');
 
-	async function download(f: StorageFile) {
-		const b = await get<Body>(withQuery(base + '/download', { key: f.key }));
-		await saveAs(fromBase64(b.content, b.contentType ?? 'application/octet-stream'), b.name || f.name || 'file');
-	}
-	async function pick(f: StorageFile) {
+	const shows = (f: StorageFile) => !f.isDir && !!f.key && !f.cannotDownload && f.downloadable !== false;
+	function pick(f: StorageFile) {
 		if (f.isDir) return void open(base, { prefix: f.path || f.key });
-		if (!f.key || f.cannotDownload || f.downloadable === false) {
+		if (!shows(f)) {
 			if (f.openURL?.startsWith('https://')) leave(f.openURL);
 			return;
 		}
-		busy = f.key;
-		await act(async () => {
-			let b: Body | undefined;
-			try {
-				b = await get<Body>(withQuery(base + '/preview', { key: f.key }));
-			} catch {
-				// Not something a browser can show.
-			}
-			if (!b?.previewKind) return download(f);
-			// The type comes from what the server recognised, never from the file’s
-			// own claim, so nothing here can be opened as a page.
-			const type = b.previewKind === 'pdf' ? 'application/pdf' : /^image\/(png|jpeg|gif|webp|avif)$/.test(b.contentType ?? '') ? b.contentType! : '';
-			if (!type) return download(f);
-			shown = { name: f.name ?? '', url: URL.createObjectURL(fromBase64(b.content, type)), kind: b.previewKind, file: f };
-			previewing = true;
-		});
-		busy = '';
+		const files = list.data!.files.filter(shows);
+		const from = base;
+		void quick.look(
+			files.map((f) => ({
+				name: f.name || f.key!,
+				size: f.size || undefined,
+				load: async (signal) => {
+					const b = await get<{ name?: string; content: string; contentType?: string }>(withQuery(from + '/download', { key: f.key }), signal);
+					const type = b.contentType ?? 'application/octet-stream';
+					// A Google document comes as a PDF, and its name says so.
+					return new File([fromBase64(b.content, type)], b.name || f.name || 'file', { type });
+				}
+			})),
+			files.indexOf(f)
+		);
 	}
 	async function upload(picked: File[]) {
 		for (const f of pickFiles([], picked)) {
@@ -108,7 +92,7 @@
 					{/if}
 					{#each data.files as f (f.key || f.path || f.name)}
 						<div class="line row">
-							<button type="button" class="f" aria-busy={busy === f.key} onclick={() => pick(f)}>
+							<button type="button" class="f" onclick={() => pick(f)}>
 								<Icon name={f.isDir ? 'folder' : 'clip'} size={18} weight={1.6} />
 								<span class="grow name">{f.name || f.key}</span>
 								<span class="sec small">{f.isDir ? '' : [f.kindLabel, f.size ? bytes(f.size) : '', ago(f.updated, true)].filter(Boolean).join(', ')}</span>
@@ -134,11 +118,6 @@
 	</State>
 </Page>
 
-<Sheet title={shown?.name ?? ''} bind:open={previewing}>
-	{#if shown?.kind === 'pdf'}<iframe src={shown.url} title={shown.name}></iframe>{:else if shown}<img src={shown.url} alt={shown.name} />{/if}
-	{#snippet footer()}<Btn icon="download" onclick={() => download(shown!.file)}>Download</Btn>{/snippet}
-</Sheet>
-
 <style>
 	.line,
 	.f {
@@ -162,9 +141,6 @@
 		background: none;
 		text-align: left;
 	}
-	.f[aria-busy='true'] {
-		opacity: 0.5;
-	}
 	.name {
 		overflow-wrap: anywhere;
 	}
@@ -184,18 +160,6 @@
 	.upload:focus-within {
 		outline: 3px solid color-mix(in srgb, var(--blue) 65%, transparent);
 		outline-offset: 1px;
-	}
-	iframe {
-		width: 100%;
-		height: 65dvh;
-		border: 0;
-		border-radius: 8px;
-	}
-	img {
-		max-width: 100%;
-		max-height: 65dvh;
-		object-fit: contain;
-		border-radius: 8px;
 	}
 	@media (hover: hover) {
 		.f:hover {

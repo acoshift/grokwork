@@ -50,6 +50,9 @@ export const icons = {
 	panel: '<rect x="3.500" y="5" width="17" height="14" rx="3"/><path d="M15 5v14"/>',
 	sort: '<path d="m7 10 5 5 5-5"/>',
 	external: '<path d="M9 6H5v13h13v-4M13 4.500h6.500V11M19 5l-8.500 8.500"/>',
+	share: '<path d="M12 15V4M8 7.500l4-4 4 4M8 10.500H5.500v10h13v-10H16"/>',
+	minus: '<path d="M5 12h14"/>',
+	file: '<path d="M6 3.500h8l4 4v13H6zM14 3.500v4h4"/>',
 	download: '<path d="M12 4v11M7 10.500l5 5 5-5M5 19.500h14"/>',
 	copy: '<rect x="8.500" y="8.500" width="11" height="11" rx="2"/><path d="M15.500 5.500a1 1 0 0 0-1-1H6a1.500 1.500 0 0 0-1.500 1.500v8.500a1 1 0 0 0 1 1"/>',
 } as const;

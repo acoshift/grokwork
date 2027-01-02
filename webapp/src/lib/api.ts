@@ -95,14 +95,23 @@ async function request<T>(method: string, p: string, body?: unknown, signal?: Ab
 	return decode<T>(res);
 }
 
-/** Reads a file endpoint's bytes. */
-export async function getBlob(p: string): Promise<Blob> {
-	const res = await send('GET', p, undefined);
+/** Reads a file endpoint's bytes. progress gets how many have arrived. */
+export async function getBlob(p: string, signal?: AbortSignal, progress?: (bytes: number) => void): Promise<Blob> {
+	const res = await send('GET', p, undefined, signal);
 	if (res.status === 401) {
 		toLogin();
 		throw new ApiError(401, 'unauthorized', 'You are signed out.');
 	}
-	return res.ok ? res.blob() : decode<never>(res);
+	if (!res.ok) return decode<never>(res);
+	if (!progress || !res.body) return res.blob();
+	const parts: Uint8Array<ArrayBuffer>[] = [];
+	const reader = res.body.getReader();
+	for (let n = 0; ; ) {
+		const { done, value } = await reader.read();
+		if (done) return new Blob(parts, { type: res.headers.get('Content-Type') ?? '' });
+		parts.push(value);
+		progress((n += value.length));
+	}
 }
 
 export const get = <T>(p: string, signal?: AbortSignal) => request<T>('GET', p, undefined, signal);

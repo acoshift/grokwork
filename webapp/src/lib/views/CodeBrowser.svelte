@@ -11,6 +11,7 @@
 	import { Resource } from '#lib/query.svelte.ts';
 	import type { CodeEntry, CodeList, CodeRead, ProjectOverview } from '#lib/types.ts';
 	import { fromBase64, saveAs } from '#lib/ui/files.ts';
+	import { quick } from '#lib/ui/quicklook.svelte.ts';
 	import { Btn, Code, Empty, Icon, Menu, Page, Pop, Search, State } from '#lib/ui/index.ts';
 	import { act } from '#lib/ui/dialogs.svelte.ts';
 	import { repoParam, repoSlug } from './repo';
@@ -53,10 +54,11 @@
 		jumped = spot;
 		void tick().then(() => document.getElementById('L' + marked[0])?.scrollIntoView({ block: 'center' }));
 	});
-	async function save() {
-		const r = await get<{ content?: string; encoding?: string }>(withQuery(base + '/raw', { ...at, path: file }));
-		await saveAs(r.encoding === 'base64' ? fromBase64(r.content ?? '', 'application/octet-stream') : new Blob([r.content ?? '']), file.split('/').pop()!);
+	async function raw(signal?: AbortSignal) {
+		const r = await get<{ content?: string; encoding?: string }>(withQuery(base + '/raw', { ...at, path: file }), signal);
+		return r.encoding === 'base64' ? fromBase64(r.content ?? '', 'application/octet-stream') : new Blob([r.content ?? '']);
 	}
+	const save = async () => saveAs(await raw(), file.split('/').pop()!);
 	async function jump(key: string, v: string) {
 		for (const k of ['file', 'path', ...(key === 'commit' ? [] : ['commit'])]) await setParam(k, undefined);
 		await setParam(key, v);
@@ -122,7 +124,7 @@
 					{#if !f.submodule && !f.symlink && !f.tooBig && !f.missingObject}<Btn icon="download" plain label="Download file" onclick={save} />{/if}
 					<Btn icon="copy" plain label="Copy path" done="Path copied." onclick={() => navigator.clipboard.writeText(f.path ?? file)} />
 				</header>
-				{#if note}<p class="sec note">{note}</p>
+				{#if note}<p class="sec note">{note}</p>{#if f.binary && !f.tooBig}<p class="note"><Btn icon="file" onclick={() => quick.look([{ name: file.split('/').pop()!, size: f.size, load: raw }])}>Open</Btn></p>{/if}
 				{:else}
 					{#if f.lfs}<p class="sec note">A Git LFS pointer. The real contents are not in this view.</p>{/if}
 					<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
