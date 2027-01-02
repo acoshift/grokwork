@@ -271,7 +271,7 @@ func (a Agent) Label() string {
 func (a Agent) Limitations() string {
 	switch a.Resolve() {
 	case AgentGrok:
-		return "Investigate cannot use grokwork MCP (the CLI cannot allow one named server). Ship and Fix still attach MCP."
+		return "On Grok, Investigate has no grokwork tools, such as tickets and CI logs. Fix has them."
 	case AgentAntigravity:
 		return "Uses this server's Antigravity sign-in. Investigate, plan, and other read-only runs are refused in repositories that have Antigravity hooks, plugins, agents, or MCP servers."
 	default:

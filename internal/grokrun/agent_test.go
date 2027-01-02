@@ -308,7 +308,7 @@ func TestAgentForModel(t *testing.T) {
 }
 
 func TestAgentLimitations(t *testing.T) {
-	if got := AgentGrok.Limitations(); got == "" || !containsAll(got, "Investigate", "MCP") {
+	if got := AgentGrok.Limitations(); got == "" || !containsAll(got, "Investigate", "tools") {
 		t.Errorf("grok limitations=%q", got)
 	}
 	if got := AgentClaude.Limitations(); got != "" {
