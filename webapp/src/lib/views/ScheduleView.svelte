@@ -5,9 +5,11 @@
 	import { Resource } from '#lib/query.svelte.ts';
 	import type { Schedule } from '#lib/types.ts';
 	import { Btn, Empty, KV, Menu, Page, Row, Section, State, Status, type MenuItem } from '#lib/ui/index.ts';
+	import { leadPR } from '#lib/slashes.ts';
+	import { prName, prWork } from './factsWork.ts';
 	import RecordHead from './RecordHead.svelte';
 	import ScheduleForm from './ScheduleForm.svelte';
-	import { limitText, nextText, sentence, statusOf } from './schedule.ts';
+	import { nextText, runCost, sentence, spentText, statusOf } from './schedule.ts';
 
 	let { project, id, pane, ongone }: { project: string; id: string; pane?: boolean; ongone: () => unknown } = $props();
 	const list = $derived(path('projects', project, 'schedules'));
@@ -62,10 +64,12 @@
 						<Section title="Task"><p class="prompt">{s.prompt}</p></Section>
 						<Section title="Last runs">
 							{#each s.runs as r (r.at)}
-								<Row href={r.sessionId ? to(sessionPath(r.sessionId, project)) : undefined} title={date.format(new Date(r.at))}>
+								{const pr = $derived(leadPR(r.prs))}
+								<Row href={r.sessionId ? to(sessionPath(r.sessionId, project)) : undefined} title={date.format(new Date(r.at))} trail={runCost(r)}>
 									{#snippet meta()}
 										<Status text={status(r)} as={status(r) === 'open' ? 'neutral' : undefined} />
 										<span>{r.error || r.skipped}</span>
+										{#if pr}<span>{prName(pr)} {prWork(pr).text.toLowerCase()}</span>{/if}
 										{#if r.by}<span>started by {person(r.by)}</span>{/if}
 									{/snippet}
 								</Row>
@@ -78,10 +82,9 @@
 							<KV label="Runs as" value={person(s.ownerName, s.ownerId)} />
 							<KV label="How" value={s.mode ? label(s.mode) : 'Project default'} />
 							<KV label="Model" value={s.model || 'Default'} />
-							{#if s.limitUsd}
-								<KV label="Limit" value={limitText(s)} />
-								{#if s.unpriced?.length}<KV label="Not known" value="The cost of {s.unpriced.join(', ')}" />{/if}
-							{/if}
+							{#if s.limitUsd}<KV label="Limit" value="${s.limitUsd} a month" />{/if}
+							<KV label="This month" value={spentText(s)} />
+							{#if s.unpriced?.length}<KV label="Not known" value="The cost of {s.unpriced.join(', ')}" />{/if}
 						</Section>
 					</div>
 				</div>

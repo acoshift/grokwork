@@ -1,10 +1,11 @@
 <script lang="ts">
 	import { withQuery } from '#lib/api.ts';
+	import { ago } from '#lib/format.ts';
 	import { me } from '#lib/me.svelte.ts';
 	import { fromServer, isExternal, open, param, setParam } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
 	import type { SearchResponse } from '#lib/types.ts';
-	import { Chips, Empty, Page, Row, Search, Section, State, Status } from '#lib/ui/index.ts';
+	import { Chips, Empty, Page, Row, Search, Section, Slashes, State, Status } from '#lib/ui/index.ts';
 	import { found } from '#lib/views/found.ts';
 	import Found from '#lib/views/Found.svelte';
 
@@ -33,14 +34,16 @@
 						{#each g.hits ?? [] as h, i (i)}
 							{const link = $derived(fromServer(h.href))}
 							{const f = $derived(found(h, q))}
-							<Row href={link || undefined} external={!!link && isExternal(link)}>
+							<Row href={link || undefined} external={!!link && isExternal(link)} trail={h.at && !f.steps ? ago(h.at, true) : undefined}>
 								<span class="title"><Found text={h.title ?? ''} {q} /></span>
 								<span class="sub facts">
 									<Status text={f.status?.text} as={f.status?.tone} />
 									{#each f.facts as fact, n (n)}<span><Found text={fact} {q} /></span>{/each}
 									{#if h.project && !project && !f.facts.some((x) => x.split(' ')[0] === h.project)}<span>{h.project}</span>{/if}
 									{#if h.badge === 'Linear' || h.badge === 'ClickUp'}<span>{h.badge}</span>{/if}
+									{#if h.at && f.steps}<span>{ago(h.at, true)}</span>{/if}
 								</span>
+								{#snippet end()}{#if f.steps}<Slashes steps={f.steps} />{/if}{/snippet}
 							</Row>
 						{/each}
 					</Section>

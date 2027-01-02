@@ -1,5 +1,7 @@
 import { label, type Tone } from '#lib/format.ts';
+import { leadPR, type Steps } from '#lib/slashes.ts';
 import type { SearchHit } from '#lib/types.ts';
+import { prName, prWork } from './factsWork.ts';
 
 const STATUS = new Map<string, { text: string; tone: Tone }>([
 	['needs_review', { text: 'Needs review', tone: 'warning' }],
@@ -14,17 +16,23 @@ const STATUS = new Map<string, { text: string; tone: Tone }>([
 
 /** What a result says under its title. The server sends the details as one line, and the
  * status in it as the word that is stored. */
-export function found(h: SearchHit, q: string): { status?: { text: string; tone: Tone }; facts: string[] } {
+export function found(h: SearchHit, q: string): { status?: { text: string; tone: Tone }; facts: string[]; steps?: Steps } {
 	let status: { text: string; tone: Tone } | undefined;
 	const facts: string[] = [];
 	const number = /^#(\d+)$/.exec(h.mono ?? '')?.[1];
-	for (const part of (h.detail ?? '').split(' · ').filter(Boolean)) {
+	for (const part of (h.detail ?? '').split(', ').filter(Boolean)) {
 		const known = h.kind === 'commit' ? undefined : STATUS.get(part.toLowerCase());
+		// The time of a hit is beside it.
+		if (h.at && /^\d{4}-\d\d-\d\d$/.test(part)) continue;
 		if (known && !status) status = known;
 		else if (number && /^[\w.-]+\/[\w.-]+$/.test(part)) facts.unshift(`${part.split('/')[1]} ${number}`);
 		else facts.push(part);
 	}
 	// A session's id says nothing, unless it is what somebody searched for.
 	if (h.mono && !(h.kind === 'session' && !h.mono.toLowerCase().includes(q.toLowerCase())) && !(number && facts.some((f) => f.endsWith(' ' + number)))) facts.unshift(number ?? h.mono);
-	return { status, facts };
+	const pr = leadPR(h.prs);
+	const work = pr && prWork(pr);
+	if (h.kind === 'pr' && work) status = work;
+	else if (pr && !facts.includes(prName(pr))) facts.push(prName(pr));
+	return { status, facts, steps: work?.steps };
 }

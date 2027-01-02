@@ -1,5 +1,6 @@
 import type { Tone } from '#lib/format.ts';
-import type { Schedule } from '#lib/types.ts';
+import type { Schedule, ScheduleRun } from '#lib/types.ts';
+import { usd } from './spend.ts';
 
 export const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -21,5 +22,7 @@ const STATES: Record<ReturnType<typeof stateOf>, { text: string; tone: Tone }> =
 };
 export const statusOf = (s: Schedule) => STATES[stateOf(s)];
 
-/** What its limit has left. The cost of a run without a price is not in it. */
-export const limitText = (s: Schedule) => `$${s.limitUsd} a month, ${s.unpriced?.length ? 'at least ' : ''}$${(s.spentUsd ?? 0).toFixed(2)} used`;
+/** What it cost this month. The cost of a run without a price is not in it. */
+export const spentText = (s: Schedule) => (s.spentUsd === undefined || (!s.spentUsd && s.unpriced?.length) ? 'Not known' : (s.unpriced?.length ? 'At least ' : '') + usd(s.spentUsd));
+/** What one run cost, or nothing when nobody knows of a cost. */
+export const runCost = (r: ScheduleRun) => (r.costUsd ? (r.unpriced?.length ? 'At least ' : '') + usd(r.costUsd) : r.unpriced?.length ? 'Cost not known' : r.costUsd === undefined ? undefined : usd(0));

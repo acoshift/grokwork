@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { path, post, withQuery } from '#lib/api.ts';
-	import { ago } from '#lib/format.ts';
+	import { ago, plural } from '#lib/format.ts';
 	import { me } from '#lib/me.svelte.ts';
 	import { param, setParam } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
@@ -20,13 +20,16 @@
 		const by = n.deletedBy ?? n.updatedBy;
 		return by.sessionId ? 'From an agent' : by.name || by.actorId;
 	};
+	/** By agents, since counting began. */
+	const opened = (n: Note) => (n.reads === undefined ? undefined : n.reads ? plural(n.reads, 'time') : 'Not yet');
 	// The same name can be in the trash more than once.
 	const key = (n: Note) => (n.deletedAt ? `${n.name}@${n.revision}` : n.name);
 	const cols: Col<Note>[] = $derived([
-		{ label: 'About', width: 48, text: (n) => n.description },
-		{ label: 'Name', width: 24, mono: true, text: (n) => n.name, list: false },
+		{ label: 'About', width: 42, text: (n) => n.description },
+		{ label: 'Name', width: 20, mono: true, text: (n) => n.name, list: false },
 		{ label: trash ? 'Deleted by' : 'Changed by', width: 14, text: who },
-		{ label: trash ? 'Deleted' : 'Changed', width: 14, text: (n) => ago(when(n), true), sort: (n) => -Date.parse(when(n)) }
+		{ label: trash ? 'Deleted' : 'Changed', width: 14, text: (n) => ago(when(n), true), sort: (n) => -Date.parse(when(n)) },
+		...(list.data?.readsSince && !trash ? [{ label: 'Opened', width: 10, text: (n: Note) => opened(n), sort: (n: Note) => -(n.reads ?? 0), list: false as const }] : [])
 	]);
 	let adding = $state(false);
 	async function show(v: string) {

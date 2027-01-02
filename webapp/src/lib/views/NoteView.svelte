@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { ApiError, path, post, withQuery } from '#lib/api.ts';
-	import { ago } from '#lib/format.ts';
+	import { ago, plural } from '#lib/format.ts';
 	import { me } from '#lib/me.svelte.ts';
 	import { sessionPath, to } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
@@ -68,6 +68,7 @@
 					<div class="text"><Markdown text={n.body} {project} /></div>
 					<Section title="Details">
 						<KV label="Name" value={n.name} mono />
+						{#if n.reads !== undefined}<KV label="Opened by agents" value={n.reads ? `${plural(n.reads, 'time')}${n.lastReadAt ? `, last ${ago(n.lastReadAt)}` : ''}` : 'Not yet, since this is counted'} />{/if}
 						{#if n.deletedAt && n.deletedBy}{@render change('Deleted by', n.deletedBy, n.deletedAt)}{/if}
 						{@render change('Changed by', n.updatedBy, n.updatedAt)}
 						{@render change('Written by', n.createdBy, n.createdAt)}
