@@ -4,8 +4,9 @@
 	import { me } from '#lib/me.svelte.ts';
 	import { sessionPath, to } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
+	import { factsWork } from '#lib/slashes.ts';
 	import type { ErrorRow } from '#lib/types.ts';
-	import { Btn, KV, Menu, Page, Row, Section, State, Status } from '#lib/ui/index.ts';
+	import { Btn, KV, Menu, Page, Row, Section, State, Status, WorkRow } from '#lib/ui/index.ts';
 	import BoundSessions from './BoundSessions.svelte';
 	import Dispatch from './Dispatch.svelte';
 	import RecordHead from './RecordHead.svelte';
@@ -55,14 +56,14 @@
 									<p class="cause">{w.cause || (w.running ? 'An investigation is running.' : w.note ? `Not known: ${w.note}` : 'Nobody looked at it yet.')}</p>
 								</Section>
 								{#if w.deploy}
-									<Section title="It started after this deploy" foot={w.deploy.prs.length ? undefined : 'No new pull requests are known in it.'}>
+									<div class="rows"><Section title="It started after this deploy" foot={w.deploy.prs.length ? undefined : 'No new pull requests are known in it.'}>
 										<Row title={[w.deploy.service, w.deploy.env].filter(Boolean).join(' to ') || 'Deploy'} href={path('projects', project, 'deploys', w.deploy.runId)}>
 											{#snippet meta()}<span class="mono">{w.deploy?.shortSha}</span><span title={exact(w.deploy?.endedAt)}>{ago(w.deploy?.endedAt, true)}</span>{/snippet}
 										</Row>
 										{#each w.deploy.prs as pr (`${pr.owner}/${pr.repo}#${pr.number}`)}
-											<Row title="{pr.repo} {pr.number}" sub="New in it" href={withQuery(path('prs', pr.owner, pr.repo, pr.number), { project })} />
+											<WorkRow title={pr.title || `${pr.repo} ${pr.number}`} work={pr.facts && factsWork(pr.facts)} where={pr.title ? `${pr.repo} ${pr.number}` : 'New in it'} href={withQuery(path('prs', pr.owner, pr.repo, pr.number), { project })} />
 										{/each}
-									</Section>
+									</Section></div>
 								{/if}
 							{/if}
 							{#if e.sample}<Section title="Sample"><pre class="log">{e.sample}</pre></Section>{/if}
@@ -115,5 +116,10 @@
 	.cause {
 		padding-right: var(--bleed);
 		overflow-wrap: anywhere;
+	}
+	/* Two lines for a pull request: in one, this column cuts its number off. */
+	.rows {
+		max-width: 719px;
+		container-type: inline-size;
 	}
 </style>

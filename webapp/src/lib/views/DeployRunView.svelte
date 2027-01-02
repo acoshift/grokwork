@@ -7,6 +7,7 @@
 	import type { DeployRun } from '#lib/types.ts';
 	import { Btn, KV, Page, Row, Section, State, Status } from '#lib/ui/index.ts';
 	import { deployEnded, deployTone, deployWord, stepTone, stepWord } from './deploys.ts';
+	import AskAgent from './AskAgent.svelte';
 	import LogBlock from './LogBlock.svelte';
 	import RecordHead from './RecordHead.svelte';
 
@@ -14,14 +15,13 @@
 	const at = $derived(path('projects', project, 'deploys', id));
 	const run = new Resource<DeployRun>(() => at, { live: ['deploy'], poll: (d) => (d && !deployEnded(d.status) ? 3000 : 0) });
 	let shown = $state<number>();
+	let asking = $state(false);
 	const step = $derived(shown ?? Math.max(0, run.data?.currentStep ?? 0));
 	const title = $derived(run.data ? [run.data.service || project, run.data.env].filter(Boolean).join(' to ') : 'Deploy');
 	const over = $derived(deployEnded(run.data?.status));
 	const redo = $derived(me.canDeploy && over && !!run.data?.canDeploy);
 	const halt = $derived(me.canDeploy && !!run.data && !over);
 	const ask = $derived(over && run.data?.status !== 'succeeded' && me.canStart(project));
-	const question = (r: DeployRun) =>
-		to(path('projects', project, 'start'), { prompt: `The deploy of ${r.service || project} to ${r.env} at ${r.shortSha || sha7(r.sha)} ended as "${deployWord(r)}"${r.error ? `: ${r.error}` : ''}. It is deploy ${r.id}.\n\nFind out why, and say what to do about it.` });
 </script>
 
 {#snippet buttons(r: DeployRun)}
@@ -36,7 +36,7 @@
 		>
 	{/if}
 	{#if halt}<Btn danger confirm={{ title: 'Stop this deploy?', message: 'Steps that already ran are not undone.', ok: 'Stop deploy', danger: true }} onclick={async () => (await post(at + '/cancel'), run.reload())}>Stop…</Btn>{/if}
-	{#if ask}<Btn primary={!redo} href={question(r)}>Ask an agent</Btn>{/if}
+	{#if ask}<Btn primary={!redo} onclick={() => (asking = true)}>Ask an agent…</Btn>{/if}
 {/snippet}
 
 {#snippet body()}
@@ -48,7 +48,8 @@
 						{#snippet facts()}<Status text={deployWord(r)} as={deployTone(r.status)} /><span>{r.subject || sha7(r.sha)}</span>{#if r.supersededBy}<span>replaced by a newer deploy</span>{/if}{/snippet}
 						{#if pane}{@render buttons(r)}{/if}
 					</RecordHead>
-					{#if r.error}<p class="del">{r.error}</p>{/if}
+					{#if r.error && !(r.steps?.some((s) => s.status === 'failed') && /^step ".*" failed \(exit \d+\)$/.test(r.error))}<p class="del">{r.error}</p>{/if}
+					{#if over && r.status !== 'succeeded' && r.live && r.live.runId !== r.id}<p><a class="mono" href={to(path('projects', project, 'deploys', r.live.runId))}>{r.live.shortSha}</a> is still live.</p>{/if}
 					<div class="record-grid">
 						<div class="stack">
 							{#if r.steps?.length}
@@ -76,6 +77,7 @@
 					</div>
 				</div>
 			</div>
+			<AskAgent {project} title="Why did this deploy fail?" note="An agent reads the log and the code and says what to do. It deploys nothing." path={at + '/ask'} bind:open={asking} />
 		{/snippet}
 	</State>
 {/snippet}

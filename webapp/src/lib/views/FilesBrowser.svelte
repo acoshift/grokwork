@@ -77,7 +77,7 @@
 {#snippet tabs()}<FilesTabs {project} now="files" />{/snippet}
 <Page
 	title={prefix ? prefix.replace(/\/$/, '').split('/').pop()! : 'Files'}
-	subtitle={[project, parent].filter(Boolean).join(', ')}
+	subtitle={[project, parent.replace(/\/$/, '')].filter(Boolean).join(', ')}
 	back={prefix ? withQuery(base, { prefix: parent }) : device.phone ? path('projects', project) : undefined}
 	controls={prefix ? undefined : tabs}
 >

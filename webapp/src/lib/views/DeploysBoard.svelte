@@ -27,7 +27,7 @@
 		});
 	});
 	const projects = $derived([...new Set(lanes.map((l) => l.project))].sort());
-	const fresh = (p: string) => to(path('projects', p, 'deploys'), { new: 1 });
+	const fresh = (p: string) => to(path('projects', p, 'deploys', 'new'));
 	const sel = $derived(param('sel'));
 	const picked = $derived(board.data?.lanes.find((l) => laneId(l) === sel));
 	const attention = $derived(only ? 0 : (board.data?.attention ?? 0));

@@ -95,7 +95,8 @@
 							{#if r.baseSha && r.base}<KV label="Checked with" value={r.conflict ? 'The branch alone, because it conflicts' : `${r.base} at ${sha7(r.baseSha)}${r.merged ? ', merged' : ''}`} />{/if}
 							<KV label="Queued" value={exact(r.queuedAt)} />
 							<KV label="Started" value={exact(r.startedAt)} />
-							{#if r.reportError}<KV label="GitHub" value="Not told: {r.reportError}" />{/if}
+							{#if r.reportError}<KV label="GitHub" value="Not told: {r.reportError}" />
+							{:else if r.told !== undefined}<KV label="GitHub" value={r.told ? 'Told' : r.reports ? 'Not told yet' : 'Not told, off in Settings'} />{/if}
 						</Section>
 					</div>
 				</div>

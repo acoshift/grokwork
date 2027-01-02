@@ -1,4 +1,4 @@
-import { ago, label, type Tone } from '#lib/format.ts';
+import { ago, label, person, type Tone } from '#lib/format.ts';
 import type { DeployLane, DeployRun, DeployStep } from '#lib/types.ts';
 
 /** Nothing more will happen to a deploy, or to one of its steps. */
@@ -14,14 +14,16 @@ export function deployWord(r: DeployRun): string {
 const BAD = ['failed', 'blocked'];
 export const deployTone = (status?: string): Tone | undefined => (status === 'running' ? 'active' : status === 'cancelled' ? 'neutral' : BAD.includes(status ?? '') ? 'bad' : undefined);
 
-export const stepWord = (s: DeployStep, over: boolean) => (s.status === 'succeeded' ? 'Done' : over && !deployEnded(s.status) && s.status !== 'skipped' ? 'Did not run' : label(s.status || 'waiting'));
-export const stepTone = (s: DeployStep, over: boolean): Tone | undefined => (over && !deployEnded(s.status) ? 'neutral' : deployTone(s.status));
+export const stepWord = (s: DeployStep, over: boolean) => (s.status === 'succeeded' ? 'Done' : over && !deployEnded(s.status) && s.status !== 'skipped' ? 'Did not run' : !s.status || s.status === 'pending' ? 'Waiting' : label(s.status));
+export const stepTone = (s: DeployStep, over: boolean): Tone | undefined => (!deployEnded(s.status) && (over || s.status !== 'running') ? 'neutral' : deployTone(s.status));
 
 /** What one service in one environment is at: what is live, or what became of the newest
  * deploy when that is not the live one. */
 export function laneState(l: DeployLane): { text: string; tone: Tone; rest: string } {
 	const sha = l.shortSha || l.sha?.slice(0, 7) || '';
 	const live = l.hasCurrent ? `${sha} is live` : l.currentUnknown ? '' : 'Nothing is live yet';
+	const now = l.latest;
+	if (now && !deployEnded(now.status)) return { text: now.step && now.stepCount ? `Step ${now.step} of ${now.stepCount}` : label(now.status), tone: 'active', rest: [person(now.actorName), ago(now.startedAt || now.queuedAt, true)].filter(Boolean).join(', ') };
 	if (l.latestStatus && l.latestStatus !== 'succeeded') return { text: l.hasCurrent && l.latestStatus === 'failed' ? 'Last deploy failed' : label(l.latestStatus), tone: deployTone(l.latestStatus) ?? 'warning', rest: live };
 	if (l.hasCurrent) return { text: 'Live', tone: 'good', rest: [sha, ago(l.age, true)].filter(Boolean).join(', ') };
 	return { text: l.currentUnknown ? 'Not known' : 'Nothing live', tone: 'neutral', rest: '' };

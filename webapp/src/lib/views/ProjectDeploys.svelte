@@ -3,7 +3,7 @@
 	import { device } from '#lib/device.svelte.ts';
 	import { ago, person, plural, sha7 } from '#lib/format.ts';
 	import { me } from '#lib/me.svelte.ts';
-	import { param, setParam, setParams } from '#lib/nav.ts';
+	import { param, setParam, to } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
 	import type { DeployBoard, DeployList, DeployPipelineRow, DeployRun } from '#lib/types.ts';
 	import { Act, Board, Btn, Empty, Field, FormSheet, KV, Menu, Page, Row, Section, Sheet, State, type Col } from '#lib/ui/index.ts';
@@ -11,8 +11,7 @@
 	import DeployRunView from './DeployRunView.svelte';
 	import { deployTone, deployWord, laneId, laneRun } from './deploys.ts';
 	import ModelField from './ModelField.svelte';
-	import NewDeploy from './NewDeploy.svelte';
-	import { repoParam } from './repo';
+	import { repoParam, repoSlug } from './repo';
 	import RepoPick from './RepoPick.svelte';
 	import { start } from './start';
 
@@ -48,14 +47,7 @@
 	const lane = $derived(lanes.find((l) => laneId(l) === sel));
 	const shown = $derived(lane ? laneRun(lane) : sel);
 
-	let form = $state<NewDeploy>();
-	// A link from the page about all projects opens the form.
-	$effect(() => {
-		if (param('new') && ready && board.data && form) {
-			form.ask();
-			void setParams({ new: undefined });
-		}
-	});
+	const fresh = (service?: string) => to(base + '/new', { repo: repoSlug(where.owner, where.repo), service });
 
 	let plan = $state.raw<DeployPipelineRow>();
 	let planning = $state(false);
@@ -67,7 +59,7 @@
 
 {#snippet controls()}<RepoPick repos={d?.repos} shown={d?.owner ? `${d.owner}/${d.repo}` : ''} />{/snippet}
 {#snippet actions()}
-	{#if ready}<Act icon="plus" label="New deploy" primary onclick={() => form?.ask()} />{/if}
+	{#if ready}<Act icon="plus" label="New deploy" primary href={fresh()} />{/if}
 	{#if d?.canGenerate && me.canShip(project) && !d.notConfigured}<Menu items={[{ label: 'Change the pipeline…', icon: 'pencil', onclick: () => (writing = true) }]} />{/if}
 {/snippet}
 
@@ -75,7 +67,7 @@
 	{const r = $derived(d?.rows?.find((x) => x.service === service))}
 	<span class="tools">
 		{#if r?.cells?.some((c) => c.planned?.length)}<Btn onclick={() => ((plan = r), (planning = true))}>Steps</Btn>{/if}
-		{#if r && canTrigger && can(r)}<Btn onclick={() => form?.ask(service)}>Deploy…</Btn>{/if}
+		{#if r && canTrigger && can(r)}<Btn href={fresh(service)}>Deploy…</Btn>{/if}
 	</span>
 {/snippet}
 
@@ -110,7 +102,6 @@
 	</State>
 </Page>
 
-{#if d}<NewDeploy bind:this={form} {project} {d} {lanes} ondone={() => Promise.all([list.reload(), board.reload()])} />{/if}
 <Sheet title="Steps of {plan?.service || project}" bind:open={planning}>
 	{#each plan?.cells ?? [] as c (c.env)}
 		<Section title={c.env}>
