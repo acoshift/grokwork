@@ -13,6 +13,11 @@ differ between the three layouts: `phone`, `pad`, and `mac` (`data-ui` on `<html
 - **The four slashes** are Code, Checks, Review, Merge. On a case page the track is Intake,
   Investigate, Answer, Closed. Only `src/lib/slashes.ts` works them out. What is not known is
   not started, and never passed.
+- **How far a pull request is** comes from `facts` on the row, through `slashes.ts`: `shipWork`,
+  `trackedWork`, `sessionWork`, `runWork`, `scheduleWork`, `hitWork`, or `factsWork` for facts alone.
+  Never show the server's `checks` text, which is written in signs: use the counts.
+- **Numbers in the navigation** are in `shell.counts`, `shell.running`, and `shell.openPRs`. Do not
+  ask for them again on a page.
 - **Never**: middots between facts, arrows in text, labels in capitals, monospace for small
   labels, gradients as decoration. Monospace is for code, commits, branches, and paths.
 - Times in rows are short: `ago(at, true)` gives 6h. Pages of one record say "6 hours ago".

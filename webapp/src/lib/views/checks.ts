@@ -1,4 +1,5 @@
-import type { ChecksRun } from '#lib/types.ts';
+import { label, type Tone } from '#lib/format.ts';
+import type { ChecksRun, PRCheckRun } from '#lib/types.ts';
 
 /** Nothing more will happen to a check run, or to one check. */
 export const checksEnded = (status?: string) => status !== 'queued' && status !== 'running';
@@ -12,3 +13,25 @@ export function took(seconds?: number): string {
 	const m = Math.floor(seconds / 60);
 	return m ? `${m}m ${seconds % 60}s` : `${seconds}s`;
 }
+
+const WORDS = new Map<string, { text: string; as: Tone }>([
+	['pass', { text: 'Passed', as: 'good' }],
+	['fail', { text: 'Failed', as: 'bad' }],
+	['pending', { text: 'Running', as: 'active' }],
+	['skipping', { text: 'Skipped', as: 'neutral' }],
+	['cancel', { text: 'Stopped', as: 'neutral' }]
+]);
+/** How a check on GitHub went. One that has not begun only waits. */
+export function checkWord(c: PRCheckRun): { text: string; as: Tone } {
+	if (c.result === 'pending' && !c.startedAt) return { text: 'Waiting', as: 'neutral' };
+	return WORDS.get(c.result) ?? { text: label(c.state), as: 'neutral' };
+}
+
+/** How long a check on GitHub took, once it has ended. */
+export function checkTook(c: PRCheckRun): string {
+	const s = Math.round((Date.parse(c.finishedAt ?? '') - Date.parse(c.startedAt ?? '')) / 1000);
+	return s > 0 ? took(s) : '';
+}
+
+/** The page of a check. Whoever sent the status chose its address. */
+export const checkLog = (c: PRCheckRun) => (c.url?.startsWith('https://') ? c.url : undefined);

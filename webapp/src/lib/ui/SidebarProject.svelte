@@ -19,8 +19,8 @@
 		if (open) localStorage.setItem(slot, '1');
 		else localStorage.removeItem(slot);
 	}
-	// Which optional pages a project has is only worth asking once it is open.
-	const overview = new Resource<ProjectOverview>(() => (open ? path('projects', p.name) : null), { live: ['config'] });
+	// Which optional pages a project has, and what is open in them, is only worth asking once it is open.
+	const overview = new Resource<ProjectOverview>(() => (open ? path('projects', p.name) : null), { live: ['config', 'ship', 'cases', 'schedules', 'deploy'] });
 	const at = $derived(here());
 	const base = $derived(path('projects', p.name));
 	const isAt = (suffix: string) => at === base + suffix || (suffix !== '' && at.startsWith(base + suffix + '/'));
@@ -35,7 +35,7 @@
 </div>
 {#if open}
 	{#each projectNav(p.name, overview.data).slice(1) as n (n.suffix)}
-		<a class="item sub" href={to(base + n.suffix)} aria-current={isAt(n.suffix) ? 'page' : undefined}><span class="grow">{n.label}</span></a>
+		<a class="item sub" href={to(base + n.suffix)} aria-current={isAt(n.suffix) ? 'page' : undefined}><span class="grow">{n.label}</span>{#if n.count}<span class="note">{n.count}</span>{/if}</a>
 	{/each}
 {/if}
 

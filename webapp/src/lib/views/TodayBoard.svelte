@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { path, post, withQuery } from '#lib/api.ts';
-	import { ago, label, plural } from '#lib/format.ts';
+	import { ago, label, person, plural } from '#lib/format.ts';
 	import { me } from '#lib/me.svelte.ts';
 	import { fromServer, isExternal, param, prPath, sessionPath, to } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
@@ -53,7 +53,7 @@
 				{#if t.waiting?.length}
 					<Section title="Waiting for you" count={t.waitingMatched || t.waiting.length} foot={more(t.waiting.length, t.waitingMatched)}>
 						{#each t.waiting as i, n (n)}
-							<WorkRow href={href(i)} title={i.decisionText || i.title || i.caseKey || (i.prNumber ? `#${i.prNumber}` : label(i.kind))} work={todayWork(i)} where={i.caseKey || [i.project, i.prNumber].filter(Boolean).join(' ')} when={ago(i.updatedAt, true)} />
+							<WorkRow href={href(i)} title={i.decisionText || i.title || i.prTitle || i.caseKey || (i.prNumber ? `#${i.prNumber}` : label(i.kind))} work={todayWork(i)} where={i.caseKey || [i.project, i.prNumber].filter(Boolean).join(' ')} who={person(i.ownerName)} when={ago(i.updatedAt, true)} />
 						{/each}
 					</Section>
 				{/if}

@@ -17,8 +17,7 @@
 	const inactive = $derived(projects.filter((p) => p.inactive));
 	// The pages that a tablet lists under More.
 	const under = ['/more', '/reviews', '/deploys', '/spend', '/weekly', '/worktrees', '/audit'];
-	const count = (n: number) => (n ? String(n) : '');
-	const ship = $derived(active.reduce((n, p) => n + (p.openPRs ?? 0), 0));
+	const count = (n = 0) => (n ? String(n) : '');
 	const on = (p: string) => {
 		if (inProject) return false;
 		if (p === '/more') return under.includes(at);
@@ -46,9 +45,9 @@
 			<h2>All projects</h2>
 			{@render item('/running', '', 'Running', count(shell.running))}
 			{@render item('/sessions', '', 'Sessions')}
-			{@render item('/cases', '', 'Cases')}
-			{@render item('/ship', '', 'Ship')}
-			{@render item('/reviews', '', 'Reviews')}
+			{@render item('/cases', '', 'Cases', count(shell.counts?.data?.casesOpen))}
+			{@render item('/ship', '', 'Ship', count(shell.openPRs))}
+			{@render item('/reviews', '', 'Reviews', count(shell.counts?.data?.reviewsWaiting))}
 			{@render item('/deploys', '', 'Deploys')}
 			{@render item('/spend', '', 'Spend')}
 			{@render item('/weekly', '', 'Weekly summary')}
@@ -58,8 +57,8 @@
 			{@render item('/', 'projects', 'Projects')}
 			{@render item('/running', 'play', 'Running', count(shell.running))}
 			{@render item('/sessions', 'sessions', 'Sessions')}
-			{@render item('/ship', 'check', 'Ship', count(ship))}
-			{@render item('/cases', 'folder', 'Cases')}
+			{@render item('/ship', 'check', 'Ship', count(shell.openPRs))}
+			{@render item('/cases', 'folder', 'Cases', count(shell.counts?.data?.casesOpen))}
 			{@render item('/more', 'more', 'More')}
 		{/if}
 		<h2>Projects</h2>

@@ -1,5 +1,5 @@
 import type { Resource } from '#lib/query.svelte.ts';
-import type { ConversationList, GitHubRepoRef, InboxList, ProjectList } from '#lib/types.ts';
+import type { ConversationList, GitHubRepoRef, InboxList, NavCounts, ProjectList } from '#lib/types.ts';
 
 const FROM = 'from';
 function load(): Record<string, string> {
@@ -20,6 +20,8 @@ class Shell {
 	projects = $state.raw<Resource<ProjectList>>();
 	inbox = $state.raw<Resource<InboxList>>();
 	messages = $state.raw<Resource<ConversationList>>();
+	/** Numbers for the navigation. Only where the navigation shows them. */
+	counts = $state.raw<Resource<NavCounts>>();
 	repos = $state.raw<Resource<{ repos: GitHubRepoRef[] }>>();
 	// Each read makes a new list, and every message on a page depends on this one.
 	#repoKey = $derived(JSON.stringify(this.repos?.data?.repos ?? []));
@@ -60,6 +62,11 @@ class Shell {
 	 * of them, so this and the Running page agree. */
 	get running() {
 		return this.projects?.data?.runs?.length ?? 0;
+	}
+
+	/** Open pull requests in the active projects. */
+	get openPRs() {
+		return (this.projects?.data?.projects ?? []).reduce((n, p) => n + (p.inactive ? 0 : (p.openPRs ?? 0)), 0);
 	}
 
 	/** Notices without the ones about messages, which have a list of their own. */

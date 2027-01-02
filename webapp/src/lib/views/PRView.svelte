@@ -1,15 +1,16 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { path, post, withQuery } from '#lib/api.ts';
-	import { ago, exact, label, person, sha7, tokens, type Tone } from '#lib/format.ts';
+	import { ago, exact, label, person, plural, sha7, tokens, type Tone } from '#lib/format.ts';
 	import { device } from '#lib/device.svelte.ts';
 	import { changed } from '#lib/live.ts';
 	import { me } from '#lib/me.svelte.ts';
 	import { param, prPath, sessionPath, to } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
-	import { checkCounts, prTrack } from '#lib/slashes.ts';
+	import { prCounts, prTrack } from '#lib/slashes.ts';
 	import type { PRDetail, TeamReview } from '#lib/types.ts';
 	import { Btn, Field, FormSheet, Icon, KV, Markdown, Menu, Page, Row, Section, Segmented, State, Status, Toggle, Track, type MenuItem } from '#lib/ui/index.ts';
+	import { checkLog, checkTook } from './checks.ts';
 	import type { ConfirmOptions } from '#lib/ui/dialogs.svelte.ts';
 	import { shell } from '#lib/ui/shell.svelte.ts';
 	import BoundSessions from './BoundSessions.svelte';
@@ -18,6 +19,7 @@
 	import CopyLink from './CopyLink.svelte';
 	import DeepReview from './DeepReview.svelte';
 	import Dispatch from './Dispatch.svelte';
+	import GitHubChecks from './GitHubChecks.svelte';
 	import MessageForm from './MessageForm.svelte';
 	import QuickReview from './QuickReview.svelte';
 	import RecordHead from './RecordHead.svelte';
@@ -58,6 +60,8 @@
 		status?: string;
 		tone: Tone;
 		sub?: string;
+		/** Beside the button. */
+		log?: string;
 		button?: string;
 		href?: string;
 		confirm?: ConfirmOptions;
@@ -71,6 +75,14 @@
 		if (!who.length) return { title: 'A review on GitHub asked for changes' };
 		return { title: `${new Intl.ListFormat('en').format(who.map((r) => person(r.reviewerName, r.reviewerId)))} asked for changes`, sub: who.length === 1 ? who[0].body : undefined };
 	});
+	/** Which checks failed on GitHub, by name when it is one. */
+	function failed(pr: PRDetail, c: ReturnType<typeof prCounts>): { title: string; status?: string; sub?: string; log?: string } {
+		const bad = pr.checkRuns?.filter((r) => r.result === 'fail') ?? [];
+		const rest = c.running ? `${plural(c.running, 'other check')} still ${c.running === 1 ? 'runs' : 'run'}.` : c.passed ? `${c.passed === 1 ? 'The other one' : `The other ${c.passed}`} passed.` : '';
+		if (bad.length !== 1) return { title: 'Checks on GitHub', status: `${c.failed} of ${c.passed + c.failed + c.running} failed`, sub: bad.map((r) => r.name).join(', ') };
+		const time = checkTook(bad[0]);
+		return { title: `The ${bad[0].name} check failed`, sub: [time && `After ${time}.`, rest].filter(Boolean).join(' '), log: checkLog(bad[0]) };
+	}
 	/** What is between this pull request and its merge, each with the way to deal with it. */
 	const todo = $derived.by((): Todo[] => {
 		const pr = one.data;
@@ -78,12 +90,12 @@
 		const list: Todo[] = [];
 		const may = me.canStart(pr.project);
 		const go = (action: string) => () => start(at(action), { project: pr.project, ...(pr.fixHits?.length && action !== 'resolve-conflicts' ? { threadId: pr.fixHits[0].sessionId } : {}) });
-		const gh = checkCounts(pr.checks);
-		if (gh.failed) list.push({ title: 'Checks on GitHub', status: `${gh.failed} of ${gh.passed + gh.failed + gh.running} failed`, tone: 'bad', ...(may ? { button: 'Fix', confirm: { title: 'Fix the failing checks?', message: 'An agent reads the logs, fixes the code, and pushes to this branch.', ok: 'Fix' }, run: go('address-ci') } : {}) });
+		const gh = prCounts(pr);
+		if (gh.failed) list.push({ ...failed(pr, gh), tone: 'bad', ...(may ? { button: 'Fix', confirm: { title: 'Fix the failing checks?', message: 'An agent reads the logs, fixes the code, and pushes to this branch.', ok: 'Fix' }, run: go('address-ci') } : {}) });
 		else if (gh.running) list.push({ title: 'Checks on GitHub', status: 'Running', tone: 'active', sub: `${gh.passed} of ${gh.passed + gh.running} done` });
 		const run = pr.serverChecks?.old ? undefined : pr.serverChecks?.run;
 		for (const c of run?.checks ?? []) {
-			if (c.status === 'failed') list.push({ title: c.name, status: 'Failed', tone: 'bad', sub: c.error, button: 'Log', href: to(path('projects', pr.project ?? '', 'checks', run!.id)) });
+			if (c.status === 'failed') list.push({ title: `The ${c.name} check failed`, tone: 'bad', sub: c.error || 'On this server.', button: 'Log', href: to(path('projects', pr.project ?? '', 'checks', run!.id)) });
 			else if (c.status === 'running' || c.status === 'queued') list.push({ title: c.name, status: c.status === 'running' ? 'Running' : 'Waiting', tone: 'active', button: 'Log', href: to(path('projects', pr.project ?? '', 'checks', run!.id)) });
 		}
 		if (conflict) list.push({ title: `Conflicts with ${pr.baseRef}`, status: 'Cannot merge', tone: 'bad', ...(may ? { button: 'Resolve', confirm: { title: 'Resolve the conflicts?', message: 'A new session brings the branch up to date and resolves them.', ok: 'Resolve' }, run: go('resolve-conflicts') } : {}) });
@@ -139,6 +151,7 @@
 	async function send(action: string[], body: Record<string, unknown> = {}) {
 		await post(at(...action), { ...body, project: one.data?.project });
 		changed('ship'); // the table beside this
+		if (action[0].startsWith('review')) void shell.counts?.refresh();
 		await one.reload();
 	}
 
@@ -155,6 +168,7 @@
 					{#snippet facts()}
 						{#if pane}<span>{repo} {n}</span>{/if}
 						<span>{pr.author ? `${pr.author} wants to merge into ${pr.baseRef}` : `Into ${pr.baseRef}`}</span>
+						{#if pr.createdAt}<span title={exact(pr.createdAt)}>{ago(pr.createdAt)}</span>{/if}
 					{/snippet}
 					{#if pane}
 						{#if canMerge}<Btn primary onclick={() => show('merge', pr.mergeMethod || 'merge')}>Merge…</Btn>{/if}
@@ -184,8 +198,8 @@
 						{#if todo.length}
 							<Section title="Before you merge" count={todo.length}>
 								{#each todo as t (t.title)}
-									{#snippet button()}{#if t.href}<Btn href={t.href}>{t.button}</Btn>{:else if t.run}<Btn confirm={t.confirm} onclick={t.run}>{t.button}</Btn>{/if}{/snippet}
-									<Row title={t.title} status={t.status} tone={t.tone} sub={t.sub} end={t.href || t.run ? button : undefined} />
+									{#snippet button()}{#if t.log}<Btn href={t.log}>Log</Btn>{/if}{#if t.href}<Btn href={t.href}>{t.button}</Btn>{:else if t.run}<Btn confirm={t.confirm} onclick={t.run}>{t.button}</Btn>{/if}{/snippet}
+									<Row title={t.title} status={t.status} tone={t.tone} sub={t.sub} end={t.href || t.run || t.log ? button : undefined} />
 								{/each}
 							</Section>
 						{/if}
@@ -201,6 +215,7 @@
 								onend={() => one.reload()}
 							/>
 						{/if}
+						{#if pr.checkRuns?.length}<GitHubChecks runs={pr.checkRuns} />{/if}
 						{#if pr.serverChecks}
 							<ServerChecks checks={pr.serverChecks} project={pr.project ?? ''} canRun={isOpen && me.canStart(pr.project)} onrun={() => send(['checks'])} onstop={async (id) => (await post(path('projects', pr.project ?? '', 'checks', id, 'stop'), {}), one.reload())} />
 						{/if}
@@ -239,6 +254,7 @@
 							<KV label="Into" value={pr.baseRef} mono />
 							<KV label="Head" value={sha7(pr.headSha)} mono />
 							{#if isOpen}<KV label="Mergeable" value={label(pr.mergeStateStatus || pr.mergeable)} />{/if}
+							{#if pr.updatedAt}<KV label="Updated"><span title={exact(pr.updatedAt)}>{ago(pr.updatedAt)}</span></KV>{/if}
 							<KV label="Project" value={pr.project} />
 						</Section>
 						<Section title="Team review" foot="A verdict of your team here. This is not a GitHub approval.">
