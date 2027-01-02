@@ -7,10 +7,10 @@
 	import { post } from '#lib/api.ts';
 	import { connect } from '#lib/live.ts';
 	import { me } from '#lib/me.svelte.ts';
-	import { leaveByLink, open, param, setParam } from '#lib/nav.ts';
+	import { leaveByLink, open, param, setParam, to } from '#lib/nav.ts';
 	import { push } from '#lib/push.svelte.ts';
 	import { Resource } from '#lib/query.svelte.ts';
-	import type { ConversationList, InboxList, ProjectList } from '#lib/types.ts';
+	import type { ConversationList, InboxList, NavCounts, ProjectList } from '#lib/types.ts';
 	import { Btn, Spinner } from '#lib/ui/index.ts';
 	import Overlays from '#lib/ui/Overlays.svelte';
 	import QuickView from '#lib/ui/QuickView.svelte';
@@ -27,6 +27,8 @@
 	shell.repos = new Resource(() => (ready ? '/repos' : null), { live: ['config'] });
 	shell.inbox = new Resource<InboxList>(() => (ready ? '/inbox' : null), { live: ['inbox'] });
 	shell.messages = new Resource<ConversationList>(() => (ready && me.who?.authEnabled ? '/messages' : null), { live: ['messages', 'config'] });
+	// A phone shows these on its More page only. A team review that is asked for comes with a notice.
+	shell.counts = new Resource<NavCounts>(() => (ready && (!device.phone || page.url.pathname === to('/more')) ? '/counts' : null), { live: ['cases', 'inbox', 'config'] });
 	$effect(() => {
 		if (ready) connect();
 	});

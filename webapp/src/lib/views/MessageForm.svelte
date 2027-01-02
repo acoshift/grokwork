@@ -1,10 +1,10 @@
 <script lang="ts">
-	import { path, post } from '#lib/api.ts';
+	import { path, post, withQuery } from '#lib/api.ts';
 	import { me } from '#lib/me.svelte.ts';
 	import { open as openPage } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
-	import type { MessagePerson } from '#lib/types.ts';
-	import { Field, FormSheet, MultiSelect } from '#lib/ui/index.ts';
+	import type { CaseList, MessagePerson, ShipBoard } from '#lib/types.ts';
+	import { Btn, Field, FormSheet, MultiSelect } from '#lib/ui/index.ts';
 	import { dialogs } from '#lib/ui/dialogs.svelte.ts';
 	import { shell } from '#lib/ui/shell.svelte.ts';
 	import { sendKey, type About } from './messages';
@@ -34,6 +34,20 @@
 	const chosen = $derived(to.filter((id) => choice.some((p) => p.id === id)));
 	const key = sendKey();
 
+	// A new message can be about something too. The lists are read when somebody asks for them.
+	let attaching = $state(false);
+	let thing = $state('');
+	const from = $derived(open && attaching && !about && !handOver ? where : '');
+	const prs = new Resource<ShipBoard>(() => (from ? withQuery('/ship', { project: from, state: 'open' }) : null));
+	const cases = new Resource<CaseList>(() => (from ? withQuery('/cases', { project: from }) : null));
+	const things = $derived([
+		{ group: 'Pull requests', options: (prs.data?.rows ?? []).filter((r) => r.ghOwner && r.ghRepo && r.number).map((r) => ({ value: `pr ${r.ghOwner}/${r.ghRepo}#${r.number}`, label: `${r.ghRepo} ${r.number} ${r.title ?? ''}` })) },
+		{ group: 'Cases', options: (cases.data?.cases ?? []).filter((c) => c.caseKey).map((c) => ({ value: `case ${c.caseKey}`, label: `${c.caseKey} ${c.title ?? ''}` })) }
+	]);
+	// What was picked in another project is not in this one's lists.
+	const picks = $derived(things.some((g) => g.options.some((o) => o.value === thing)) ? thing : '');
+	const attached = $derived<About | undefined>(picks.startsWith('pr ') ? { pr: picks.slice(3) } : picks.startsWith('case ') ? { caseKey: picks.slice(5) } : undefined);
+
 	let filled = '';
 	$effect(() => {
 		if (!open) return;
@@ -48,11 +62,12 @@
 	});
 
 	async function submit() {
-		const body = handOver ? { to: chosen[0], text: text.trim() } : { to: chosen, subject: title.trim(), text: text.trim(), ...about };
+		const body = handOver ? { to: chosen[0], text: text.trim() } : { to: chosen, subject: title.trim(), text: text.trim(), ...(about ?? attached) };
 		const at = handOver ? path('sessions', handOver, 'handover') : path('projects', where, 'messages');
 		const r = await post<{ conversationId: string }>(at, { ...body, idempotencyKey: key(at + JSON.stringify(body)) });
 		to = [];
-		title = text = filled = '';
+		title = text = filled = thing = '';
+		attaching = false;
 		if (handOver) dialogs.say('Offered. It stays yours until they accept.');
 		else if (about) dialogs.say('Sent.');
 		else await openPage(path('messages', r.conversationId));
@@ -86,5 +101,10 @@
 	{/if}
 	{#if handOver && people.data && !choice.length}<p class="sec">Nobody else on this project can take it over.</p>{/if}
 	{#if !handOver}<Field label="Subject" bind:value={title} />{/if}
+	{#if !handOver && !about && where}
+		{#if attaching}
+			<Field label="About (optional)" bind:value={() => picks, (v) => (thing = v)} options={[{ value: '', label: 'Nothing' }, ...things.filter((g) => g.options.length)]} help={prs.error || cases.error || undefined} />
+		{:else}<div><Btn onclick={() => (attaching = true)}>Attach a pull request or case</Btn></div>{/if}
+	{/if}
 	<Field label="Message" project={where} people rows={handOver ? 9 : 6} bind:value={text} help="Only the people in it can read it. Whoever runs this server could open the files." />
 </FormSheet>

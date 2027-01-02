@@ -12,5 +12,5 @@
 </script>
 
 {#each sessions as s (s.sessionId)}
-	<WorkRow href={to(sessionPath(s.sessionId, project))} title={title(s.goal, title(s.lastPrompt, s.sessionId))} work={sessionWork(s)} where={where(s)} who={person(s.lastUser)} when={ago(s.updatedAt, true)} />
+	<WorkRow href={to(sessionPath(s.sessionId, project))} title={title(s.goal, title(s.lastPrompt, s.sessionId))} work={sessionWork(s)} where={where(s)} who={person(s.ownerName || s.lastUser)} when={ago(s.updatedAt, true)} />
 {/each}

@@ -84,14 +84,14 @@
 		{#if set || app.uses}<Btn onclick={check}>Check</Btn>{/if}
 	{/snippet}
 	{#if project}
-		<Row title={mode === 'own' ? app.name || 'Its own app' : mode === 'off' ? 'No app' : app.uses || 'No app is set up'} sub={mode === 'own' ? `This project’s own app, ID ${app.appId}` : mode === 'off' ? 'Results come from the server’s gh login.' : app.uses ? 'The app of all projects' : 'Results come from the server’s gh login. Set one up in Config, under CI and safety.'} />
+		<Row title={mode === 'own' ? app.name || 'Its own app' : mode === 'off' ? 'No app' : app.uses || 'No app is set up'} sub={mode === 'own' ? `This project’s own app, ID ${app.appId}` : mode === 'off' ? 'Results come from the server’s gh login.' : app.uses ? 'The app of all projects' : 'Results come from the server’s gh login. Set one up in Settings, under CI and safety.'} />
 	{:else if set}
 		<Row title={app.name} sub="App ID {app.appId}" href={app.url} external />
 	{:else}<Row sub="Not set up. Results come from the server’s gh login." />{/if}
-	{#if app.problem}<Row title="The last result came from the gh login" sub={app.problem}>{#snippet meta()}<Status text="problem" as="bad" />{/snippet}</Row>{/if}
+	{#if app.problem}<Row title="The last result came from the gh login" sub={app.problem}>{#snippet meta()}<Status text="Problem" as="bad" />{/snippet}</Row>{/if}
 	{#if set && install}<Row title="Install it on GitHub" sub="Choose the repositories whose results it sends." href={install} external />{/if}
 	{#each places ?? [] as p (p.project + p.owner + p.repo)}
-		<Row title="{p.owner}/{p.repo}" sub={p.error}>{#snippet meta()}<Status text={p.ok ? 'installed' : 'not ready'} as={p.ok ? 'good' : 'bad'} />{/snippet}</Row>
+		<Row title="{p.owner}/{p.repo}" sub={p.error}>{#snippet meta()}<Status text={p.ok ? 'Installed' : 'Not ready'} as={p.ok ? 'good' : 'bad'} />{/snippet}</Row>
 	{/each}
 	{#if places && !places.length}<Row sub={project ? 'This project has no repository on GitHub.' : 'No project reports its results to GitHub yet. Turn that on in a project’s settings, under Checks.'} />{/if}
 	<div class="hrow pad">
@@ -129,13 +129,10 @@
 
 <style>
 	.pad {
-		padding: 8px 16px 14px;
+		padding-top: 10px;
 	}
 	.pad:empty {
 		display: none;
-	}
-	:global([data-ui='mac']) .pad {
-		padding: 8px 0 0;
 	}
 	.file {
 		display: flex;

@@ -4,6 +4,6 @@
 	import AuditView from '#lib/views/AuditView.svelte';
 </script>
 
-<Page title="Audit log" inline back="/audit">
+<Page title="Audit log" subtitle="Audit log" inline late back="/audit">
 	{#key page.params.id}<AuditView id={page.params.id!} />{/key}
 </Page>

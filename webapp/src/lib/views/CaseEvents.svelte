@@ -19,7 +19,7 @@
 			case 'escalated':
 				return 'Escalated to engineering';
 			case 'pr':
-				return `Pull request #${e.number} opened`;
+				return `Pull request ${e.number} opened`;
 			case 'shipped':
 				return 'Fix pushed to the main branch';
 			case 'reopened':
@@ -36,7 +36,7 @@
 		<Row title={name(e)} href={e.kind === 'pr' && e.owner && e.repo ? to(prPath(e.owner, e.repo, e.number)) : undefined}>
 			{#snippet meta()}
 				{#if e.by}<span>{person(e.by)}</span>{/if}
-				<span title={exact(e.at)}>{ago(e.at)}</span>
+				<span title={exact(e.at)}>{ago(e.at, true)}</span>
 				{#if e.sha}<span class="mono">{sha7(e.sha)}</span>{/if}
 				{#if e.status === 'error'}<Status text="failed" />{:else if e.status === 'cancelled'}<Status text="cancelled" />{/if}
 			{/snippet}

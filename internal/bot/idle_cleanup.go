@@ -94,9 +94,10 @@ func (b *Bot) sweepTerminalSessions() (sessions, files int) {
 
 // pruneTerminalSessions removes store entries whose effective label is done or
 // abandoned and whose UpdatedAt is at least ttl in the past. Busy threads are
-// skipped. Open cases are skipped until they are closed. Leftover worktrees
-// are removed best-effort before Delete. After the row is gone, attachment
-// bytes are removed too. files is how many of those threads had bytes removed.
+// skipped, and so are sessions with work that is nowhere else. Open cases are
+// skipped until they are closed. Leftover worktrees are removed best-effort before
+// Delete. After the row is gone, attachment bytes are removed too. files is how
+// many of those threads had bytes removed.
 func (b *Bot) pruneTerminalSessions(now time.Time, ttl time.Duration) (removed, files int) {
 	if b == nil || b.sessions == nil || ttl <= 0 {
 		return 0, 0
@@ -124,16 +125,6 @@ func (b *Bot) pruneTerminalSessions(now time.Time, ttl time.Duration) (removed, 
 			log.Printf("terminal-session: skip busy thread=%s", threadID)
 			continue
 		}
-		if len(e.Repos) > 0 && b.hasUnsavedWork(b.bgContext(), idleCandidate{threadID: threadID, inFolder: true}) {
-			log.Printf("terminal-session: keep unsaved work thread=%s", threadID)
-			continue
-		}
-		if err := b.removeSessionRepos(threadID, true); err != nil {
-			log.Printf("warn: terminal-session repositories thread=%s: %v", threadID, err)
-			continue
-		}
-		b.removeSessionFolder(threadID, e.Project)
-		// Best-effort worktree cleanup before dropping the row.
 		mainCwd := e.MainCwd
 		if mainCwd == "" {
 			mainCwd, _ = b.resolveProjectRepo(e.Project, "")
@@ -143,6 +134,23 @@ func (b *Bot) pruneTerminalSessions(now time.Time, ttl time.Duration) (removed, 
 			branch = gitworktree.BranchNameForUnit(threadID)
 		}
 		path, _ := gitworktree.ResolveSessionWorktreePath(b.cfg.WorktreesRoot(), e.Project, threadID, e.Cwd, mainCwd)
+		// What the idle sweep keeps must not go here a moment later.
+		if b.hasUnsavedWork(b.bgContext(), idleCandidate{
+			threadID: threadID, path: path, mainCwd: mainCwd, branch: branch, inFolder: !sessionHasWorktree(e) && len(e.Repos) > 0,
+		}) {
+			log.Printf("terminal-session: keep unsaved work thread=%s", threadID)
+			continue
+		}
+		// A run can have started while git was asked.
+		if b.isThreadBusy(threadID) {
+			continue
+		}
+		if err := b.removeSessionRepos(threadID, true); err != nil {
+			log.Printf("warn: terminal-session repositories thread=%s: %v", threadID, err)
+			continue
+		}
+		b.removeSessionFolder(threadID, e.Project)
+		// Best-effort worktree cleanup before dropping the row.
 		if (e.Cwd != "" || gitworktree.IsRepo(mainCwd)) && mainCwd != "" && (path != "" || branch != "") {
 			ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 			if rmErr := gitworktree.Remove(ctx, mainCwd, path, branch); rmErr != nil {

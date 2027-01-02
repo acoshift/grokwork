@@ -1,7 +1,8 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { post } from '#lib/api.ts';
 	import { plural } from '#lib/format.ts';
-	import { Btn, Field, FormSheet, Toggle } from '#lib/ui/index.ts';
+	import { Field, FormSheet, Toggle } from '#lib/ui/index.ts';
 
 	interface Result {
 		name: string;
@@ -11,7 +12,7 @@
 	}
 	// Adds a model of one program to the list. It is tested first,
 	// because only the program can say whether its account may use it.
-	let { agent, saved }: { agent: string; saved: () => Promise<unknown> } = $props();
+	let { agent, saved, open = $bindable(false) }: { agent: string; saved: () => Promise<unknown>; open?: boolean } = $props();
 
 	const OTHER = '…';
 	const EFFORTS = [
@@ -21,7 +22,6 @@
 		['xhigh', 'Extra high'],
 		['max', 'Max']
 	];
-	let open = $state(false);
 	let picked = $state('');
 	let typed = $state('');
 	let efforts = $state<string[]>([]);
@@ -41,12 +41,14 @@
 	const wants = $derived(agent === 'Gemini' || !efforts.length ? [''] : EFFORTS.map(([v]) => v).filter((v) => efforts.includes(v)));
 	const failed = $derived(wants.filter((e) => results[e] && !results[e].ok));
 
-	async function show() {
+	$effect(() => {
+		if (open) untrack(() => void start());
+	});
+	async function start() {
 		picked = typed = '';
 		efforts = [];
 		results = {};
 		list = undefined;
-		open = true;
 		if (agent === 'Claude') return;
 		try {
 			list = await post<{ models: string[]; listed: string[] }>('/config/model-list', { agent });
@@ -78,7 +80,6 @@
 	);
 </script>
 
-<Btn onclick={() => void show()}>Add…</Btn>
 <FormSheet title="Add a {agent} model" ok={failed.length ? 'Add anyway' : 'Test and add'} disabled={!model} done="Model added. Set its price in Model prices." bind:open {submit}>
 	{#if offered.length}
 		<Field label="Model" options={[{ value: '', label: 'Choose a model' }, ...offered.map((m) => ({ value: m, label: m })), { value: OTHER, label: 'Type another name…' }]} bind:value={() => picked, (v) => ((picked = v), (results = {}))} help={hidden} />
@@ -106,7 +107,7 @@
 		gap: 6px;
 	}
 	.bad {
-		color: var(--red);
+		color: var(--stop);
 		overflow-wrap: anywhere;
 	}
 </style>

@@ -345,7 +345,7 @@
 		margin: 5px 0 0;
 	}
 	.search:focus-within {
-		outline: 2px solid color-mix(in srgb, var(--blue) 65%, transparent);
+		outline: 2px solid color-mix(in srgb, var(--run) 65%, transparent);
 	}
 	input {
 		flex: 1;

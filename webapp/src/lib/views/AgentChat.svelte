@@ -3,10 +3,10 @@
 	import { path, post, withQuery } from '#lib/api.ts';
 	import { device } from '#lib/device.svelte.ts';
 	import { me } from '#lib/me.svelte.ts';
-	import { ago, exact, title } from '#lib/format.ts';
+	import { ago, exact, person, title } from '#lib/format.ts';
 	import { sessionPath, to } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
-	import { sessionWork } from '#lib/slashes.ts';
+	import { caseName, sessionWork } from '#lib/slashes.ts';
 	import type { ProjectAgentChat } from '#lib/types.ts';
 	import { Act, Btn, Composer, Empty, Icon, Markdown, Menu, Page, Section, Sheet, State, WorkRow } from '#lib/ui/index.ts';
 	import { shell } from '#lib/ui/shell.svelte.ts';
@@ -59,7 +59,7 @@
 	<div class="stack">
 		<Section title="Sessions it started" foot={c?.tasks?.length ? undefined : 'Sessions the agent starts for you are listed here.'}>
 			{#each c?.tasks ?? [] as t (t.sessionId)}
-				<WorkRow href={to(sessionPath(t.sessionId))} title={title(t.goal, t.caseKey || t.sessionId)} work={sessionWork(t)} where={[title(t.goal) ? t.caseKey : '', ...(t.prs ?? []).map((pr) => `${pr.repo ?? ''} ${pr.number}`)].filter(Boolean).join(', ')} when={ago(t.updatedAt, true)} />
+				<WorkRow href={to(sessionPath(t.sessionId))} title={title(t.goal, t.caseTitle || t.caseKey || t.sessionId)} work={sessionWork(t)} where={[caseName(t), ...(t.prs ?? []).map((pr) => `${pr.repo ?? ''} ${pr.number}`)].filter(Boolean).join(', ')} who={person(t.ownerName)} when={ago(t.updatedAt, true)} />
 			{/each}
 		</Section>
 	</div>

@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/bwmarrin/discordgo"
+
 	"github.com/acoshift/grokwork/internal/config"
 	"github.com/acoshift/grokwork/internal/gitworktree"
 	"github.com/acoshift/grokwork/internal/sessionstore"
@@ -61,6 +63,65 @@ func TestPruneIdleKeepsUnsavedWork(t *testing.T) {
 	}
 }
 
+// The sweep of ended sessions runs right after the idle one, and must not take what that
+// one has kept.
+func TestPruneTerminalKeepsUnsavedWork(t *testing.T) {
+	b, paths := idleWorktreesBot(t)
+	for _, id := range []string{"clean", "commit", "file"} {
+		e, _ := b.sessions.Get(id)
+		e.Label = sessionstore.LabelDone // not with Patch, which would make it active now
+		if err := b.sessions.Set(id, e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	later := time.Now().Add(40 * 24 * time.Hour)
+	if removed, _ := b.pruneTerminalSessions(later, 30*24*time.Hour); removed != 1 {
+		t.Errorf("removed %d", removed)
+	}
+	for _, id := range []string{"clean", "commit", "file"} {
+		_, row := b.sessions.Get(id)
+		if want := id != "clean"; row != want || gitworktree.IsRepo(paths[id]) != want {
+			t.Errorf("%s: row=%v worktree=%v", id, row, gitworktree.IsRepo(paths[id]))
+		}
+	}
+}
+
+// A squash merge with a deleted remote branch leaves the commits on no other branch.
+// The pull request has them, so the worktree does not stay for ever.
+func TestPruneIdleTakesSquashMergedWork(t *testing.T) {
+	b, paths := idleWorktreesBot(t)
+	head, err := gitworktree.HeadSHA(t.Context(), paths["commit"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, _ := b.sessions.Get("commit")
+	e.PRs = []sessionstore.TrackedPR{{Owner: "acme", Repo: "app", Number: 7, State: "MERGED", HeadSHA: head}}
+	if err := b.sessions.Set("commit", e); err != nil {
+		t.Fatal(err)
+	}
+	b.pruneIdleWorktrees(time.Now().Add(40*24*time.Hour), 30*24*time.Hour)
+	if gitworktree.IsRepo(paths["commit"]) {
+		t.Error("the worktree of a merged pull request is still there")
+	}
+	if !gitworktree.IsRepo(paths["file"]) {
+		t.Error("unsaved work is gone")
+	}
+}
+
+func TestDiscordConnectedDoesNotWaitForADial(t *testing.T) {
+	s := &discordgo.Session{DataReady: true}
+	b := &Bot{}
+	b.setDiscord(s)
+	if !b.DiscordConnected() {
+		t.Fatal("connected, but not said so")
+	}
+	s.Lock() // as Session.Open does while it dials
+	defer s.Unlock()
+	if b.DiscordConnected() {
+		t.Fatal("connected during a dial")
+	}
+}
+
 func TestWorktreeFactsComeInTheBackground(t *testing.T) {
 	b, _ := idleWorktreesBot(t)
 	for _, w := range b.ListWorktrees() {
@@ -100,5 +161,11 @@ func TestWorktreeFactsComeInTheBackground(t *testing.T) {
 		if w.ThreadID == "file" && (w.Unsaved != nil || w.SizeBytes == nil) {
 			t.Errorf("after more work: %+v", w)
 		}
+	}
+	// Work asks git again, but reading every file again can wait.
+	sizeAt := b.worktreeMeter.facts["file"].sizeAt
+	b.measureWorktrees(t.Context())
+	if f := b.worktreeMeter.facts["file"]; f.unsaved == nil || !f.sizeAt.Equal(sizeAt) {
+		t.Errorf("measured after more work: %+v", f)
 	}
 }

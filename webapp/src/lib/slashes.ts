@@ -193,6 +193,9 @@ export const runWork = (r: ActiveRun): Work => {
 	return { steps: busySteps(pr && prFacts(pr)), text: r.activity || 'Running', tone: 'active' };
 };
 
+/** The case of a session by its key, with its title where the session has another one. */
+export const caseName = (s: { caseKey?: string; caseTitle?: string; goal?: string }) => [s.caseKey, s.goal && s.caseTitle !== s.goal ? s.caseTitle : ''].filter(Boolean).join(' ');
+
 /** One time that a schedule ran, by the session that it started. */
 export function scheduleWork(r: ScheduleRun): Work {
 	if (r.error) return { steps: ['', '', '', ''], text: 'Did not start', tone: 'bad' };

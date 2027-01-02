@@ -2,7 +2,7 @@
 	import { page } from '$app/state';
 	import { path, post } from '#lib/api.ts';
 	import { open } from '#lib/nav.ts';
-	import { Btn, Field, Page, Section } from '#lib/ui/index.ts';
+	import { Btn, Field, Page, Segmented } from '#lib/ui/index.ts';
 	import { act } from '#lib/ui/dialogs.svelte.ts';
 	import { Resource } from '#lib/query.svelte.ts';
 	import type { ProjectOverview } from '#lib/types.ts';
@@ -18,6 +18,7 @@
 	let body = $state('');
 	let kind = $state('bug');
 	let busy = $state(false);
+	const id = $props.id();
 	async function submit(ev: SubmitEvent) {
 		ev.preventDefault();
 		if (busy || !title.trim()) return;
@@ -30,16 +31,14 @@
 	}
 </script>
 
-<Page title="New issue" subtitle={project} back={path('projects', project, 'issues')}>
-	<form onsubmit={submit}>
-		<Section padded foot={`Filed ${repo ? `in ${repo}` : 'on GitHub'} as the server’s GitHub account.`}>
-			<Field label="Kind" bind:value={kind} options={[{ value: 'bug', label: 'Bug' }, { value: 'feature', label: 'Feature' }]} />
-			{#if repos.length > 1}<Field label="Repository" bind:value={() => repo ?? '', (v) => (picked = v)} options={repos} />{/if}
-			<Field label="Title" bind:value={title} autofocus />
-			<Field label="Description" rows={10} bind:value={body} />
-			<p class="sec small">A problem a customer reported belongs in a <a href={path('projects', project, 'cases', 'new')}>case</a>.</p>
-			<div class="hrow end"><Btn primary type="submit" {busy} disabled={!title.trim()}>File issue</Btn></div>
-		</Section>
+<Page title="New issue" subtitle={repo ? `In ${repo} on GitHub` : `In ${project}`} back={path('projects', project, 'issues')}>
+	{#snippet main()}<Btn primary type="submit" form={id} {busy} disabled={!title.trim()}>File issue</Btn>{/snippet}
+	<form {id} class="stack" onsubmit={submit}>
+		<Segmented label="Kind" options={[{ value: 'bug', label: 'Bug' }, { value: 'feature', label: 'Feature' }]} value={kind} onpick={(v) => (kind = v)} />
+		{#if repos.length > 1}<Field label="Repository" bind:value={() => repo ?? '', (v) => (picked = v)} options={repos} />{/if}
+		<Field label="Title" placeholder="One line" bind:value={title} autofocus />
+		<Field label="Description" rows={10} placeholder="What happens, and what should happen" bind:value={body} />
+		<p class="sec small">It is filed as the server’s GitHub account. Did a customer report it? <a href={path('projects', project, 'cases', 'new')}>File a case instead.</a></p>
 	</form>
 </Page>
 
@@ -47,8 +46,5 @@
 	form {
 		width: 100%;
 		max-width: 640px;
-	}
-	.end {
-		justify-content: flex-end;
 	}
 </style>

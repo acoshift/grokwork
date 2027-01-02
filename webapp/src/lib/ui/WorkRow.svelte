@@ -153,10 +153,6 @@
 			min-height: 44px;
 			padding-block: 4px;
 		}
-		:global([data-ui='mac']) .work.plain:not(.side) .in {
-			grid-template-columns: 0 minmax(0, 40fr) minmax(0, 20fr) minmax(0, 12fr) minmax(0, 8fr) minmax(0, 10fr) 92px;
-			margin-left: -14px;
-		}
 		:global([data-ui='mac']) .work:not(.side) .sub {
 			display: contents;
 		}
@@ -174,6 +170,10 @@
 		}
 		:global([data-ui='mac']) .work:not(.side) .title {
 			grid-column: 2;
+		}
+		/* Without slashes the title begins at the edge, and the columns stay in line with other lists. */
+		:global([data-ui='mac']) .work.plain:not(.side) .title {
+			grid-column: 1 / 3;
 		}
 		:global([data-ui='mac']) .work:not(.side) .steps {
 			grid-area: 1 / 1;

@@ -1142,6 +1142,7 @@ export interface ServerCheck {
 
 export interface ChecksRun {
 	id: string;
+	project?: string;
 	owner: string;
 	repo: string;
 	number: number;

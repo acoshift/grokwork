@@ -6,7 +6,7 @@
 	import { Resource } from '#lib/query.svelte.ts';
 	import type { ChecksRun, PRDetail } from '#lib/types.ts';
 	import { Btn, KV, Menu, Page, Row, Section, State, Status } from '#lib/ui/index.ts';
-	import { checksEnded, checksOf, checksResult, checksTone, checkTone, checkWord, took } from './checks.ts';
+	import { checksEnded, checksOf, checksResult, checksTone, serverCheckTone, serverCheckWord, took } from './checks.ts';
 	import LogBlock from './LogBlock.svelte';
 	import RecordHead from './RecordHead.svelte';
 	import { start } from './start';
@@ -63,8 +63,8 @@
 									{#each r.checks as c (c.name)}
 										<Row
 											title={c.name}
-											status={checkWord(c)}
-											tone={checkTone(c)}
+											status={serverCheckWord(c)}
+											tone={serverCheckTone(c)}
 											sub={[c.exitCode ? `exit ${c.exitCode}` : '', c.from ? 'from an earlier run' : '', c.status === 'skipped' ? 'no changed file is in its paths' : ''].filter(Boolean).join(', ')}
 											trail={took(c.seconds)}
 											selected={c.name === name}
