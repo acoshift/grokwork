@@ -88,7 +88,10 @@ func (b *Bot) DiscordConnected() bool {
 	if s == nil {
 		return false
 	}
-	s.RLock()
+	// The library holds this lock while it dials, and a page must not wait for that.
+	if !s.TryRLock() {
+		return false
+	}
 	defer s.RUnlock()
 	return s.DataReady
 }
