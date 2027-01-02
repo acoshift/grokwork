@@ -10,7 +10,7 @@
 	import { Empty, Page, Section, State, WorkRow } from '#lib/ui/index.ts';
 	import { checksEnded, took } from '#lib/views/checks.ts';
 
-	type Checks = ChecksRun & { project?: string };
+	type Checks = ChecksRun;
 	const list = new Resource<RunningList>(() => '/running', { live: ['dashboard', 'checks', 'deploy'] });
 	const isChat = (r: ActiveRun) => r.sessionKind === 'project_agent';
 	const total = $derived(list.data ? list.data.runs.length + list.data.checks.length + list.data.deploys.length : undefined);

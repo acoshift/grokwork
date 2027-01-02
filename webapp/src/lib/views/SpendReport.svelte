@@ -20,7 +20,7 @@
 	const day = (at: string) => new Intl.DateTimeFormat('en', { day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(at));
 	const name = (r: SpendReportRow) => person(title(r.label, r.key));
 	const named = (models: string[] = []) => models.map((m) => m || 'an unnamed model').join(', ');
-	const settings = $derived(withQuery(path('projects', project, 'settings'), { pane: 'general' }));
+	const settings = $derived(withQuery(path('projects', project, 'settings'), { pane: 'rules' }));
 	const prices = to('/config', { pane: 'prices' });
 
 	function outcome(l: SpendLimit) {

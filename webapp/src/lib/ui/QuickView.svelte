@@ -240,7 +240,7 @@
 		align-items: center;
 		gap: 8px;
 		padding: 6px max(10px, env(safe-area-inset-right, 0px)) 6px max(10px, env(safe-area-inset-left, 0px));
-		background: var(--cell);
+		background: var(--bg);
 	}
 	header {
 		padding-top: calc(6px + var(--safe-t));
@@ -253,7 +253,7 @@
 	}
 	.end {
 		height: var(--safe-b);
-		background: var(--cell);
+		background: var(--bg);
 	}
 	.name {
 		flex: 1;
@@ -290,12 +290,12 @@
 		outline: none;
 	}
 	.ring:focus-visible {
-		box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--blue) 65%, transparent);
+		box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--run) 65%, transparent);
 	}
 	.text,
 	.markdown,
 	.table {
-		background: var(--cell);
+		background: var(--bg);
 	}
 	.pdf,
 	.image,

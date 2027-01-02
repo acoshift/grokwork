@@ -331,7 +331,7 @@
 		padding: 0 14px;
 		border: 0.5px solid var(--line);
 		border-radius: 12px;
-		background: var(--cell);
+		background: var(--bg);
 		font-size: 16px;
 	}
 	.wrong {

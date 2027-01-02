@@ -95,6 +95,8 @@ body {
 }
 body {
 	overflow: hidden;
+	/* A long path or address breaks instead of running off a phone's screen. */
+	overflow-wrap: break-word;
 	background: var(--bg);
 	color: var(--ink);
 	font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', Inter, system-ui, sans-serif;

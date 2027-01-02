@@ -100,7 +100,7 @@ export function cost(row: { dollars?: number; priced?: number; unpriced?: number
 	const priced = row.hasCost ?? (row.priced ?? 0) > 0;
 	if (!priced) return '—';
 	const amount = '$' + (row.dollars ?? 0).toFixed(2);
-	return row.partial || (row.unpriced ?? 0) > 0 ? '≥ ' + amount : amount;
+	return row.partial || (row.unpriced ?? 0) > 0 ? 'At least ' + amount : amount;
 }
 
 export function bytes(n: number | undefined): string {
