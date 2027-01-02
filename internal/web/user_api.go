@@ -275,6 +275,7 @@ func (s *Server) registerUserAPIRoutes(h func(string, userAPIHandler)) {
 	h("GET /projects/{project}/code/raw", s.userAPICodeRaw)
 	h("POST /projects/{project}/code/fetch", s.userAPICodeFetch)
 
+	h("GET /counts", s.userAPICounts)
 	h("GET /running", s.userAPIRunning)
 	h("GET /deploys", s.userAPIDeploysBoard)
 	h("GET /projects/{project}/deploys", s.userAPIDeployList)

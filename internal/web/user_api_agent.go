@@ -174,6 +174,8 @@ func userAPIProjectAgentTaskJSON(listed sessionstore.Listed) map[string]any {
 		"goal":      listed.Goal,
 		"label":     listed.EffectiveLabel(),
 		"caseKey":   listed.CaseKey,
+		"caseTitle": listed.CustomerTitle,
+		"ownerName": listed.OwnerName,
 	}
 }
 

@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 // MaxPRComments is how many of a PR's newest comments the detail view keeps.
@@ -38,6 +39,9 @@ type PRDetail struct {
 	Deletions    int
 	ChangedFiles int
 	Truncated    bool
+	UpdatedAt    time.Time
+	// CheckRuns are the checks that Checks sums up.
+	CheckRuns []Check
 }
 
 // prDetailFields is the gh pr view --json list for the detail page.
@@ -49,7 +53,7 @@ type PRDetail struct {
 // and that query is what exhausted the GraphQL budget. Conflicts and behind
 // are decided with git. The merge button reads that result and then calls
 // the REST merge endpoint, which is the protection gate.
-const prDetailFields = "number,url,title,state,isDraft,reviewDecision,headRefOid,headRefName,baseRefName,baseRefOid,body,author,additions,deletions,changedFiles,isCrossRepository"
+const prDetailFields = "number,url,title,state,isDraft,reviewDecision,headRefOid,headRefName,baseRefName,baseRefOid,body,author,additions,deletions,changedFiles,isCrossRepository,createdAt,updatedAt"
 
 // PRDetailOptions selects the parts of a snapshot that cost an extra round trip.
 type PRDetailOptions struct {
@@ -83,7 +87,8 @@ func ViewPRDetailOpts(ctx context.Context, run Runner, repoDir, selector string,
 	var (
 		raw     []byte
 		viewErr error
-		checks  string
+		checks  []Check
+		sum     string
 	)
 	fields := prDetailFields
 	viewDone := make(chan struct{})
@@ -93,9 +98,9 @@ func ViewPRDetailOpts(ctx context.Context, run Runner, repoDir, selector string,
 		raw, viewErr = run(ctx, repoDir, "gh", "pr", "view", selector, "--json", fields)
 	})
 	wg.Go(func() {
-		sum, err := ChecksSummaryWith(ctx, run, repoDir, selector)
+		list, err := ListChecksWith(ctx, run, repoDir, selector)
 		if err == nil {
-			checks = sum
+			checks, sum = list, SummarizeChecks(list)
 		}
 	})
 	// Comments only need the view (owner/repo/number). Start them as soon as
@@ -120,7 +125,7 @@ func ViewPRDetailOpts(ctx context.Context, run Runner, repoDir, selector string,
 		})
 	}
 	wg.Wait()
-	d.Checks = checks
+	d.Checks, d.CheckRuns = sum, checks
 	return d, nil
 }
 
@@ -144,6 +149,8 @@ type prDetailJSON struct {
 	Deletions        int             `json:"deletions"`
 	ChangedFiles     int             `json:"changedFiles"`
 	Fork             bool            `json:"isCrossRepository"`
+	CreatedAt        string          `json:"createdAt"`
+	UpdatedAt        string          `json:"updatedAt"`
 }
 
 type prCommentJSON struct {
@@ -169,6 +176,7 @@ func parsePRDetailJSON(raw []byte) (PRDetail, bool, error) {
 			ReviewDecision: j.ReviewDecision,
 			HeadSHA:        j.HeadRefOid,
 			HeadRef:        j.HeadRefName,
+			CreatedAt:      parseCheckTime(j.CreatedAt),
 		},
 		Body:             body,
 		Mergeable:        j.Mergeable,
@@ -181,6 +189,7 @@ func parsePRDetailJSON(raw []byte) (PRDetail, bool, error) {
 		ChangedFiles:     j.ChangedFiles,
 		Fork:             j.Fork,
 		Truncated:        trunc,
+		UpdatedAt:        parseCheckTime(j.UpdatedAt),
 	}
 	comments, present, err := parsePRCommentField(j.Comments)
 	if err != nil {

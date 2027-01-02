@@ -3805,7 +3805,11 @@ func (b *Bot) progressLoop(s *discordgo.Session, threadID, msgID, project string
 				activity, phases = thoughts.Progress()
 			}
 			// Always publish for web StatusSnapshot / SSE chips.
-			b.publishRunActivity(threadID, activity, phases)
+			if thoughts != nil {
+				b.publishRunActivity(threadID, thoughts.webActivity(), phases)
+			} else {
+				b.publishRunActivity(threadID, "", "")
+			}
 			if s == nil || msgID == "" || msgID == "noop" {
 				continue
 			}

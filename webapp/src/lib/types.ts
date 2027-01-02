@@ -105,6 +105,21 @@ export interface ProjectOverview {
 	deployEnabled?: boolean;
 	storageEnabled?: boolean;
 	folderEnabled?: boolean;
+	/** Known only for an hour after somebody listed them. */
+	openIssues?: number;
+	/** The list was full, so there can be more. */
+	openIssuesAtLeast?: boolean;
+	schedulesActive?: number;
+	/** Found by the error watch in the last 24 hours. */
+	newErrors?: number;
+	deploysRunning?: number;
+}
+
+/** GET /counts, over every project the viewer may see. */
+export interface NavCounts {
+	casesOpen?: number;
+	/** Team reviews that wait for the viewer. */
+	reviewsWaiting?: number;
 }
 
 export interface ErrorSource {
@@ -277,6 +292,8 @@ export interface PRFacts {
 	/** The verdict of the team in grokwork, which GitHub does not count. */
 	teamReview?: string;
 	conflicts?: boolean;
+	/** GitHub's word for it, such as CLEAN, DIRTY, or BEHIND. */
+	mergeState?: string;
 	/** Somebody asked for the merge. */
 	merging?: boolean;
 	old?: boolean;
@@ -466,6 +483,9 @@ export interface TodayBoard {
 }
 
 export interface TodayItem {
+	/** Who the work belongs to. */
+	ownerName?: string;
+	prTitle?: string;
 	kind?: string;
 	sessionId?: string;
 	project?: string;
@@ -1182,7 +1202,21 @@ export interface PRServerChecks {
 	waiting?: string;
 }
 
+export interface PRCheckRun {
+	name: string;
+	/** GitHub's word, such as SUCCESS or IN_PROGRESS. */
+	state: string;
+	result: 'pass' | 'fail' | 'pending' | 'skipping' | 'cancel' | string;
+	url?: string;
+	startedAt?: string;
+	finishedAt?: string;
+}
+
 export interface PRDetail {
+	createdAt?: string;
+	updatedAt?: string;
+	/** The checks on GitHub that `checks` sums up. */
+	checkRuns?: PRCheckRun[];
 	/** Set when this server runs the project's checks. */
 	serverChecks?: PRServerChecks;
 	quickReview?: QuickReview;
@@ -2000,6 +2034,8 @@ export interface ProjectAgentTask {
 	goal?: string;
 	label?: string;
 	caseKey?: string;
+	caseTitle?: string;
+	ownerName?: string;
 	running?: boolean;
 	prs?: TrackedPR[];
 	updatedAt?: string;

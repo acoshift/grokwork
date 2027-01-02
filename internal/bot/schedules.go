@@ -206,7 +206,7 @@ func (b *Bot) stopSchedule(s schedule.Schedule, why string) {
 	if s.OwnerID == "" {
 		return
 	}
-	if err := b.QueueInbox(s.OwnerID, inbox.KindScheduleStopped, "Schedule stopped · "+s.Name, why, "", "", s.Project); err != nil {
+	if err := b.QueueInbox(s.OwnerID, inbox.KindScheduleStopped, "Schedule stopped: "+s.Name, why, "", "", s.Project); err != nil {
 		log.Printf("warn: schedule %s: inbox: %v", s.ID, err)
 	}
 }

@@ -130,6 +130,7 @@ func (s *Server) prFactsJSON(r bot.ShipPRRow) map[string]any {
 	case "", "calculating", "UNKNOWN":
 	default:
 		out["conflicts"] = r.MergeState == "DIRTY" || r.MergeState == "CONFLICTING"
+		out["mergeState"] = r.MergeState
 	}
 	if r.MergeJob.Active() {
 		out["merging"] = true

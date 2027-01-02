@@ -637,12 +637,15 @@ func (s *Server) userMCPIssuesList(p userMCPPrincipal, args map[string]any) (map
 	if state == "active" || state == "fixing" {
 		ghState = "open"
 	}
-	cacheKey := project + "\x00" + ref.Owner + "\x00" + ref.Repo + "\x00" + ghState
+	cacheKey := issueListKey(project, ref, ghState)
 	issues, listErr := s.cachedListIssues(context.Background(), cacheKey, path, ghpr.IssueListOpts{
 		Owner: ref.Owner, Repo: ref.Repo, State: ghState, Limit: issueListLimit,
 	})
 	if listErr != nil {
 		return nil, errors.New(userFacingErr(listErr))
+	}
+	if ghState == "open" {
+		s.noteOpenIssues(project, ref, issues)
 	}
 	issues = s.annotateGitHubIssueWorkState(project, ref.Owner, ref.Repo, issues)
 	switch state {

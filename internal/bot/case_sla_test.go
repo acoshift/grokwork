@@ -127,7 +127,7 @@ func TestCaseSLAPausesWhileWaitingOnCustomer(t *testing.T) {
 	if got.Resolution.Elapsed != time.Hour {
 		t.Fatalf("clock must freeze at the handoff: elapsed=%v want 1h", got.Resolution.Elapsed)
 	}
-	if got.Badge != "SLA · on hold" {
+	if got.Badge != "SLA: on hold" {
 		t.Fatalf("badge = %q", got.Badge)
 	}
 
@@ -171,7 +171,7 @@ func TestCaseSLAStopsOnClose(t *testing.T) {
 	if got.Breached || !got.Resolution.Stopped {
 		t.Fatalf("closed in time: %+v", got)
 	}
-	if got.Badge != "SLA · met" {
+	if got.Badge != "SLA: met" {
 		t.Fatalf("badge = %q", got.Badge)
 	}
 

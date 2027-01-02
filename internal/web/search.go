@@ -301,7 +301,7 @@ func caseSearchHit(threadID string, e sessionstore.Entry, needle, back string) (
 	return searchHit{
 		Kind:    searchKindCase,
 		Title:   title,
-		Detail:  strings.Join(detail, " · "),
+		Detail:  strings.Join(detail, ", "),
 		Mono:    mono,
 		Project: e.Project,
 		Badge:   "case",
@@ -350,7 +350,7 @@ func sessionSearchHit(threadID string, e sessionstore.Entry, needle, back string
 	return searchHit{
 		Kind:    searchKindSession,
 		Title:   title,
-		Detail:  strings.Join(detail, " · "),
+		Detail:  strings.Join(detail, ", "),
 		Mono:    threadID,
 		Project: e.Project,
 		Badge:   "session",
@@ -399,7 +399,7 @@ func prSearchHits(e sessionstore.Entry, needle string) []searchHit {
 		hit := searchHit{
 			Kind:    searchKindPR,
 			Title:   title,
-			Detail:  strings.Join(detail, " · "),
+			Detail:  strings.Join(detail, ", "),
 			Mono:    "#" + num,
 			Project: e.Project,
 			Badge:   "PR",
@@ -463,7 +463,7 @@ func issueSearchHits(e sessionstore.Entry, needle string) []searchHit {
 		hit := searchHit{
 			Kind:    searchKindIssue,
 			Project: e.Project,
-			Detail:  strings.Join(detail, " · "),
+			Detail:  strings.Join(detail, ", "),
 			score:   score,
 			when:    e.UpdatedAt,
 			id:      iss.IssueKey(),

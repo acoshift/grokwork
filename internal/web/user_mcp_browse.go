@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"slices"
 	"strconv"
@@ -205,6 +206,7 @@ func (s *Server) userMCPProjectGet(p userMCPPrincipal, project string) (map[stri
 		"storageEnabled": s.cfg.EffectiveStorage(project) != nil,
 		"folderEnabled":  hasFolder,
 	}
+	maps.Copy(out, s.overviewCounts(project))
 	if s.cfg.FeatureProjectAgent() {
 		if id := s.bot.FindProjectAgent(project, p.ActorID); id != "" {
 			out["agentSessionId"] = id
@@ -452,7 +454,7 @@ func (s *Server) userMCPSearchCommits(project, needle string, allowed map[string
 		out = append(out, searchHit{
 			Kind:    searchKindCommit,
 			Title:   c.Subject,
-			Detail:  strings.Join(detail, " · "),
+			Detail:  strings.Join(detail, ", "),
 			Mono:    c.ShortSHA,
 			Project: project,
 			Badge:   "commit",
@@ -1477,11 +1479,19 @@ func (s *Server) userMCPTodayList(p userMCPPrincipal, project string) (map[strin
 			"decisionText": r.DecisionText,
 			"prNumber":     r.PRNumber,
 			"prUrl":        r.PRURL,
+			"ownerName":    r.Owner,
 		}
 		if r.PRNumber > 0 {
-			pr := sessionstore.TrackedPR{Number: r.PRNumber, URL: r.PRURL}
-			pr.FillOwnerRepoFromURL()
-			facts.add(row, r.Project, pr.Owner, pr.Repo, pr.Number)
+			if known, ok := facts.row(r.Project, r.GHOwner, r.GHRepo, r.PRNumber); ok {
+				row["facts"], row["prTitle"] = s.prFactsJSON(known), known.Title
+				if r.Kind == bot.WaitingKindReview {
+					// The one who waits is the viewer, so name whose work it is.
+					row["ownerName"] = known.OwnerName
+					if r.Title == fmt.Sprintf("%s/%s#%d", r.GHOwner, r.GHRepo, r.PRNumber) && known.Title != "" {
+						row["title"] = known.Title
+					}
+				}
+			}
 		}
 		waitRows = append(waitRows, row)
 	}
@@ -1697,11 +1707,7 @@ func (s *Server) userMCPReviewsList(p userMCPPrincipal, project, status string) 
 			}
 			rows = append(rows, row)
 		}
-		for _, req := range store.ListForReviewerAny(s.reviewerLookupIDs(p.ActorID), project, reviewstore.StatusPending) {
-			if s.userMCPReviewVisible(p, req.Project) {
-				pending++
-			}
-		}
+		pending = s.pendingReviewCount(p, store, project)
 	}
 	return map[string]any{
 		"project": project,

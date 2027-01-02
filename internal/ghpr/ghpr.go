@@ -361,6 +361,9 @@ type Check struct {
 	State  string
 	Bucket string // pass, fail, pending, skipping, cancel
 	Link   string
+	// StartedAt and CompletedAt are zero when GitHub does not say.
+	StartedAt   time.Time
+	CompletedAt time.Time
 }
 
 // ChecksSummary returns a short pass/fail/pending rollup for the PR.
@@ -393,7 +396,7 @@ func ListChecksWith(ctx context.Context, run Runner, repoDir, selector string) (
 		return nil, fmt.Errorf("empty PR selector")
 	}
 	raw, err := run(ctx, repoDir, "gh", "pr", "checks", selector,
-		"--json", "name,state,bucket,link")
+		"--json", "name,state,bucket,link,startedAt,completedAt")
 	if err != nil {
 		// gh pr checks --json exits 1 with empty stdout when the pull
 		// request has zero check runs. That is a settled empty rollup,
@@ -432,6 +435,15 @@ type checkRow struct {
 	State  string `json:"state"`
 	Bucket string `json:"bucket"`
 	Link   string `json:"link"`
+
+	StartedAt   string `json:"startedAt"`
+	CompletedAt string `json:"completedAt"`
+}
+
+// parseCheckTime is zero for anything but a time. A bad one must not cost the checks.
+func parseCheckTime(s string) time.Time {
+	t, _ := time.Parse(time.RFC3339, s)
+	return t
 }
 
 // ParseChecksJSON parses gh pr checks --json output.
@@ -451,6 +463,9 @@ func ParseChecksJSON(raw []byte) ([]Check, error) {
 			State:  r.State,
 			Bucket: bucketOf(r),
 			Link:   r.Link,
+
+			StartedAt:   parseCheckTime(r.StartedAt),
+			CompletedAt: parseCheckTime(r.CompletedAt),
 		})
 	}
 	return out, nil

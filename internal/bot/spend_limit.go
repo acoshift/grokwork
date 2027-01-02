@@ -302,7 +302,7 @@ func (b *Bot) NoteSpend(project string) {
 		b.sendSpendNotice(project, st, step)
 	}
 	if unpriced {
-		b.spendInbox(project, "Some costs are not known · "+project, unpricedNotice(st))
+		b.spendInbox(project, "Some costs are not known: "+project, unpricedNotice(st))
 	}
 }
 
@@ -320,11 +320,11 @@ func unpricedNotice(st SpendLimitStatus) string {
 
 func (b *Bot) sendSpendNotice(project string, st SpendLimitStatus, step int) {
 	month := st.Start.Format("January")
-	subject := "Spending limit reached · " + project
+	subject := "Spending limit reached"
 	next := "This is only a warning: work goes on."
 	switch {
 	case step < 100:
-		subject = fmt.Sprintf("%d%% of the spending limit used · %s", st.Percent(), project)
+		subject = fmt.Sprintf("%d%% of the spending limit used", st.Percent())
 		if st.Stops {
 			next = "At the limit, new agent work is refused."
 		}
@@ -337,8 +337,8 @@ func (b *Bot) sendSpendNotice(project string, st SpendLimitStatus, step int) {
 		body += " " + u
 	}
 	log.Printf("spending limit: project=%s step=%d used=%.2f limit=%.2f stops=%v", project, step, st.Dollars, st.LimitUSD, st.Stops)
-	b.spendInbox(project, subject, body)
-	if err := b.SendProjectMessage(project, subject+"\n"+body); err != nil && !errors.Is(err, config.ErrNoDiscordChannel) {
+	b.spendInbox(project, subject+": "+project, body)
+	if err := b.SendProjectMessage(project, subject+" · "+project+"\n"+body); err != nil && !errors.Is(err, config.ErrNoDiscordChannel) {
 		log.Printf("warn: spending limit project=%s: discord: %v", project, err)
 	}
 }

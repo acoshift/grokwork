@@ -148,14 +148,14 @@ func TestSpendLimitWarnsAndDoesNotStop(t *testing.T) {
 	spendTurn(t, b, pricedModel, 0.01)
 	spendTurn(t, b, pricedModel, 1)
 	n := spendNotes(t, b, "100")
-	if len(n) != 1 || !strings.Contains(n[0], "80% of the spending limit used · app") || !strings.Contains(n[0], "$8.00 of $10.00 used in") || strings.Contains(strings.ToLower(n[0]), "at least") {
+	if len(n) != 1 || !strings.Contains(n[0], "80% of the spending limit used: app") || !strings.Contains(n[0], "$8.00 of $10.00 used in") || strings.Contains(strings.ToLower(n[0]), "at least") {
 		t.Fatalf("notices=%q", n)
 	}
 	spendTurn(t, b, pricedModel, 5)
 	spendTurn(t, b, pricedModel, 5)
 	for _, id := range []string{"100", "200"} {
 		// Newest first or last, there are two.
-		if n := spendNotes(t, b, id); len(n) != 2 || !strings.Contains(strings.Join(n, "\n"), "Spending limit reached · app") || !strings.Contains(strings.Join(n, "\n"), "only a warning") {
+		if n := spendNotes(t, b, id); len(n) != 2 || !strings.Contains(strings.Join(n, "\n"), "Spending limit reached: app") || !strings.Contains(strings.Join(n, "\n"), "only a warning") {
 			t.Fatalf("%s: notices=%q", id, n)
 		}
 	}
