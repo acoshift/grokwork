@@ -30,6 +30,10 @@
 		min-width: 0;
 		height: 100%;
 	}
+	/* Nothing is picked yet. */
+	.one > :global(.empty) {
+		padding: calc(28px + var(--safe-t)) 28px;
+	}
 	:global([data-ui='mac']) .list {
 		flex-basis: 320px;
 	}

@@ -345,8 +345,10 @@
 		padding: 0 16px max(20px, calc(var(--safe-b) - 4px));
 	}
 	.thumb > :global(.btn) {
+		min-width: 0;
 		min-height: 50px;
-		padding: 0 20px;
+		padding: 0 18px;
+		white-space: nowrap;
 		border-radius: 25px;
 		background: var(--glass);
 		-webkit-backdrop-filter: var(--blur);
@@ -360,7 +362,9 @@
 	}
 	.thumb > :global(.btn.icon-only) {
 		order: 2;
+		flex: none;
 		width: 50px;
+		min-width: 50px;
 		padding: 0;
 	}
 
@@ -446,7 +450,7 @@
 		align-items: flex-start;
 	}
 	:global([data-ui='mac']) .bar::before {
-		background: linear-gradient(var(--bg) 72%, transparent);
+		background: linear-gradient(var(--bg) calc(100% - 24px), transparent);
 	}
 	:global([data-ui='mac']) .name {
 		flex: 1;

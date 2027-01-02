@@ -17,7 +17,7 @@
 		{ label: 'Pull requests', width: 14, text: (p) => num(p.openPRs), sort: (p) => -(p.openPRs ?? 0), list: (p) => (p.openPRs ? plural(p.openPRs, 'open PR') : undefined) },
 		{ label: 'CI', width: 12, status: true, tone: () => 'bad', text: (p) => (p.checksFailing ? `${p.checksFailing} failing` : undefined), sort: (p) => -(p.checksFailing ?? 0) },
 		{ label: 'Sessions', width: 11, text: (p) => num(p.sessions), sort: (p) => -(p.sessions ?? 0), list: false },
-		{ label: 'Last activity', width: 14, text: (p) => ago(p.lastActivity), sort: (p) => -Date.parse(p.lastActivity || '1970-01-01') }
+		{ label: 'Last activity', width: 14, text: (p) => (device.mac || !p.lastActivity ? ago(p.lastActivity, true) : `active ${ago(p.lastActivity)}`), sort: (p) => -Date.parse(p.lastActivity || '1970-01-01') }
 	];
 	function says(p: ProjectName) {
 		const prs = p.openPRs ? plural(p.openPRs, 'open pull request') : 'No open pull requests';

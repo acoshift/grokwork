@@ -179,7 +179,7 @@
 	{/snippet}
 	{#snippet bottom()}
 		{#if s && canWrite && !closedCase}
-			{#key id}<Composer bind:this={composer} label={running ? 'Add a message for next' : 'Ask for a change'} draft={id} attach project={s.project} session={id} next={running ? undefined : next} {sent} send={(text, files) => send(text, files)} beside={running && controls ? stopRun : undefined} />{/key}
+			{#key id}<Composer bind:this={composer} label={running ? 'Add a message' : 'Ask for a change'} draft={id} attach project={s.project} session={id} next={running ? undefined : next} {sent} send={(text, files) => send(text, files)} beside={running && controls ? stopRun : undefined} />{/key}
 		{/if}
 	{/snippet}
 
