@@ -7,14 +7,14 @@ Builtin flags:
 - From builder-class: `startSessions`, `githubWrites`  
 - Plus: **`approve`**
 
-Does **not** include builtin `merge` or `adminProject` (those are on **admin**).
+Does **not** include `merge` or `adminProject` (those are on **admin**).
 
 ---
 
 ## Who this is for
 
 - Tech leads who ship **and** handle support-style case actions end-to-end  
-- People who may restore checkpoints / use approve-class gates beyond plain ownership  
+- People who may deploy to environments that only approvers can use  
 - Mixed CS+eng hybrids that need escalate + draft + ship without full project-admin flags  
 
 ---
@@ -24,7 +24,7 @@ Does **not** include builtin `merge` or `adminProject` (those are on **admin**).
 Everything a **builder** can do for ship/PR/direct (when project allows), **plus**:
 
 - Full case lifecycle without relying only on builder-class side doors: draft customer replies and **file escalation** flags are explicit  
-- **`approve` capability** — used in bot gates such as checkpoint restore when the actor is not thread controller: `Approve || AdminProject || CanShip()` (builders already pass via CanShip; pure approve is for non-ship templates if customized)  
+- **`approve`** — deploys to environments whose **Who can deploy** is **Approvers**. It also allows restoring checkpoints in other people’s threads, which builders can do anyway  
 - Investigate, open cases, answer, customer-update, escalate, close (ownership rules still apply for close)  
 
 ---
@@ -33,10 +33,10 @@ Everything a **builder** can do for ship/PR/direct (when project allows), **plus
 
 | Action | Notes |
 |--------|-------|
-| Builtin `merge` capability | Admin template only; bot never runs `gh pr merge` |
-| Web config / host admin | Requires **web admin** role |
-| Close cases they do not own | Still need owner, co-owner, or project admin |
-| Bypass project allowlist | Membership is separate from capability templates |
+| Merge by telling the **project agent** | Needs `merge`, which only **admin** has. An approver merges on the pull request’s page |
+| Change settings, secrets, or spending limits | Requires the **web admin** role |
+| Close cases they do not own | Needs owner, co-owner, or project admin (on the web: a web admin) |
+| Work on projects they are not a member of | Membership comes before the role |
 
 ---
 
@@ -47,22 +47,22 @@ Same eng set as [builder.md](./builder.md), plus full case set as [investigator.
 | Area | Commands |
 |------|----------|
 | Ship | freeform, `/start fix`, `/fix-ci`, `/address`, `/sync`, `/checkpoint`, `/verify` |
-| Cases | `/case`, `/investigate`, `/escalate`, `/answer`, `/customer-update`, `/close`, `/board cases` |
+| Cases | `/case`, `/investigate`, `/escalate`, `/answer`, `/customer-update`, `/close`, `/reopen`, `/board cases` |
 | Continuity | `/status`, `/brief`, `/label`, `/link`, `/review`, ownership/queue |
 
 `@Grok /help` for the live list.
 
 ---
 
-## Web UI surfaces
+## In the web app
 
 Same as builder when web **member+** and features are enabled:
 
-- Start task, ship board, issues/Linear fix, session controls  
-- Case board + intake + session case panel (escalate/draft/investigate CTAs when caps allow)  
-- GitHub write / merge / PR review features when host flags are on  
+- **New session**, **Ship**, fixing issues and tickets, session controls, schedules  
+- **Cases**: open, answer, write to the customer, escalate  
+- Comments, merging, reviews, and deploys when the server’s flags are on  
 
-Prefer `capabilityByUser` → `approver` for web capability resolution (roles not applied on pure web starts).
+The role counts the same in Discord and on the web, whether it comes from a team or is given directly.
 
 ---
 
@@ -87,14 +87,13 @@ Same denial strings as builder and investigator. Additionally:
 | Situation | Meaning |
 |-----------|---------|
 | Expected approve but blocked | Gate may require ownership still (e.g. `/close`, cancel/reset) |
-| Web cannot open case | Need `startSessions` feature + member+ **and** investigate/escalate/start caps on user map |
+| Web cannot open case | Need `startSessions` feature + member+ **and** a project role with investigate, escalate, or start |
 | Custom template missing Approve | Builtin approver has it; project overlay templates can strip flags |
 
 ---
 
 ## How an admin assigns this role
 
-1. Allowlist the user/role on the project.  
-2. **Capability maps:** Discord user or role → **`approver`**.  
-3. Safe Team Mode on; do not leave leads unmapped (default investigator loses ship).  
-4. For web: user id on project allowlist + feature flags as needed.
+1. In the project’s **Settings → People**, add them as a member with the role **Approver**, or to a team that has it.  
+2. With Safe Team Mode on, do not leave leads without a role (the default, investigator, cannot ship).  
+3. Turn on the server’s feature flags as needed.

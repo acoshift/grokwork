@@ -6,7 +6,7 @@
 | **Date** | 2026-09-06 |
 | **Repo** | `github.com/acoshift/grokwork` |
 | **Audience** | Implementors of this train |
-| **Related** | [research-single-platform.md](research-single-platform.md) §4 item 1, `TODO.md` (“SLA notifications”), [design-today-waiting-on-you.md](design-today-waiting-on-you.md) (inbox writers were explicitly out of that train), [design-web-primary.md](design-web-primary.md) D4 / I1, `internal/inbox`, `internal/bot/case_sla.go`, `internal/bot/notify_route.go`, `internal/bot/notify_done.go`, `internal/bot/discord_msg.go`, `internal/sessionstore/sla.go` |
+| **Related** | `research-single-platform.md` (not in this repository) §4 item 1, `TODO.md` (“SLA notifications”), [design-today-waiting-on-you.md](design-today-waiting-on-you.md) (inbox writers were explicitly out of that train), [design-web-primary.md](design-web-primary.md) D4 / I1, `internal/inbox`, `internal/bot/case_sla.go`, `internal/bot/notify_route.go`, `internal/bot/notify_done.go`, `internal/bot/discord_msg.go`, `internal/sessionstore/sla.go` |
 
 Research #4 first slice and the open Wave 3 TODO: **nothing pings when a case breaches**. The badge only appears to whoever is already looking at the board. This design is the PR plan for that writer.
 
@@ -298,7 +298,7 @@ None that block implementation. Locked above:
 
 ## PR Plan
 
-Each PR is independently reviewable and mergeable. **Scrutinize that PR before starting the next** ([contract](#implementation-scrutinize-contract)).
+Each PR is independently reviewable and mergeable. **Scrutinize that PR before starting the next** ([contract](#implementation-scrutinize-contract-mandatory)).
 
 ### PR 1 — Sweep + inbox writer
 
@@ -359,6 +359,6 @@ Traced against: `computeCaseSLA` / `caseSLAAt` / `CaseSLAFor` / `caseSLAText` / 
 | Nit | Per-actor `appendInbox` hook on `Bot` for test 11. | Use `Append`’s existing unsupported-id error (`"bad id!"`). |
 | Nit | Discord 4xx after a successful Append. | Stamp anyway; no Discord retry (run-done shape). |
 
-Verdict after edits: **ship** (plan). Implementation still runs the [scrutinize contract](#implementation-scrutinize-contract) per PR and on the full train.
+Verdict after edits: **ship** (plan). Implementation still runs the [scrutinize contract](#implementation-scrutinize-contract-mandatory) per PR and on the full train.
 
 SCRUTINIZE_VERDICT: ship

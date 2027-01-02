@@ -314,7 +314,7 @@ func (b *Bot) handleCustomerUpdate(s *discordgo.Session, m *discordgo.MessageCre
 			return
 		}
 	}
-	raw := stripCmdPrefix(parsed.Prompt, "/customer-update", "customer-update", "/update", "update")
+	raw := stripCmdPrefix(parsed.Prompt, "/customer-update", "/customer_update", "customer-update", "/update", "update")
 	if raw == "" {
 		// Show current
 		cur := e.CustomerUpdate

@@ -348,6 +348,13 @@ func TestDiscordAuditCarriesNoPathsOrPromptText(t *testing.T) {
 	b.handleCustomerUpdate(s, m("<@botid> /customer-update x"), Parsed{
 		Kind: KindCustomerUpdate, Prompt: "/customer-update " + marker + " see /Users/victim/app/log.txt",
 	})
+	// The other spelling of the command must not become part of the customer's text.
+	b.handleCustomerUpdate(s, m("<@botid> /customer_update x"), Parsed{
+		Kind: KindCustomerUpdate, Prompt: "/customer_update It works again",
+	})
+	if e, _ := b.sessions.Get("th-1"); e.CustomerUpdate != "It works again" {
+		t.Errorf("customer update = %q", e.CustomerUpdate)
+	}
 	b.handleLink(s, m("<@botid> /link #42"), Parsed{Kind: KindLink, Prompt: "/link #42"})
 	b.handleVerify(s, auditTestMessage("th-2", "u1", "<@botid> /verify"), Parsed{Kind: KindVerify, Prompt: "/verify"})
 	b.handleCase(s, m("<@botid> /case high "+marker), Parsed{

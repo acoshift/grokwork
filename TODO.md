@@ -1,10 +1,10 @@
 # TODO
 
-Feature backlog for **Grok Work** (`grokwork`): Discord-first team development workflow + private web UI.
+Feature backlog for **Grok Work** (`grokwork`): coding agents for a team, used in the web app, mostly on a phone. Discord is optional.
 
 Order is suggested priority, not a commitment. **Code on `main` wins** if this file and a design doc disagree.
 
-**Command surface:** keep **@Grok + text commands** as the primary UX. Native Discord slash commands stay demoted (see Later) — registration is guild-wide by default and needs channel-permission sync to avoid showing in unmapped channels.
+**In Discord:** keep **@Grok + text commands**. Native slash commands stay demoted (see Later) — registration is guild-wide by default and needs channel-permission sync to avoid showing in unmapped channels.
 
 **Related:** `docs/design-agentic-team-runtime.md` (rev 7 status), `docs/roles/`, `docs/support-case-guide.md`, `docs/design-per-user-github-identity.md`, `docs/design-agent-sandbox.md`, `docs/design-web-primary.md`.
 
@@ -12,14 +12,14 @@ Order is suggested priority, not a commitment. **Code on `main` wins** if this f
 
 ## Design principles (team workflow)
 
-1. **One thread = one worktree = one branch = one Grok session** — collaboration metadata wraps that, does not split it.
+1. **One session = one worktree (per repository) = one branch = one agent conversation** — collaboration metadata wraps that, does not split it.
 2. **Bot owns deterministic git/gh; Grok owns judgment** (fix, address review, investigate).
 3. **Human authority is explicit** — owner, optional gates; model does not vote, and merges only as a project-agent chat carrying out what its person asked, with their `merge` capability.
 4. **Queue is a social object** — authors and intents visible, not an opaque buffer.
 5. **Pins/cards over chat archaeology** — one updated status/brief beats perfect history search.
-6. **Prefer `gh` + session fields + one Discord status message** over new infrastructure.
+6. **Prefer `gh` + session fields** over new infrastructure.
 7. **Never merge on the bot's own initiative** — a person merges, from the PR page or through their project agent, and the background job waits for checks.
-8. **Mention path stays primary** — new commands ship as `@Grok /…` first; slash only if channel-scoped visibility is solved.
+8. **The web app comes first** — a new feature is complete without Discord, which gets notices. In Discord, commands are `@Grok /…`; slash only if channel-scoped visibility is solved.
 
 ---
 
@@ -64,7 +64,7 @@ Order is suggested priority, not a commitment. **Code on `main` wins** if this f
 
 ### Web UI (selected)
 
-- [x] Project-first shell; ship board; sessions; worktrees; config; OAuth-optional web auth
+- [x] Project-first shell; ship board; sessions; worktrees; config; web login, on by default
 - [x] **Multi-provider login** — Discord, Google and GitHub behind one `oauthStart`/`oauthCallback` pair (`GET /auth/{provider}`); a button renders only for a provider holding **both** credential halves, and the same predicate gates the route, so a hidden button is never the only gate. Identity is the provider's immutable subject (Google `sub`, GitHub numeric `id`) under a per-provider namespace (`google:` / `github:`); Discord's actor id stays bare. Credentials at `webAuth.providers.<p>.{clientId,clientSecret}` with a secret-only env fallback
   - [ ] No admin UI for provider credentials — `webAuth.providers` is hand-edited in `config.json`; `/config` neither shows nor edits it (deliberate: it would be the first place the web UI renders a client secret)
 - [x] **Account linking** (`/account`, `internal/identity`) — one person can bind several logins to one account; any signed-in user may link/unlink their own (no capability gate). Architecture is **canonical-at-mint**: an actor id is resolved to its account where it is *born* (`web.oauthCallback`, `bot.actorFromUser`), so every existing comparison — `config.SameActor`, plain `==` on the run cap, map keys in `webUsers`/inbox/spend — keeps working untouched. Alias awareness was deliberately **not** added to `SameActor`. Linking absorbs the alias's grants/ownership (`config.RewriteActorID`, `sessionstore.RewriteActor`) and cannot activate a dormant `capabilityByUser` entry; unlink is refused when it would leave no mintable login. Link start is `POST /account/link` (CSRF + session-bound state cookie), never a GET
@@ -222,7 +222,7 @@ See `docs/design-per-user-github-identity.md` Tier A. **Host still pushes/opens 
 - [x] Ship prompt trailers + Co-authored-by; PR footer: display name + optional `@login` + session id (no Discord snowflake / thread jump link in human-visible text). Trailer email is `<numericID>+<login>@users.noreply.github.com` — GitHub matches the numeric id, so it survives a rename and leaks no personal address
 - [x] Web comment prefix “On behalf of @login …” when linked
 - [x] `/review @user` → formal GitHub review request when linked (`gh pr edit --add-reviewer`)
-- [ ] The cached GitHub handle expires after 30 days and can only be re-proved by a **GitHub** sign-in; a Discord-only user who linked GitHub once silently stops being mentioned (the trailer email still works). `/account` marks the row `handle unverified`, but nothing pings them
+- [ ] The cached GitHub handle expires after 30 days and can only be re-proved by a **GitHub** sign-in; a Discord-only user who linked GitHub once silently stops being mentioned (the trailer email still works). `/account` asks for a GitHub sign-in on that row, but nothing pings them
 
 ### 2. Team DX — daily notifications — **shipped**
 
@@ -233,7 +233,7 @@ See `docs/design-per-user-github-identity.md` Tier A. **Host still pushes/opens 
 
 | Item | Status |
 |------|--------|
-| Web auth + feature flags + project visibility | **Partial** — OAuth optional (Discord / Google / GitHub, each gated on having both credential halves); config admin-gated when auth on; not forced for all deploys. Provider credentials are hand-edited in `config.json`, and no provider account is linked to any other |
+| Web auth + feature flags + project visibility | **Done** — login is on by default (Discord / Google / GitHub, each gated on having both credential halves) and can be turned off; people link their logins at `/account`. Provider credentials are hand-edited in `config.json` |
 | Per-project **teams** replace Discord roles | **Done** — `projects.<name>.teams` grants access *and* capabilities; `allowedRoleIds` / `capabilityByRole` removed, the Discord mod bypass for `/cancel` `/reset` with them. A named-but-unresolvable capability template fails closed (it used to fall through to *builder*) and `Load` warns for every dangling reference |
 | Layer A env filter | **Done** |
 | Layer B full env allowlist (per-project / host flag) | **Not started** |
@@ -302,7 +302,7 @@ From `design-agentic-team-runtime.md` — only after gates proven:
 
 - [ ] `/model` or per-channel model override
 - [ ] Cross-thread dedupe + link related threads
-- [ ] Multi-repo attached worktrees (`/with web`)
+- [x] Worktrees in several repositories of a project (`docs/design-project-repos.md`)
 - [ ] Searchable `/history` in Discord + fork-continue
 - [ ] Message context menu: **Ask Grok…**
 - [ ] Dual-control for blast-radius config changes
@@ -343,6 +343,6 @@ From `design-agentic-team-runtime.md` — only after gates proven:
 - Full Linear/Jira field-level two-way sync
 - Replacing Linear’s native GitHub PR status automation
 - Multi-tenant hard isolation between hostile coworkers
-- Auth-heavy **public** web app (web stays private; team UX in Discord + private admin UI)
+- Auth-heavy **public** web app (the web app stays on a private network)
 - Slash commands that appear in every channel of the server
 - Reusing Go's test results or compiled code between checks (decided 2027-01-02). Go keeps a passed result when a file outside the module or a file that another program reads changed (both tried), and it does not know about databases either, and a check that passes wrongly is worse than a slow one. Compiled code alone would be safe, but it needs the same folders again and again: runs at the same time kept apart, and cleanup after a crash. A new folder for each check is simpler. For a slow check: split it, give it `paths`, or try `GOFLAGS="-trimpath -count=1"` in the project's own script (not tried here, and it can break tests that look up where their own file is)

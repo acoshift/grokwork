@@ -1,79 +1,80 @@
 # Web role: admin
 
-OAuth web role `admin` (`config.WebRoleAdmin`).  
-Host operator for the private Grok Work UI: full config access and all member-level writes (when features are on).
+Web role `admin` (`config.WebRoleAdmin`).  
+Runs the server: all settings, all projects, and everything a [member](./web-member.md) can do.
 
-This is **independent** of the Discord capability template named [`admin`](./admin.md), though the same person often has both.
+This is **independent** of the project role [`admin`](./admin.md) (**Project admin** in the app), though the same person often has both.
 
 ---
 
 ## Who this is for
 
-- People who edit `config.json` through the UI (projects, channels, Safe Team, allowlists, webAuth feature flags)  
+- People who change settings in the web app (projects, channels, members, models, limits)  
 - Operators who must see **all** projects regardless of membership lists  
 - Bootstrap: `GROK_WORK_BOOTSTRAP_ADMIN_DISCORD_ID` when `adminDiscordIds` is empty  
 
-Listed in `webAuth.adminDiscordIds`. Resolution prefers admin over member/viewer.
+Listed in `webAuth.adminDiscordIds`, by account id: a Discord id, `google:…`, or `github:…`. Resolution prefers admin over member/viewer.
 
 ---
 
-## What chrome they see
+## What they see
 
 - Everything members see, on **all** projects  
-- **Config** hub (`/config`) and per-project settings (`/projects/{name}/settings`)  
-- Safe Team Mode toggles, default template/mode, capability maps (user/role → template)  
-- Global bot settings exposed in the config UI  
+- **Settings** of the server (`/config`): models, prices, general, skills, CI and safety, deploys, worktrees, Discord, storage, API and MCP  
+- **Settings** of each project (`/projects/{name}/settings`): among others **People** (members, teams, roles, Safe Team Mode), **Workflow rules** (shipping, reviews, spending limit), **Checks**, **Deploys**, and **Secrets**  
 - **Audit log** (`/audit`): who did what in every project, and what was refused  
 
-When OAuth is **disabled**, the UI treats the connection as admin-equivalent for chrome, but **write features stay off** (fail-closed).
+When login is **off** (`webAuth.enabled: false`), everybody who can open the address is an admin and can change settings, but the **write features stay off**.
 
 ---
 
-## What POSTs / features work
+## What they can do
 
 | Area | Gate |
 |------|------|
-| All member write routes | Feature flag + CSRF; admin counts as member+ |
-| Config mutations | `userMCPRequireAdmin` + CSRF |
-| Capability map add/remove | Admin |
-| Safe Team save | Admin |
-| Project allowlist / channels / etc. | Admin (as implemented on config routes) |
+| Everything a member can change | Feature flag and project role, as for a member |
+| All settings, members, teams, and roles | Web admin only |
+| Project secrets and spending limits | Web admin only. Project admins are told about the limit, but cannot change it |
+| Create a project | Web admin only. The creator becomes its project admin |
+| Change files in the project folder; remove worktrees | Web admin only |
+| Cancel, reset, close, or hand over anyone’s session or case | Web admin, its owner, or a co-owner |
 
-Feature flags still apply to GitHub merge/start/etc. Turning features on is an admin configuration act; performing merge still requires `features.merge == true`.
+Feature flags (`webAuth.features`) are set in `config.json` on the server, not in the app. They apply to admins too: without `merge`, nobody merges here.
 
 ---
 
 ## Project visibility
 
 `ProjectsVisibleTo` / `CanAccessProject`: **web admin sees every configured project**.  
-They do not need to be on each project’s `allowedUserIds` for UI access.
+They do not need to be a member of each project for that. In a project where they have no role, they act as a [member without one](./safe-team-unmapped.md).
 
-Discord bot access remains channel-map + that project’s allowlist when they `@Grok` in Discord—web admin alone does not grant Discord allowlist.
+In Discord this does not count: `@Grok` answers only members of the project.
 
 ---
 
 ## Relation to capability template `admin`
 
-| | Web admin | Capability template admin |
+| | Web admin | Project admin |
 |--|-----------|---------------------------|
-| Config UI | Yes | No (unless also web admin) |
-| See all projects | Yes | N/A (Discord path) |
-| Ship / case caps in bot | Via their Discord template map | Full flag set if mapped to template `admin` |
-| Merge PR in web | Feature `merge` + member+ (admin qualifies) | Template `merge` flag is separate |
+| Settings | Yes | No (unless also web admin) |
+| See all projects | Yes | No, only the ones they are a member of |
+| Ship, cases, GitHub | By their role on the project | Everything |
+| Merge a PR on its page | Feature `merge`, and a project role with `githubWrites` or `merge` | The same, and they have both |
+| Merge through the project agent | Only with a project role that has `merge` | Yes |
 
-Recommend: ops accounts get **web admin**; day-to-day eng get web **member** + Discord `builder`.
+Recommended: a few people are **web admin**; engineers are web **member** with the project role `builder`.
 
 ---
 
 ## Safe Team configuration (admin duty)
 
-On each mixed project:
+On each project with both support and engineers, under **Settings → People**:
 
-1. Map eng roles/users → `builder` (or higher).  
-2. Map support → `investigator` / `operator` as needed.  
-3. Set default template (usually `investigator`) and default mode (`case` for support).  
-4. Enable Safe Team Mode.  
-5. Fix **Unmapped members** warnings.  
+1. Put engineers in a team with the role **Builder** (or higher).  
+2. Put support in a team with the role **Investigator** or **Operator**.  
+3. Turn on **Limit members who have no role** and choose what they act as (usually Investigator).  
+4. Check the members shown as **Project default**.  
+5. For a support project, set **General → Start in** to **Case**.  
 
 See [safe-team-unmapped.md](./safe-team-unmapped.md) and [support-case-guide.md](../support-case-guide.md).
 
@@ -81,11 +82,11 @@ See [safe-team-unmapped.md](./safe-team-unmapped.md) and [support-case-guide.md]
 
 ## Typical workflow
 
-1. Log in with Discord OAuth as admin.  
-2. Config → add project paths, channel maps, allowlists.  
-3. Enable web features (`startSessions`, optionally `githubWrites` / `merge` / `prReviews`).  
-4. Configure Safe Team + capability maps.  
-5. Spot-check Discord denials and web case open as a non-admin test user.
+1. Turn on the features you want in `config.json` (`startSessions`, and `githubWrites`, `merge`, `prReviews`, `deploy`, `storage`, `projectAgent` as needed) and restart.  
+2. Log in, and choose a task model under **Settings → Agent and models**.  
+3. Create projects, and add members and teams with roles.  
+4. Optional: map Discord channels under **Settings → Discord**.  
+5. Check with a person who is no admin that they can do what they should, and no more.
 
 ---
 
@@ -93,17 +94,16 @@ See [safe-team-unmapped.md](./safe-team-unmapped.md) and [support-case-guide.md]
 
 | Symptom | Cause |
 |---------|-------|
-| WebAuth validation errors at boot | Missing client id/secret, public base URL, or empty admin list |
-| 403 admin required | User not in `adminDiscordIds` |
-| Features never turn on | `webAuth.enabled` false — Feature* always false |
-| Changed Safe Team, eng broken | Unmapped eng demoted — map before enable |
-| Audit log | Web mutations append to `data/audit/` JSONL |
+| “login is on, which is the default, and config.json does not have what it needs” at start | No complete login provider, no `webPublicBaseURL`, or no first admin |
+| No settings, or 403 | Their account id is not in `adminDiscordIds` |
+| Features never turn on | Login is off (`webAuth.enabled: false`), or the flag is not set in `config.json` |
+| Changed Safe Team, eng broken | Engineers without a role were demoted — give them one first |
 
 ---
 
 ## How to assign
 
-1. Set up [login](../login.md): OAuth secrets and `webPublicBaseURL`.  
-2. Set `webAuth.adminDiscordIds` to Discord user snowflakes (or bootstrap env once).  
-3. Optionally mirror capability template `admin` on the same users for Discord superpowers.  
-4. Prefer least privilege: few web admins; most staff as web members + Discord templates.
+1. Set up [login](../login.md): a provider, `webPublicBaseURL`, and the first admin.  
+2. Put the account ids in `webAuth.adminDiscordIds`. Name the account, not a login that is linked to it.  
+3. Optionally give the same people the role **Project admin** on their projects.  
+4. Keep web admins few; most people are web members with a project role.

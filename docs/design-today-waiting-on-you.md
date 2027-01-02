@@ -6,7 +6,7 @@
 | **Date** | 2026-09-06 |
 | **Repo** | `github.com/acoshift/grokwork` |
 | **Audience** | Implementors of this train |
-| **Related** | [research-single-platform.md](research-single-platform.md) §1, [design-web-primary.md](design-web-primary.md) D4, `TODO.md` (“needs you” personal feed), `internal/inbox`, `internal/web/inbox_page.go`, `internal/web/search.go`, `internal/bot/case_board.go`, `internal/bot/ship_board.go`, `internal/web/reviews.go`, `internal/web/live.go` |
+| **Related** | `research-single-platform.md` (not in this repository) §1, [design-web-primary.md](design-web-primary.md) D4, `TODO.md` (“needs you” personal feed), `internal/inbox`, `internal/web/inbox_page.go`, `internal/web/search.go`, `internal/bot/case_board.go`, `internal/bot/ship_board.go`, `internal/web/reviews.go`, `internal/web/live.go` |
 
 The research note’s #1: the first tab is a **personal ranked queue**, not a project launcher. This design is the PR plan for that slice.
 
@@ -305,7 +305,7 @@ None that block implementation. Locked above:
 
 ## PR Plan
 
-Each PR is independently reviewable and mergeable. **Scrutinize that PR before starting the next** ([contract](#implementation-scrutinize-contract)).
+Each PR is independently reviewable and mergeable. **Scrutinize that PR before starting the next** ([contract](#implementation-scrutinize-contract-mandatory)).
 
 ### PR 1 — Join: `ListWaitingOnYou`
 
@@ -369,7 +369,7 @@ Traced against: `home` / `navScopeFromURL` / `navScopeOf`, `inbox` + `fpInbox`, 
 | Major | `mergeShipRows` owner skew if Today filtered the ship board. | Already decided to walk `Entry.PRs`; left as a pinned test (11). |
 | Nit | PR 2 “prefer” nav count. | Required in PR 2. Admin `Among=nil` called out. |
 
-Verdict after edits: **ship** (plan). Implementation still runs the [scrutinize contract](#implementation-scrutinize-contract) per PR and on the full train.
+Verdict after edits: **ship** (plan). Implementation still runs the [scrutinize contract](#implementation-scrutinize-contract-mandatory) per PR and on the full train.
 
 ---
 

@@ -23,10 +23,9 @@ WORKDIR /
 COPY --from=build /out/grokwork /grokwork
 
 # Mount at runtime:
-#   - /config/config.json  (or set GROK_WORK_CONFIG)
+#   - /config, writable: config.json (or set GROK_WORK_CONFIG) and its data folder
 #   - project trees under paths listed in config
-#   - grok binary on PATH, or set grokBin to an absolute mounted path
-#   - ~/.grok or XAI_API_KEY for auth
+# It has no git, gh, or agent. docs/docker.md says how to add them.
 ENV GROK_WORK_CONFIG=/config/config.json
 
 USER nonroot:nonroot

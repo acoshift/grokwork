@@ -6,7 +6,7 @@
 | **Author** | (agent) |
 | **Date** | 2026-08-12 |
 | **Module** | `github.com/acoshift/grokwork` |
-| **Related** | [`docs/design-no-pr-mode.md`](docs/design-no-pr-mode.md), [`docs/design-deploy-pipeline.md`](docs/design-deploy-pipeline.md) |
+| **Related** | [`docs/design-no-pr-mode.md`](design-no-pr-mode.md), [`docs/design-deploy-pipeline.md`](design-deploy-pipeline.md) |
 | **Repo path (after ship)** | `docs/design-project-primary-branch.md` |
 
 ---

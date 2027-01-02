@@ -1,85 +1,85 @@
 # Web role: member
 
-OAuth web role `member` (`config.WebRoleMember`).  
-Day-to-day operator of the private UI: can perform write actions when **host feature flags** are enabled.
+Web role `member` (`config.WebRoleMember`).  
+For everybody who works here: can change things when the **server’s feature flags** and their project role allow it.
 
 ---
 
 ## Who this is for
 
 - Engineers and support staff who start tasks, open cases, comment on PRs/issues, or submit team reviews from the browser  
-- Anyone on a project `allowedUserIds` list (auto-resolves to **member** if not on admin/viewer lists)  
+- Every member of a project, directly or through a team, is a web **member** by itself, unless the admin or viewer list names them  
 
-Resolution order: admin → member → viewer → **any project allowedUserIds → member** → deny.
-
----
-
-## What chrome they see
-
-- Same browse surface as viewer for **visible** projects  
-- Write affordances when features are on: start composer, case new, ship merge (if `merge`), review forms, issue/PR actions, session controls  
-- Case panel actions gated further by **project capability templates** (investigate / escalate / draft)  
-- **No** global Config shell (admin only), unless they are also web admin  
+Resolution order: admin → member → viewer → **member of any project → member** → deny.
 
 ---
 
-## Feature flags (host-level)
+## What they see
 
-Configured under `webAuth.features`. All are **false** when OAuth is disabled (fail-closed open LAN).
+- Everything a viewer sees, for **their** projects  
+- With the features on, and if their project role allows it: **New session**, **New case**, the project’s **Agent**, buttons on issues and pull requests, merging, reviews, deploys, and session controls  
+- **Messages**: they can write to people on their projects and offer them a session or case. This needs login and no feature flag  
+- **No** settings of the server or of projects  
+
+---
+
+## Feature flags (whole server)
+
+Set under `webAuth.features` in `config.json`. All are off by default, and always off when login is off.
 
 | Flag | Enables |
 |------|---------|
-| `startSessions` | POST start task, new case, fix-with-Grok, address CI/review, continue, session cancel/reset/dequeue/label/goal/claim, case phase POSTs, commit review |
-| `githubWrites` | Issue/PR comment and close |
-| `merge` | Merge PR (method: squash/merge/rebase from web config; default squash) |
-| `prReviews` | Submit team review, request review, cancel request |
-
-UI flags require **member+** role **and** the feature bit.
+| `startSessions` | Starting and continuing sessions and everything in them, cases, fixing issues and tickets, addressing CI and reviews, deep and commit reviews, schedules |
+| `githubWrites` | Creating, commenting on, and closing issues; commenting on and closing pull requests; GitHub reviews; starting workflows |
+| `merge` | Merging pull requests (`webMergeMethod`: squash, merge, or rebase; default squash) |
+| `prReviews` | Team reviews: give, request, cancel |
+| `deploy` | Starting, stopping, and repeating deploys |
+| `storage` | Uploading and deleting stored files |
+| `projectAgent` | The chat with a project’s agent |
 
 ---
 
 ## Project capability interaction
 
-Member is necessary but not always sufficient:
+The web role alone is often not enough. The [role on the project](./README.md) counts too:
 
 | Action | Extra gate |
 |--------|------------|
-| Open case (form + POST) | `Investigate \|\| FileEscalation \|\| StartSessions` via `ResolveCapabilities(project, actorID)` |
-| Escalate / draft on case panel | Shared Discord rules (`CanEscalateCaseCaps` / `CanDraftCaseCaps`) |
-| Ship from Grok run | Session runs still apply Discord-style caps (githubWrites for PR policy) |
-| Control session buttons | Feature + member + ownership/admin control check |
+| Open a case | `investigate`, `fileEscalation`, or `startSessions` |
+| Escalate a case | `fileEscalation`, `githubWrites`, or `startSessions` |
+| Write to the customer, mark answered | `draftCustomerReply`, or one that can escalate |
+| Start a fix, plan, or operate session; choose a model; make a schedule | `startSessions` and `githubWrites` |
+| Any write to GitHub, and closing a pull request | `githubWrites` |
+| Merge a pull request | `githubWrites` or `merge`. Through the project agent, `merge` |
+| Deploy | One that can ship, or the one that the environment requires |
+| Cancel or reset a session, close a case | None: its owner, a co-owner, or a web admin |
 
-Capabilities resolve from the **actor id only**, identically in chat and on the web: put web users on a project `teams.<key>.members` list (namespaced ids, e.g. `oidc:alice`) or map them in `capabilityByUser`.
+Project roles count the same in Discord and on the web. Account ids are a Discord id, `google:<sub>`, or `github:<numeric id>`.
 
-Under Safe Team Mode, unmapped members default to **investigator** (or configured default)—they can open cases if investigate is present, but freeform fix will not ship.
+Under Safe Team Mode, members without a role act as **investigator** (or the role that was chosen): they can open cases, but their work ships nothing.
 
 ---
 
 ## Project visibility
 
-Same as viewer: only projects listing their Discord user id (unless they are web admin).  
-Being web member without project allowlist → may log in via member list but see no projects.
+Only projects they are a member of, directly or through a team.  
+Somebody who is only in the member list can log in, but sees no projects.
 
 ---
 
 ## Relation to Discord
 
-| Discord | Web member |
-|---------|------------|
-| Allowlist + capability template | Controls `@Grok` in mapped channels |
-| Same Discord user id | Used for OAuth identity and cap resolution |
-| Builder template | Needed for eng ship policy on runs started from web |
-| Investigator template | Support case path from web |
+Membership of a project and the role on it are the same in both places, for the same account. Somebody who logs in with Google or GitHub and also uses Discord can link the two under [**Account**](../login.md#link-your-logins-account).
 
-Web member does **not** replace Discord allowlist for bot chat, and does **not** grant Config access.
+The web role itself does not count in Discord: `@Grok` answers only members of the project.
 
 ---
 
 ## Typical workflows
 
-**Eng:** open project → Start task → mode fix → run → watch session → ship board / PR page → review or merge if features on.
+**Eng:** open the project → **New session** → watch it → **Ship** or the pull request’s page → review or merge.
 
-**Support:** Cases → New case → investigate from session panel → answer / customer-update → close (if control allowed) or escalate.
+**Support:** **Cases** → **New case** → read what Grok found → **Write to customer** and **Close case…**, or **Escalate**.
 
 ---
 
@@ -87,18 +87,15 @@ Web member does **not** replace Discord allowlist for bot chat, and does **not**
 
 | Symptom | Cause |
 |---------|-------|
-| POST 404 not found | Feature flag off or auth off |
-| 403 member required | Actually viewer/none (should not happen for true member) |
-| 403 not allowed to open cases | Caps: Safe Team default without investigate, or zero caps |
-| Start works but no PR | User mapped as investigator under Safe Team |
-| Cannot see project | User id missing from that project’s `allowedUserIds` |
-| CSRF forbidden | Stale page / missing token — reload |
+| A button is missing, or 404 “not found” | The feature flag or login is off |
+| 403 “forbidden” | The project role does not allow it, or the web role is viewer |
+| Work starts but opens no PR | The role on the project cannot ship |
+| Cannot see a project | Not a member of it |
 
 ---
 
 ## How an admin assigns this role
 
-1. Add Discord id to `webAuth.memberDiscordIds`, **or** rely on project `allowedUserIds` auto-member.  
-2. Enable the feature flags they need.  
-3. Map capability templates for Discord + `capabilityByUser` for web-accurate caps.  
-4. Keep eng on `builder` under Safe Team Mode.
+1. In a project’s **Settings → People**, add them as a member or to a team, with a role. That alone makes them a web member. (`webAuth.memberDiscordIds` is for people without a project.)  
+2. Turn on the feature flags they need in `config.json`.  
+3. Give engineers the role **Builder** before you turn on Safe Team Mode.

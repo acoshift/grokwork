@@ -12,7 +12,7 @@ mkdir -p data
 
 ## 2. Install the plist (does not start)
 
-Write `~/Library/LaunchAgents/com.acoshift.grokwork.plist` (adjust absolute paths, `HOME`, and `PATH` so `grok`, `gh`, `git`, etc. resolve under launchd — it does **not** load your shell profile):
+Write `~/Library/LaunchAgents/com.acoshift.grokwork.plist` (adjust absolute paths, `HOME`, and `PATH` so that `grok`, `claude`, `agy`, `gh`, `git`, and what your checks need are found under launchd — it does **not** load your shell profile):
 
 ```xml
 <?xml version="1.0" encoding="UTF-8"?>

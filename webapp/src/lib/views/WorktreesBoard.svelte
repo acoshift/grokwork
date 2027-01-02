@@ -62,7 +62,7 @@
 						>
 						<p class="sec small">In all projects. A worktree with work that is not saved elsewhere is never removed by itself.</p>
 					</div>
-				{:else if days === 0}<p class="sec small">Set a limit in <a href={to('/config')}>Config</a> to have idle ones removed.</p>{/if}
+				{:else if days === 0}<p class="sec small">Set a limit in <a href={to('/config')}>Settings</a> to have idle ones removed.</p>{/if}
 			{/if}
 		{/snippet}
 	</State>

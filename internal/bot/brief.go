@@ -180,7 +180,7 @@ func (b *Bot) handleBrief(s *discordgo.Session, m *discordgo.MessageCreate, pars
 		ack = "Brief card updated and pinned."
 	} else {
 		// Pin needs Pin Messages (1<<51); Manage Messages alone is not enough.
-		ack = "Brief card updated (not pinned — bot needs **Pin Messages**; re-authorize via the admin Config page install URL, or enable Pin Messages on the bot role)."
+		ack = "Brief card updated (not pinned — bot needs **Pin Messages**; invite the bot again with the install link in Settings, under Discord, or enable Pin Messages on the bot role)."
 	}
 	if _, err := discordReply(s, threadID, ack, ref(m)); err != nil {
 		log.Printf("error: reply brief-ok: %v", err)

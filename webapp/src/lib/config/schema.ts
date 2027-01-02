@@ -460,7 +460,7 @@ export const PROJECT: Pane[] = [
 				title: 'Release branches',
 				fields: [
 					{ key: 'targets', label: 'Branches, one per line', type: 'lines', mono: true, from: get('cherryPickTargetsText'), hint: (c) => (c.cherryPickTargetsInvalid ? 'One or more of these names are not valid, so they are ignored.' : 'Up to 8. The main branch can’t be one.') },
-					{ key: 'forcePush', label: 'Move the branch to a commit instead of cherry-picking', type: 'toggle', from: get('forcePushTargets'), help: 'Force-pushes the branch' }
+					{ key: 'forcePush', label: 'Move the branch to a commit instead of cherry-picking', type: 'toggle', from: get('forcePushTargets'), help: 'This can drop commits that are only on the branch' }
 				]
 			},
 			{

@@ -6,7 +6,7 @@
 | Date | 2026-08-16 |
 | Status | Accepted (open questions resolved 2026-08-16; advisor scrutinize 2026-08-16: fix-then-ship, two majors applied) |
 | Scope | L1 unless marked L2 |
-| Sibling | [design-clickup-integration.md](docs/design-clickup-integration.md), [design-project-storage-gcs.md](docs/design-project-storage-gcs.md) |
+| Sibling | [design-clickup-integration.md](design-clickup-integration.md), [design-project-storage-gcs.md](design-project-storage-gcs.md) |
 
 ## Overview
 

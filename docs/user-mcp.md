@@ -31,13 +31,13 @@ Role, project visibility, feature flags, and capability templates are the same a
 POST /mcp/user
 ```
 
-JSON-RPC MCP (`initialize`, `tools/list`, `tools/call`, `ping`). GET is 405.
+JSON-RPC MCP (`initialize`, `tools/list`, `tools/call`, `ping`). GET is 405. `tools/list` describes every tool that you may use; this page covers only what needs more explanation.
 
 ## A shorter tool list
 
-Some clients put every tool description in the model's context. Add `?tools=` to the endpoint to list only some groups, for example `/mcp/user?tools=prs,issues`. `core` (projects, sessions, search, uploads, inbox) is always there; `?tools=core` is the shortest list.
+Some clients put every tool description in the model's context. Add `?tools=` to the endpoint to list only some groups, for example `/mcp/user?tools=prs,issues`. `core` (projects, sessions, search, uploads, models, inbox) is always there; `?tools=core` is the shortest list.
 
-Groups: `core`, `cases`, `issues` (GitHub, Linear, ClickUp), `errors`, `prs`, `code` (commits, cherry-picks, files in the repository), `deploys` (and Actions), `files` (project storage), `notes`, `admin`. An unknown name is a 400. Without the parameter every tool is listed.
+Groups: `core`, `messages` (and people, hand-overs), `cases`, `issues` (GitHub, Linear, ClickUp), `errors`, `prs` (and the ship, review, and today lists), `code` (commits, cherry-picks, files in the repository), `deploys` (and Actions), `files` (project storage), `notes`, `schedules`, `admin` (config, API tokens, worktrees, spend). An unknown name is a 400. Without the parameter every tool is listed.
 
 This is not access control: it only changes what is listed.
 
@@ -68,11 +68,11 @@ This is not access control: it only changes what is listed.
 
 **Waiting.** `timeoutSeconds` is 45 by default and 300 at most. Keep it below the tool timeout of your client and any proxy in front of grokwork. Each account can have 20 waits open. A wait ends with an error when you lose access to the session, or when grokwork restarts.
 
-**Pull requests.** After the session is done, `pr_wait` waits for its pull request. `until: "checks"` returns when the checks of the newest commit passed or failed, `until: "merged"` when it is merged or closed or a merge from grokwork failed, and without `until` it returns at the next change of any kind. `reason` says which: `checks_passed`, `checks_failed`, `approved`, `changes_requested`, `conflict`, `merge_failed`, `merged`, `closed`, or `timeout`. It reads what grokwork knows, which can be two minutes behind GitHub, and it makes no request to GitHub.
+**Pull requests.** After the session is done, `pr_wait` waits for its pull request. `until: "checks"` returns when the checks of the newest commit passed or failed, `until: "merged"` when it is merged or closed or a merge from grokwork failed, and without `until` it returns at the next change of any kind. `reason` says which: `checks_passed`, `checks_failed`, `approved`, `changes_requested`, `conflict`, `merge_failed`, `merged`, `closed`, `ended`, or `timeout`. `ended` means merged or closed, for a pull request that no session worked on; `pr_get` says which. One that grokwork does not follow is an error. It reads what grokwork knows, which can be two minutes behind GitHub, and it makes no request to GitHub.
 
 **`lastRun`** is the newest finished run, in `session_wait`, `session_status`, and `session_get`: `status` (`done`, `error`, or `cancelled`), `error`, `kind`, `at`, `elapsed`, and `turn`. It is absent before the first run ends. While `running` is true it is usually the run before the current one. A run that could not start (no worktree, for example) is a turn too, with an `error` that says so.
 
-**Retries.** Every tool that starts or continues agent work, `project_agent_send` included, and `issue_create`, `issue_comment`, and `pr_comment` take an optional `idempotencyKey`: any id you make up for that call, up to 200 characters. When a reply is lost, send the same call with the same key. If the first one went through, you get its result with `replayed: true` and nothing starts twice. A call that failed frees its key, so the retry runs. Keys belong to your account, last 24 hours, and survive a restart. Two answers are refusals: the key was used for a different call, or grokwork stopped in the middle of the first one and does not know whether it went through. Then look for the result yourself (`sessions_list`, or the issue or pull request) before you use a new key.
+**Retries.** Every tool that starts or continues agent work, `project_agent_send`, `schedule_save`, and `schedule_run` included, and `issue_create`, `issue_comment`, `pr_comment`, `message_send`, and `handover_offer` take an optional `idempotencyKey`: any id you make up for that call, up to 200 characters. When a reply is lost, send the same call with the same key. If the first one went through, you get its result with `replayed: true` and nothing starts twice. A call that failed frees its key, so the retry runs. Keys belong to your account, last 24 hours, and survive a restart. Two answers are refusals: the key was used for a different call, or grokwork stopped in the middle of the first one and does not know whether it went through. Then look for the result yourself (`sessions_list`, or the issue or pull request) before you use a new key.
 
 **Turns.** `session_get` returns the latest 20 turns, oldest first. `turns` sets how many (0 to 100). `turnCount` is the number of all turns. When `hasMore` is true, pass the `n` of the first turn as `beforeTurn` to get older ones. `compact: true` cuts each prompt and response to about 500 characters, sets `truncated` on every turn, and leaves out the transcript and the verify log.
 
@@ -264,4 +264,4 @@ Revoking a login token at `/account`:
 
 ## Out of scope on this MCP
 
-Account link/unlink, login-token mint/revoke, OAuth, in-session `grokwork` tools, and `/api/v1` machine operations.
+Account link/unlink, login-token mint/revoke, OAuth, the audit log, suggested notes, the next steps of a project's agent, in-session `grokwork` tools, and `/api/v1` machine operations.

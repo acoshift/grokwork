@@ -2,6 +2,7 @@ package config
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -801,5 +802,32 @@ func TestSaveFailurePreservesPreviousConfig(t *testing.T) {
 	}
 	if len(matches) != 0 {
 		t.Fatalf("leftover temp files after failed save: %v", matches)
+	}
+}
+
+// An empty list means that no path is risky. It must not turn into the built-in
+// list at the next start.
+func TestEmptyRiskyPathGlobsSurviveRestart(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+	body := fmt.Sprintf(`{"projects":{"p":%q},"webAuth":{"enabled":false}}`, dir)
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GROK_WORK_CONFIG", path)
+	for _, useDefault := range []bool{false, true} {
+		cfg, err := Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := cfg.SetRiskyPathGlobsFromText("", useDefault); err != nil {
+			t.Fatal(err)
+		}
+		if cfg, err = Load(); err != nil {
+			t.Fatal(err)
+		}
+		if got := cfg.Snapshot().RiskyPathUseDefault; got != useDefault {
+			t.Errorf("saved with useDefault=%v, loaded %v", useDefault, got)
+		}
 	}
 }

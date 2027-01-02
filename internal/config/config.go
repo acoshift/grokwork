@@ -202,7 +202,7 @@ type Config struct {
 	SessionWebhook *SessionWebhookConfig `json:"sessionWebhook,omitempty"`
 	// RiskyPathGlobs flags completion-card paths for review (**, * globs).
 	// nil/omitted → built-in defaults. Empty slice → no risk highlighting.
-	RiskyPathGlobs []string `json:"riskyPathGlobs,omitempty"`
+	RiskyPathGlobs []string `json:"riskyPathGlobs,omitzero"`
 	// WebPush lets people get the notices of their inbox on their devices, through
 	// their browser. nil means on; it also needs web auth and an https address.
 	WebPush *bool `json:"webPush,omitempty"`
@@ -925,7 +925,7 @@ func Load() (*Config, error) {
 		if raw := strings.TrimSpace(pc.PrimaryBranch); raw != "" {
 			if err := ValidatePrimaryBranchName(raw); err != nil {
 				fmt.Fprintf(os.Stderr,
-					"[warn] project %q: primaryBranch %q is invalid (%v) and will be ignored until fixed in Workflow settings\n",
+					"[warn] project %q: primaryBranch %q is invalid (%v) and will be ignored until fixed in the project's settings, under Repository\n",
 					name, raw, err)
 			}
 		}
@@ -936,7 +936,7 @@ func Load() (*Config, error) {
 			}
 			if err := ValidatePrimaryBranchName(t); err != nil {
 				fmt.Fprintf(os.Stderr,
-					"[warn] project %q: cherryPickTargets %q is invalid (%v) and will be ignored until fixed in Workflow settings\n",
+					"[warn] project %q: cherryPickTargets %q is invalid (%v) and will be ignored until fixed in the project's settings, under Repository\n",
 					name, t, err)
 			}
 		}
@@ -1115,7 +1115,7 @@ func (c *Config) saveLocked() error {
 		APNs                   *APNsConfig           `json:"apns,omitempty"`
 		GrokBuildHook          *GrokBuildHookConfig  `json:"grokBuildHook,omitempty"`
 		SessionWebhook         *SessionWebhookConfig `json:"sessionWebhook,omitempty"`
-		RiskyPathGlobs         []string              `json:"riskyPathGlobs,omitempty"`
+		RiskyPathGlobs         []string              `json:"riskyPathGlobs,omitzero"`
 		WebPush                *bool                 `json:"webPush,omitempty"`
 		AutoFixCI              *bool                 `json:"autoFixCI,omitempty"`
 		AgentMCP               *bool                 `json:"agentMCP,omitempty"`

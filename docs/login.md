@@ -33,11 +33,11 @@ To start without a login, set `"webAuth": { "enabled": false }`. The app is then
 | `webAuth.adminDiscordIds` | Actors who may change config / prune worktrees. Namespaced actor ids (`discord:123`, `google:<sub>`, `github:<numeric id>`); a bare snowflake still means Discord. The JSON key keeps its historical name |
 | `webAuth.memberDiscordIds` / `viewerDiscordIds` | Optional explicit lists, same namespaced-actor-id form |
 | `webAuth.providers.google` / `.github` | `{ clientId, clientSecret }` per provider — see [Providers](#providers) |
-| `webAuth.features.*` | `githubWrites`, `merge`, `startSessions`, `projectAgent` (see [what people may change](configuration.md#what-people-may-change-from-the-web); all default false) |
+| `webAuth.features.*` | `githubWrites`, `merge`, `startSessions`, `prReviews`, `deploy`, `storage`, `projectAgent` (see [what people may change](configuration.md#what-people-may-change-from-the-web); all default false) |
 | Project membership | Actors on any project (`allowedUserIds` **or** a `teams.<key>.members` list) get **member** if not in the lists above |
 | `GROK_WORK_BOOTSTRAP_ADMIN_DISCORD_ID` | If `adminDiscordIds` is empty, merged on boot as the first admin |
 
-When enabled: unauthenticated page GETs redirect to `/login`; config and worktree **POST**s require an **admin** session + CSRF. Static assets stay public. Discord `@Grok` is unchanged (still uses the bot allowlist).
+With login on, somebody who is not signed in is sent to `/login`. The app's own files stay public and hold no data. Discord `@Grok` asks for no login and goes by the project's members.
 
 ## Providers
 
@@ -87,6 +87,6 @@ The GitHub `@login` that shows up in public output — the PR footer and `Co-aut
 
 The trailer address is `<numericID>+<login>@users.noreply.github.com`. GitHub matches on the **numeric id**, so the commit lands on that person's profile and contribution graph, no personal email enters public git history, and a later rename keeps working. Both halves are required: an unlinked (or handle-expired) actor gets **no trailer and no mention at all**, which is deliberate — a trailer that attributes to nobody looks like the feature worked.
 
-The cached login is **re-proved on every GitHub sign-in** and **expires after 30 days**, because signing in with Discord proves nothing about a GitHub name and a renamed-then-squatted handle must not keep being mentioned. `/account` marks such a row `handle unverified`; recovery is one GitHub sign-in. This needs no extra OAuth scope — `read:user` already returns the id and login.
+The cached login is **re-proved on every GitHub sign-in** and **expires after 30 days**, because signing in with Discord proves nothing about a GitHub name and a renamed-then-squatted handle must not keep being mentioned. `/account` then says **Sign in with GitHub again to confirm the name**, and one GitHub sign-in is enough. This needs no extra OAuth scope — `read:user` already returns the id and login.
 
 > **Removed config key:** `discordUserGitHub` (and its `/config/github-identities` page) is **gone**. A config that still carries it loads fine and prints a startup warning naming the affected ids so you can ask those people to link GitHub themselves; the mappings are ignored. There are no env vars to change — the key never had an env fallback, and the replacement adds none: the GitHub credentials under `webAuth.providers.github` you already need for login are the whole requirement. Until a user links, they simply get no trailer, exactly like an unmapped user before.

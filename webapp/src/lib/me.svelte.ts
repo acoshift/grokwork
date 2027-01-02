@@ -77,7 +77,7 @@ class Me {
 	};
 	canEscalate = (p?: string) => {
 		const c = this.#caps(p);
-		return this.canControl && !!(c.fileEscalation || c.investigate || c.canShip);
+		return this.canControl && !!(c.fileEscalation || c.githubWrites || c.startSessions);
 	};
 	canDraft = (p?: string) => {
 		const c = this.#caps(p);

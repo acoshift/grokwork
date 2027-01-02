@@ -62,7 +62,7 @@ created (gh issue open)
 
 Binding is one-way into the session. grokwork does not push issue state to GitHub except:
 
-- **Post comment & close** on the issue page (`githubWrites`; comment body required). There is **no reopen** action in grokwork.
+- **Close issue…** on the issue page (feature `githubWrites` and that capability on the project; a comment is required). There is **no reopen** action in grokwork.
 - GitHub’s own auto-close when a merged PR body contains `Fixes owner/repo#N`.
 
 ### Overlay rule (FIXING)
@@ -93,14 +93,14 @@ Code: `Bot.ActiveFixGitHubIssues` → `Server.annotateGitHubIssueWorkState`.
 
 | Event | GitHub | Overlay |
 |---|---|---|
-| Create issue (web `/issues/new` or `gh`) | open | empty (Open) |
+| Create issue (web **New issue** or `gh`) | open | empty (Open) |
 | Fix / bulk Fix / `@Grok fix #N` / `/link fix #N` / close-intent wording | unchanged | **FIXING** once the session exists and is non-terminal |
 | Agent run in progress | unchanged | FIXING (session `in_progress`) |
 | Agent opens a PR, emits `SESSION_DONE:` | unchanged (still open) | **drops to Open** — session is now terminal `done` |
 | Session labeled `needs_review` / `in_progress` / `blocked` / `open` | unchanged | FIXING stays |
 | `/unlink`, `/link clear`, session reset | unchanged | drops if no other active Fixes bind remains |
 | PR merges with `Fixes #N` | **closed** (GitHub) | none (closed never overlays) |
-| Issue page “Post comment & close” | **closed** | none |
+| **Close issue…** on the issue page | **closed** | none |
 | Close on GitHub | **closed** | none |
 | Reopen on GitHub | **open** | FIXING again only if a non-terminal Fixes session is still bound |
 
@@ -117,7 +117,7 @@ This is **current behavior**, not a lost bind.
 
 The bind and the PR remain on the session. Issue detail still lists the (now done) session under Sessions. Related PRs still show.
 
-Direct-to-primary Fix is different: the bot stamps `Label=done` after a successful ship (`LabelManual=false`) and GitHub close depends on commit-message `Fixes` (no PR). Same overlay drop.
+Direct-to-primary Fix is different: the bot stamps `Label=done` after a successful ship (`LabelManual=false`) and GitHub close depends on commit-message `Fixes` (no PR). Same overlay drop. When its checks fail, nothing is pushed and the session is not done (§9).
 
 ### Tests
 
@@ -179,7 +179,7 @@ any non-closed ──────────────► abandoned
 | `done` | **yes** | finished; FIXING overlay drops |
 | `abandoned` | **yes** | won’t do; FIXING overlay drops |
 
-Aliases (`ParseLabel`): `wip`/`working` → in_progress; `review`/`ready` → needs_review; `complete`/`merged`/`shipped` → done; `close`/`closed`/`wontfix` → **abandoned** (not done).
+Aliases (`ParseLabel`), among others: `wip`/`working` → in_progress; `stuck` → blocked; `review`/`ready` → needs_review; `complete`/`merged`/`shipped` → done; `close`/`closed`/`wontfix`/`cancelled` → **abandoned** (not done).
 
 ### Stored vs auto
 
@@ -194,7 +194,7 @@ Aliases (`ParseLabel`): `wip`/`working` → in_progress; `review`/`ready` → ne
 |---|---|
 | Run starting, current `open` | `in_progress` (`ApplyAutoLabelOnRunStart`) |
 | Direct-ship session, current terminal, run starting | `in_progress` (revival; PR-mode terminals do not revive this way) |
-| Has a non-draft open PR | `needs_review` |
+| Has a non-draft open PR | `needs_review`, except for a case that is not in `fixing` or `shipping` |
 | Open PRs are all drafts | `in_progress` |
 | All tracked PRs terminal | **keep current** — merged/closed PRs do **not** auto-stamp done |
 | Session/worktree exists, no PR | `in_progress` |
@@ -209,8 +209,8 @@ Will revive terminal → `needs_review` / draft `in_progress` **only** when an o
 | Writer | Label | Manual? |
 |---|---|---|
 | Agent `SESSION_DONE:` | `done` | **yes** |
-| Agent `SESSION_ABANDON:` / SoftAbandon | `abandoned` | **yes** |
-| `/label done` / web Mark as done | `done` | **yes** |
+| Agent `SESSION_ABANDON:` | `abandoned` | **yes** |
+| `/label done` / the label menu in the web app | `done` | **yes** |
 | `/label abandoned` / Reset unit | `abandoned` | **yes** |
 | Direct-to-primary successful ship | `done` | **no** (`LabelManual=false`) |
 | Case `/close` resolution `answered`/`fixed`/`duplicate` | `done` | as stored |
@@ -230,7 +230,7 @@ Will revive terminal → `needs_review` / draft `in_progress` **only** when an o
 
 Not stored. `/board` (and similar) classifies a row into exactly one bucket, **priority first match**:
 
-`running → queued → waiting → stale → active` (or `done` / `abandoned` if the label is terminal).
+`done` / `abandoned` if the label is terminal, else `running → queued → waiting → stale → active`.
 
 Source: `classifyActivity` in `internal/bot/board.go`.
 
@@ -276,14 +276,14 @@ Orthogonal to session label. Only on `Mode=case`. Phase drives RunPolicy ship ga
 
 `internal/sessionstore/store.go` + display order `bot.CasePhaseOrder`:
 
-| Phase | Plain (board) | Ship? |
+| Phase | In the web app | Ship? |
 |---|---|---|
-| `intake` | New case | no |
-| `investigate` | Looking into it | no |
-| `answered` | Answer ready | no |
-| `fixing` | With engineering | **yes** |
-| `shipping` | Fix in review | **yes** |
-| `closed` | Resolved | no |
+| `intake` | New | no |
+| `investigate` | Investigating | no |
+| `answered` | Answered | no |
+| `fixing` | Being fixed | **yes** |
+| `shipping` | Shipping | **yes** |
+| `closed` | Closed | no |
 
 Unknown/empty phase buckets to **intake** on the board (`normalizeCasePhase`) so a bad value cannot fall off the board.
 
@@ -319,7 +319,7 @@ Targets live on the project (`projects.<name>.sla.<severity>.*`). The case store
 
 ### Tests
 
-- `internal/web/case_actions_test.go`, `internal/bot/case_lifecycle_test.go`
+- `internal/bot/case_actions_test.go`, `internal/bot/case_lifecycle_test.go`, `internal/web/web_api_case_test.go`
 - SLA: `internal/sessionstore/sla_test.go`, `internal/bot/case_sla_test.go`, `internal/web/web_api_boards_test.go`
 
 ---
@@ -338,7 +338,7 @@ GitHub owns PR lifecycle. grokwork mirrors it onto `Entry.PRs[]` (source of trut
 
 Post-run `refreshPRAfterTask` (reply URLs + worktree branch) and the ~90s poller. Investigate/explain runs warn only — they do not bind.
 
-The bot **never** merges a GitHub PR. Web merge is a human `githubWrites`/`merge` action.
+The agent in a session **never** merges a GitHub PR. A person asks for the merge, on the PR’s page or through their project agent, and then the server does it in the background (§12).
 
 ### Effect on other machines
 
@@ -370,7 +370,11 @@ Different “reviews” on a PR. Do not collapse them.
 
 Team verdicts (`internal/reviewstore`): `approved` | `changes_requested` | `commented`. Unrecognized values do **not** default — `NormalizeVerdict` returns empty. `changes_requested` requires a body.
 
-Head-SHA scoped: a new PR head obsoletes pending team reviews. This is not a session or issue state.
+A verdict is for one head SHA. After a new commit an approval no longer counts (`stale_approvals`), but `changes_requested` keeps counting.
+
+A review **request** is `pending` → `completed` | `cancelled` | `obsolete` (the PR was merged or closed first). None of this is a session or issue state.
+
+A **deep review** is `running` → `done` | `failed` | `stopped` (`internal/quickreview/deep.go`). A **quick review** has no stored state: it is running, or there is a result for the commit.
 
 ---
 
@@ -380,15 +384,17 @@ Orthogonal to label and (for cases) to phase.
 
 ### Mode (`Entry.Mode`)
 
-`""` (legacy fix default) | `investigate` | `explain` | `fix` | `plan` | `case`
+`""` (legacy fix default) | `investigate` | `explain` | `fix` | `plan` | `operate` | `case`. Project-agent chats have `chat`.
 
-First writer wins (`ensureSessionMode`), with one explicit rewrite: **KindStartFix** on a non-case session whose Mode is empty or `investigate` stamps `Mode=fix` (`stampFixModeOnStartFix`). That is Discord `/start fix`, web composer **Fix & ship**, and error Fix reuse — so a later Continue / KindTask inherits ship policy instead of snapping back to read-only. Empty is included so a Fix queued during the first investigate run cannot lose the first-writer race. A case stays `Mode=case` through escalate/ship — it does not become `Mode=fix`. Plan on a unit already in another mode is refused (`ErrPlanModeConflict`). Explain is not rewritten.
+First writer wins (`ensureSessionMode`), with one explicit rewrite: **KindStartFix** on a non-case session whose Mode is empty or `investigate` stamps `Mode=fix` (`stampFixModeOnStartFix`). That is Discord `/start fix`, the mode **Fix** in the web app, and error Fix reuse — so a later Continue / KindTask inherits ship policy instead of snapping back to read-only. Empty is included so a Fix queued during the first investigate run cannot lose the first-writer race. A case stays `Mode=case` through escalate/ship — it does not become `Mode=fix`. Plan or operate on a unit already in another mode is refused (`ErrPlanModeConflict`, `ErrOperateModeConflict`), and so are fix and plan on an operate unit. Explain is not rewritten.
 
 ### Ship mode (`Entry.ShipMode`)
 
 `""` | `pr` | `direct`
 
 Stamped on first run from project `directToPrimary`. Sticky. Direct: agent commits on the managed branch, bot fast-forwards primary, no PR. Direct successful ship writes `Label=done` (not manual). Direct run-start may revive a terminal session back to `in_progress`.
+
+In a project with checks, a direct ship waits for them. When they fail or are stopped, nothing is pushed, `Entry.ShipBlocked` says why, and a `done` label is taken back. A person can check again or ship anyway (`internal/bot/ship_checks.go`).
 
 ---
 
@@ -434,6 +440,38 @@ A succeeded run may later be marked `SupersededBy` when a newer success lands in
 
 ---
 
+## 12. Merge job — a merge that a person asked for
+
+One job per pull request, in `data/merge-jobs.json`. Jobs for the same base branch of one repository take turns (the merge queue). A restart goes on with the open ones.
+
+`internal/bot/merge_job.go`:
+
+| Status | Terminal? | Notes |
+|---|---|---|
+| `queued` | no | waits for its turn, or for GitHub |
+| `waiting_checks` | no | |
+| `fixing_ci` / `fixing_conflict` | no | a fix session works on it, at most 3 times each |
+| `merging` | no | too late to cancel |
+| `merged` | yes | |
+| `failed` | yes | `Error` says why |
+| `cancelled` | yes | taken out of the queue; a fix session that it started goes on |
+
+Tests: `internal/bot/merge_job_test.go`, `internal/bot/merge_queue_test.go`.
+
+---
+
+## 13. Smaller machines
+
+| What | States | Source |
+|---|---|---|
+| Checks run, and each check in it | `queued` → `running` → `passed` \| `failed` \| `cancelled` \| `interrupted` \| `skipped`. After a restart the commit is checked again. `skipped` is no failure | `internal/checks/store.go` |
+| Next step of a project-agent chat | `waiting` \| `held` (waits for the person) → `started` → `ran` \| `failed` \| `cancelled` \| `cut_off`. One that was cut off is never tried again | `internal/nextstep/store.go` |
+| Schedule | on, paused by a person, or stopped by grokwork with a reason. Each run has a session, or a reason why it was skipped or failed. A run that was cut off is not repeated | `internal/schedule/store.go` |
+| Hand-over offer in a message | `open` → `accepted` \| `declined` \| `withdrawn`, or `ended` when the session has another owner or is closed. `open` and `ended` are worked out, never stored | `internal/bot/handover.go` |
+| Cherry-pick that stopped | `conflict` → `pushed` \| `aborted` \| `expired` \| `failed` | `internal/gitworktree/cherrypick_job.go` |
+
+---
+
 ## Cross-machine map (the usual confusion)
 
 These are **not** the same bit, even when they share a word.
@@ -453,7 +491,7 @@ Typical Fix-button path, PR mode:
 1. Issue GitHub **open**, overlay **FIXING**, session `in_progress`, activity `running`.
 2. Agent opens PR, emits `SESSION_DONE`.
 3. Session **done** (manual). Overlay **Open**. PR **OPEN**. Issue GitHub **open**. Activity `done`.
-4. Human merges PR with `Fixes #N`.
+4. A person merges the PR with `Fixes #N`, on GitHub or in grokwork.
 5. GitHub issue **closed**. Session still **done**. Overlay none.
 
 That drop from FIXING → Open at step 3 is the trap in §1.
@@ -469,4 +507,5 @@ That drop from FIXING → Open at step 3 is the trap in §1.
 | `SESSION_DONE` vs auto-label vs open PR | this §1 trap + §4; `session_markers_test.go`; `label_test.go` |
 | Case phase set | this §6; `CasePhaseOrder`; support-case-guide.md |
 | PR merge auto-done (today: never) | this §4 and §7; `SuggestAutoLabel` comment; pr_status cleanup tests |
+| Merge job statuses | this §12; `merge_job_test.go` |
 | Deploy statuses | this §11; `deploy.Status.Terminal`; recover.go `StatusBlocked` |
