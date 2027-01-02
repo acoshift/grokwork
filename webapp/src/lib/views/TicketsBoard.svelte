@@ -3,6 +3,7 @@
 	import { Resource } from '#lib/query.svelte.ts';
 	import type { ClickUpList, ClickUpTask, LinearIssue, LinearList } from '#lib/types.ts';
 	import type { Col } from '#lib/ui/index.ts';
+	import { issueState } from './issue.ts';
 	import RecordBoard from './RecordBoard.svelte';
 	import TicketView from './TicketView.svelte';
 
@@ -12,9 +13,9 @@
 	const id = (t: Ticket) => t.identifier || t.id || '';
 	const cols: Col<Ticket>[] = $derived([
 		{ label: kind === 'linear' ? 'Issue' : 'Task', width: 56, text: (t) => t.title || t.name },
-		{ label: 'Key', width: 14, mono: true, text: (t) => t.identifier || t.customId || t.id },
-		{ label: 'State', width: 15, status: true, text: (t) => t.state || t.status },
-		{ label: 'Work', width: 15, status: true, text: (t) => t.workState }
+		{ label: 'Status', width: 16, status: true, tone: (t) => issueState(t).tone, text: (t) => issueState(t).text },
+		{ label: 'Key', width: 14, text: (t) => t.identifier || t.customId || t.id },
+		...(!list.data || [...(list.data.issues ?? []), ...(list.data.tasks ?? [])].some((t) => t.workState) ? [{ label: kind === 'linear' ? 'In Linear' : 'In ClickUp', width: 14, text: (t: Ticket) => t.state || t.status, list: (t: Ticket) => (t.workState ? t.state || t.status : undefined) }] : [])
 	]);
 </script>
 

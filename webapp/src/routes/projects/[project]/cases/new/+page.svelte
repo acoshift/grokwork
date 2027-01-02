@@ -1,11 +1,11 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { path, post } from '#lib/api.ts';
-	import { bytes } from '#lib/format.ts';
 	import { open, sessionPath } from '#lib/nav.ts';
-	import { Btn, Field, Page, Section } from '#lib/ui/index.ts';
+	import { Btn, Field, Page, Segmented } from '#lib/ui/index.ts';
 	import { act } from '#lib/ui/dialogs.svelte.ts';
-	import { encodeAll, pickFiles } from '#lib/ui/files.ts';
+	import { encodeAll } from '#lib/ui/files.ts';
+	import Attach from '#lib/views/Attach.svelte';
 
 	const project = $derived(page.params.project!);
 	let title = $state('');
@@ -14,6 +14,14 @@
 	let customerRef = $state('');
 	let files = $state.raw<File[]>([]);
 	let busy = $state(false);
+	const id = $props.id();
+	const SEVERITY = [
+		{ value: '', label: 'Not set' },
+		{ value: 'low', label: 'Low' },
+		{ value: 'medium', label: 'Medium' },
+		{ value: 'high', label: 'High' },
+		{ value: 'critical', label: 'Critical' }
+	];
 	async function submit(ev: SubmitEvent) {
 		ev.preventDefault();
 		if (busy || !title.trim()) return;
@@ -32,19 +40,17 @@
 	}
 </script>
 
-<Page title="New case" subtitle={project} back={path('projects', project, 'cases')}>
-	<form onsubmit={submit}>
-		<Section padded>
-			<Field label="Title" bind:value={title} autofocus />
-			<Field label="Severity" bind:value={severity} options={[{ value: '', label: 'Not set' }, { value: 'critical', label: 'Critical' }, { value: 'high', label: 'High' }, { value: 'medium', label: 'Medium' }, { value: 'low', label: 'Low' }]} />
-			<Field label="Customer reference" placeholder="Ticket number in their system" bind:value={customerRef} />
-			<Field label="What happened" rows={7} bind:value={notes} />
-			<div class="hrow">
-				<label class="attach">Attach files<input type="file" multiple class="sr" onchange={(ev) => ((files = pickFiles(files, [...(ev.currentTarget.files ?? [])])), (ev.currentTarget.value = ''))} /></label>
-				{#each files as f, i (f.name + i)}<Btn icon="close" onclick={() => (files = files.toSpliced(i, 1))}>{f.name}, {bytes(f.size)}</Btn>{/each}
-			</div>
-			<div class="hrow end"><Btn primary type="submit" {busy} disabled={!title.trim()}>File case</Btn></div>
-		</Section>
+<Page title="New case" subtitle="In {project}" back={path('projects', project, 'cases')}>
+	{#snippet main()}<Btn primary type="submit" form={id} {busy} disabled={!title.trim()}>File case</Btn>{/snippet}
+	<form {id} class="stack" onsubmit={submit}>
+		<Field label="Title" placeholder="What does the customer see?" bind:value={title} autofocus />
+		<div class="bad">
+			<p aria-hidden="true">How bad is it?</p>
+			<Segmented label="How bad is it?" options={SEVERITY} value={severity} onpick={(v) => (severity = v)} />
+		</div>
+		<Field label="Customer reference" placeholder="Their ticket, for example ZD-4821" bind:value={customerRef} />
+		<Field label="What happened" rows={7} placeholder="Steps, time, and the customer’s own words" bind:value={notes} />
+		<Attach bind:files />
 	</form>
 </Page>
 
@@ -53,16 +59,21 @@
 		width: 100%;
 		max-width: 640px;
 	}
-	.attach {
-		position: relative;
-		color: var(--blue);
-		cursor: pointer;
+	.bad {
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
 	}
-	.attach:focus-within {
-		outline: 3px solid var(--blue);
-		border-radius: 6px;
+	.bad p {
+		font-size: 15px;
+		line-height: 20px;
+		font-weight: 600;
 	}
-	.end {
-		justify-content: flex-end;
+	/* Five of them have to fit on a phone. */
+	.bad :global(.seg button) {
+		padding: 0 5px;
+	}
+	:global([data-ui='mac']) .bad p {
+		font-size: 14px;
 	}
 </style>

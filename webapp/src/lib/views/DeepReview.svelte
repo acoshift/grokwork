@@ -61,7 +61,7 @@
 	>
 		{#snippet actions()}
 			{#if running}
-				<Status text="running" />
+				<Status text="Running" />
 				{#if me.controls(run?.byId)}<Btn confirm={{ title: 'Stop this review?', message: 'There will be no result.', ok: 'Stop' }} onclick={() => onstop(run!.sessionId)}>Stop</Btn>{/if}
 			{:else if findings && d?.fixSession}<Btn href={to(sessionPath(d.fixSession, project))}>Open fix session</Btn>
 			{:else if findings && !d?.old && canRun && onfix}<Btn icon="bolt" onclick={onfix}>Fix findings</Btn>{/if}
@@ -83,22 +83,22 @@
 			</Row>
 		{:else if broken && run}
 			<Row title={run.state === 'failed' ? 'The last one failed' : `Stopped${run.stoppedBy ? ` by ${run.stoppedBy}` : ''}`} sub={run.error}>
-				{#snippet meta()}<span title={exact(run.endedAt)}>{ago(run.endedAt)}</span>{@render logLink(run.sessionId)}{/snippet}
+				{#snippet meta()}<span title={exact(run.endedAt)}>{ago(run.endedAt, true)}</span>{@render logLink(run.sessionId)}{/snippet}
 			</Row>
 		{/if}
-		{#if review.blocked && !running && canRun}<Row icon="warn" title="Cannot start now" sub={review.blocked} />{/if}
+		{#if review.blocked && !running && canRun}<Row title="Cannot start now" sub={review.blocked} />{/if}
 		{#if d}
 			<Row title={d.summary ?? ''}>
 				{#snippet meta()}
 					<Status text={findings ? plural(findings, 'finding') : 'No findings'} as={d.high ? 'bad' : findings ? 'warning' : 'good'} />
 					{#if d.old}<Status text="Older commit" as="warning" />{/if}
 					<span class="mono">{sha7(d.headSha)}</span>
-					<span title={exact(d.endedAt)}>{ago(d.endedAt)}</span>
+					<span title={exact(d.endedAt)}>{ago(d.endedAt, true)}</span>
 					{#if d.commentUrl?.startsWith('https://')}<a href={d.commentUrl} target="_blank" rel="noopener noreferrer">On GitHub</a>{/if}
 					{@render logLink(d.sessionId)}
 				{/snippet}
 			</Row>
-			{#if d.commentError}<Row icon="warn" title="Not posted on GitHub" sub={d.commentError} />{/if}
+			{#if d.commentError}<Row title="Not posted on GitHub" status="Failed" tone="bad" sub={d.commentError} />{/if}
 			{#each d.findings ?? [] as f, i (i)}
 				<Row title={f.title} sub={f.detail}>
 					{#snippet meta()}
@@ -110,8 +110,7 @@
 			{#if d.notCovered}<Row title="Not covered" sub={d.notCovered} />{/if}
 		{:else if !run && !review.blocked}
 			<Row
-				icon={review.suggested ? 'warn' : undefined}
-				title={review.suggested ? 'Suggested for this change' : undefined}
+				title={review.suggested ? 'Suggested for this change' : 'Not done yet'}
 				sub={review.suggested || 'An agent reads the whole change and the code around it.'}
 			>
 				{#snippet meta()}{#if review.defaultModel}<span>{review.defaultModel}</span>{/if}<span>Takes several minutes</span>{/snippet}
@@ -130,6 +129,6 @@
 		overflow-wrap: anywhere;
 	}
 	a {
-		color: var(--blue);
+		color: var(--ink);
 	}
 </style>
