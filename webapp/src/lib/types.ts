@@ -2016,6 +2016,14 @@ export interface AgentChatRow {
 	/** Markdown, cut to a few hundred characters. */
 	text?: string;
 	status?: string;
+	/** It has an answer or a notice that the viewer has not read. */
+	unread?: boolean;
+}
+
+export interface AgentChatList {
+	chats: AgentChatRow[];
+	/** Projects where the viewer cannot use the agent. */
+	off?: string[];
 }
 
 export interface ProjectAgentTurn {

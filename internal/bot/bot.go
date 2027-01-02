@@ -3075,6 +3075,8 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 			}
 			// session_wake or session_webhook may have been called since prev was read.
 			entry.WakeAgentID, entry.WakeActorID = fresh.WakeAgentID, fresh.WakeActorID
+			// The owner may have read the chat since then.
+			entry.AgentRead = fresh.AgentRead
 			entry.WebhookURL, entry.WebhookSecret, entry.WebhookActorID = fresh.WebhookURL, fresh.WebhookSecret, fresh.WebhookActorID
 		}
 		if actor.ID != "" {

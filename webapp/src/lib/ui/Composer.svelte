@@ -5,6 +5,7 @@
 	import { act } from './dialogs.svelte';
 	import { encodeAll, pickFiles, type Attachment } from './files';
 	import Complete from './Complete.svelte';
+	import { readDraft, writeDraft } from './drafts';
 	import Icon from './Icon.svelte';
 	import Spinner from './Spinner.svelte';
 
@@ -26,12 +27,15 @@
 		send: (text: string, attachments: Attachment[]) => Promise<unknown>;
 		/** A round button beside the box, such as Stop. */
 		beside?: Snippet;
+		/** After a message went out, in place of waiting for the next one. */
+		onsent?: () => void;
+		/** In a sheet, which is the box already: no frame, and the buttons under the text. */
+		sheet?: boolean;
 	}
-	let { label, draft, attach, project, session, people, next, sent = [], send, beside }: Props = $props();
+	let { label, draft, attach, project, session, people, next, sent = [], send, beside, onsent, sheet }: Props = $props();
 
-	const slot = $derived('draft:' + draft);
 	// svelte-ignore state_referenced_locally
-	let text = $state(sessionStorage.getItem(slot) ?? '');
+	let text = $state(readDraft(draft));
 	let files = $state.raw<File[]>([]);
 	let sending = $state(false);
 	let over = $state(false);
@@ -40,12 +44,14 @@
 	const ready = $derived((text.trim() !== '' || files.length > 0) && !sending);
 
 	$effect(() => {
-		if (text) sessionStorage.setItem(slot, text);
-		else sessionStorage.removeItem(slot);
-		// Grows with the text, up to the CSS maximum.
+		writeDraft(draft, text);
+		fit();
+	});
+	// Grows with the text, up to the CSS maximum.
+	function fit() {
 		box.style.height = 'auto';
 		box.style.height = `${box.scrollHeight}px`;
-	});
+	}
 
 	// What was sent from this box may not be in sent yet, because its run has not ended.
 	let here = $state.raw<string[]>([]);
@@ -74,14 +80,18 @@
 	async function submit() {
 		if (!ready) return;
 		sending = true;
+		const name = draft;
 		const ok = await act(async () => send(text.trim(), await encodeAll(files)));
 		sending = false;
 		if (!ok) return;
+		// Nothing else does it for a box that is gone by now, such as in a closed sheet.
+		writeDraft(name, '');
 		here = [...here, text.trim()];
 		back = 0;
 		text = '';
 		files = [];
-		box.focus();
+		if (onsent) onsent();
+		else box?.focus();
 	}
 	function key(ev: KeyboardEvent) {
 		if (recall(ev)) return ev.preventDefault();
@@ -90,6 +100,11 @@
 			ev.preventDefault();
 			void submit();
 		}
+	}
+	export function focus() {
+		// In a sheet that has just opened, it could not be measured before.
+		fit();
+		box.focus();
 	}
 	/** Puts an earlier message in the box. One that is being written stays before it. */
 	export function again(s: string) {
@@ -141,7 +156,7 @@
 			<button type="button" class="attach hash" {title} aria-label={name} onpointerdown={(ev) => ev.preventDefault()} onmousedown={(ev) => ev.preventDefault()} onclick={() => complete?.start(what)}>{what}</button>
 		{/snippet}
 		<!-- On a phone only in an empty box, where a skill goes, to leave room for the text. -->
-		{#if !people && (device.mac || (!text && !(beside && device.phone)))}{@render sign('/', 'Skill', 'Use a skill (/)')}{/if}
+		{#if !people && (device.mac || sheet || (!text && !(beside && device.phone)))}{@render sign('/', 'Skill', 'Use a skill (/)')}{/if}
 		{#if !people}{@render sign('@', 'File', 'Name a file (@)')}{/if}
 		{@render sign('#', 'Mention', 'Mention a pull request, issue, case, or session (# or ⌃Space)')}
 	{/if}
@@ -152,10 +167,10 @@
 		{#each next as s (s)}<button type="button" onclick={() => take(s)}>{s}</button>{/each}
 	</div>
 {/if}
-<div class="dock">
+<div class={['dock', { sheet }]}>
 <form
 	data-box
-	class={['glass', { over, tall: files.length > 0 }]}
+	class={[{ glass: !sheet, over, tall: files.length > 0 }]}
 	onsubmit={(ev) => {
 		ev.preventDefault();
 		void submit();
@@ -272,6 +287,34 @@
 	/* While nobody writes, the box is only a box. */
 	:global([data-ui='phone']) form:not(:focus-within) .hash {
 		display: none;
+	}
+	:global([data-ui='phone']) .dock.sheet {
+		padding: 0;
+	}
+	.sheet form {
+		padding: 0;
+		border-radius: 0;
+	}
+	.sheet .line {
+		flex-wrap: wrap;
+		gap: 4px;
+	}
+	.sheet textarea {
+		flex: 1 0 100%;
+		padding: 6px 0 10px;
+	}
+	:global([data-ui='phone']) .sheet .hash {
+		display: inline-flex;
+		width: 44px;
+		height: 44px;
+	}
+	.sheet .attach:nth-child(2) {
+		margin-left: -12px;
+	}
+	.sheet .send {
+		width: 44px;
+		height: 44px;
+		margin-left: auto;
 	}
 	.next {
 		display: flex;

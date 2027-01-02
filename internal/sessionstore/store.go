@@ -124,6 +124,11 @@ type Entry struct {
 	// clears the list, so runs other people start later wake nobody.
 	AgentReportUnits []string `json:"agentReportUnits,omitempty"`
 
+	// AgentRead is how many turns of this project-agent chat its owner has read. Nil
+	// means that nobody has counted yet, as in chats from before this field, and then
+	// nothing is unread.
+	AgentRead *int `json:"agentRead,omitempty"`
+
 	// WakeAgentID is the Grok Build agent (bc-…) woken each time this session
 	// goes idle, and WakeActorID the account that asked for it.
 	WakeAgentID string `json:"wakeAgentId,omitempty"`

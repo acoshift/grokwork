@@ -2,19 +2,55 @@
 	import type { Snippet } from 'svelte';
 	import Btn from './Btn.svelte';
 	// A form over the page: from the bottom on a phone, centred elsewhere.
-	let { title, open = $bindable(false), children, footer }: { title: string; open?: boolean; children: Snippet; footer?: Snippet } = $props();
+	interface Props {
+		title: string;
+		open?: boolean;
+		/** In place of the title, for a box to write one message in. It sits on the phone's
+		 * keyboard, and a tap beside it closes it, so what is typed has to be kept. */
+		head?: Snippet;
+		children: Snippet;
+		footer?: Snippet;
+	}
+	let { title, open = $bindable(false), head, children, footer }: Props = $props();
 	let dialog = $state<HTMLDialogElement>();
 	$effect(() => {
 		if (open) dialog?.showModal();
 		else dialog?.close();
 	});
+
+	// A keyboard covers the page without making it smaller, so only the visual viewport
+	// says where the free part of the screen ends.
+	$effect(() => {
+		const v = visualViewport;
+		if (!head || !open || !v) return;
+		const place = () => {
+			if (!dialog) return;
+			const keys = document.documentElement.clientHeight - v.height > 120;
+			dialog.style.setProperty('--end', `${v.offsetTop + v.height}px`);
+			dialog.style.setProperty('--room', `${v.height}px`);
+			dialog.style.setProperty('--gap', keys ? '10px' : '');
+		};
+		place();
+		v.addEventListener('resize', place);
+		v.addEventListener('scroll', place);
+		return () => {
+			v.removeEventListener('resize', place);
+			v.removeEventListener('scroll', place);
+		};
+	});
 </script>
 
-<dialog bind:this={dialog} onclose={() => (open = false)} aria-label={title}>
+<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+<dialog bind:this={dialog} class={{ small: head }} onclose={() => (open = false)} onclick={(ev) => { if (head && ev.target === dialog) open = false; }} aria-label={title}>
 	{#if open}
 		<header>
-			<h2>{title}</h2>
-			<Btn icon="close" label="Close" onclick={() => (open = false)} />
+			{#if head}
+				{@render head()}
+				<button type="button" class="sr" onclick={() => (open = false)}>Close</button>
+			{:else}
+				<h2>{title}</h2>
+				<Btn icon="close" label="Close" onclick={() => (open = false)} />
+			{/if}
 		</header>
 		<div class="body">{@render children()}</div>
 		{#if footer}<footer>{@render footer()}</footer>{/if}
@@ -80,6 +116,24 @@
 		min-height: 50px;
 		border-radius: 25px;
 		font-size: 17px;
+	}
+	/* Hangs from the end of what the keyboard leaves free. */
+	.small {
+		inset: auto;
+		top: calc(var(--end) - var(--gap, max(10px, calc(var(--safe-b) - 14px))));
+		max-height: calc(var(--room) - 20px - var(--safe-t));
+		margin: 0 10px;
+		transform: translateY(-100%);
+		border-radius: 28px;
+	}
+	.small::backdrop {
+		background: rgba(0, 0, 0, 0.22);
+	}
+	.small header {
+		padding: 4px 16px 0;
+	}
+	.small .body {
+		padding: 0 16px 10px;
 	}
 	:global([data-ui='pad']) dialog,
 	:global([data-ui='mac']) dialog {

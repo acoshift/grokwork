@@ -27,6 +27,7 @@ export const icons = {
 	bad: '<circle cx="12" cy="12" r="8.5"/><path d="m9 9 6 6M15 9l-6 6"/>',
 	agent: '<path d="M12 4c.8 4.6 2.9 6.7 7.5 8-4.6 1.3-6.7 3.4-7.5 8-.8-4.6-2.9-6.7-7.5-8C9.1 10.700 11.200 8.600 12 4z"/>',
 	issue: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="2" fill="currentColor"/>',
+	info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5.3M12 7.7v.1"/>',
 	linear: '<path d="M5 19 19 5M4.500 13 13 4.500M11 19.500 19.500 11"/>',
 	list: '<path d="m4 7 1.500 1.500L8 6M4 16l1.500 1.500L8 15M11 7h9M11 16h9"/>',
 	warn: '<path d="M12 4 3 19.500h18zM12 10v4M12 17v.2"/>',

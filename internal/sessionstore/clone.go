@@ -67,6 +67,9 @@ func (e Entry) clone() Entry {
 
 	// Pointer fields: give the copy its own target, or a caller mutating
 	// through the pointer writes straight into the store.
+	if e.AgentRead != nil {
+		out.AgentRead = new(*e.AgentRead)
+	}
 	if e.Discord != nil {
 		d := *e.Discord // flat
 		out.Discord = &d

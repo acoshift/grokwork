@@ -60,25 +60,37 @@ func (s *Server) userAPIAgentChats(w http.ResponseWriter, _ *http.Request, p use
 	if !s.userAPIAgentFeatureGate(w, p, "") {
 		return
 	}
-	rows := []map[string]any{}
+	rows, off := []map[string]any{}, []string{}
 	chats := s.bot.ProjectAgentChats(p.ActorID)
 	for _, project := range s.cfg.ProjectsVisibleTo(p.ActorID, p.Role) {
+		if s.projectAgentOff(project, p.ActorID) != nil {
+			off = append(off, project)
+		}
 		chatID := chats[strings.ToLower(project)]
 		if chatID == "" {
 			continue
 		}
-		row := map[string]any{"project": project}
+		row := map[string]any{"project": project, "unread": false}
 		if s.history != nil {
 			if th, err := s.history.Get(chatID); err == nil && len(th.Turns) > 0 {
 				t := th.Turns[len(th.Turns)-1]
 				text := []rune(strings.TrimSpace(cmp.Or(t.Response, t.Error)))
 				row["at"], row["status"] = t.At, t.Status
+				row["unread"] = s.bot.ChatUnread(chatID, th.Turns)
 				row["text"] = string(text[:min(len(text), agentPreviewMax)])
 			}
 		}
 		rows = append(rows, row)
 	}
-	writeUserAPIJSON(w, http.StatusOK, map[string]any{"chats": rows})
+	writeUserAPIJSON(w, http.StatusOK, map[string]any{"chats": rows, "off": off})
+}
+
+// projectAgentOff is why the actor cannot send to the project's agent now, or nil.
+func (s *Server) projectAgentOff(project, actorID string) error {
+	if !s.cfg.AgentMCPEnabled() {
+		return bot.ErrProjectAgentNoTools
+	}
+	return s.bot.ProjectAgentAllowed(project, actorID)
 }
 
 func (s *Server) userAPIProjectAgentGet(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
@@ -98,13 +110,10 @@ func (s *Server) userAPIProjectAgentJSON(project string, p userMCPPrincipal, all
 		"queue":   []map[string]any{},
 		"busy":    false,
 	}
-	if s.cfg != nil && !s.cfg.AgentMCPEnabled() {
-		out["off"] = bot.ErrProjectAgentNoTools.Error()
-	}
 	if s.bot == nil {
 		return out
 	}
-	if err := s.bot.ProjectAgentAllowed(project, p.ActorID); err != nil && out["off"] == nil {
+	if err := s.projectAgentOff(project, p.ActorID); err != nil {
 		out["off"] = err.Error()
 	}
 	chatID := s.bot.FindProjectAgent(project, p.ActorID)
@@ -248,6 +257,29 @@ func (s *Server) userAPIProjectAgentNew(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	writeUserAPIJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// userAPIProjectAgentRead takes the number of the newest turn that the caller has seen.
+// It writes no audit row: it says what somebody read, and comes with every answer.
+func (s *Server) userAPIProjectAgentRead(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
+	project := strings.TrimSpace(r.PathValue("project"))
+	if !s.userAPIProjectAgentGate(w, p, project) {
+		return
+	}
+	args, ok := s.userAPIBody(w, r)
+	if !ok {
+		return
+	}
+	turn, ok := opsArgInt(args, "turn")
+	if !ok || turn < 1 {
+		writeUserAPIError(w, http.StatusBadRequest, "invalid_request", "turn must be the number of a turn")
+		return
+	}
+	found, err := s.bot.MarkProjectAgentRead(project, p.ActorID, turn)
+	if !found {
+		err = errUserMCPNotFound
+	}
+	s.writeUserAPIResult(w, err, map[string]any{"ok": true})
 }
 
 // userProjectAgentReset starts a new conversation in p's own chat and returns the

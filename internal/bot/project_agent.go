@@ -128,7 +128,63 @@ func (b *Bot) StartProjectAgent(opts ProjectAgentOpts) (FixStartResult, error) {
 	if err != nil {
 		return FixStartResult{}, err
 	}
-	return b.startWebTask(unitID, project, cwd, prompt, KindTask, opts.Actor, "", nil, created)
+	// Counted before the start, so that a quick answer is not taken for a read one.
+	seen := b.chatTurns(unitID)
+	res, err := b.startWebTask(unitID, project, cwd, prompt, KindTask, opts.Actor, "", nil, created)
+	if err == nil {
+		b.markChatRead(unitID, seen)
+	}
+	return res, err
+}
+
+func (b *Bot) chatTurns(unitID string) int {
+	if b.history == nil {
+		return 0
+	}
+	th, err := b.history.Get(unitID)
+	if err != nil {
+		return 0
+	}
+	return len(th.Turns)
+}
+
+// MarkProjectAgentRead notes that the actor has read their chat up to the turn with
+// this number, counted from 1, and reports whether there is a chat. The mark never
+// goes back, nor past the newest turn.
+func (b *Bot) MarkProjectAgentRead(project, actorID string, turn int) (bool, error) {
+	unitID := b.FindProjectAgent(project, actorID)
+	if unitID == "" {
+		return false, nil
+	}
+	return true, b.markChatRead(unitID, min(turn, b.chatTurns(unitID)))
+}
+
+// markChatRead writes only a mark that moves: each write is an fsync, and every open
+// page is asked what it shows after one.
+func (b *Bot) markChatRead(unitID string, turns int) error {
+	moves := func(e sessionstore.Entry) bool { return e.AgentRead == nil || turns > *e.AgentRead }
+	if e, ok := b.sessions.Get(unitID); !ok || !moves(e) {
+		return nil
+	}
+	_, _, err := b.sessions.Patch(unitID, func(e *sessionstore.Entry) {
+		if moves(*e) {
+			e.AgentRead = new(turns)
+		}
+	})
+	if err != nil {
+		log.Printf("error: save chat read mark thread=%s: %v", unitID, err)
+	}
+	return err
+}
+
+// ChatUnread reports whether the chat has a turn that its owner has not read. One
+// that they stopped themselves is no news.
+func (b *Bot) ChatUnread(unitID string, turns []history.Turn) bool {
+	e, ok := b.sessions.Get(unitID)
+	if !ok || e.AgentRead == nil {
+		return false
+	}
+	return slices.ContainsFunc(turns[min(*e.AgentRead, len(turns)):], func(t history.Turn) bool { return t.Status != "cancelled" })
 }
 
 // ProjectAgentAllowed reports why the actor may not use the project's agent on the
@@ -349,7 +405,12 @@ func (b *Bot) ResetProjectAgent(project, actorID string) error {
 	}
 	// Not appendChatNotice: without the marker the next turn would be sent the
 	// record of what the person asked it to forget.
-	return b.writeChatNotice(unitID, newConversationNotice)
+	if err := b.writeChatNotice(unitID, newConversationNotice); err != nil {
+		return err
+	}
+	// Nothing from before the line, nor the line itself, is news to who asked for it.
+	_ = b.markChatRead(unitID, b.chatTurns(unitID))
+	return nil
 }
 
 // appendChatNotice writes a line into the chat without running the agent.

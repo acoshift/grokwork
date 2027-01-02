@@ -29,6 +29,7 @@ const (
 	sseEventMessages  = "messages"
 	sseEventSchedules = "schedules"
 	sseEventChecks    = "checks"
+	sseEventChats     = "chats"
 )
 
 // liveRevs are content fingerprints for each live domain.
@@ -46,12 +47,11 @@ type liveRevs struct {
 	Messages  string `json:"messages"`
 	Schedules string `json:"schedules"`
 	Checks    string `json:"checks"`
+	Chats     string `json:"chats,omitempty"`
 }
 
-// fpInbox is this connection's inbox fingerprint. computeLiveRevs stays
-// host-wide; stuffing a per-viewer value in there would make
-// TestLiveRevsStableAndChange compare two users' feeds.
-func (s *Server) fpInbox(r *http.Request) string {
+// viewerID is the account behind this connection, or "".
+func (s *Server) viewerID(r *http.Request) string {
 	if r == nil || s == nil || s.bot == nil {
 		return ""
 	}
@@ -62,14 +62,46 @@ func (s *Server) fpInbox(r *http.Request) string {
 	if sess == nil {
 		sess = s.sessionFromRequest(r)
 	}
-	if sess == nil || strings.TrimSpace(sess.DiscordUserID) == "" {
+	if sess == nil {
+		return ""
+	}
+	return strings.TrimSpace(sess.DiscordUserID)
+}
+
+// fpChats moves when this viewer has read one of their project-agent chats, on
+// whatever device. New messages are in the history fingerprint. Like fpInbox it is
+// not for everyone: with the history one, each open page would read again. It answers
+// from what computeLiveRevs found last.
+func (s *Server) fpChats(r *http.Request) string {
+	id := s.viewerID(r)
+	s.liveMu.Lock()
+	defer s.liveMu.Unlock()
+	return hashFingerprint(s.liveCache.chats[id])
+}
+
+// chatReadMarks writes down by owner how far each chat has been read.
+func (s *Server) chatReadMarks() map[string]string {
+	marks := map[string]string{}
+	for _, e := range s.sessions.List() {
+		if e.IsProjectAgent() && e.AgentRead != nil {
+			marks[strings.TrimSpace(e.OwnerID)] += fmt.Sprintf("%s=%d\n", e.ThreadID, *e.AgentRead)
+		}
+	}
+	return marks
+}
+
+// fpInbox is this connection's inbox fingerprint. computeLiveRevs stays
+// host-wide; stuffing a per-viewer value in there would make
+// TestLiveRevsStableAndChange compare two users' feeds.
+func (s *Server) fpInbox(r *http.Request) string {
+	id := s.viewerID(r)
+	if id == "" {
 		return ""
 	}
 	store := s.bot.Inbox()
 	if store == nil {
 		return ""
 	}
-	id := sess.DiscordUserID
 	cur := store.ReadCursor(id)
 	return hashFingerprint(fmt.Sprintf("%d:%d:%v", store.LastSeq(id), cur.Through, cur.Read))
 }
@@ -116,6 +148,7 @@ type liveRevCache struct {
 	busyKey    string
 	wtBucket   int64
 	casesUntil time.Time
+	chats      map[string]string // by account
 }
 
 func (s *Server) computeLiveRevs() liveRevs {
@@ -187,6 +220,7 @@ func (s *Server) computeLiveRevs() liveRevs {
 		busyKey:    busyKey,
 		wtBucket:   wtBucket,
 		casesUntil: casesUntil,
+		chats:      s.chatReadMarks(),
 	}
 	return revs
 }
@@ -486,7 +520,7 @@ func (s *Server) sse(w http.ResponseWriter, r *http.Request) {
 	// Include full revs for reconnect catch-up (client compares to last seen).
 	// StatusSnapshot is ACL-filtered so members do not learn other projects' runs.
 	prev := s.computeLiveRevs()
-	prev.Inbox = s.fpInbox(r)
+	prev.Inbox, prev.Chats = s.fpInbox(r), s.fpChats(r)
 	snap := s.statusVisibleHTTP(r)
 	if !writeEvent("", sseEvent{
 		Domain:         "hello",
@@ -508,7 +542,7 @@ func (s *Server) sse(w http.ResponseWriter, r *http.Request) {
 		case <-ticker.C:
 			tick++
 			curr := s.computeLiveRevs()
-			curr.Inbox = s.fpInbox(r)
+			curr.Inbox, curr.Chats = s.fpInbox(r), s.fpChats(r)
 			type pair struct {
 				name string
 				rev  string
@@ -527,6 +561,7 @@ func (s *Server) sse(w http.ResponseWriter, r *http.Request) {
 				{sseEventMessages, curr.Messages, prev.Messages},
 				{sseEventSchedules, curr.Schedules, prev.Schedules},
 				{sseEventChecks, curr.Checks, prev.Checks},
+				{sseEventChats, curr.Chats, prev.Chats},
 			} {
 				if p.rev == p.prev {
 					continue

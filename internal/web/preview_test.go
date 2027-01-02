@@ -146,6 +146,8 @@ func TestPreviewServer(t *testing.T) {
 				AllowedUserIDs: []string{"111111111111111111"},
 				RepoWorktrees:  new(true),
 			},
+			"billing": {Path: mkProj("billing"), AllowedUserIDs: []string{"111111111111111111"}},
+			"oldshop": {Path: mkProj("oldshop"), AllowedUserIDs: []string{"111111111111111111"}, Disabled: true},
 		},
 		Channels: map[string]string{
 			"900000000000000001": "webapp",
@@ -376,11 +378,14 @@ func TestPreviewServer(t *testing.T) {
 		SessionKind: sessionstore.SessionKindProjectAgent, Mode: bot.ModeChat,
 		OwnerID: "111111111111111111", OwnerName: "mint",
 	}
-	// A second chat, so the phone's first page has more than one conversation.
-	seedSessions["w_preview_agent_api"] = sessionstore.Entry{
-		SessionID: "sess-agent-api", Agent: "claude", Project: "api", Origin: "web", Goal: "Project agent",
-		SessionKind: sessionstore.SessionKindProjectAgent, Mode: bot.ModeChat,
-		OwnerID: "111111111111111111", OwnerName: "mint",
+	// More chats for the phone's first page: one with a new answer and one that was read.
+	// specs has none.
+	for project, read := range map[string]int{"api": 0, "billing": 1} {
+		seedSessions["w_preview_agent_"+project] = sessionstore.Entry{
+			SessionID: "sess-agent-" + project, Agent: "claude", Project: project, Origin: "web", Goal: "Project agent",
+			SessionKind: sessionstore.SessionKindProjectAgent, Mode: bot.ModeChat,
+			OwnerID: "111111111111111111", OwnerName: "mint", AgentRead: new(read),
+		}
 	}
 	for id, at := range map[string]string{
 		"1390000000000000001": previewStamp(-20 * time.Minute), "1390000000000000003": previewStamp(-3 * time.Hour),
@@ -445,6 +450,12 @@ func TestPreviewServer(t *testing.T) {
 	if err := hist.Append("w_preview_agent_api", history.Turn{
 		At: previewStamp(-5 * time.Hour), Project: "api", User: "mint", UserID: "111111111111111111", Prompt: "Which endpoints have no rate limit?",
 		Response: "## Without a limit\n\n| Endpoint | Calls a day |\n| --- | --- |\n| `/v1/export` | 1,200 |\n| `/v1/report` | 300 |\n\nI would start with `/v1/export`.",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := hist.Append("w_preview_agent_billing", history.Turn{
+		At: previewStamp(-6 * time.Hour), Project: "billing", User: "mint", UserID: "111111111111111111", Prompt: "Does the login page use the old cookie?",
+		Response: "No, the login page does not use that cookie. It is only read in the checkout.",
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -519,7 +530,7 @@ func TestPreviewServer(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := cfg.SetAgentSettings(config.AgentSettings{Model: config.ModelAuto, QuickReviewModel: cfg.QuickReviewModel, GrokBin: cfg.GrokBin, ClaudeBin: cfg.ClaudeBin, Auto: &config.AutoModel{
+	if err := cfg.SetAgentSettings(config.AgentSettings{Model: config.ModelAuto, ProjectAgentModel: "claude-opus-5-6-medium", QuickReviewModel: cfg.QuickReviewModel, GrokBin: cfg.GrokBin, ClaudeBin: cfg.ClaudeBin, Auto: &config.AutoModel{
 		Light: []string{"claude-haiku-5-5-high"}, Standard: []string{"claude-opus-5-6-medium", "grok-4.7-high", "gemini-4-neon-high"},
 	}}); err != nil {
 		t.Fatal(err)

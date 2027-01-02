@@ -95,6 +95,7 @@ func cloneFixture() Entry {
 		Checkpoints:      []CheckpointMeta{{ID: "c1", Ref: "refs/x", SHA: "abc", Repos: map[string]string{"api": "abc"}}},
 		WatcherIDs:       []string{"w1"},
 		AgentUnits:       []string{"w_chat"},
+		AgentRead:        new(3),
 		SecretFinds:      []SecretFind{{Name: "TEST_DB_URL", File: "a_test.go", Commit: "abc"}},
 		BackupModels:     []string{"grok-4.7-high"},
 		AgentReportUnits: []string{"w_chat"},

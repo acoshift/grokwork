@@ -204,6 +204,7 @@ func (s *Server) registerUserAPIRoutes(h func(string, userAPIHandler)) {
 	h("POST /projects/{project}/agent", s.userAPIProjectAgentPost)
 	h("POST /projects/{project}/agent/cancel", s.userAPIProjectAgentCancel)
 	h("POST /projects/{project}/agent/new", s.userAPIProjectAgentNew)
+	h("POST /projects/{project}/agent/read", s.userAPIProjectAgentRead)
 	h("POST /projects/{project}/agent/queue/remove", s.userAPIProjectAgentQueueRemove)
 	h("POST /projects/{project}/agent/queue/edit", s.userAPIProjectAgentQueueEdit)
 	h("GET /projects/{project}/github-images", s.userAPIGitHubImage)

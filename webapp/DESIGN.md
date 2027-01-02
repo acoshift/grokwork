@@ -50,6 +50,7 @@ Global classes: `.glass` (with `.tint`), `.facts`, `.notice`, `.talk` and `.bubb
 | A list with its heading | `Section` with `title` and `count` |
 | A session, pull request, case, or run in a list | `WorkRow` with `work` from `slashes.ts`, or `SessionRows`, `ShipRows`, `PullRows`, `RunRows` in `src/lib/views`. In a list beside its detail, `side` and `selected`. |
 | Another row | `Row`: `title`, `status` and `tone`, `sub`, `trail`, and `end` for a button |
+| A row with two places to go | Two links side by side, never one in the other: the row, then a button of 44px or more whose label names the row, such as `info` in `AgentList` |
 | Several facts in a line | `.facts` with one `<span>` for each, and `<Status>`. The commas come from CSS. |
 | Name and value | `KV` |
 | The state of one record | `Track` with `prTrack` or `caseTrack` |
@@ -59,6 +60,7 @@ Global classes: `.glass` (with `.tint`), `.facts`, `.notice`, `.talk` and `.bubb
 | On or off | `Toggle`. Many people or things by many rights: `TickGrid` |
 | A share of something | `FigureBar` |
 | A form | `Field`, `MultiSelect`, and `FormSheet` or a page with its button in `main` |
+| One message from a page that is not its chat | `AskBar`: a glass bar over the phone's tab bar that opens a `Sheet` with `head` and a `Composer` with `sheet`. It uses the draft name of the chat. |
 | A diff | `DiffPage`, `DiffView`, `DiffFile` |
 | Nothing to show, loading, an error | `Empty` (say what to do about it), `State` |
 

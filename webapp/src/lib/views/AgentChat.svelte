@@ -20,6 +20,18 @@
 	let all = $state(false);
 	const chat = new Resource<ProjectAgentChat>(() => withQuery(at, { all }), { live: ['history', 'dashboard'], poll: (d) => (d?.busy ? 2000 : 0) });
 	const c = $derived(chat.data);
+	// Tells the server how far the viewer has read, so that no device shows it as new. It
+	// looks again after each read, and a page that comes back to the front reads first.
+	let told = '';
+	$effect(() => {
+		const n = (c?.older ?? 0) + (c?.turns?.length ?? 0);
+		const mark = `${at} ${n}`;
+		if (!n || c?.project !== project || mark === told || document.visibilityState !== 'visible') return;
+		told = mark;
+		post(at + '/read', { turn: n }).catch(() => {
+			if (told === mark) told = '';
+		});
+	});
 	const near = $derived((c?.tasks ?? []).flatMap((t) => (t.prs ?? []).map((pr) => pr.url)));
 	let composer = $state<Composer>();
 	const lastSent = $derived(c?.turns?.findLast((t) => t.prompt && !['report', 'notice'].includes(t.runKind ?? '')));
