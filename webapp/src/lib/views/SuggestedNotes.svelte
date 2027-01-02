@@ -34,10 +34,10 @@
 
 {#if d && (d.suggestions.length || d.running || d.error || (can && d.unread))}
 	<div class="box">
-		<Section title="Suggested notes" foot={d.suggestions.length ? 'Agents see a note only after you keep it. It can be wrong or out of date.' : undefined}>
+		<Section title="Suggested" count={d.suggestions.length || undefined} foot={d.suggestions.length ? 'Agents see a note only after you keep it. It can be wrong or out of date.' : undefined}>
 			{#snippet actions()}
 				{#if d.running}<Status text="Reading past sessions" as="active" />
-				{:else if can && d.unread}<Btn icon="memory" onclick={() => ((model = ''), (asking = true))}>Suggest notes…</Btn>{/if}
+				{:else if can && d.unread}<Btn onclick={() => ((model = ''), (asking = true))}>Suggest notes…</Btn>{/if}
 			{/snippet}
 			{#if d.error && !d.running}<Row title="The last try failed" sub={d.error} />{/if}
 			{#each d.suggestions as n (n.id)}
@@ -51,7 +51,7 @@
 						</span>
 						{#if can}
 							<span class="hrow">
-								<Btn icon="check" onclick={() => keep(n)}>Keep</Btn>
+								<Btn onclick={() => keep(n)}>Keep</Btn>
 								<Btn onclick={() => ((picked = n), (editing = true))}>Edit…</Btn>
 								<Btn onclick={() => reject(n)}>Reject</Btn>
 							</span>
@@ -63,6 +63,7 @@
 				{:else if d.unread}<Row sub={`${plural(d.unread, 'past session')} not read for notes yet.${d.at ? ` Last read ${ago(d.at)}.` : ''}`} />{/if}
 			{/each}
 		</Section>
+		<h2>Notes</h2>
 	</div>
 {/if}
 
@@ -87,15 +88,26 @@
 />
 
 <style>
+	/* The list of notes comes right after its heading. */
 	.box {
-		padding: 12px 16px;
+		margin-bottom: -22px;
 	}
-	:global([data-ui='phone']) .box {
-		padding: 0;
+	h2 {
+		padding-top: 26px;
+		font-size: 20px;
+		line-height: 25px;
+		font-weight: 700;
+		letter-spacing: -0.01em;
+	}
+	:global([data-ui='mac']) h2 {
+		font-size: 17px;
+		line-height: 22px;
 	}
 	.body {
 		display: block;
-		margin-top: 4px;
+		max-width: 80ch;
+		font-size: var(--sub);
+		line-height: 20px;
 		white-space: pre-wrap;
 		overflow-wrap: anywhere;
 		color: var(--sec);
@@ -104,6 +116,6 @@
 		display: flex;
 		flex-wrap: wrap;
 		gap: 2px 12px;
-		margin: 6px 0;
+		margin: 6px 0 10px;
 	}
 </style>

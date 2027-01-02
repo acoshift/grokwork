@@ -2,11 +2,13 @@
 	import { post } from '#lib/api.ts';
 	import { ago } from '#lib/format.ts';
 	import { me } from '#lib/me.svelte.ts';
+	import { act } from '#lib/ui/dialogs.svelte.ts';
 	import { fromServer, isExternal, param, sessionPath, setParams, to } from '#lib/nav.ts';
 	import type { InboxItem } from '#lib/types.ts';
-	import { Act, Btn, Empty, Page, Row, Section, Segmented, State } from '#lib/ui/index.ts';
+	import { Act, Btn, Empty, Page, Row, Section, Segmented, State, Status } from '#lib/ui/index.ts';
 	import { shell } from '#lib/ui/shell.svelte.ts';
 	import Conversations from '#lib/views/Conversations.svelte';
+	import { notice } from '#lib/views/notice.ts';
 	import PushOffer from '#lib/views/PushOffer.svelte';
 	import MessageForm from '#lib/views/MessageForm.svelte';
 
@@ -27,49 +29,59 @@
 <Page title="Inbox" controls={mail ? tabs : undefined}>
 	{#snippet actions()}
 		{#if tab === 'messages'}{#if me.isMember}<Act icon="plus" label="New message" onclick={() => (writing = true)} />{/if}
-		{:else if shell.unreadNotices}<Btn onclick={() => read({ all: true })}>Mark all read</Btn>{/if}
+		{:else if shell.unreadNotices}<Act icon="check" label="Mark all as read" onclick={() => void act(() => read({ all: true }))} />{/if}
 	{/snippet}
 	{#if tab === 'messages'}<Conversations onnew={() => (writing = true)} />
 	{:else}
-	{#if me.who?.authEnabled}<PushOffer />{/if}
-	<State of={inbox}>
-		{#snippet children()}
-			{#if shell.notices.length}
-				<Section>
-					{#each shell.notices as i (i.seq)}
-						{const link = $derived(href(i))}
-						<!-- Opening one reads it. The write must not hold up the navigation. -->
-						<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-						<div class="row" onclickcapture={(ev) => i.unread && (ev.target as Element).closest('a') && void read({ seq: i.seq }).catch(() => {})}>
-							<Row title={i.subject || i.kind} bold={i.unread} sub={i.body} href={link} external={!!link && isExternal(link)}>
-								{#snippet meta()}{#if i.unread}<span class="dot"></span>Unread{/if}<span>{i.project}</span><span>{ago(i.at)}</span>{/snippet}
-								{#snippet end()}{#if i.unread}<Btn plain icon="check" label="Mark read" onclick={() => read({ seq: i.seq })} />{/if}{/snippet}
-							</Row>
-						</div>
-					{/each}
-				</Section>
-			{:else}
-				<Empty icon="inbox" title="No notices" text="Runs you started or watch report here when they finish." />
-			{/if}
-		{/snippet}
-	</State>
+		{#if me.who?.authEnabled}<PushOffer />{/if}
+		<State of={inbox}>
+			{#snippet children()}
+				{#if shell.notices.length}
+					<!-- Opening one reads it. The write must not hold up the navigation. -->
+					<Section>
+						{#each shell.notices as i (i.seq)}
+							{const link = $derived(href(i))}
+							{const n = $derived(notice(i))}
+							<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+							<div class="row" onclickcapture={(ev) => i.unread && (ev.target as Element).closest('a') && void read({ seq: i.seq }).catch(() => {})}>
+								<Row title={n.title} bold={i.unread} trail={ago(i.at, true)} href={link} external={!!link && isExternal(link)}>
+									{#snippet meta()}<Status text={n.status} as={n.tone} /><span>{n.where}</span>{#if i.unread}<span class="sr">Unread</span>{/if}{/snippet}
+									{#if n.text}<span class="text">{n.text}</span>{/if}
+									{#snippet end()}{#if i.unread}<Btn plain icon="check" label="Mark as read" onclick={() => read({ seq: i.seq })} />{/if}{/snippet}
+								</Row>
+							</div>
+						{/each}
+					</Section>
+				{:else}
+					<Empty title="No notices" text="Runs you started or watch report here when they finish." />
+				{/if}
+			{/snippet}
+		</State>
 	{/if}
 </Page>
 
 {#snippet tabs()}
-	<Segmented label="Show" value={tab} options={[{ value: 'messages', label: count('Messages', shell.unreadMessages) }, { value: 'notices', label: count('Notices', shell.unreadNotices) }]} onpick={(v) => setParams({ tab: v, box: undefined })} />
+	<Segmented label="Show" value={tab} options={[{ value: 'notices', label: count('Notices', shell.unreadNotices) }, { value: 'messages', label: count('Messages', shell.unreadMessages) }]} onpick={(v) => setParams({ tab: v, box: undefined })} />
 {/snippet}
 
 <MessageForm bind:open={writing} />
 
 <style>
 	.row + .row {
-		border-top: 0.5px solid var(--line);
+		border-top: 1px solid var(--line);
 	}
-	.dot {
-		width: 8px;
-		height: 8px;
-		border-radius: 50%;
-		background: var(--blue);
+	.text {
+		display: -webkit-box;
+		overflow: hidden;
+		line-clamp: 2;
+		-webkit-line-clamp: 2;
+		-webkit-box-orient: vertical;
+		font-size: var(--sub);
+		line-height: 20px;
+		color: var(--sec);
+		overflow-wrap: anywhere;
+	}
+	:global([data-ui='mac']) .text {
+		line-height: 18px;
 	}
 </style>

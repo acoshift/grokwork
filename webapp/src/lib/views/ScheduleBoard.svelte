@@ -1,32 +1,42 @@
 <script lang="ts">
 	import { path, post } from '#lib/api.ts';
 	import { ago, person } from '#lib/format.ts';
+	import { device } from '#lib/device.svelte.ts';
 	import { setParam } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
 	import type { Schedule } from '#lib/types.ts';
-	import { Btn, type Col } from '#lib/ui/index.ts';
+	import { Act, type Col } from '#lib/ui/index.ts';
 	import RecordBoard from './RecordBoard.svelte';
 	import ScheduleForm from './ScheduleForm.svelte';
 	import ScheduleView from './ScheduleView.svelte';
-	import { nextText, sentence, stateOf } from './schedule.ts';
+	import { nextText, sentence, stateOf, statusOf } from './schedule.ts';
 
 	let { project }: { project: string } = $props();
 	const base = $derived(path('projects', project, 'schedules'));
 	const list = new Resource<{ schedules: Schedule[]; canCreate?: boolean }>(() => base, { live: ['schedules', 'history'] });
 	const last = (s: Schedule) => s.runs.find((r) => r.sessionId);
-	const cols: Col<Schedule>[] = [
+	const when: Col<Schedule> = { label: 'When', width: 27, text: (s) => sentence(s.when), list: (s) => s.stopped || sentence(s.when) };
+	const how: Col<Schedule> = {
+		label: 'State',
+		width: 11,
+		status: true,
+		text: (s) => statusOf(s).text,
+		tone: (s) => statusOf(s).tone,
+		list: (s) => (stateOf(s) === 'on' && s.nextAt ? `Next ${nextText(s)}` : statusOf(s).text)
+	};
+	// A list says the state first.
+	const cols: Col<Schedule>[] = $derived([
 		{ label: 'Name', width: 26, text: (s) => s.name },
-		{ label: 'When', width: 27, text: (s) => sentence(s.when) },
-		{ label: 'State', width: 12, status: true, text: stateOf, tone: (s) => (s.stopped ? 'bad' : undefined) },
-		{ label: 'Next', width: 18, text: nextText, sort: (s) => Date.parse(s.nextAt ?? '9999-01-01') },
-		{ label: 'Last', width: 9, text: (s) => ago(last(s)?.at, true), sort: (s) => -Date.parse(last(s)?.at ?? '1970-01-01') },
+		...(device.mac ? [when, how] : [how, when]),
+		{ label: 'Next', width: 18, text: nextText, sort: (s) => Date.parse(s.nextAt ?? '9999-01-01'), list: false },
+		{ label: 'Last', width: 9, text: (s) => ago(last(s)?.at, true), sort: (s) => -Date.parse(last(s)?.at ?? '1970-01-01'), list: false },
 		{ label: 'Runs as', width: 10, text: (s) => person(s.ownerName, s.ownerId) }
-	];
+	]);
 	let adding = $state(false);
 </script>
 
 {#snippet actions()}
-	{#if list.data?.canCreate}<Btn icon="plus" onclick={() => (adding = true)}>New schedule</Btn>{/if}
+	{#if list.data?.canCreate}<Act icon="plus" label="New schedule" primary onclick={() => (adding = true)} />{/if}
 {/snippet}
 
 <RecordBoard
