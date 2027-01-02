@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { path, post, withQuery } from '#lib/api.ts';
-	import { ago, exact } from '#lib/format.ts';
+	import { ago, exact, refName } from '#lib/format.ts';
 	import { me } from '#lib/me.svelte.ts';
 	import { sessionPath, to } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
@@ -64,7 +64,7 @@
 											{#snippet meta()}{#if w.deploy?.workflow}<span>{w.deploy.workflow} on GitHub Actions</span>{/if}<span class="mono">{w.deploy?.shortSha}</span><span title={exact(w.deploy?.endedAt)}>{ago(w.deploy?.endedAt, true)}</span>{/snippet}
 										</Row>
 										{#each w.deploy.prs as pr (`${pr.owner}/${pr.repo}#${pr.number}`)}
-											<WorkRow title={pr.title || `${pr.repo} ${pr.number}`} work={pr.facts && factsWork(pr.facts)} where={pr.title ? `${pr.repo} ${pr.number}` : 'New in it'} href={withQuery(path('prs', pr.owner, pr.repo, pr.number), { project })} />
+											<WorkRow title={pr.title || refName(pr.repo, pr.number)} work={pr.facts && factsWork(pr.facts)} where={pr.title ? refName(pr.repo, pr.number) : 'New in it'} href={withQuery(path('prs', pr.owner, pr.repo, pr.number), { project })} />
 										{/each}
 									</Section></div>
 								{/if}

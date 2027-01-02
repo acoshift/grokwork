@@ -1,11 +1,11 @@
-import { label, plural, type Tone } from '#lib/format.ts';
+import { label, plural, refName, type Tone } from '#lib/format.ts';
 import type { ChecksRun, PRCheckRun, ServerCheck } from '#lib/types.ts';
 
 /** Nothing more will happen to a check run, or to one check. */
 export const checksEnded = (status?: string) => status !== 'queued' && status !== 'running';
 
 /** What was checked: a pull request, the files of a session, or a commit that was pushed. */
-export const checksOf = (r: ChecksRun) => (r.session ? 'From a session' : r.number ? `${r.repo} ${r.number}` : `${r.repo} ${r.branch ?? ''}`.trim());
+export const checksOf = (r: ChecksRun) => (r.session ? 'From a session' : r.number ? refName(r.repo, r.number) : `${r.repo} ${r.branch ?? ''}`.trim());
 
 /** The result of a run in a few words: "api failed", "2 of 5 done", "Passed". */
 export function checksResult(r: ChecksRun): string {

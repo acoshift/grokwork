@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { path, post, withQuery } from '#lib/api.ts';
 	import { device } from '#lib/device.svelte.ts';
-	import { ago, person } from '#lib/format.ts';
+	import { ago, person, refName } from '#lib/format.ts';
 	import { changed } from '#lib/live.ts';
 	import { me } from '#lib/me.svelte.ts';
 	import { param, prPath, sessionPath, setParam, to } from '#lib/nav.ts';
@@ -103,7 +103,7 @@
 		await post(api(r, action), { project: r.project });
 		changed('ship');
 	}
-	const name = (r: ShipRow) => `${r.ghRepo} ${r.number}`;
+	const name = (r: ShipRow) => refName(r.ghRepo || r.project, r.number);
 </script>
 
 {#snippet action(r: ShipRow)}
@@ -167,7 +167,7 @@
 							title={r.title || r.goal || name(r)}
 							work={work(r)}
 							note={r.deepReview?.running ? 'Deep review is running' : undefined}
-							where="{r.ghRepo || r.project} {r.number}"
+							where={name(r)}
 							who={r.imported ? undefined : person(r.ownerName, r.ownerId) + ((r.sessionCount ?? 0) > 1 ? ` +${r.sessionCount! - 1}` : '')}
 							when={ago(r.createdAt, true)}
 							side={beside}

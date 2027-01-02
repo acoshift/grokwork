@@ -1,5 +1,6 @@
 import { goto } from '$app/navigation';
 import { page } from '$app/state';
+import { refName } from './format';
 import { path, withQuery, type Query } from './api';
 import { homeScreen } from './ui/files';
 
@@ -83,7 +84,7 @@ export function prFromGitHub(href: string, repos: { owner: string; repo: string 
 	if (!m) return;
 	const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 	const r = repos.find((r) => same(r.owner, m[1]) && same(r.repo, m[2]));
-	return r && { path: prPath(r.owner, r.repo, +m[3]), label: `${r.owner}/${r.repo}#${m[3]}` };
+	return r && { path: prPath(r.owner, r.repo, +m[3]), label: refName(r.repo, m[3]) };
 }
 
 export const prPath = (o?: string, r?: string, n?: number) => `/prs/${o}/${r}/${n}`;

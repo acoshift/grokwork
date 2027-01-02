@@ -19,7 +19,7 @@
 			case 'escalated':
 				return 'Escalated to engineering';
 			case 'pr':
-				return `Pull request ${e.number} opened`;
+				return `Pull request #${e.number} opened`;
 			case 'shipped':
 				return 'Fix pushed to the main branch';
 			case 'reopened':

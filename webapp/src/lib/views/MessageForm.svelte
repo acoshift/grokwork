@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { path, withQuery } from '#lib/api.ts';
+	import { refName } from '#lib/format.ts';
 	import { me } from '#lib/me.svelte.ts';
 	import { open as openPage } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
@@ -47,7 +48,7 @@
 	const prs = new Resource<ShipBoard>(() => (from ? withQuery('/ship', { project: from, state: 'open' }) : null));
 	const cases = new Resource<CaseList>(() => (from ? withQuery('/cases', { project: from }) : null));
 	const things = $derived([
-		{ group: 'Pull requests', options: (prs.data?.rows ?? []).filter((r) => r.ghOwner && r.ghRepo && r.number).map((r) => ({ value: `pr ${r.ghOwner}/${r.ghRepo}#${r.number}`, label: `${r.ghRepo} ${r.number} ${r.title ?? ''}` })) },
+		{ group: 'Pull requests', options: (prs.data?.rows ?? []).filter((r) => r.ghOwner && r.ghRepo && r.number).map((r) => ({ value: `pr ${r.ghOwner}/${r.ghRepo}#${r.number}`, label: `${refName(r.ghRepo, r.number)} ${r.title ?? ''}` })) },
 		{ group: 'Cases', options: (cases.data?.cases ?? []).filter((c) => c.caseKey).map((c) => ({ value: `case ${c.caseKey}`, label: `${c.caseKey} ${c.title ?? ''}` })) }
 	]);
 	// What was picked in another project is not in this one's lists.

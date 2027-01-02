@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { path, post, withQuery } from '#lib/api.ts';
-	import { ago } from '#lib/format.ts';
+	import { ago, refName } from '#lib/format.ts';
 	import { param } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
 	import type { LiveRun, PRDetail } from '#lib/types.ts';
@@ -20,7 +20,7 @@
 	const pinned = stick(() => scroller, () => at);
 </script>
 
-<Page title="Ask about {p.repo} {p.n}" subtitle="Ask about {p.repo} {p.n}" inline late back={withQuery(at, { project })} bind:scroller>
+<Page title="Ask about {refName(p.repo, p.n)}" subtitle="Ask about {refName(p.repo, p.n)}" inline late back={withQuery(at, { project })} bind:scroller>
 	{#snippet bottom()}
 		<Composer
 			label="Ask about this change"

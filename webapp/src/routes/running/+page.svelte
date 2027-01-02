@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { path } from '#lib/api.ts';
 	import { device } from '#lib/device.svelte.ts';
-	import { ago, person } from '#lib/format.ts';
+	import { ago, person, refName } from '#lib/format.ts';
 	import { to } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
 	import { newestRuns, runName, runPath } from '#lib/runs.ts';
@@ -49,11 +49,11 @@
 					{#each data.checks as Checks[] as r (r.id)}
 						<WorkRow
 							href={r.project ? to(path('projects', r.project, 'checks', r.id)) : undefined}
-							title={r.title || (r.session ? 'Files of a session' : `${r.repo} ${r.number || (r.branch ?? '')}`)}
+							title={r.title || (r.session ? 'Files of a session' : r.number ? refName(r.repo, r.number) : `${r.repo} ${r.branch ?? ''}`.trim())}
 							status={checking(r)}
 							tone={r.checks.some((c) => c.status === 'failed') ? 'bad' : r.status === 'queued' ? 'neutral' : 'active'}
 							note={r.waiting || undefined}
-							where={r.number ? `${r.repo} ${r.number}` : r.project}
+							where={r.number ? refName(r.repo, r.number) : r.project}
 							who={r.agent ? 'The agent' : person(r.byName, r.by)}
 							when={took(r.seconds)}
 						/>

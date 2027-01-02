@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { withQuery } from '#lib/api.ts';
-	import { ago } from '#lib/format.ts';
+	import { ago, namesProject } from '#lib/format.ts';
 	import { me } from '#lib/me.svelte.ts';
 	import { fromServer, isExternal, open, param, setParam } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
@@ -39,7 +39,7 @@
 								<span class="sub facts">
 									<Status text={f.status?.text} as={f.status?.tone} />
 									{#each f.facts as fact, n (n)}<span><Found text={fact} {q} /></span>{/each}
-									{#if h.project && !project && !f.facts.some((x) => x.split(' ')[0] === h.project)}<span>{h.project}</span>{/if}
+									{#if h.project && !project && !f.facts.some((x) => namesProject(x, h.project))}<span>{h.project}</span>{/if}
 									{#if h.badge === 'Linear' || h.badge === 'ClickUp'}<span>{h.badge}</span>{/if}
 									{#if h.at && f.steps}<span>{ago(h.at, true)}</span>{/if}
 								</span>

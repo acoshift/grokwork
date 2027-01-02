@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { post, withQuery } from '#lib/api.ts';
 	import { device } from '#lib/device.svelte.ts';
-	import { ago, plural } from '#lib/format.ts';
+	import { ago, plural, refName } from '#lib/format.ts';
 	import { me } from '#lib/me.svelte.ts';
 	import { param, prPath, setParam, to } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
@@ -190,7 +190,7 @@
 				{#if s.merges.length}
 					<Section title="Merged pull requests" count={s.merges.length}>
 						{#each all ? s.merges : s.merges.slice(0, SHOWN) as m (key(m))}
-							<WorkRow title={m.title || `${m.repo} ${m.number}`} href={to(prPath(m.owner, m.repo, m.number))} work={done} where="{m.repo} {m.number}" when={ago(m.at, true)} />
+							<WorkRow title={m.title || refName(m.repo, m.number)} href={to(prPath(m.owner, m.repo, m.number))} work={done} where={refName(m.repo, m.number)} when={ago(m.at, true)} />
 						{/each}
 					</Section>
 					{#if !all && s.merges.length > SHOWN}<div><Btn onclick={() => (all = true)}>Show all {s.merges.length}</Btn></div>{/if}

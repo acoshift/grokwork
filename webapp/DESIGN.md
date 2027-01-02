@@ -21,7 +21,9 @@ differ between the three layouts: `phone`, `pad`, and `mac` (`data-ui` on `<html
 - **Never**: middots between facts, arrows in text, labels in capitals, monospace for small
   labels, gradients as decoration. Monospace is for code, commits, branches, and paths.
 - Times in rows are short: `ago(at, true)` gives 6h. Pages of one record say "6 hours ago".
-- Write `webapp 128` for a pull request. Simple words, and only the first word has a capital.
+- Write `webapp#128` for a pull request or an issue, and `#128` where the repository is clear.
+  `refName` in `format.ts` makes the name, and `shortRef` takes the owner off the server's
+  `acme/webapp#128`. Simple words, and only the first word has a capital.
 - The main action of a phone page is at the bottom, near the thumb (`main` of `Page`). Rare
   actions go in the menu. Nothing that people can do may go away.
 - Contrast is at least 4.5:1, icons have a label, and touch targets are 44px on phone and pad.

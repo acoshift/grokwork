@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { path, post, withQuery } from '#lib/api.ts';
-	import { ago, exact, label, person, plural, sha7, tokens, type Tone } from '#lib/format.ts';
+	import { ago, exact, label, person, plural, refName, sha7, tokens, type Tone } from '#lib/format.ts';
 	import { device } from '#lib/device.svelte.ts';
 	import { changed } from '#lib/live.ts';
 	import { me } from '#lib/me.svelte.ts';
@@ -28,6 +28,7 @@
 
 	let { owner, repo, n, pane }: { owner: string; repo: string; n: string | number; pane?: boolean } = $props();
 	const at = (...rest: string[]) => path('prs', owner, repo, n, ...rest);
+	const name = $derived(refName(repo, n));
 	// A repository can be in several projects. The address says which one is meant.
 	const project = $derived(page.params.project || param('project'));
 	const one = new Resource<PRDetail>(() => withQuery(at(), { project }), { live: ['ship', 'checks'], poll: () => 30_000 });
@@ -166,7 +167,7 @@
 			<div class="stack">
 				<RecordHead title={pr.title ?? ''} href={pane ? to(prPath(owner, repo, +n), { project }) : undefined}>
 					{#snippet facts()}
-						{#if pane}<span>{repo} {n}</span>{/if}
+						{#if pane}<span>{name}</span>{/if}
 						<span>{pr.author ? `${pr.author} wants to merge into ${pr.baseRef}` : `Into ${pr.baseRef}`}</span>
 						{#if pr.createdAt}<span title={exact(pr.createdAt)}>{ago(pr.createdAt)}</span>{/if}
 					{/snippet}
@@ -288,7 +289,7 @@
 			</div>
 		</div>
 
-		<FormSheet title="Merge {repo} {n}" ok={conflict || prCounts(pr).failed ? 'Fix and merge' : 'Merge'} done="Added to the merge queue." note="Merges into the same branch go one at a time. Grokwork waits for checks, starts a fix session if they fail or conflict, then merges. It runs in the background." bind:open={is('merge'), shut} submit={() => send(['merge'], { method: choice })}>
+		<FormSheet title="Merge {name}" ok={conflict || prCounts(pr).failed ? 'Fix and merge' : 'Merge'} done="Added to the merge queue." note="Merges into the same branch go one at a time. Grokwork waits for checks, starts a fix session if they fail or conflict, then merges. It runs in the background." bind:open={is('merge'), shut} submit={() => send(['merge'], { method: choice })}>
 			{#each todo.filter((t) => t.tone === 'bad') as t, i (i)}<p class="del">{t.title}{t.status ? `: ${t.status.toLowerCase()}` : ''}.</p>{/each}
 			<Segmented label="Method" options={METHODS} value={choice} onpick={(v) => (choice = v)} />
 		</FormSheet>
@@ -335,7 +336,7 @@
 
 {#if pane}{@render body()}
 {:else}
-	<Page title={one.data?.title || `${repo} ${n}`} subtitle="{repo} {n}" inline late {back}>
+	<Page title={one.data?.title || name} subtitle={name} inline late {back}>
 		{#snippet actions()}<Menu items={menu} label="Pull request actions" />{/snippet}
 		{#snippet main()}
 			{#if one.data}

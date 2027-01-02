@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { path, withQuery } from '#lib/api.ts';
 	import { device } from '#lib/device.svelte.ts';
-	import { ago, label, person } from '#lib/format.ts';
+	import { ago, label, person, refName } from '#lib/format.ts';
 	import { me } from '#lib/me.svelte.ts';
 	import { param, prPath, setParam, to } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
@@ -65,7 +65,7 @@
 				<PickList groups={[{ rows }]} key={id} side={beside}>
 					{#snippet row(r)}
 						<div class={['one', { beside }]}>
-							<WorkRow href={to(prPath(r.owner, r.repo, r.number), { project: r.project })} title={r.title || `${r.repo} ${r.number}`} work={work(r)} where={r.title ? `${r.repo} ${r.number}` : r.project === r.repo ? undefined : r.project} who="from {person(r.requesterName, r.requesterId)}" when={ago(r.createdAt, true)} side={beside} selected={sel === id(r)} onclick={(ev) => pick(ev, id(r))} />
+							<WorkRow href={to(prPath(r.owner, r.repo, r.number), { project: r.project })} title={r.title || refName(r.repo, r.number)} work={work(r)} where={r.title ? refName(r.repo, r.number) : r.project === r.repo ? undefined : r.project} who="from {person(r.requesterName, r.requesterId)}" when={ago(r.createdAt, true)} side={beside} selected={sel === id(r)} onclick={(ev) => pick(ev, id(r))} />
 							{#if r.note}<p>“{r.note}”</p>{/if}
 						</div>
 					{/snippet}

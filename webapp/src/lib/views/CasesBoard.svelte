@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { path, withQuery } from '#lib/api.ts';
 	import { device } from '#lib/device.svelte.ts';
-	import { ago, label } from '#lib/format.ts';
+	import { ago, label, refName } from '#lib/format.ts';
 	import { me } from '#lib/me.svelte.ts';
 	import { param, setParam, setParams, to } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
@@ -78,7 +78,7 @@
 		{ label: 'Reporter', width: 8, text: (c) => c.reporterName || c.ownerName },
 		{ label: 'Engineer', width: 9, text: (c) => c.engineerName || (c.needsEngineer ? 'Nobody' : '') },
 		...(n?.cases.some((c) => c.customerRef) ? [{ label: 'Reference', width: 9, text: (c: CaseRow) => c.customerRef }] : []),
-		...(n?.cases.some((c) => c.prs?.length) ? [{ label: 'Fix', width: 6, text: (c: CaseRow) => String(leadPR(c.prs)?.number ?? '') }] : []),
+		...(n?.cases.some((c) => c.prs?.length) ? [{ label: 'Fix', width: 6, text: (c: CaseRow) => refName('', leadPR(c.prs)?.number) }] : []),
 		// A key starts with its project.
 		...(where || n?.cases.every((c) => c.caseKey) ? [] : [{ label: 'Project', width: 8, text: (c: CaseRow) => c.project }]),
 		{ label: 'Changed', width: 7, text: (c) => ago(c.updatedAt, true), sort: (c) => -Date.parse(c.updatedAt || '1970-01-01') }

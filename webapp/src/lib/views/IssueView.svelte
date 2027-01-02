@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { path, post, withQuery } from '#lib/api.ts';
-	import { ago, person } from '#lib/format.ts';
+	import { ago, person, refName } from '#lib/format.ts';
 	import { me } from '#lib/me.svelte.ts';
 	import { fromServer, prPath, to } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
@@ -74,7 +74,7 @@
 				<RecordHead title={i.title ?? ''} href={pane ? withQuery(at(), { repo: repoSlug(owner, repo) }) : undefined}>
 					{#snippet facts()}
 						{const now = $derived(issueState(i))}
-						{#if pane}<span>{i.number}</span>{/if}
+						{#if pane}<span>#{i.number}</span>{/if}
 						<Status text={now.text} as={now.tone} />
 						{#if i.author}<span>{person(i.author)}</span>{/if}
 						{#if i.createdAt}<span>{ago(i.createdAt, true)}</span>{/if}
@@ -109,8 +109,8 @@
 							<Section title="Pull requests">
 								{#each i.linkedPRs as pr (pr.url || pr.number)}
 									{const here = $derived(!!pr.owner && !!pr.repo)}
-									<Row href={here ? to(prPath(pr.owner, pr.repo, pr.number)) : fromServer(pr.url) || undefined} external={!here} title={pr.title || String(pr.number)}>
-										{#snippet meta()}<Status text={pr.isDraft ? 'draft' : pr.state} as="neutral" /><span>{pr.repo} {pr.number}</span>{/snippet}
+									<Row href={here ? to(prPath(pr.owner, pr.repo, pr.number)) : fromServer(pr.url) || undefined} external={!here} title={pr.title || `#${pr.number}`}>
+										{#snippet meta()}<Status text={pr.isDraft ? 'draft' : pr.state} as="neutral" /><span>{refName(pr.repo, pr.number)}</span>{/snippet}
 									</Row>
 								{/each}
 							</Section>
@@ -120,10 +120,10 @@
 				</div>
 			</div>
 		</div>
-		<FormSheet title="Comment on issue {n}" ok="Comment" note="Posted on GitHub as the server’s GitHub account." disabled={!text.trim()} bind:open={() => form === 'comment', () => (form = undefined)} submit={() => send('comments')}>
+		<FormSheet title="Comment on issue #{n}" ok="Comment" note="Posted on GitHub as the server’s GitHub account." disabled={!text.trim()} bind:open={() => form === 'comment', () => (form = undefined)} submit={() => send('comments')}>
 			<Field label="Comment" rows={6} bind:value={text} />
 		</FormSheet>
-		<FormSheet title="Close issue {n}" ok="Close issue" note="The comment is posted, then the issue is closed on GitHub." disabled={!text.trim()} bind:open={() => form === 'close', () => (form = undefined)} submit={() => send('close')}>
+		<FormSheet title="Close issue #{n}" ok="Close issue" note="The comment is posted, then the issue is closed on GitHub." disabled={!text.trim()} bind:open={() => form === 'close', () => (form = undefined)} submit={() => send('close')}>
 			<Field label="Why is it closed?" rows={4} bind:value={text} />
 		</FormSheet>
 		<Sheet title={starting === 'plan' ? 'Plan this issue' : 'Fix this issue'} bind:open={() => !!starting, () => (starting = undefined)}>
@@ -142,7 +142,7 @@
 
 {#if pane}{@render body()}
 {:else}
-	{const ref = $derived(`${inRepo.split('/')[1] || project} ${n}`)}
+	{const ref = $derived(refName(inRepo.split('/')[1] || project, n))}
 	<Page title={one.data?.title || ref} subtitle={ref} inline late back={path('projects', project, 'issues')} main={one.data && (work.fix || me.canStart(project)) ? main : undefined}>
 		{#snippet actions()}<Menu items={menu} label="Issue actions" />{/snippet}
 		{@render body()}

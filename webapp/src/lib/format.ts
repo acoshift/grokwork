@@ -1,5 +1,15 @@
 export type Tone = 'good' | 'active' | 'warning' | 'bad' | 'merged' | 'neutral';
 
+/** How a pull request or an issue is written everywhere: "webapp#128", and "#128" without
+ * a repository. */
+export const refName = (repo?: string, n?: number | string) => (n ? `${repo ?? ''}#${n}` : (repo ?? ''));
+
+/** The server's "acme/webapp#128" in that form. Anything else stays as it is. */
+export const shortRef = (s: string) => s.replace(/^[\w.-]+\/([\w.-]+#\d+)$/, '$1');
+
+/** Whether a fact begins with the project's name, which often is the repository's. */
+export const namesProject = (fact?: string, project?: string) => fact?.split(/[ #]/)[0] === project;
+
 /** The server's status words in reading form: CHANGES_REQUESTED, needs_review. */
 export function label(raw: string | undefined): string {
 	const words = (raw ?? '').replaceAll('_', ' ').trim();

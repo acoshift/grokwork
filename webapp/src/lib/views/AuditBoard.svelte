@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { path, withQuery } from '#lib/api.ts';
 	import { device } from '#lib/device.svelte.ts';
-	import { ago, exact, label, plural } from '#lib/format.ts';
+	import { ago, exact, label, namesProject, plural } from '#lib/format.ts';
 	import { me } from '#lib/me.svelte.ts';
 	import { here, param, setParam, setParams, to } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
@@ -60,7 +60,7 @@
 	}
 	const clear = () => pick({ person: '', project: '', kind: '', problems: '', from: '', to: '' });
 	const result = (r: AuditRow) => (r.outcome === 'ok' ? 'Done' : label(r.outcome));
-	const facts = (r: AuditRow) => [who(r), about(r), about(r)?.split(' ')[0] !== r.project && r.project].filter(Boolean).join(', ');
+	const facts = (r: AuditRow) => [who(r), about(r), !namesProject(about(r), r.project) && r.project].filter(Boolean).join(', ');
 
 	const cols: Col<AuditRow>[] = [
 		{ label: 'Action', width: 26, text: (r) => r.label },

@@ -50,3 +50,28 @@ func TestTrackedIssueHref(t *testing.T) {
 		t.Fatalf("url-only href=%q ext=%v", href, ext)
 	}
 }
+
+// TestSearchFindsARefInEveryForm keeps "webapp 128" working next to the
+// "webapp#128" that the pages show.
+func TestSearchFindsARefInEveryForm(t *testing.T) {
+	t.Parallel()
+	e := sessionstore.Entry{
+		Project: "proj",
+		PRs: []sessionstore.TrackedPR{
+			{Owner: "acme", Repo: "webapp", Number: 128, Title: "Invoices"},
+			{Owner: "acme", Repo: "webapp", Number: 12, Title: "Login"},
+		},
+		Issues: []sessionstore.TrackedIssue{{Owner: "acme", Repo: "webapp", Number: 128, Title: "Slow page"}},
+	}
+	for _, needle := range []string{"webapp#128", "webapp 128", "webapp #128", "acme/webapp#128", "acme/webapp 128"} {
+		if got := prSearchHits(e, needle); len(got) != 1 || got[0].Title != "Invoices" || got[0].score != scoreExact {
+			t.Errorf("pull requests for %q = %+v", needle, got)
+		}
+		if got := issueSearchHits(e, needle); len(got) != 1 || got[0].score != scoreExact {
+			t.Errorf("issues for %q = %+v", needle, got)
+		}
+	}
+	if got := prSearchHits(e, "other 128"); len(got) != 0 {
+		t.Errorf("another repository matched: %+v", got)
+	}
+}

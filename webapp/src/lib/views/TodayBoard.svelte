@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { path, post, withQuery } from '#lib/api.ts';
-	import { ago, label, person, plural } from '#lib/format.ts';
+	import { ago, label, person, plural, refName } from '#lib/format.ts';
 	import { me } from '#lib/me.svelte.ts';
 	import { fromServer, isExternal, param, prPath, sessionPath, to } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
@@ -17,9 +17,10 @@
 	const today = new Resource<TodayBoard>(() => withQuery('/today', { project }), { live: ['cases', 'ship', 'inbox', 'history', 'dashboard'] });
 	watchPRs(() => [...(today.data?.ready ?? []), ...(today.data?.conflicts ?? [])]);
 
+	const prOf = (i: TodayItem) => i.prUrl?.match(/github\.com\/([^/]+)\/([^/]+)\/pull\/(\d+)/);
 	function href(i: TodayItem) {
 		if (i.caseKey) return to(`/cases/${encodeURIComponent(i.caseKey)}`);
-		const pr = i.prUrl?.match(/github\.com\/([^/]+)\/([^/]+)\/pull\/(\d+)/);
+		const pr = prOf(i);
 		if (pr && i.kind !== 'decision') return to(prPath(pr[1], pr[2], +pr[3]));
 		if (i.sessionId) return to(sessionPath(i.sessionId));
 		const u = fromServer(i.url);
@@ -34,11 +35,11 @@
 </script>
 
 {#snippet mergeButton(r: ShipRow)}
-	{#if me.canMerge(r.project) && !r.mergeJob}<Btn confirm={{ title: `Merge ${r.ghRepo} ${r.number}?`, message: r.title, ok: 'Merge' }} done="Added to the merge queue." onclick={() => merge(r)}>Merge</Btn>{/if}
+	{#if me.canMerge(r.project) && !r.mergeJob}<Btn confirm={{ title: `Merge ${refName(r.ghRepo, r.number)}?`, message: r.title, ok: 'Merge' }} done="Added to the merge queue." onclick={() => merge(r)}>Merge</Btn>{/if}
 {/snippet}
 {#snippet resolveButton(r: ShipRow)}
 	{#if me.canStart(r.project) && !r.running && !r.queue}
-		<Btn confirm={{ title: `Resolve conflicts in ${r.ghRepo} ${r.number}?`, message: 'A new session brings the branch up to date and resolves its conflicts.', ok: 'Resolve' }} onclick={() => start(path('prs', r.ghOwner!, r.ghRepo!, r.number!, 'resolve-conflicts'), { project: r.project })}>Resolve</Btn>
+		<Btn confirm={{ title: `Resolve conflicts in ${refName(r.ghRepo, r.number)}?`, message: 'A new session brings the branch up to date and resolves its conflicts.', ok: 'Resolve' }} onclick={() => start(path('prs', r.ghOwner!, r.ghRepo!, r.number!, 'resolve-conflicts'), { project: r.project })}>Resolve</Btn>
 	{/if}
 {/snippet}
 
@@ -53,7 +54,7 @@
 				{#if t.waiting?.length}
 					<Section title="Waiting for you" count={t.waitingMatched || t.waiting.length} foot={more(t.waiting.length, t.waitingMatched)}>
 						{#each t.waiting as i, n (n)}
-							<WorkRow href={href(i)} title={i.decisionText || i.title || i.prTitle || i.caseKey || (i.prNumber ? `#${i.prNumber}` : label(i.kind))} work={todayWork(i)} where={i.caseKey || [i.project, i.prNumber].filter(Boolean).join(' ')} who={person(i.ownerName)} when={ago(i.updatedAt, true)} />
+							<WorkRow href={href(i)} title={i.decisionText || i.title || i.prTitle || i.caseKey || (i.prNumber ? `#${i.prNumber}` : label(i.kind))} work={todayWork(i)} where={i.caseKey || (i.prNumber ? refName(prOf(i)?.[2] ?? i.project, i.prNumber) : i.project)} who={person(i.ownerName)} when={ago(i.updatedAt, true)} />
 						{/each}
 					</Section>
 				{/if}

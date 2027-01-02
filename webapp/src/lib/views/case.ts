@@ -1,4 +1,4 @@
-import { label, person, type Tone } from '#lib/format.ts';
+import { label, person, refName, type Tone } from '#lib/format.ts';
 import { leadPR, trackedWork } from '#lib/slashes.ts';
 import type { CaseDetail, CaseRow, SLAClock } from '#lib/types.ts';
 
@@ -69,7 +69,7 @@ function fixing(c: CaseDetail): string {
 	const done = 'When it is live, tell the customer and close the case.';
 	const open = (c.prs ?? []).filter((p) => p.state?.toUpperCase() === 'OPEN');
 	if (open.length) {
-		const names = open.map((p) => `${p.repo ?? ''} ${p.number}`.trim()).join(', ');
+		const names = open.map((p) => refName(p.repo, p.number)).join(', ');
 		if (open.some((p) => p.failing)) return `The fix is in ${names}, and a check fails.`;
 		return `The fix is in ${names}. ${open.some((p) => p.isDraft) ? 'It is still a draft.' : 'It waits for a review and a merge.'}`;
 	}

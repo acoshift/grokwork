@@ -250,6 +250,20 @@ func bestFieldScore(needle string, fields ...string) int {
 	return best
 }
 
+// refScore matches the name of a pull request or an issue, with its owner or
+// without: "webapp#128", and also "webapp 128" and "webapp #128".
+func refScore(owner, repo, num, needle string) int {
+	if owner == "" || repo == "" || num == "" {
+		return 0
+	}
+	best := 0
+	for _, sep := range []string{"#", " ", " #"} {
+		name := repo + sep + num
+		best = max(best, bestFieldScore(needle, name, owner+"/"+name))
+	}
+	return best
+}
+
 // weakContains is the fallback class: the needle appears somewhere in a field
 // nobody searches *for* (an author email, a branch name). Enough to surface the
 // row, never enough to outrank an identity match.
@@ -371,14 +385,7 @@ func prSearchHits(e sessionstore.Entry, needle string) []searchHit {
 			num = strconv.Itoa(pr.Number)
 		}
 		score := bestFieldScore(needle, num, "#"+num, pr.RepoSlug())
-		if num != "" && pr.RepoSlug() != "" {
-			if sc := fieldScore(pr.RepoSlug()+"#"+num, needle); sc > score {
-				score = sc
-			}
-		}
-		if sc := fieldScore(pr.Title, needle); sc > score {
-			score = sc
-		}
+		score = max(score, refScore(pr.Owner, pr.Repo, num, needle), fieldScore(pr.Title, needle))
 		if score == 0 && weakContains(needle, pr.URL, pr.HeadRef, pr.HeadSHA) {
 			score = scoreWeak
 		}
@@ -438,14 +445,7 @@ func issueSearchHits(e sessionstore.Entry, needle string) []searchHit {
 		cuCustom := sessionstore.NormalizeClickUpCustomID(iss.CustomID)
 		cuNative := strings.TrimSpace(iss.ClickUpID)
 		score := bestFieldScore(needle, iss.Identifier, num, "#"+num, slug, cuCustom, cuNative)
-		if num != "" && slug != "" {
-			if sc := fieldScore(slug+"#"+num, needle); sc > score {
-				score = sc
-			}
-		}
-		if sc := fieldScore(iss.Title, needle); sc > score {
-			score = sc
-		}
+		score = max(score, refScore(iss.Owner, iss.Repo, num, needle), fieldScore(iss.Title, needle))
 		if score == 0 && weakContains(needle, iss.URL, iss.TeamKey, iss.State, iss.ListID) {
 			score = scoreWeak
 		}

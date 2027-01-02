@@ -1,4 +1,4 @@
-import { label, tone, type Tone } from '#lib/format.ts';
+import { label, namesProject, shortRef, tone, type Tone } from '#lib/format.ts';
 import type { InboxItem } from '#lib/types.ts';
 
 export interface NoticeText {
@@ -28,7 +28,6 @@ const TONES = new Map<string, Tone>([
 	['weekly.summary', 'neutral'],
 	['memory.suggested', 'neutral']
 ]);
-const pr = (s: string) => s.replace(/^[\w.-]+\/([\w.-]+)#(\d+)$/, '$1 $2');
 
 /** "What happened: where", in its parts. Older notices have a middot between them. */
 function parts(i: InboxItem): string[] {
@@ -52,13 +51,13 @@ export function notice(i: InboxItem): NoticeText {
 	const deploy = i.kind === 'deploy.done' && /^Deploy (.+) → (\S+) (\S+)$/.exec(i.subject ?? '');
 	if (deploy) return { title: `${deploy[1]} to ${deploy[2]}`, status: `Deploy ${deploy[3]}`, tone: tone(deploy[3]), where: i.project, text: i.body };
 	const [first, ...others] = parts(i);
-	const rest = others.filter((p) => p !== i.project).map(pr);
+	const rest = others.filter((p) => p !== i.project).map(shortRef);
 	const status = first === 'SLA' && rest.length ? label(rest.shift()) : first === 'Run done' ? 'Run finished' : first;
 	let as = TONES.get(i.kind) ?? tone(status);
 	if (i.kind === 'run.done') as = /failed/.test(status) ? 'bad' : 'neutral';
 	if (i.kind === 'pr.deep_review' && /: failed$/.test(status)) as = 'bad';
 	// The repository's name often is the project's.
-	const where = (facts: string[]) => [...facts, facts.some((f) => f.split(' ')[0] === i.project) ? '' : i.project].filter(Boolean).join(', ');
+	const where = (facts: string[]) => [...facts, facts.some((f) => namesProject(f, i.project)) ? '' : i.project].filter(Boolean).join(', ');
 
 	if (NAMED.has(i.kind) && i.body) {
 		// "2 findings: Title", or "Needs a review: 1 finding (1 high): Title"

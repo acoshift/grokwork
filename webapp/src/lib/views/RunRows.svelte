@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { person } from '#lib/format.ts';
+	import { person, refName } from '#lib/format.ts';
 	import { to } from '#lib/nav.ts';
 	import { newestRuns, runName, runPath } from '#lib/runs.ts';
 	import { leadPR, runWork } from '#lib/slashes.ts';
@@ -10,7 +10,7 @@
 	let { runs, project = false }: { runs: ActiveRun[]; project?: boolean } = $props();
 	function where(r: ActiveRun) {
 		const pr = leadPR(r.prs);
-		return pr?.number ? `${pr.repo || r.project} ${pr.number}` : project ? r.project : undefined;
+		return pr?.number ? refName(pr.repo || r.project, pr.number) : project ? r.project : undefined;
 	}
 </script>
 

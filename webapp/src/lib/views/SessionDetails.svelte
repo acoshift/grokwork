@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { path, post } from '#lib/api.ts';
-	import { cost, exact, ago, label, person, plural, title, tokens, type Tone } from '#lib/format.ts';
+	import { ago, cost, exact, label, person, plural, refName, title, tokens, type Tone } from '#lib/format.ts';
 	import { me } from '#lib/me.svelte.ts';
 	import { sessionPath, to } from '#lib/nav.ts';
 	import type { SessionDetail, SessionOverlap } from '#lib/types.ts';
@@ -41,7 +41,7 @@
 					{#snippet meta()}
 						<Status text={st.text} as={st.as} />
 						{#if o.running}<Status text="running" />{/if}
-						{#if o.pr}<span>{o.pr.repo} {o.pr.number}</span>{/if}
+						{#if o.pr}<span>{refName(o.pr.repo, o.pr.number)}</span>{/if}
 						<span>{o.ownerName || o.ownerId ? person(o.ownerName, o.ownerId) : ''}</span>
 					{/snippet}
 				</Row>

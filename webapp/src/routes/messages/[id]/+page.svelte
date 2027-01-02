@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { getBlob, path, post } from '#lib/api.ts';
-	import { ago, exact, plural } from '#lib/format.ts';
+	import { ago, exact, plural, shortRef } from '#lib/format.ts';
 	import { me } from '#lib/me.svelte.ts';
 	import { open, param } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
@@ -103,8 +103,9 @@
 					<p class="sec">{[...c.people.filter((p) => p.id !== me.id).map((p) => p.name), 'you'].join(c.people.length > 2 ? ', ' : ' and ')}, in {c.project}</p>
 				</header>
 				{#if c.link}
+					{const ref = $derived(shortRef(c.link.ref ?? ''))}
 					<Section>
-						{#if c.link.url}<Row title={c.link.title || c.link.ref || KIND[c.link.kind]} sub={[KIND[c.link.kind], c.link.title && c.link.ref].filter(Boolean).join(' ')} href={c.link.url} />
+						{#if c.link.url}<Row title={c.link.title || ref || KIND[c.link.kind]} sub={[KIND[c.link.kind], c.link.title && ref].filter(Boolean).join(' ')} href={c.link.url} />
 						{:else}<Row sub="This was about a session that is gone." />{/if}
 					</Section>
 				{/if}

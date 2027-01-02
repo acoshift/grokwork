@@ -1,3 +1,4 @@
+import { shortRef } from '#lib/format.ts';
 import type { AuditRow } from '#lib/types.ts';
 
 /** Who did it. Rows without an account are from failed sign-ins, from Grok Work
@@ -5,7 +6,7 @@ import type { AuditRow } from '#lib/types.ts';
 export const who = (r: AuditRow) => (r.actor === 'anonymous' ? 'No account' : r.actorName?.replace(/#0$/, '') || r.actor);
 
 /** What it was done to. The log names a pull request as owner/repo#12. */
-export const about = (r: AuditRow) => r.about?.replace(/^[\w.-]+\/([\w.-]+)#(\d+)$/, '$1 $2');
+export const about = (r: AuditRow) => r.about && shortRef(r.about);
 
 export const outcomeTone = (r: AuditRow) => (r.outcome === 'failed' || r.outcome === 'refused' ? 'bad' : 'neutral');
 

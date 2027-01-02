@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { path, post, withQuery } from '#lib/api.ts';
-	import { sha7 } from '#lib/format.ts';
+	import { refName, sha7 } from '#lib/format.ts';
 	import { me } from '#lib/me.svelte.ts';
 	import { prPath, to } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
@@ -74,7 +74,7 @@
 							{/if}
 						</div>
 						<div class="stack">
-						{#if r.pr}<div class="rows"><Section title="Pull request"><WorkRow href={to(prPath(r.pr.owner, r.pr.repo, r.pr.number), { project })} title={r.pr.title || `${r.pr.repo} ${r.pr.number}`} work={r.pr.facts && factsWork(r.pr.facts)} where="{r.pr.repo} {r.pr.number}" /></Section></div>{/if}
+						{#if r.pr}<div class="rows"><Section title="Pull request"><WorkRow href={to(prPath(r.pr.owner, r.pr.repo, r.pr.number), { project })} title={r.pr.title || refName(r.pr.repo, r.pr.number)} work={r.pr.facts && factsWork(r.pr.facts)} where={refName(r.pr.repo, r.pr.number)} /></Section></div>{/if}
 						<Section title="Details">
 							<KV label="Workflow" value={r.workflowName} /><KV label="Branch" value={r.branch} mono /><KV label="Commit" value={sha7(r.headSha)} mono /><KV label="Started by" value={r.event?.replaceAll('_', ' ')} /><KV label="Attempt" value={r.attempt} />
 						</Section>

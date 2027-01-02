@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { withQuery } from '#lib/api.ts';
 	import { device } from '#lib/device.svelte.ts';
-	import { ago, label, person, title } from '#lib/format.ts';
+	import { ago, label, person, refName, title } from '#lib/format.ts';
 	import { me } from '#lib/me.svelte.ts';
 	import { param, sessionPath, setParam, to } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
@@ -48,7 +48,7 @@
 
 	function where(s: SessionRow) {
 		const pr = leadPR(s.prs);
-		return s.caseKey || (pr?.number ? `${pr.repo || s.project} ${pr.number}` : picked ? '' : s.project);
+		return s.caseKey || (pr?.number ? refName(pr.repo || s.project, pr.number) : picked ? '' : s.project);
 	}
 
 	// Filters travel with the link so the list beside the session stays the same.

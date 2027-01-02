@@ -24,7 +24,7 @@
 	const cols: Col<IssueRow>[] = [
 		{ label: 'Issue', width: 47, text: (i) => i.title },
 		{ label: 'Status', width: 13, status: true, tone: (i) => issueState(i).tone, text: (i) => issueState(i).text },
-		{ label: 'Number', width: 9, text: (i) => String(i.number), sort: (i) => i.number },
+		{ label: 'Number', width: 9, text: (i) => `#${i.number}`, sort: (i) => i.number },
 		{ label: 'Labels', width: 14, text: (i) => i.labels?.join(', ') },
 		{ label: 'Author', width: 11, text: (i) => i.author },
 		{ label: 'Updated', width: 10, text: (i) => ago(i.updatedAt, true), sort: (i) => -Date.parse(i.updatedAt || '1970-01-01') }

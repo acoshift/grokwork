@@ -5,8 +5,11 @@
 	const parts = $derived.by(() => {
 		const word = q.trim();
 		if (!word) return [text];
+		// "webapp 128" is a way to ask for webapp#128.
+		const ref = /^(\S+?)(?: #?|#)(\d+)$/.exec(word);
+		const safe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 		// The odd ones are what was found.
-		return text.split(new RegExp(`(${word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'giu'));
+		return text.split(new RegExp(`(${ref ? `${safe(ref[1])}(?: #?|#)${ref[2]}` : safe(word)})`, 'giu'));
 	});
 </script>
 
