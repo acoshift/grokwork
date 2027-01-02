@@ -1,6 +1,6 @@
 # User JSON API (`/api/user/v1`)
 
-Signed-in human REST API for the native iOS app. Distinct from `/mcp/user` (external agents) and `/api/v1` (machine `gw_` tokens).
+Signed-in human REST API, made for the native iOS app. **That app is deprecated** (see [`ios/README.md`](../ios/README.md)); the API stays, and the web app uses the same handlers under `/api/web/v1`. Distinct from `/mcp/user` (external agents) and `/api/v1` (machine `gw_` tokens).
 
 Enable with `"userAPI": { "enabled": true }` in `config.json`. Default off. Also requires `webAuth.enabled`. Independent of `userMCP.enabled`.
 

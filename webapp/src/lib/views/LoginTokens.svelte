@@ -21,7 +21,7 @@
 	}
 </script>
 
-<Section title="Login tokens" foot="A login token signs in as you, for the iOS app or an agent. Anyone who has it can do what you can. A read-only one is for agents, and can only look.">
+<Section title="Login tokens" foot="A login token signs in as you, for an agent or another program. Anyone who has it can do what you can. A read-only one is for agents, and can only look.">
 	{#if list.error}<Row sub={list.error} />{/if}
 	{#each live as t (t.id)}
 		<Row title={t.id} mono sub={`Created ${t.created}, ${t.expiry === 'none' ? 'no expiry' : `expires ${t.expiry}`}`}>
@@ -43,7 +43,7 @@
 
 <FormSheet title="New login token" ok="Make token" bind:open={making} submit={create}>
 	<Field label="Expiry date" bind:value={expires} placeholder="2027-01-31" help="The last day it works. Empty means it never expires." autofocus />
-	<Toggle label="Read only" help="For an agent that answers questions, over the user MCP. It can read everything you see in your projects, your private chats included, but changes nothing. It can't sign in to this site or the iOS app." bind:checked={readOnly} />
+	<Toggle label="Read only" help="For an agent that answers questions, over the user MCP. It can read everything you see in your projects, your private chats included, but changes nothing. It can't sign in to this site." bind:checked={readOnly} />
 </FormSheet>
 
 <Sheet title="Your login token" bind:open={() => !!secret, (v) => { if (!v) secret = ''; }}>

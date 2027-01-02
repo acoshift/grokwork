@@ -1,4 +1,6 @@
-# Grok Work for iOS
+# Grok Work for iOS (deprecated)
+
+> **Deprecated since 2027-01-02.** Push notifications need a paid Apple Developer account, which this project does not have. Use the web app on the phone instead: open it in Safari and add it to the Home Screen. This code stays as it is and gets no new features. The server still answers it.
 
 Native iOS 26 client for a public HTTPS grokwork host. The phone signs in with a `gl_` login token, stores it in the Keychain, and talks to the planned JSON user API in [`docs/user-api.md`](../docs/user-api.md).
 

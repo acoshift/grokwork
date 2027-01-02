@@ -245,10 +245,11 @@ export const GLOBAL: Pane[] = [
 		icon: 'code',
 		forms: [
 			{ action: 'user-mcp', title: 'User MCP', foot: 'Lets people’s own agents act as them.', fields: [{ key: 'enabled', label: 'Allow user MCP', type: 'toggle', from: get('userMCPEnabled') }] },
-			{ action: 'user-api', title: 'User API', foot: 'The iOS app needs this. This web app does not.', fields: [{ key: 'enabled', label: 'Allow the user API', type: 'toggle', from: get('userAPIEnabled') }] },
+			{ action: 'user-api', title: 'User API', foot: 'For the old iOS app, which is no longer developed, and other clients. This web app does not need it.', fields: [{ key: 'enabled', label: 'Allow the user API', type: 'toggle', from: get('userAPIEnabled') }] },
 			{
 				action: 'apns',
-				title: 'iOS notifications',
+				title: 'iOS app notifications (deprecated)',
+				foot: 'Only for the old iOS app. It needs a paid Apple Developer account.',
 				fields: [
 					{ key: 'enabled', label: 'Send push notifications', type: 'toggle', from: get('apns.enabled') },
 					{ key: 'teamId', label: 'Team ID', from: get('apns.teamId'), mono: true },

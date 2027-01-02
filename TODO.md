@@ -78,13 +78,13 @@ Order is suggested priority, not a commitment. **Code on `main` wins** if this f
 - [x] **Cross-project deploy board** (`/deploys`) — pure read of the run store, bounded scan, says so when clipped
 - [x] **Real GitHub reviews** (`POST /prs/…/github-reviews` → `gh pr review`), kept a separate route and rail action from the grokwork-local team verdict and the agentic review
 - [x] **Audit reader UI** (`/audit`, web admins only) — newest first, with filters by person, project, kind of action, result, and dates; bounded reads that say when a search stopped early
-  - [ ] No audit page in the iOS app. `GET /api/user/v1/audit` is there for it
 - [x] **Spending limits** (`projects.<name>.spendLimit`) — a monthly limit in dollars for each project: only warn, or stop new agent work. Notices at 80% and 100%, and once a month when a model has no price
 - [x] **Messages between people** (`docs/design-messages.md`) — write to colleagues from the inbox, or from a session, case, pull request, or issue; hand work over with an offer they accept or decline; agents send when asked, always marked as an agent
-- [ ] Messages, later: screens in the iOS app, attached files, search, a reminder when nobody answers
+- [ ] Messages, later: attached files, search, a reminder when nobody answers
 - [x] **Add and remove models in Settings** (`models`) — one list that web admins control, the models that Grok Work comes with too. New ones come from what the Grok or Gemini program offers, or are typed, and each effort is tested before it is added
   - [ ] A run's cost is known only at its end, so runs that are going on can take a project over its limit
-  - [ ] The iOS app shows the refusals and the notices, but not the limit itself
+- **The iOS app is deprecated** (2027-01-02): push needs a paid Apple Developer account. The phone design of the web app takes its place, and nothing new goes into `ios/`
+- [ ] **Push notifications from the web app**: Web Push works for a web app on the iPhone Home Screen and needs no Apple Developer account. Each person turns it on, for the same notices as the inbox
 
 ### Linear L1
 
@@ -128,7 +128,6 @@ Two reviews with separate models. The **deep review** is the agent review: a per
 - [x] Skip a run while the last one is still going
 - [x] Spending limit per month, Run now, Pause, and an audit event for each start
 - [x] The owner's role, project access, and capability are read again at every run
-- [ ] Make and edit schedules in the iOS app. It lists, pauses, and runs them
 - First uses: dependency updates, a weekly security review, a regular data report
 
 ### N4. Fewer conflicts — **shipped 2026-12-29**
