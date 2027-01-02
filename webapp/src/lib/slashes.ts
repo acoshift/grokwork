@@ -51,8 +51,8 @@ export function checkCounts(raw: string | undefined) {
 /** The checks on GitHub of a pull request's page, in numbers. */
 export function prCounts(d: Pick<PRDetail, 'checks' | 'checkRuns'>) {
 	if (!d.checkRuns?.length) return checkCounts(d.checks);
-	const n = (...results: string[]) => d.checkRuns!.filter((c) => results.includes(c.result)).length;
-	return { passed: n('pass'), failed: n('fail'), running: n('pending'), none: false };
+	const n = (result: string) => d.checkRuns!.filter((c) => c.result === result).length;
+	return { passed: n('pass'), failed: n('fail'), running: n('pending'), none: n('skipping') === d.checkRuns.length };
 }
 
 type Counts = Omit<ReturnType<typeof checkCounts>, 'none'>;
@@ -226,14 +226,18 @@ export function prTrack(d: PRDetail): TrackStep[] {
 	const state = upper(d.state);
 	if (state === 'MERGED') return WORK_STEPS.map((name, i) => ({ name, state: 'done', note: ['' + files, '', '', 'Merged'][i] }));
 	const counts = prCounts(d);
-	const gh = checksStep({ checks: countState(counts), ...countFacts(counts) });
+	const known = checksStep({ checks: countState(counts), ...countFacts(counts) });
+	// One that somebody stopped has no result, so the others do not make it passed.
+	const stopped = d.checkRuns?.filter((c) => c.result === 'cancel').length ?? 0;
+	const gh = stopped && !counts.failed && !counts.running ? { state: '' as Step, note: `${stopped} stopped` } : known;
 	const mine = d.serverChecks?.old ? '' : upper(d.serverChecks?.run?.status);
 	// The checks on this server count too. GitHub may not have heard of them.
 	const checks: { state: Step; note: string } =
 		gh.state === 'stop' ? gh
 		: mine === 'FAILED' ? { state: 'stop', note: 'Failed' }
 		: mine === 'RUNNING' || mine === 'QUEUED' ? { state: 'run', note: 'Running' }
-		: gh.state === '' && mine === 'PASSED' ? { state: 'done', note: 'Passed' }
+		: gh.state === '' && !stopped && mine === 'PASSED' ? { state: 'done', note: 'Passed' }
+		: gh.state === 'done' && mine === 'CANCELLED' ? { state: '', note: 'Stopped' }
 		: gh;
 	const review = upper(d.reviewDecision);
 	const third: { state: Step; note: string } =
@@ -243,7 +247,7 @@ export function prTrack(d: PRDetail): TrackStep[] {
 		: d.quickReview?.need === 'look' && !d.quickReview.old ? { state: 'wait', note: 'Take a look' }
 		: review === 'APPROVED' || d.teamRollup === 'approved' ? { state: 'done', note: review === 'APPROVED' ? 'Approved' : 'Team approved' }
 		: { state: '', note: 'Not yet' };
-	const ready = state === 'OPEN' && !d.isDraft && /^(CLEAN|BEHIND|MERGEABLE)$/.test(upper(d.mergeStateStatus)) && checks.state !== 'stop' && checks.state !== 'run' && (checks.state === 'done' || counts.none) && third.state !== 'stop' && review !== 'REVIEW_REQUIRED';
+	const ready = state === 'OPEN' && !d.isDraft && /^(CLEAN|BEHIND|MERGEABLE)$/.test(upper(d.mergeStateStatus)) && checks.state !== 'stop' && checks.state !== 'run' && (known.state === 'done' || checks.state === 'done' || counts.none || stopped > 0) && third.state !== 'stop' && review !== 'REVIEW_REQUIRED';
 	const last: { state: Step; note: string } =
 		state === 'CLOSED' ? { state: '', note: 'Closed' }
 		: merging(d.mergeJob) ? { state: 'run', note: label(d.mergeJob!.phase || 'Merging') }
