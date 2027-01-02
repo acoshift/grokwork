@@ -26,7 +26,14 @@
 	import { act, dialogs } from './dialogs.svelte';
 	import Icon from './Icon.svelte';
 
-	let { items, icon = 'more', label = 'More actions' }: { items: MenuItem[]; icon?: IconName; label?: string } = $props();
+	interface Props {
+		items: MenuItem[];
+		icon?: IconName;
+		label?: string;
+		/** No button of its own: showAt opens it. */
+		bare?: boolean;
+	}
+	let { items, icon = 'more', label = 'More actions', bare }: Props = $props();
 
 	const marks = $derived(items.some((i) => i.icon || i.checked !== undefined));
 	let open = $state(false);
@@ -35,19 +42,32 @@
 
 	// The popover attribute puts the menu above every scroll container and gives
 	// it Escape and click-outside. Only the position is left to work out.
-	async function show() {
+	async function show(from: Element, focus = true) {
 		open = true; // the toggle event comes too late to measure the items
 		pop.showPopover();
 		await tick();
-		const a = anchor.getBoundingClientRect();
+		const a = from.getBoundingClientRect();
 		const m = pop.getBoundingClientRect();
 		const left = Math.min(Math.max(8, a.right - m.width), innerWidth - m.width - 8);
 		const below = a.bottom + 6;
-		const top = below + m.height > innerHeight - 8 ? Math.max(8, a.top - m.height - 6) : below;
+		// What the phone's keyboard leaves of the page.
+		const seen = visualViewport?.offsetTop ?? 0;
+		const end = seen + (visualViewport?.height ?? innerHeight);
+		const top = below + m.height > end - 8 ? Math.max(seen + 8, a.top - m.height - 6) : below;
 		pop.style.left = `${left}px`;
 		pop.style.top = `${top}px`;
-		pop.querySelector<HTMLElement>('.item')?.focus({ preventScroll: true });
+		if (focus) pop.querySelector<HTMLElement>('.item')?.focus({ preventScroll: true });
 	}
+
+	/** Opens it at another button. While somebody writes, the text box keeps the focus, or
+	 * the phone's keyboard would go. */
+	export function showAt(from: Element) {
+		if (open) pop.hidePopover();
+		else void show(from, !document.activeElement?.matches('textarea, input'));
+	}
+	const stay = (ev: Event) => {
+		if (bare) ev.preventDefault();
+	};
 
 	async function pick(item: MenuItem) {
 		pop.hidePopover();
@@ -67,11 +87,13 @@
 </script>
 
 {#if items.length}
-	<span bind:this={anchor} class="anchor">
-		<Act {icon} {label} quiet expanded={open} onclick={() => (open ? pop.hidePopover() : show())} />
-	</span>
+	{#if !bare}
+		<span bind:this={anchor} class="anchor">
+			<Act {icon} {label} quiet expanded={open} onclick={() => (open ? pop.hidePopover() : show(anchor))} />
+		</span>
+	{/if}
 	<!-- svelte-ignore a11y_interactive_supports_focus -->
-	<div bind:this={pop} popover="auto" role="menu" aria-label={label} class="menu" ontoggle={(ev) => (open = ev.newState === 'open')} onkeydown={key}>
+	<div bind:this={pop} popover="auto" role="menu" aria-label={label} class="menu" ontoggle={(ev) => (open = ev.newState === 'open')} onkeydown={key} onpointerdown={stay} onmousedown={stay}>
 		{#if open}
 			{#each items as item (item.label)}
 				{#if item.gap}<hr />{/if}

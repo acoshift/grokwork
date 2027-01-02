@@ -63,7 +63,7 @@
 </script>
 
 <Page title="New session" subtitle={given ? `In ${given}` : undefined} back={given ? path('projects', given) : '/'}>
-	{#snippet actions()}<Act icon="clip" label="Attach files" onclick={() => attach?.pick()} />{/snippet}
+	{#snippet actions()}<Act icon="clip" label="Attach files" onclick={(ev) => attach?.pick(ev.currentTarget as Element)} />{/snippet}
 	{#snippet main()}<Btn primary type="submit" form={id} {busy} disabled={!prompt.trim() || !project}>Start session</Btn>{/snippet}
 	<form {id} class="stack" onsubmit={submit}>
 		{#if !given}<Field label="Project" bind:value={() => project, (v) => ((picked = v), (model = ''))} options={startable} />{/if}

@@ -9,6 +9,8 @@ export { default as Composer } from './Composer.svelte';
 export { default as Empty } from './Empty.svelte';
 export { default as Field } from './Field.svelte';
 export { default as FigureBar } from './FigureBar.svelte';
+export { default as FileChips } from './FileChips.svelte';
+export { default as FilePick } from './FilePick.svelte';
 export { default as FormSheet } from './FormSheet.svelte';
 export { default as Icon } from './Icon.svelte';
 export { default as KV } from './KV.svelte';

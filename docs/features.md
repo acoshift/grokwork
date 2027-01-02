@@ -126,6 +126,10 @@ The inbox has one list of notices for each person: a run that ended, a review th
 
 Each notice in your inbox can also come as a notification. Turn it on under **Account**, once on each device; **Send a test** shows whether it works. On an iPhone or iPad, first open Grok Work in Safari, tap Share, then **Add to Home Screen**, and open it from there (iOS 16.4 or later). It needs web login and an address that starts with `https`. Signing out on a device turns it off there. The server sends to Apple, Google, Mozilla, or Microsoft, whichever the browser uses, and they cannot read the text.
 
+## Photos and files in a message
+
+A message to a session, a new session, a new case, and a message to a person can have up to 10 files (25 MB each, 50 MB together). Drop them on the box, paste them with Command-V, or press **+** or **Attach files**. On a phone or tablet that button has **Paste photo** too, for a photo or screenshot that you copied; your phone asks once more before it gives it to the page. It needs an address that starts with `https`. When you paste cells or text from an office app, you get the text and not the picture of it that comes along.
+
 ## Files from a session
 
 In every mode that has a worktree (investigate, plan, ship, …) the agent can send files back by writing them under the worktree and ending the reply with an `ARTIFACT:` block (or the older `DISCORD_UPLOAD:` alias), or by calling grokwork MCP `session_send_file`. Files are copied onto the session (downloadable from the web session page) and, when the unit has a Discord thread, attached there too. Paths outside the worktree are rejected. Limits: 10 files per run, 25 MiB each, 50 files / 200 MiB per session. In Discord the bot needs the **Attach Files** permission, which the install link in Settings, under Discord, asks for.

@@ -20,7 +20,92 @@ export function attachFiles(have: File[], add: File[]): File[] {
 		dialogs.say(`You can attach up to ${COUNT} files.`, true);
 		return have;
 	}
-	return pickFiles(have, fits);
+	return pickFiles(have, named(have, fits));
+}
+
+const EXT: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/gif': 'gif', 'image/webp': 'webp', 'image/heic': 'heic', 'image/heif': 'heif', 'image/tiff': 'tiff' };
+
+/** Browsers call every pasted picture, and every photo just taken, "image". Each gets a
+ * name of its own, so that they can be told apart. */
+function named(have: File[], add: File[]): File[] {
+	let n = Math.max(0, ...have.map((f) => Number(/^Photo (\d+)\./.exec(f.name)?.[1] ?? 0)));
+	return add.map((f) => {
+		const own = /^(?:image|blob|unnamed)?(?:\.(\w+))?$/i.exec(f.name);
+		if (!own || !f.type.startsWith('image/')) return f;
+		return new File([f], `Photo ${++n}.${EXT[f.type] ?? own[1] ?? 'png'}`, { type: f.type });
+	});
+}
+
+/** Agents cannot open the format that an iPhone keeps its photos in, so such a picture
+ * becomes a JPEG. One that this browser cannot read stays as it is. */
+export const readable = (files: File[]): Promise<File[]> =>
+	Promise.all(
+		files.map(async (f) => {
+			if (!/^image\/(hei[cf]|tiff)/.test(f.type) && !/\.hei[cf]$/i.test(f.name)) return f;
+			try {
+				const pic = await createImageBitmap(f);
+				const by = Math.min(1, 4096 / Math.max(pic.width, pic.height)); // iOS draws no canvas above 16 megapixels
+				const c = document.createElement('canvas');
+				c.width = Math.round(pic.width * by);
+				c.height = Math.round(pic.height * by);
+				c.getContext('2d')!.drawImage(pic, 0, 0, c.width, c.height);
+				pic.close();
+				const jpeg = await new Promise<Blob | null>((done) => c.toBlob(done, 'image/jpeg', 0.9));
+				return jpeg ? new File([jpeg], `${f.name.replace(/\.\w+$/, '')}.jpg`, { type: 'image/jpeg' }) : f;
+			} catch {
+				return f;
+			}
+		})
+	);
+
+/** The files of a paste, or none when it has text to paste. Office apps add a picture of
+ * the cells or words that were copied, and that must not take their place. */
+export function pastedFiles(data: DataTransfer | null): File[] {
+	const files = [...(data?.files ?? [])];
+	if (!data || !files.length) return files;
+	// Safari hides the plain text when there are files, but not the HTML.
+	const html = data.getData('text/html');
+	if (html && new DOMParser().parseFromString(html, 'text/html').body.textContent?.trim()) return [];
+	// A copied file brings its name, and a picture from a page its address.
+	const names = new Set(files.map((f) => f.name));
+	const text = data.getData('text/plain').trim();
+	return !text || /^[a-z]+:\S+$/i.test(text) || text.split(/[\r\n]+/).every((l) => names.has(l.trim())) ? files : [];
+}
+
+/** Whether a tap can paste a photo. iOS offers no Paste in a text box while only a photo
+ * was copied, so on touch screens there is a button for it. */
+export const canPastePhoto = () => navigator.maxTouchPoints > 0 && typeof navigator.clipboard?.read === 'function';
+
+/** The photo that was copied. Call it in the tap itself, before anything is awaited. */
+export async function copiedPhoto(): Promise<File[]> {
+	// Safari's clipboard.read knows only PNG, and a copied photo is a JPEG or HEIC. A paste
+	// event has those too, and the command makes one without moving the focus. Both ask the
+	// person at most once. Other browsers refuse the command.
+	let got: File[] = [];
+	const take = (ev: ClipboardEvent) => {
+		ev.preventDefault();
+		ev.stopImmediatePropagation();
+		got = [...(ev.clipboardData?.files ?? [])];
+	};
+	addEventListener('paste', take, { capture: true });
+	try {
+		document.execCommand('paste');
+	} finally {
+		removeEventListener('paste', take, { capture: true });
+	}
+	if (got.length) return got;
+	let items: ClipboardItem[];
+	try {
+		items = await navigator.clipboard.read();
+	} catch {
+		throw new Error('Nothing was pasted. Allow it when you are asked, or choose the photo instead.');
+	}
+	for (const item of items) {
+		const type = item.types.find((t) => /^image\/(png|jpeg|gif|webp)$/.test(t));
+		if (type) got.push(new File([await item.getType(type)], 'image', { type }));
+	}
+	if (!got.length) throw new Error('There is no photo to paste. Copy one first.');
+	return got;
 }
 
 export function pickFiles(have: File[], add: File[]): File[] {

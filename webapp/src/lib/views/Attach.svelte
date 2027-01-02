@@ -1,29 +1,31 @@
 <script lang="ts">
-	import { bytes } from '#lib/format.ts';
-	import { Btn } from '#lib/ui/index.ts';
-	import { attachFiles } from '#lib/ui/files.ts';
+	import { Btn, FileChips, FilePick } from '#lib/ui/index.ts';
 	// Files that go along with a form: the picked ones, and a button for more.
 	let { files = $bindable([]), bare }: { files?: File[]; /** No button here: one in the page's header calls pick. */ bare?: boolean } = $props();
-	let input = $state<HTMLInputElement>();
-	export const pick = () => input?.click();
-	const add = (list: Iterable<File> | null | undefined) => (files = attachFiles(files, [...(list ?? [])]));
+	let picker = $state<FilePick>();
+	let button = $state<HTMLElement>();
+	let row = $state<HTMLElement>();
+	// What was added can be under the button at the bottom of a phone's page.
+	let had = 0;
+	$effect(() => {
+		if (files.length > had) row?.scrollIntoView({ block: 'nearest' });
+		had = files.length;
+	});
+	/** Opens what attaches a file, at the button that was pressed. */
+	export const pick = (from: Element) => picker?.open(from);
 
 	// Files can also be pasted into the form, or dropped on it, as in a message box.
-	function inForm(el: HTMLInputElement) {
-		const form = el.form;
+	function inForm(el: HTMLElement) {
+		const form = el.closest('form');
 		if (!form) return;
-		const paste = (ev: ClipboardEvent) => {
-			if (!ev.clipboardData?.files.length) return;
-			ev.preventDefault();
-			add(ev.clipboardData.files);
-		};
+		const paste = (ev: ClipboardEvent) => picker?.paste(ev);
 		const over = (ev: DragEvent) => {
 			if (ev.dataTransfer?.types.includes('Files')) ev.preventDefault();
 		};
 		const drop = (ev: DragEvent) => {
 			if (!ev.dataTransfer?.files.length) return;
 			ev.preventDefault();
-			add(ev.dataTransfer.files);
+			void picker?.add(ev.dataTransfer.files);
 		};
 		form.addEventListener('paste', paste);
 		form.addEventListener('dragover', over);
@@ -36,29 +38,17 @@
 	}
 </script>
 
-<input
-	bind:this={input}
-	{@attach inForm}
-	type="file"
-	multiple
-	hidden
-	aria-label="Attach files"
-	onchange={(ev) => {
-		add(ev.currentTarget.files);
-		ev.currentTarget.value = '';
-	}}
-/>
+<span hidden {@attach inForm}></span>
+<FilePick bind:this={picker} bind:files />
 {#if !bare || files.length}
-	<div class="hrow">
-		{#if !bare}<Btn icon="clip" onclick={pick}>Attach files</Btn>{/if}
-		{#each files as f, i (f.name + i)}
-			<Btn icon="close" onclick={() => (files = files.toSpliced(i, 1))}><span class="sr">Remove </span><span class="trunc">{f.name}</span>, {bytes(f.size)}</Btn>
-		{/each}
+	<div class="hrow" bind:this={row}>
+		{#if !bare}<span bind:this={button}><Btn icon="clip" onclick={() => pick(button!)}>Attach files</Btn></span>{/if}
+		<FileChips bind:files />
 	</div>
 {/if}
 
 <style>
-	.hrow > :global(.btn) {
-		max-width: 100%;
+	.hrow {
+		scroll-margin-bottom: 110px;
 	}
 </style>
