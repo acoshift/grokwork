@@ -163,11 +163,6 @@ In place of GitHub Actions for projects with many checks, and of self-hosted run
 - [ ] Check commits that people push to the main branch themselves
 - [x] The Checks page of a project (2026-12-29) has everything: the switches, what each repository checks, and a button that has an agent write the file. Run checks on a session's page uses the same file
 - [x] Step 4 (2026-12-29): agents run the same checks before they push (`checks_run`, `checks_get`), and fix what fails, at most 3 tries in one turn. The pull request takes over what passed on the same files
-- [ ] **Let Go checks use the cache.** They share `GOCACHE`, but each run has a new checkout path, which is part of Go's key, so the project is compiled again and no test result is reused. Measured on seven packages: 0 of 7 cached with a new path, 2 of 7 with `-trimpath`, 7 of 7 with the same path
-  - The same checkout and temporary folder for each project, repository, and check, with a number for runs at the same time. Still clean at each start, and gone at the end
-  - File times made from the content (git blob id): Go knows files that a test reads only by size and time. Never one time for all files, or a changed file of the same size would pass as unchanged
-  - Run again has to run every test (`-count=1`)
-  - Say in the docs that a test that depends on something outside, such as a running database, needs `-count=1` in its script
 - [ ] Step 5: try Apple's `container` with real checks: speed of a cold and a warm build, disk use, and whether two containers can share a cache
 
 ### N7. Agents wake up on events — **shipped 2026-12-29**
@@ -350,3 +345,4 @@ From `design-agentic-team-runtime.md` — only after gates proven:
 - Multi-tenant hard isolation between hostile coworkers
 - Auth-heavy **public** web app (web stays private; team UX in Discord + private admin UI)
 - Slash commands that appear in every channel of the server
+- Reusing Go's test results or compiled code between checks (decided 2027-01-02). Go keeps a passed result when a file outside the module or a file that another program reads changed (both tried), and it does not know about databases either, and a check that passes wrongly is worse than a slow one. Compiled code alone would be safe, but it needs the same folders again and again: runs at the same time kept apart, and cleanup after a crash. A new folder for each check is simpler. For a slow check: split it, give it `paths`, or try `GOFLAGS="-trimpath -count=1"` in the project's own script (not tried here, and it can break tests that look up where their own file is)
