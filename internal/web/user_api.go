@@ -161,6 +161,8 @@ func (s *Server) registerUserAPIRoutes(h func(string, userAPIHandler)) {
 	h("GET /history/{sessionId}", s.userAPIHistoryDetail)
 	h("GET /spend", s.userAPISpend)
 	h("GET /projects/{project}/spend", s.userAPISpend)
+	h("GET /weekly", s.userAPIWeekly)
+	h("POST /weekly/notice", s.userAPIWeeklyNoticeSet)
 	h("GET /sessions", s.userAPISessions)
 	h("GET /projects/{project}/sessions", s.userAPISessionsScoped)
 	h("GET /sessions/{sessionId}", s.userAPISessionGet)

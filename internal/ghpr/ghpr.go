@@ -3,6 +3,7 @@ package ghpr
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -39,6 +40,9 @@ type Info struct {
 	// snapshot did not ask for it. PR numbers are only ordered inside one
 	// repo, so the ship board sorts on this instead.
 	CreatedAt time.Time
+	// EndedAt is when it was merged or closed. Zero while it is open, and when the
+	// snapshot did not ask for it.
+	EndedAt time.Time
 	// ReadAt is when GitHub was asked. Zero means that it was not: the snapshot is a
 	// copy of what was known already.
 	ReadAt time.Time
@@ -254,7 +258,7 @@ func truncateRunes(s string, n int) string {
 // whose local tip is read after a merge. mergeable and mergeStateStatus
 // stay off this query: GitHub calculates those lazily, and the background
 // checker decides conflicts and behind with git instead.
-const prStatusFields = "number,url,title,state,isDraft,reviewDecision,headRefOid,headRefName,baseRefName,baseRefOid,createdAt"
+const prStatusFields = "number,url,title,state,isDraft,reviewDecision,headRefOid,headRefName,baseRefName,baseRefOid,createdAt,mergedAt,closedAt"
 
 // View loads PR fields by number, URL, or branch (gh pr view selector).
 func View(ctx context.Context, repoDir, selector string) (Info, error) {
@@ -673,6 +677,8 @@ type viewJSON struct {
 	BaseRefName    string `json:"baseRefName"`
 	BaseRefOid     string `json:"baseRefOid"`
 	CreatedAt      string `json:"createdAt"`
+	MergedAt       string `json:"mergedAt"`
+	ClosedAt       string `json:"closedAt"`
 }
 
 func (v viewJSON) toInfo() Info {
@@ -688,6 +694,9 @@ func (v viewJSON) toInfo() Info {
 		BaseRef:        v.BaseRefName,
 		BaseSHA:        v.BaseRefOid,
 		CreatedAt:      parseGHTime(v.CreatedAt),
+	}
+	if IsTerminal(info.State) {
+		info.EndedAt = parseGHTime(cmp.Or(v.MergedAt, v.ClosedAt))
 	}
 	fillOwnerRepo(&info)
 	return info

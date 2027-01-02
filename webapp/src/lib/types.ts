@@ -855,6 +855,60 @@ export interface ReadyNotices {
 	all: boolean;
 }
 
+export interface WeeklySummary {
+	/** Monday and Sunday, UTC, as "2006-01-02". */
+	from: string;
+	to: string;
+	current: boolean;
+	/** Pull requests that wait for a merge now. Only in the current week. */
+	readyNow: number;
+	total: WeeklyRow;
+	projects: WeeklyRow[];
+	merges: WeeklyMerge[];
+	notice: { available: boolean; on: boolean };
+}
+
+export interface WeeklyRow extends WeeklyNumbers {
+	/** The week before, up to the same moment while the week is not over. */
+	before: WeeklyNumbers;
+}
+
+export interface WeeklyNumbers {
+	project: string;
+	empty: boolean;
+	merged: number;
+	/** Merged at a time that is not recorded, possibly in this week. */
+	undated: number;
+	shipped: number;
+	toMerge: WeeklyWait;
+	toReply: WeeklyWait;
+	runs: number;
+	rework: number;
+	reworkMinimum: boolean;
+	dollars: number;
+	priced: number;
+	unpriced: number;
+	unreported: number;
+}
+
+/** In seconds. */
+export interface WeeklyWait {
+	count: number;
+	typical: number;
+	longest: number;
+	total: number;
+	minimum: boolean;
+}
+
+export interface WeeklyMerge {
+	project: string;
+	owner: string;
+	repo: string;
+	number: number;
+	title: string;
+	at: string;
+}
+
 /** A task that a project runs at set times. */
 export interface Schedule {
 	id: string;

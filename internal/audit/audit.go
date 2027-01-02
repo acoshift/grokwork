@@ -130,10 +130,12 @@ const (
 	ActionCursorKeyClear = "cursor_key.clear"
 	// ActionReadyNoticeSet is a person's own switch: ready notices for a whole project.
 	ActionReadyNoticeSet = "ready_notice.set"
-	ActionIdentityLink   = "identity.link"
-	ActionIdentityUnlink = "identity.unlink"
-	ActionAPITokenMint   = "api.token.mint"
-	ActionAPITokenRevoke = "api.token.revoke"
+	// ActionWeeklyNoticeSet is a person's own switch: the weekly summary in the inbox.
+	ActionWeeklyNoticeSet = "weekly_notice.set"
+	ActionIdentityLink    = "identity.link"
+	ActionIdentityUnlink  = "identity.unlink"
+	ActionAPITokenMint    = "api.token.mint"
+	ActionAPITokenRevoke  = "api.token.revoke"
 	// Case actions. Both surfaces write these strings; keep them here so the
 	// Discord and web halves of one workflow cannot drift into two action names.
 	ActionCaseEscalate       = "case.escalate"

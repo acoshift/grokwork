@@ -231,7 +231,7 @@ func TestWebAPIBoardsHideOtherProjects(t *testing.T) {
 			t.Errorf("%s %s=%v want %v", path, key, got.body[key], want)
 		}
 	}
-	for _, path := range []string{"/ship?project=secret", "/sessions?project=secret", "/cases?project=secret", "/today?project=secret"} {
+	for _, path := range []string{"/ship?project=secret", "/sessions?project=secret", "/cases?project=secret", "/today?project=secret", "/weekly?project=secret"} {
 		if got := member.get(t, path); got.code == 200 && strings.Contains(got.raw, "in secret") {
 			t.Errorf("%s: %s", path, got.raw)
 		}
@@ -301,7 +301,7 @@ func TestWebAPIPrivateSessionIsForItsOwner(t *testing.T) {
 					t.Errorf("the owner cannot read it: %s", got.raw)
 				}
 			}
-			for _, path := range []string{"/sessions", "/history", "/today", "/search?q=retry", "/projects/proj/ship"} {
+			for _, path := range []string{"/sessions", "/history", "/today", "/search?q=retry", "/projects/proj/ship", "/weekly"} {
 				if got := c.get(t, path).want(t, 200); strings.Contains(got.raw, "w_private") {
 					t.Errorf("%s lists it: %s", path, got.raw)
 				}

@@ -833,6 +833,7 @@ func infoFromStored(pr sessionstore.TrackedPR) ghpr.Info {
 		Owner:          pr.Owner,
 		Repo:           pr.Repo,
 		CreatedAt:      pr.CreatedAt,
+		EndedAt:        pr.EndedAt,
 	}
 }
 
@@ -1180,7 +1181,8 @@ func (b *Bot) applyPRInfo(s *discordgo.Session, threadID string, info ghpr.Info)
 		if prPollUnchanged(existing, pr) {
 			baseSame := strings.EqualFold(strings.TrimSpace(existing.BaseSHA), strings.TrimSpace(pr.BaseSHA))
 			refSame := strings.TrimSpace(pr.BaseRef) == "" || strings.EqualFold(strings.TrimSpace(existing.BaseRef), strings.TrimSpace(pr.BaseRef))
-			if existing.CreatedAt.Equal(pr.CreatedAt) && baseSame && refSame {
+			endSame := pr.EndedAt.IsZero() || existing.EndedAt.Equal(pr.EndedAt)
+			if existing.CreatedAt.Equal(pr.CreatedAt) && baseSame && refSame && endSame {
 				return nil
 			}
 			// Created time, the base branch, and the base tip are not on the
@@ -1388,6 +1390,7 @@ func trackedFromInfo(info ghpr.Info) sessionstore.TrackedPR {
 		Owner:     info.Owner,
 		Repo:      info.Repo,
 		CreatedAt: info.CreatedAt,
+		EndedAt:   info.EndedAt,
 	}
 	pr.FillOwnerRepoFromURL()
 	return pr

@@ -18,9 +18,12 @@ import (
 
 // Turn is one user→assistant exchange in a Discord thread.
 type Turn struct {
-	At       string `json:"at"`
-	User     string `json:"user,omitempty"`
-	UserID   string `json:"userId,omitempty"`
+	At     string `json:"at"`
+	User   string `json:"user,omitempty"`
+	UserID string `json:"userId,omitempty"`
+	// Via is what started the run in the user's name, such as the merge queue. Empty
+	// when they asked themselves, and on records from before it was kept.
+	Via      string `json:"via,omitempty"`
 	Prompt   string `json:"prompt"`
 	Response string `json:"response,omitempty"`
 	Status   string `json:"status"` // done | cancelled | error

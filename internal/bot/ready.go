@@ -140,6 +140,9 @@ func (b *Bot) notifyReadyPRs() int {
 	followers := b.followReady(rows)
 	sent := 0
 	for _, r := range rows {
+		if r.Ready && !r.MergeJob.Active() && r.HeadSHA != "" && !strings.EqualFold(r.ReadySHA, r.HeadSHA) {
+			b.noteReady(r)
+		}
 		if !onReadyList(r) || r.MergeJob.Active() || r.HeadSHA == "" {
 			continue
 		}

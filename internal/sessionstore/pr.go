@@ -2,6 +2,7 @@ package sessionstore
 
 import (
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strconv"
@@ -84,6 +85,13 @@ type TrackedPR struct {
 	HeadAt time.Time `json:"headAt,omitzero"`
 	// ReadyNotifiedSHA is the head commit whose "ready to merge" notice was sent.
 	ReadyNotifiedSHA string `json:"readyNotifiedSha,omitempty"`
+	// ReadyAt is when the head commit ReadySHA was first seen ready to merge with
+	// nobody having asked for the merge. The weekly summary counts the wait from it.
+	ReadySHA string    `json:"readySha,omitempty"`
+	ReadyAt  time.Time `json:"readyAt,omitzero"`
+	// EndedAt is when the pull request was merged or closed. Zero while it is open,
+	// and for one that ended before this was recorded.
+	EndedAt time.Time `json:"endedAt,omitzero"`
 	// Told is what the followers of the session know of this pull request.
 	Told PRTold `json:"told,omitzero"`
 	// Discord status card message for this PR.
@@ -241,6 +249,10 @@ func (e *Entry) UpsertPR(pr TrackedPR) {
 			if pr.ReadyNotifiedSHA == "" {
 				pr.ReadyNotifiedSHA = prev.ReadyNotifiedSHA
 			}
+			if pr.ReadySHA == "" {
+				pr.ReadySHA, pr.ReadyAt = prev.ReadySHA, prev.ReadyAt
+			}
+			pr.noteEnd(prev)
 			// Preserve auto-fix count unless the caller increased it.
 			if pr.CIAutoFixCount < prev.CIAutoFixCount {
 				pr.CIAutoFixCount = prev.CIAutoFixCount
@@ -252,6 +264,58 @@ func (e *Entry) UpsertPR(pr TrackedPR) {
 	}
 	e.PRs = append(e.PRs, pr)
 	e.syncLegacyFromPRs()
+}
+
+// noteEnd sets EndedAt after a change from prev. Without a time from GitHub, an end
+// that is seen now happened now. One that was there before has no known time.
+func (p *TrackedPR) noteEnd(prev TrackedPR) {
+	switch {
+	case !isTerminalState(p.State):
+		p.EndedAt = time.Time{}
+	case !p.EndedAt.IsZero():
+	case isTerminalState(prev.State):
+		p.EndedAt = prev.EndedAt
+	default:
+		p.EndedAt = time.Now().UTC()
+	}
+}
+
+// StampPREnds fills in when pull requests ended, by session and PRKey, where that is
+// not known. It saves once, however many there are, and is no activity of a session.
+func (s *Store) StampPREnds(ends map[string]map[string]time.Time) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := 0
+	before := map[string]Entry{}
+	for id, prs := range ends {
+		e, ok := s.entries[id]
+		if !ok {
+			continue
+		}
+		next := e.clone()
+		stamped := 0
+		for i := range next.PRs {
+			p := &next.PRs[i]
+			at, ok := prs[p.PRKey()]
+			if ok && !at.IsZero() && p.EndedAt.IsZero() && isTerminalState(p.State) {
+				p.EndedAt = at.UTC()
+				stamped++
+			}
+		}
+		if stamped > 0 {
+			before[id], s.entries[id] = e, next
+			n += stamped
+		}
+	}
+	if n == 0 {
+		return 0, nil
+	}
+	if err := s.save(); err != nil {
+		maps.Copy(s.entries, before)
+		return 0, err
+	}
+	s.rev++
+	return n, nil
 }
 
 // DropPRs removes tracked PRs for which drop returns true and refreshes the
@@ -408,7 +472,9 @@ func (e *Entry) PatchPR(key string, fn func(*TrackedPR)) bool {
 	key = strings.ToLower(strings.TrimRight(strings.TrimSpace(key), "/"))
 	for i := range e.PRs {
 		if e.PRs[i].PRKey() == key {
+			prev := e.PRs[i]
 			fn(&e.PRs[i])
+			e.PRs[i].noteEnd(prev)
 			e.PRs[i].FillOwnerRepoFromURL()
 			e.syncLegacyFromPRs()
 			return true

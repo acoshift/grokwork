@@ -43,6 +43,8 @@ var userAPIUncoveredRoutes = []struct {
 	{http.MethodGet, "/projects/proj/today", "", "member", userAPICoverOK},
 	{http.MethodGet, "/history", "", "member", userAPICoverOK},
 	{http.MethodGet, "/projects/proj/spend", "", "member", userAPICoverOK},
+	{http.MethodGet, "/weekly", "", "member", userAPICoverOK},
+	{http.MethodPost, "/weekly/notice", `{"on":true}`, "member", userAPICoverOK},
 	{http.MethodGet, "/projects/proj/sessions", "", "member", userAPICoverOK},
 	{http.MethodPost, "/sessions/w_cover/verify", `{}`, "member", userAPICoverOK},
 	{http.MethodPost, "/sessions/w_ship/ship", `{"anyway":true}`, "member", userAPICoverOK},
@@ -155,8 +157,8 @@ var userAPIUncoveredRoutes = []struct {
 }
 
 func TestUserAPIUncoveredRoutesAnswerBearer(t *testing.T) {
-	if len(userAPIUncoveredRoutes) != 113 {
-		t.Fatalf("route table has %d entries, want 113", len(userAPIUncoveredRoutes))
+	if len(userAPIUncoveredRoutes) != 115 {
+		t.Fatalf("route table has %d entries, want 115", len(userAPIUncoveredRoutes))
 	}
 	fx := setupUserAPICoverFixture(t)
 	member := mintMemberLoginToken(t, fx.srv)

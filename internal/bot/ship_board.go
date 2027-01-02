@@ -67,6 +67,8 @@ type ShipPRRow struct {
 	// HeadAt is when the head commit was last seen to change.
 	HeadAt           time.Time
 	ReadyNotifiedSHA string
+	// ReadySHA is the commit whose ReadyAt is stored.
+	ReadySHA string
 	// ServerChecks is how the checks on this machine are, when GitHub hears of them.
 	ServerChecks ServerChecks
 	// Ready means Merge would work now: see shipRowReady.
@@ -289,6 +291,7 @@ func shipRowFrom(threadID string, e sessionstore.Entry, pr sessionstore.TrackedP
 		Imported:         e.IsImportedPR(),
 		HeadAt:           pr.HeadAt,
 		ReadyNotifiedSHA: pr.ReadyNotifiedSHA,
+		ReadySHA:         pr.ReadySHA,
 	}
 	if row.RawState == "" && !ghpr.IsTerminal(display) {
 		row.RawState = "OPEN"
@@ -433,6 +436,9 @@ func mergeShipGroup(group []ShipPRRow) ShipPRRow {
 		// One session's record that the notice for this commit went out is enough.
 		if r.ReadyNotifiedSHA != "" && strings.EqualFold(r.ReadyNotifiedSHA, row.HeadSHA) {
 			row.ReadyNotifiedSHA = r.ReadyNotifiedSHA
+		}
+		if r.ReadySHA != "" && strings.EqualFold(r.ReadySHA, row.HeadSHA) {
+			row.ReadySHA = r.ReadySHA
 		}
 		// Base tip is learned the same quiet way. Fill only a blank one, and
 		// only when the head matches, so a newer tip is kept and a moved head

@@ -46,6 +46,7 @@ import (
 	"github.com/acoshift/grokwork/internal/sessionstore"
 	"github.com/acoshift/grokwork/internal/spend"
 	"github.com/acoshift/grokwork/internal/timeline"
+	"github.com/acoshift/grokwork/internal/weekly"
 )
 
 const (
@@ -302,6 +303,12 @@ type Bot struct {
 	readyNotifyMu sync.Mutex
 	// readyNotices is nil when its file could not be read (ready_follow.go).
 	readyNotices *readynotice.Store
+	// The weekly summary (weekly.go). weeklyNotices is nil when its file could not
+	// be read.
+	weeklyLogs     *weekly.Logs
+	weeklyNotices  *weekly.Store
+	weeklyNoticeMu sync.Mutex
+	weeklyOnce     sync.Once
 	// spendMonths and spendNotices are for the spending limits (spend_limit.go).
 	spendMonths    *spend.Months
 	spendNow       func() time.Time // nil is time.Now
@@ -399,6 +406,7 @@ func New(cfg *config.Config, sessions *sessionstore.Store, hist *history.Store) 
 			b.readyNotices = rn
 		}
 		b.openSpendLimits(cfg.DataDir)
+		b.openWeekly(cfg.DataDir)
 		if sch, err := schedule.New(cfg.DataDir); err != nil {
 			log.Printf("error: schedules are unavailable: %v", err)
 		} else {
@@ -467,6 +475,7 @@ func New(cfg *config.Config, sessions *sessionstore.Store, hist *history.Store) 
 		b.startOverlapScan()
 		b.startQuotaPoll()
 		b.startSpendCheck()
+		b.startWeekly()
 	}
 	b.resumeMergeJobs()
 	return b
@@ -3382,6 +3391,7 @@ func (b *Bot) recordTurnActorPolicy(threadID string, actor Actor, m *discordgo.M
 	if err := b.history.AppendFiles(threadID, history.Turn{
 		User:      user,
 		UserID:    userID,
+		Via:       actor.Via,
 		Prompt:    prompt,
 		Response:  response,
 		Status:    status,

@@ -16,6 +16,7 @@
 	<Section title="Activity">
 		<Row icon="deploys" title="Deploys" href={to('/deploys')} />
 		<Row icon="spend" title="Spend" href={to('/spend')} />
+		<Row icon="history" title="Weekly summary" href={to('/weekly')} />
 		<Row icon="worktrees" title="Worktrees" href={to('/worktrees')} />
 	</Section>
 	<Section>

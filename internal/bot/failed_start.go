@@ -42,6 +42,7 @@ func (b *Bot) recordFailedStart(ctx context.Context, item taskItem, actor Actor,
 	if err := b.history.Append(item.threadID, history.Turn{
 		User:      actor.String(),
 		UserID:    actor.ID,
+		Via:       actor.Via,
 		Prompt:    b.userFacingPrompt(item.threadID, item.parsed.Prompt),
 		Status:    status,
 		Error:     truncateRunes(msg, 240),

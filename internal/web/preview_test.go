@@ -40,6 +40,7 @@ import (
 	"github.com/acoshift/grokwork/internal/reviewstore"
 	"github.com/acoshift/grokwork/internal/schedule"
 	"github.com/acoshift/grokwork/internal/sessionstore"
+	"github.com/acoshift/grokwork/internal/weekly"
 )
 
 // TestPreviewServer boots the web app with seeded demo data for visual review
@@ -583,6 +584,7 @@ func TestPreviewServer(t *testing.T) {
 	seedPreviewMemory(t, srv)
 	seedPreviewSuggestedNotes(t, srv)
 	seedPreviewReady(t, srv)
+	seedPreviewWeekly(t, srv)
 	if previewAuth {
 		seedPreviewMessages(t, srv)
 	}
@@ -811,6 +813,45 @@ func seedPreviewMessages(t *testing.T, srv *Server) {
 	}
 	send(bot.MessageDraft{Project: "webapp", From: bot.Actor{ID: poon}, To: []string{mint}, CaseKey: "WEBAPP-24", HandOver: true,
 		Text: "I am away from tomorrow. The cause is known, and the fix needs a test on Safari 17.\n\n**Next:** set `Secure` and `SameSite=None` on the return cookie only."})
+}
+
+// seedPreviewWeekly fills this week and the last one for the weekly summary.
+func seedPreviewWeekly(t *testing.T, srv *Server) {
+	t.Helper()
+	now := time.Now().UTC()
+	monday := weekly.Start(now)
+	for i, title := range []string{
+		"fix: round the tax on each line", "Show the delivery date in the cart", "feat: export orders as CSV, with a filter for the country and the day",
+		"chore: update the image library", "fix: the search box loses focus", "Send the receipt again from the order page",
+	} {
+		for back := range 2 {
+			n, project := 160+i+10*back, []string{"webapp", "api"}[i%2]
+			id := fmt.Sprintf("w_preview_week_%d", n)
+			end := monday.AddDate(0, 0, -7*back).Add(time.Duration(9+21*i) * time.Hour)
+			if end.After(now) {
+				continue
+			}
+			if err := srv.sessions.Set(id, sessionstore.Entry{
+				Project: project, Goal: title, OwnerName: "mint", Label: sessionstore.LabelDone, UpdatedAt: end.Format(time.RFC3339),
+				PRs: []sessionstore.TrackedPR{{
+					URL: fmt.Sprintf("https://github.com/acme/%s/pull/%d", project, n), Number: n, State: "MERGED", Title: title,
+					Owner: "acme", Repo: project, HeadSHA: "head", CreatedAt: end.Add(-8 * time.Hour), EndedAt: end,
+					ReadySHA: "head", ReadyAt: end.Add(-time.Duration(25+70*i) * time.Minute),
+				}},
+			}); err != nil {
+				t.Fatal(err)
+			}
+			for _, before := range []time.Duration{9 * time.Hour, time.Duration(5+i%3) * time.Hour} {
+				if err := srv.history.Append(id, history.Turn{
+					At: end.Add(-before).Format(time.RFC3339), User: "mint#0", UserID: "111111111111111111", Prompt: title, Response: "Done.",
+					Status: "done", Elapsed: "14m 5s", Project: project, RunKind: "fix", Agent: "claude", Model: "claude-opus-5",
+					Usage: &history.Usage{InputTokens: 2_400, CacheReadTokens: 640_000, CacheCreationTokens: 90_000, OutputTokens: 21_000},
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+	}
 }
 
 func seedPreviewReady(t *testing.T, srv *Server) {

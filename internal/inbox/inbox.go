@@ -49,6 +49,8 @@ const (
 	// KindMessage says that a person wrote (internal/messages). The page of notices
 	// leaves these out, because messages have a list of their own.
 	KindMessage = "message.new"
+	// KindWeekly is the weekly summary, for those who asked for it.
+	KindWeekly = "weekly.summary"
 )
 
 // Item is one delivered notification.

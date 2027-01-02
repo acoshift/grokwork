@@ -41,6 +41,7 @@
 		{@render item('/reviews', 'reviews', 'Reviews')}
 		{@render item('/deploys', 'deploys', 'Deploys')}
 		{@render item('/spend', 'spend', 'Spend')}
+		{@render item('/weekly', 'history', 'Weekly summary')}
 		{@render item('/worktrees', 'worktrees', 'Worktrees')}
 		{#if me.isAdmin}{@render item('/audit', 'list', 'Audit log')}{/if}
 		<h2>Projects</h2>

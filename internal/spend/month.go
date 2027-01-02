@@ -129,7 +129,7 @@ func (m *Months) refresh(now time.Time) error {
 	if m.calls != nil && (!m.read || callRev != m.callRev) {
 		offset, err := m.calls.TurnsFrom(m.offset, func(t history.Turn) {
 			if monthKey(t.At) == month {
-				m.called = append(m.called, bare(t, ""))
+				m.called = append(m.called, Bare(t, ""))
 			}
 		})
 		if err != nil {
@@ -160,7 +160,7 @@ func (m *Months) readLogs(start time.Time) error {
 		kept := history.Thread{ThreadID: id}
 		for _, t := range th.Turns {
 			if monthKey(t.At) == m.month {
-				kept.Turns = append(kept.Turns, bare(t, th.Project))
+				kept.Turns = append(kept.Turns, Bare(t, th.Project))
 			}
 		}
 		m.threads[id] = monthThread{stamp: stamp, log: kept}
@@ -168,8 +168,8 @@ func (m *Months) readLogs(start time.Time) error {
 	return nil
 }
 
-// bare is what the sums need of a turn. Prompts and replies can be megabytes.
-func bare(t history.Turn, project string) history.Turn {
+// Bare is what the sums need of a turn. Prompts and replies can be megabytes.
+func Bare(t history.Turn, project string) history.Turn {
 	if p := strings.TrimSpace(t.Project); p != "" {
 		project = p
 	}

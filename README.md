@@ -585,6 +585,7 @@ internal/gitworktree/  # per-thread git worktree isolation
 internal/projfiles/    # project files that are in no repository, and their history (data/project-files)
 internal/sessionstore/ # thread → session persistence
 internal/cursorkey/    # each account's own Cursor API key (data/cursor-keys.json)
+internal/weekly/       # the weekly summary, and who gets its notice (data/weekly-summary.json)
 internal/readynotice/  # who asked for the ready notices of a whole project (data/ready-notices.json)
 internal/identity/     # login → account links (data/identity-links.json) + GitHub attribution
 internal/atomicfile/   # crash-safe file writes (temp → fsync → rename → fsync dir)
