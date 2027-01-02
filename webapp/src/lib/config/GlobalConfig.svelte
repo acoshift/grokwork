@@ -54,7 +54,7 @@
 		if (kind === 'project') return `From ${name}`;
 		if (kind === 'plugin') return `From the plugin ${name}`;
 		if (user) return `From ${user[1].charAt(0).toUpperCase() + user[1].slice(1)} on this server`;
-		return s === 'bundled' ? 'Come with Grok' : s || 'Other';
+		return s.startsWith('bundled') ? 'Come with Grok' : s || 'Other';
 	}
 	const sums = $derived(skills.data ? { skills: `${skills.data.skills?.length ?? 0} found` } : undefined);
 
@@ -158,6 +158,8 @@
 					</Row>
 				{:else}{#if c.webAuthEnabled && !tokens.error}<Empty title="No tokens" />{/if}{/each}
 			</Section>
+		{:else if pane === 'deploys'}
+			{#if c.maxConcurrentDeploys}<Section title="At once"><KV label="Deploys at once" value={String(c.maxConcurrentDeploys)} /><Row sub="Others wait for their turn. Change it with maxConcurrentDeploys in config.json." /></Section>{/if}
 		{:else if pane === 'ci'}
 			<GitHubApp app={(c.githubApp ?? {}) as Record<string, never>} owners={owners(c)} {reload} />
 		{:else if pane === 'storage'}

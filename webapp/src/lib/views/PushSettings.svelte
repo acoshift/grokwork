@@ -72,7 +72,7 @@
 
 <style>
 	.switch {
-		padding-right: var(--bleed);
+		padding: 4px var(--bleed) 6px 0;
 	}
 	.result {
 		padding: 10px var(--bleed) 10px 0;

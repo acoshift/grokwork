@@ -286,7 +286,7 @@ export const GLOBAL: Pane[] = [
 		title: 'Deploys',
 		icon: 'deploys',
 		group: 'Shipping',
-		sum: (c) => (strings(c.deployPath).length ? `Programs from ${plural(strings(c.deployPath).length, 'extra folder')}` : 'No extra programs'),
+		sum: (c) => [c.maxConcurrentDeploys ? `${c.maxConcurrentDeploys} at once` : '', strings(c.deployPath).length ? `programs from ${plural(strings(c.deployPath).length, 'extra folder')}` : ''].filter(Boolean).join(', ').replace(/^p/, 'P') || 'No extra programs',
 		forms: [
 			{
 				action: 'deploys',
@@ -321,7 +321,10 @@ export const GLOBAL: Pane[] = [
 		title: 'Discord',
 		icon: 'sessions',
 		group: 'Connections',
-		sum: (c) => plural(rows(c.channels).length, 'channel'),
+		sum: (c) => {
+			const n = plural(rows(c.channels).length, 'channel');
+			return c.discordConnected === false ? warn('Not connected') : c.discordConnected ? `Connected, ${n}` : n;
+		},
 		forms: [
 			{ action: 'guild', title: 'Server', fields: [{ key: 'discordGuildId', label: 'Discord server ID', from: get('discordGuildID'), mono: true, help: 'For projects that don’t set their own.' }] },
 			{ action: 'pr-links', title: 'Pull request links', fields: [{ key: 'discordPRLink', label: 'Links in Discord open', type: 'segment', options: opts(['github', 'GitHub'], ['web', 'Grok Work']), hint: (c) => (c.webPublicBaseURL ? `Links here start with ${c.webPublicBaseURL}.` : 'Links open GitHub until webPublicBaseURL is set in config.json.') }] },

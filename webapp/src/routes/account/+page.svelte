@@ -39,7 +39,7 @@
 	const result = $derived(param('err') || param('ok'));
 </script>
 
-<Page title={me.who?.displayName || 'Account'} subtitle={me.who?.displayName ? account.data?.role : undefined} back={device.phone ? '/more' : undefined}>
+<Page title={me.who?.displayName || 'Account'} subtitle={me.who?.displayName ? account.data && `Web ${account.data.role}` : undefined} back={device.phone ? '/more' : undefined}>
 	<div class="col">
 		{#if result}
 			<div class={['result', { bad: param('err') }]} role="status">
@@ -122,8 +122,15 @@
 		max-width: 640px;
 	}
 	.switch {
-		padding-right: var(--bleed);
+		padding: 6px var(--bleed) 6px 0;
 		border-top: 1px solid var(--line);
+	}
+	.switch + :global(.row) {
+		border-top: 1px solid var(--line);
+	}
+	/* The column ends before the screen does, and so do its lines. */
+	:global(:is([data-ui='mac'], [data-ui='pad'])) .col {
+		--bleed: 0px;
 	}
 	.result {
 		display: flex;

@@ -1,8 +1,9 @@
 <script lang="ts">
 	import { post } from '#lib/api.ts';
+	import { ago } from '#lib/format.ts';
 	import { param } from '#lib/nav.ts';
 	import { Empty, Field, FormSheet, Row, Section, Status, Btn } from '#lib/ui/index.ts';
-	import { AGENTS, baseName, split, usesOf } from './models';
+	import { AGENTS, baseName, split } from './models';
 	import type { Conf } from './schema';
 
 	let { conf, reload }: { conf: Conf; reload: () => Promise<unknown> } = $props();
@@ -14,14 +15,21 @@
 		['CacheWrite', 'cacheWritePerMTok', 'Cache write']
 	] as const;
 	type Kind = (typeof RATE)[number][0];
-	type Rate = Record<Kind, string> & { Model: string; Agent: string };
+	type Rate = Record<Kind, string> & { Model: string; Agent: string; Uses?: string[] | null };
 
 	const rates = $derived((conf.modelRateItems as Rate[] | null | undefined) ?? []);
 	const missing = (r: Rate) => RATE.filter(([k]) => !r[k]).map(([, , label]) => label.toLowerCase());
 	const shown = $derived(param('without') ? rates.filter((r) => missing(r).length) : rates);
 	const others = $derived([...new Set(rates.map((r) => r.Agent))].filter((a) => !AGENTS.includes(a)));
 	const words = (r: Rate) => [r.Input && `in ${r.Input}`, r.Output && `out ${r.Output}`, r.CacheRead && r.CacheWrite ? `cache ${r.CacheRead} and ${r.CacheWrite}` : r.CacheRead ? `cache read ${r.CacheRead}` : r.CacheWrite && `cache write ${r.CacheWrite}`].filter(Boolean).join(', ').replace(/^./, (x) => x.toUpperCase());
-	const uses = (r: Rate) => usesOf(conf, (n) => split(n).base.toLowerCase() === r.Model).join(', ');
+	const uses = (r: Rate) => r.Uses?.join(', ');
+	// Not there when it could not be read, and then nothing is said.
+	const last = (r: Rate) =>
+		Object.entries((conf.modelsUsed as Record<string, string> | undefined) ?? {})
+			.filter(([n]) => split(n).base.toLowerCase() === r.Model)
+			.map(([, at]) => at)
+			.sort()
+			.at(-1);
 
 	let open = $state(false);
 	let model = $state('');
@@ -59,7 +67,7 @@
 				<Row title={baseName(r.Model)}>
 					{#snippet meta()}
 						{#if none}<Status text="No price" as="warning" />{:else}<span>{words(r)}</span>{#if missing(r).length}<Status text="No price for {missing(r).join(' and ')}" as="warning" />{/if}{/if}
-						{#if none && uses(r)}<span>Used for {uses(r)}</span>{/if}
+						{#if none && uses(r)}<span>Used for {uses(r)}</span>{/if}{#if none && last(r)}<span>Last run {ago(last(r), true)}</span>{/if}
 					{/snippet}
 					{#snippet end()}<Btn label="{none ? 'Add' : 'Edit'} the price of {baseName(r.Model)}" onclick={() => edit(r)}>{none ? 'Add' : 'Edit'}</Btn>{/snippet}
 				</Row>

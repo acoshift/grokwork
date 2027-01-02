@@ -173,7 +173,35 @@
 		{:else if pane === 'deploys'}<Act icon="plus" label="New environment" onclick={addEnv} />{/if}
 	{/snippet}
 	{#snippet lead(pane, c)}
-		{#if pane === 'repo' && c.repositories}
+		{#if pane === 'people'}
+			{const all = $derived(access(c))}
+			{const direct = $derived((all.members ?? []).filter((m) => m.direct || m.inert || !m.via))}
+			{#each all.teams ?? [] as t (t.key)}
+				<Section title={t.label || t.key} foot={t.templateUnknown ? does(c, t) : undefined}>
+					{#snippet actions()}<span class="sec small">{t.capabilities ? role(t.capabilities) : standard(c)}</span><span class="flat"><Menu items={teamMenu(c, t)} label="Change {t.label || t.key}" /></span>{/snippet}
+					{#each t.people ?? [] as m (m.id)}
+						{const own = $derived(all.members?.find((x) => x.id === m.id && x.template))}
+						<Row title={m.name || m.id} mono={!m.name} sub={[m.name && m.id, own && `also ${role(own.template)}`].filter(Boolean).join(', ')}>
+							{#snippet end()}<span class="flat"><Menu
+								label="Change {m.name || m.id}"
+								items={[
+									...memberMenu(c, { ...m, template: own?.template }),
+									{ label: 'Remove from the team…', danger: true, gap: true, confirm: { title: `Remove ${m.name || m.id} from ${t.label || t.key}?`, ok: 'Remove', danger: true }, onclick: send('project-team-member-remove', { key: t.key, id: m.id }) }
+								]}
+							/></span>{/snippet}
+						</Row>
+					{:else}<Empty title="No one yet" />{/each}
+				</Section>
+			{/each}
+			<Section title={all.teams?.length ? 'In no team' : 'Members'} foot="{standardShips(c) ? `Members without a role act as ${role(all.defaultTemplate)}, so they can change code. For someone who only asks questions, choose Operator. ` : ''}A project with no members and no team is closed to everyone but admins.">
+				{#each direct as p (p.id)}
+					<Row title={p.name || p.id} mono={!p.name} sub={p.templateUnknown ? does(c, p) : p.template ? role(p.template) : standard(c)}>
+						{#snippet meta()}{#if p.name}<span class="mono">{p.id}</span>{/if}{#if p.via}<span>{p.via}</span>{/if}{#if p.inert}<Status text="Not a member, so no access" as="warning" />{/if}{/snippet}
+						{#snippet end()}<span class="flat"><Menu items={memberMenu(c, p)} label="Change {p.name || p.id}" /></span>{/snippet}
+					</Row>
+				{:else}<Empty title="Nobody" />{/each}
+			</Section>
+		{:else if pane === 'repo' && c.repositories}
 			{const repos = $derived(list<Repo>(c.repositories))}
 			<Section title="Repositories" foot="One session can change several of them.">
 				{#snippet actions()}
@@ -230,35 +258,8 @@
 				</Row>
 			</Section>
 		{:else if pane === 'people'}
-			{const all = $derived(access(c))}
-			{const direct = $derived((all.members ?? []).filter((m) => m.direct || m.inert || !m.via))}
-			{#each all.teams ?? [] as t (t.key)}
-				<Section title={t.label || t.key} foot={t.templateUnknown ? does(c, t) : undefined}>
-					{#snippet actions()}<span class="sec small">{t.capabilities ? role(t.capabilities) : standard(c)}</span><span class="flat"><Menu items={teamMenu(c, t)} label="Change {t.label || t.key}" /></span>{/snippet}
-					{#each t.people ?? [] as m (m.id)}
-						{const own = $derived(all.members?.find((x) => x.id === m.id && x.template))}
-						<Row title={m.name || m.id} mono={!m.name} sub={[m.name && m.id, own && `also ${role(own.template)}`].filter(Boolean).join(', ')}>
-							{#snippet end()}<span class="flat"><Menu
-								label="Change {m.name || m.id}"
-								items={[
-									...memberMenu(c, { ...m, template: own?.template }),
-									{ label: 'Remove from the team…', danger: true, gap: true, confirm: { title: `Remove ${m.name || m.id} from ${t.label || t.key}?`, ok: 'Remove', danger: true }, onclick: send('project-team-member-remove', { key: t.key, id: m.id }) }
-								]}
-							/></span>{/snippet}
-						</Row>
-					{:else}<Empty title="No one yet" />{/each}
-				</Section>
-			{/each}
-			<Section title={all.teams?.length ? 'In no team' : 'Members'} foot="{standardShips(c) ? `Members without a role act as ${role(all.defaultTemplate)}, so they can change code. For someone who only asks questions, choose Operator. ` : ''}A project with no members and no team is closed to everyone but admins.">
-				{#each direct as p (p.id)}
-					<Row title={p.name || p.id} mono={!p.name} sub={p.templateUnknown ? does(c, p) : p.template ? role(p.template) : standard(c)}>
-						{#snippet meta()}{#if p.name}<span class="mono">{p.id}</span>{/if}{#if p.via}<span>{p.via}</span>{/if}{#if p.inert}<Status text="Not a member, so no access" as="warning" />{/if}{/snippet}
-						{#snippet end()}<span class="flat"><Menu items={memberMenu(c, p)} label="Change {p.name || p.id}" /></span>{/snippet}
-					</Row>
-				{:else}<Empty title="Nobody" />{/each}
-			</Section>
 			<Section title="What each role may do">
-				{#each all.templates ?? [] as t (t.name)}<Row title={role(t.name)} sub={means(t.can)}>{#snippet meta()}<span>{t.can?.join(', ') || 'nothing'}</span>{/snippet}</Row>{/each}
+				{#each access(c).templates ?? [] as t (t.name)}<Row title={role(t.name)} sub={means(t.can)}>{#snippet meta()}<span>{t.can?.join(', ') || 'nothing'}</span>{/snippet}</Row>{/each}
 			</Section>
 		{:else if pane === 'repo'}
 			{#if origin.data}
@@ -292,7 +293,7 @@
 			<ChecksFile {project} of={checks} />
 			<GitHubApp {project} app={(c.githubApp ?? {}) as Record<string, never>} owners={list<{ owner?: string }>(c.githubRepos).map((r) => r.owner ?? '').filter(Boolean)} {reload} />
 		{:else if pane === 'secrets'}
-			<Secrets {project} list={list<{ name: string; changedAt?: string }>(c.secrets)} {reload} />
+			<Secrets {project} list={list<{ name: string; changedAt?: string; changedBy?: string }>(c.secrets)} {reload} />
 		{:else if pane === 'deploys'}
 			{#if !(c.features as { deploy?: boolean } | undefined)?.deploy}<p class="sec small">Deploys are off on this server. Turn them on with webAuth.features.deploy in config.json.</p>{/if}
 			<p class="sec small">The steps are in {c.deployManifestPath || '.grokwork/deploy.yaml'} in the repository, read from the commit being deployed. An environment works once it is added here.</p>

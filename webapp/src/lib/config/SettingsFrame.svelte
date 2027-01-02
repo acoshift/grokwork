@@ -42,7 +42,7 @@
 	let { title, subtitle, wideTitle = title, base, back, panes, of, pick = (c) => c, project, models, sums = {}, moved = {}, more, actions, below, lead, extra }: Props = $props();
 
 	const wanted = $derived(moved[param('pane')] ?? param('pane'));
-	const pane = $derived(panes.find((p) => p.id === wanted) ?? (device.phone ? undefined : panes.find((p) => !p.full)));
+	const pane = $derived(panes.find((p) => p.id === wanted) ?? (device.phone ? undefined : panes.find((p) => p.id === 'general')));
 	const screen = $derived(pane?.screens?.find((s) => s.id === param('at')));
 	const whole = $derived(device.phone || !!pane?.full);
 	const conf = $derived(of.data && pick(of.data));
@@ -145,6 +145,9 @@
 	.form {
 		width: 100%;
 		max-width: 640px;
+	}
+	:global(:is([data-ui='mac'], [data-ui='pad'])) .form {
+		--bleed: 0px;
 	}
 	.cols {
 		display: flex;
