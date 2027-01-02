@@ -13,6 +13,6 @@ require (
 	github.com/kavu/go_reuseport v1.5.0 // indirect
 	github.com/kr/text v0.2.0 // indirect
 	github.com/moonrhythm/parapet v0.19.2 // indirect
-	github.com/tdewolff/minify/v2 v2.25.0 // indirect
+	github.com/tdewolff/minify/v2 v2.25.1 // indirect
 	github.com/tdewolff/parse/v2 v2.25.0 // indirect
 )

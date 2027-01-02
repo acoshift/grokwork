@@ -1,4 +1,4 @@
-FROM oven/bun:1.4.5 AS webapp
+FROM oven/bun:1.5.0 AS webapp
 
 WORKDIR /workspace/webapp
 COPY webapp/package.json webapp/bun.lock ./
