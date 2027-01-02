@@ -482,6 +482,7 @@
 	:global([data-ui='mac']) .acts::before {
 		content: none;
 	}
+	:global([data-ui='mac']) .bar > :global(.btn:not(.primary)),
 	:global([data-ui='mac']) .acts :global(:is(.act, .btn)) {
 		min-height: 36px;
 		border-radius: 18px;
