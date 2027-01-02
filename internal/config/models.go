@@ -155,15 +155,27 @@ func (c *Config) RemoveModels(names []string) (removed, kept []string, err error
 // modelUsesLocked names the settings that hold name, as the page calls them. The ones
 // for Auto count while it is off too, because they come back with it.
 func (c *Config) modelUsesLocked(name string) []string {
+	var uses []string
+	for _, s := range c.modelSettingsLocked() {
+		if slices.ContainsFunc(s.models, func(m string) bool { return strings.TrimSpace(m) == name }) {
+			uses = append(uses, s.label)
+		}
+	}
+	return uses
+}
+
+type modelSetting struct {
+	label  string
+	models []string
+}
+
+// modelSettingsLocked lists the settings that name models.
+func (c *Config) modelSettingsLocked() []modelSetting {
 	auto := c.AutoModel
 	if auto == nil {
 		auto = &AutoModel{}
 	}
-	var uses []string
-	for _, s := range []struct {
-		label  string
-		models []string
-	}{
+	return []modelSetting{
 		{"Tasks", []string{c.Model}},
 		{"Auto: standard tasks", auto.Standard},
 		{"Auto: light tasks", auto.Light},
@@ -174,12 +186,7 @@ func (c *Config) modelUsesLocked(name string) []string {
 		{"Questions on a pull request", append([]string{c.AskModel}, c.AskBackupModels...)},
 		{"Project agent", []string{c.ProjectAgentModel}},
 		{"Session titles", append([]string{c.SummarizeModel}, c.SummarizeBackupModels...)},
-	} {
-		if slices.ContainsFunc(s.models, func(m string) bool { return strings.TrimSpace(m) == name }) {
-			uses = append(uses, s.label)
-		}
 	}
-	return uses
 }
 
 // normalizeModels cleans a stored list. Nil stays nil: nobody has changed the list.

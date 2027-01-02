@@ -177,7 +177,7 @@ func prInSubject(subject string) int {
 }
 
 // errorFoundJSON is what the error watch knows about one error.
-func (s *Server) errorFoundJSON(f errwatch.Found) map[string]any {
+func (s *Server) errorFoundJSON(f errwatch.Found, project string, facts *prFacts) map[string]any {
 	out := map[string]any{
 		"foundAt": f.FoundAt.Format(time.RFC3339), "sessionId": f.SessionID, "note": f.Note, "cause": f.Cause,
 		"running": f.SessionID != "" && !f.Reported,
@@ -185,16 +185,20 @@ func (s *Server) errorFoundJSON(f errwatch.Found) map[string]any {
 	if f.Deploy != nil {
 		out["deploy"] = map[string]any{
 			"runId": f.Deploy.RunID, "service": f.Deploy.Service, "env": f.Deploy.Env, "shortSha": f.Deploy.ShortSHA,
-			"endedAt": f.Deploy.EndedAt.Format(time.RFC3339), "prs": errorPRsJSON(f.Deploy.PRs),
+			"endedAt": f.Deploy.EndedAt.Format(time.RFC3339), "prs": errorPRsJSON(f.Deploy.PRs, project, facts),
 		}
 	}
 	return out
 }
 
-func errorPRsJSON(prs []errwatch.PR) []map[string]any {
+func errorPRsJSON(prs []errwatch.PR, project string, facts *prFacts) []map[string]any {
 	out := make([]map[string]any, 0, len(prs))
 	for _, pr := range prs {
-		out = append(out, map[string]any{"owner": pr.Owner, "repo": pr.Repo, "number": pr.Number})
+		row := map[string]any{"owner": pr.Owner, "repo": pr.Repo, "number": pr.Number}
+		if r, ok := facts.row(project, pr.Owner, pr.Repo, pr.Number); ok {
+			row["title"], row["facts"] = r.Title, facts.s.prFactsJSON(r)
+		}
+		out = append(out, row)
 	}
 	return out
 }

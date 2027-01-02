@@ -357,7 +357,7 @@ func TestListWaitingOnYouTeamReview(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := b.ListWaitingOnYou(WaitingQuery{ActorID: "u1"})
-	if got.Matched != 1 || got.Rows[0].Kind != waitingKindReview {
+	if got.Matched != 1 || got.Rows[0].Kind != WaitingKindReview {
 		t.Fatalf("review row: %+v", got)
 	}
 	if got.Rows[0].PRNumber != 4 || got.Rows[0].Title != "the pr" {

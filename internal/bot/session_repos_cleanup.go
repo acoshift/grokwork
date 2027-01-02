@@ -30,7 +30,7 @@ func (b *Bot) lockSessionRepos(threadID string) (unlock func()) {
 func repoWork(ctx context.Context, r sessionstore.SessionRepo, prs []sessionstore.TrackedPR) (bool, error) {
 	dir, rev := r.Cwd, "HEAD"
 	if gitworktree.IsRepo(dir) {
-		out, err := gitOutput(ctx, dir, "status", "--porcelain")
+		out, err := gitOutput(ctx, dir, "--no-optional-locks", "status", "--porcelain")
 		if err != nil {
 			return true, err
 		}
@@ -92,21 +92,6 @@ func keepsPrimaryWork(ctx context.Context, e sessionstore.Entry) bool {
 	}
 	work, err := repoWork(ctx, r, e.PRs)
 	return work || err != nil
-}
-
-// sessionReposWithWork names the repositories cleanup must leave alone.
-func (b *Bot) sessionReposWithWork(ctx context.Context, e sessionstore.Entry) []string {
-	if len(e.Repos) == 0 {
-		return nil
-	}
-	e.NormalizePRs()
-	var out []string
-	for _, r := range e.WorkRepos() {
-		if work, err := repoWork(ctx, r, e.PRs); work || err != nil {
-			out = append(out, r.Name)
-		}
-	}
-	return out
 }
 
 // removeSessionRepos removes the worktrees of a session's opened repositories,

@@ -41,7 +41,7 @@ func (b *Bot) queueReviewInbox(req reviewstore.Request) {
 		return
 	}
 	if err := b.QueueInbox(req.ReviewerID, inbox.KindReviewRequested,
-		fmt.Sprintf("Review requested · %s/%s#%d", req.Owner, req.Repo, req.Number),
+		fmt.Sprintf("Review requested: %s/%s#%d", req.Owner, req.Repo, req.Number),
 		req.Note, inboxPRPath(req.Owner, req.Repo, req.Number, req.Project),
 		req.ThreadID, req.Project); err != nil {
 		log.Printf("warn: inbox review request reviewer=%s: %v", req.ReviewerID, err)

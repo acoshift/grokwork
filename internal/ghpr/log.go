@@ -2,7 +2,9 @@ package ghpr
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -122,9 +124,7 @@ func ListCommitsWith(ctx context.Context, run Runner, cwd string, opts CommitLis
 	if skip < 0 {
 		skip = 0
 	}
-	// Fields separated by unit separator (0x1f); subject is single-line (%s).
-	const format = "%H%x1f%s%x1f%an%x1f%ae%x1f%aI"
-	args := []string{"log", "--format=" + format, "-n", strconv.Itoa(limit)}
+	args := []string{"log", "--format=" + commitLogFormat, "-n", strconv.Itoa(limit)}
 	if skip > 0 {
 		args = append(args, "--skip", strconv.Itoa(skip))
 	}
@@ -160,6 +160,52 @@ func SubjectsBetween(ctx context.Context, run Runner, cwd, from, to string) ([]s
 	}
 	return strings.Split(strings.TrimSpace(string(out)), "\n"), nil
 }
+
+// CommitRange is how two commits of a repository differ, on the main line of each.
+type CommitRange struct {
+	// Ahead and Behind count the commits that only to has, and only from has.
+	Ahead, Behind int
+	// Commits are those of Ahead, newest first, up to the limit that was asked for.
+	Commits []CommitSummary
+}
+
+// CompareCommits tells what to has and from has not. Both are commit ids. It fails when
+// one of them is not in the clone.
+func CompareCommits(ctx context.Context, run Runner, cwd, from, to string, limit int) (CommitRange, error) {
+	if !commitIDRe.MatchString(from) || !commitIDRe.MatchString(to) {
+		return CommitRange{}, errors.New("invalid commit")
+	}
+	if run == nil {
+		run = defaultRunner
+	}
+	count := func(a, b string) (int, error) {
+		raw, err := run(ctx, cwd, "git", "rev-list", "--count", "--first-parent", a+".."+b, "--")
+		if err != nil {
+			return 0, err
+		}
+		return strconv.Atoi(strings.TrimSpace(string(raw)))
+	}
+	var out CommitRange
+	var err error
+	if out.Ahead, err = count(from, to); err != nil {
+		return CommitRange{}, err
+	}
+	if out.Behind, err = count(to, from); err != nil || out.Ahead == 0 {
+		return out, err
+	}
+	raw, err := run(ctx, cwd, "git", "log", "--first-parent", "--format="+commitLogFormat, "-n", strconv.Itoa(limit), from+".."+to, "--")
+	if err != nil {
+		return CommitRange{}, err
+	}
+	out.Commits, err = parseCommitLog(raw)
+	return out, err
+}
+
+var commitIDRe = regexp.MustCompile(`^[0-9a-f]{7,64}$`)
+
+// commitLogFormat has its fields separated by unit separators (0x1f), which a subject
+// cannot hold.
+const commitLogFormat = "%H%x1f%s%x1f%an%x1f%ae%x1f%aI"
 
 func parseCommitLog(raw []byte) ([]CommitSummary, error) {
 	text := strings.TrimSpace(string(raw))

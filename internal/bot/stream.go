@@ -1,6 +1,7 @@
 package bot
 
 import (
+	"cmp"
 	"log"
 	"strings"
 	"sync"
@@ -673,6 +674,16 @@ func (t *thoughtTracker) Latest() string {
 		return t.activity
 	}
 	return t.last
+}
+
+// webActivity is the activity for the web app.
+func (t *thoughtTracker) webActivity() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.activity == "" || t.last == "" {
+		return cmp.Or(t.activity, t.last)
+	}
+	return t.activity + ", " + t.last
 }
 
 // Progress returns the latest activity snippet and phase chip line for the

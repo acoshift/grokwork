@@ -30,16 +30,17 @@ const short = new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric' });
 const long = new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', year: 'numeric' });
 const full = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short' });
 
-/** "2 hours ago" for the last week, a date before that. Text that is not a
+/** "2 hours ago" for the last week, a date before that. Compact is for rows: "2h". Text that is not a
  * timestamp stays as the server wrote it. */
 export function ago(raw: string | undefined, compact = false): string {
 	if (!raw) return '';
 	const at = new Date(raw);
-	if (!/^\d{4}-/.test(raw) || Number.isNaN(at.getTime())) return raw;
+	if (!/^\d{4}-/.test(raw) || Number.isNaN(at.getTime())) return compact ? raw.replace(/^just now$/, 'now').replace(/ ago$/, '') : raw;
 	const s = (at.getTime() - Date.now()) / 1000;
 	const a = Math.abs(s);
-	const by = compact ? tiny : rel;
 	if (a < 45) return compact ? 'now' : 'just now';
+	if (compact && s < 0 && a < 7 * 86400) return a < 3600 ? `${Math.max(1, Math.round(a / 60))}m` : a < 86400 ? `${Math.round(a / 3600)}h` : `${Math.round(a / 86400)}d`;
+	const by = compact ? tiny : rel;
 	if (a < 3600) return by.format(Math.round(s / 60), 'minute');
 	if (a < 86400) return by.format(Math.round(s / 3600), 'hour');
 	if (a < 7 * 86400) return by.format(Math.round(s / 86400), 'day');

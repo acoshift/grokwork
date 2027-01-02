@@ -82,6 +82,7 @@ func (s *Server) invalidateIssueListCache(project, owner, repo string) {
 			delete(s.issueLists, k)
 		}
 	}
+	delete(s.openIssues, prefix+"open")
 }
 
 // annotateGitHubIssueWorkState marks issues FIXING when a non-terminal session binds them with Fixes.

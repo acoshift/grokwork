@@ -437,6 +437,19 @@ type Stamp struct {
 	Size    int64
 }
 
+// Stamp is the stamp of one thread log, without opening it. False means that there is
+// none.
+func (s *Store) Stamp(threadID string) (Stamp, bool) {
+	if !validThreadID(threadID) {
+		return Stamp{}, false
+	}
+	info, err := os.Stat(filepath.Join(s.dir, threadID+".json"))
+	if err != nil {
+		return Stamp{}, false
+	}
+	return Stamp{ModTime: info.ModTime(), Size: info.Size()}, true
+}
+
 // Stamps returns the stamp of every thread log without opening one, for a reader
 // that keeps what it took from a log and wants to read only what changed.
 func (s *Store) Stamps() (map[string]Stamp, error) {

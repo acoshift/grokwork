@@ -110,4 +110,7 @@
 		display: flex;
 		margin-block: -10px;
 	}
+	:global([data-ui='mac']) .find {
+		margin-top: 2px;
+	}
 </style>

@@ -52,6 +52,7 @@ var hiddenReads = map[string]string{
 	"/projects/{project}/code/file":                "/projects/secret/code/file?path=README",
 	"/projects/{project}/code/raw":                 "/projects/secret/code/raw?path=README",
 	"/projects/{project}/deploys":                  "/projects/secret/deploys",
+	"/projects/{project}/deploys/preview":          "/projects/secret/deploys/preview?env=dev",
 	"/projects/{project}/deploys/{runId}":          "/projects/secret/deploys/d1",
 	"/projects/{project}/deploys/{runId}/log":      "/projects/secret/deploys/d1/log?step=0",
 	"/projects/{project}/actions":                  "/projects/secret/actions",

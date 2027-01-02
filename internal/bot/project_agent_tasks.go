@@ -242,7 +242,7 @@ func agentTaskNotice(threadID string, e sessionstore.Entry, outcome runOutcome) 
 	fmt.Fprintf(&sb, "%s: [%s](/sessions/%s?%s)", word,
 		escapeMarkdown(agentTaskTitle(threadID, e)), url.PathEscape(threadID), q.Encode())
 	for _, pr := range agentTaskPRs(e) {
-		fmt.Fprintf(&sb, " · [#%d](%s)", pr.Number, pr.URL)
+		fmt.Fprintf(&sb, ", [#%d](%s)", pr.Number, pr.URL)
 		if st := agentPRState(pr); st != "" {
 			sb.WriteString(" " + st)
 		}

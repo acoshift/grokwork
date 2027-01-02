@@ -3,6 +3,7 @@ package web
 import (
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/acoshift/grokwork/internal/audit"
 	"github.com/acoshift/grokwork/internal/projmemory"
@@ -65,14 +66,32 @@ func (s *Server) userMCPMemoryList(p userMCPPrincipal, args map[string]any) (map
 	if err != nil {
 		return nil, err
 	}
+	reads, since := mem.Reads(project, notes)
 	rows := make([]map[string]any, len(notes))
 	for i, n := range notes {
 		rows[i] = s.memoryRow(n)
+		addMemoryReads(rows[i], reads[n.Name], since)
 	}
-	return map[string]any{
+	out := map[string]any{
 		"project": project, "notes": rows, "limit": projmemory.MaxNotes,
 		"enabled": s.cfg.ProjectMemoryEnabled(project),
-	}, nil
+	}
+	if !since.IsZero() {
+		out["readsSince"] = since
+	}
+	return out, nil
+}
+
+// addMemoryReads says how often agents opened a note. Nothing is counted from before
+// since, so without it the number is left out.
+func addMemoryReads(row map[string]any, r projmemory.Reads, since time.Time) {
+	if since.IsZero() {
+		return
+	}
+	row["reads"] = r.Count
+	if r.Count > 0 {
+		row["lastReadAt"] = r.LastAt
+	}
 }
 
 func (s *Server) userMCPMemoryRead(p userMCPPrincipal, args map[string]any) (map[string]any, error) {
@@ -86,11 +105,16 @@ func (s *Server) userMCPMemoryRead(p userMCPPrincipal, args map[string]any) (map
 		n, err = mem.GetTrashed(project, argString(args, "name"), revision)
 	} else {
 		n, err = mem.Get(project, argString(args, "name"))
+		if err == nil && p.isAgent() {
+			mem.NoteRead(project, n)
+		}
 	}
 	if err != nil {
 		return nil, err
 	}
 	out := s.memoryRow(n)
+	reads, since := mem.Reads(project, []projmemory.Note{n})
+	addMemoryReads(out, reads[n.Name], since)
 	out["project"], out["body"] = project, n.Body
 	return out, nil
 }

@@ -15,6 +15,7 @@ differ between the three layouts: `phone`, `pad`, and `mac` (`data-ui` on `<html
   not started, and never passed.
 - **Never**: middots between facts, arrows in text, labels in capitals, monospace for small
   labels, gradients as decoration. Monospace is for code, commits, branches, and paths.
+- Times in rows are short: `ago(at, true)` gives 6h. Pages of one record say "6 hours ago".
 - Write `webapp 128` for a pull request. Simple words, and only the first word has a capital.
 - The main action of a phone page is at the bottom, near the thumb (`main` of `Page`). Rare
   actions go in the menu. Nothing that people can do may go away.

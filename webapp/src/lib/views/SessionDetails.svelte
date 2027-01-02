@@ -37,11 +37,11 @@
 		<Section title="Same files in other sessions" foot="Checked every minute. The one that merges first is not affected.">
 			{#each s.overlaps as o (o.sessionId)}
 				{const st = $derived(OVERLAP[o.state])}
-				<Row href={to(sessionPath(o.sessionId, s.project))} title={title(o.goal, o.sessionId)} sub={o.files.slice(0, 5).join(', ') + (o.fileCount > 5 ? ` and ${o.fileCount - 5} more` : '')}>
+				<Row href={to(sessionPath(o.sessionId, s.project))} title={title(o.goal) || 'Session without a title'} sub={o.files.slice(0, 5).join(', ') + (o.fileCount > 5 ? ` and ${o.fileCount - 5} more` : '')}>
 					{#snippet meta()}
 						<Status text={st.text} as={st.as} />
 						{#if o.running}<Status text="running" />{/if}
-						{#if o.pr}<span class="mono">{o.pr.repo}#{o.pr.number}</span>{/if}
+						{#if o.pr}<span>{o.pr.repo} {o.pr.number}</span>{/if}
 						<span>{o.ownerName || o.ownerId ? person(o.ownerName, o.ownerId) : ''}</span>
 					{/snippet}
 				</Row>
@@ -67,7 +67,7 @@
 						void act(async () => (await post(at('label'), { label: v }), changed()));
 					}}
 				>
-					<option value="auto">{s.labelManual ? 'Automatic' : `Automatic (${label(s.label).toLowerCase()})`}</option>
+					<option value="auto">{s.labelManual ? 'Auto' : `Auto: ${label(s.label).toLowerCase()}`}</option>
 					{#each LABELS as l (l)}<option value={l}>{label(l)}</option>{/each}
 				</select>
 			</KV>

@@ -286,7 +286,7 @@ func (b *Bot) sendWeeklyNotices(now time.Time) {
 		if !ok || !still || sum.Total.Empty() {
 			continue
 		}
-		if err := b.QueueInbox(id, inbox.KindWeekly, "Weekly summary · "+weekName(sum), weeklyLine(sum.Total), "/weekly?week="+week.Format(time.DateOnly), "", ""); err != nil {
+		if err := b.QueueInbox(id, inbox.KindWeekly, "Weekly summary: "+weekName(sum), weeklyLine(sum.Total), "/weekly?week="+week.Format(time.DateOnly), "", ""); err != nil {
 			log.Printf("warn: weekly notice actor=%s: %v", id, err)
 		}
 	}

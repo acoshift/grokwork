@@ -95,7 +95,7 @@ func TestPruneIdleWorktrees(t *testing.T) {
 	st.job = &runJob{start: time.Now(), project: "app"}
 	st.mu.Unlock()
 
-	removed := b.pruneIdleWorktrees(time.Now(), 30*24*time.Hour)
+	removed, _ := b.pruneIdleWorktrees(time.Now(), 30*24*time.Hour)
 	if removed < 2 {
 		t.Fatalf("removed=%d want >=2 (old session + orphan)", removed)
 	}
@@ -136,7 +136,7 @@ func TestPruneIdleSkipsWhenTTLZero(t *testing.T) {
 		t.Fatal(err)
 	}
 	b := New(&config.Config{DataDir: t.TempDir()}, s, nil)
-	if n := b.pruneIdleWorktrees(time.Now(), 0); n != 0 {
+	if n, _ := b.pruneIdleWorktrees(time.Now(), 0); n != 0 {
 		t.Fatalf("n=%d", n)
 	}
 }
@@ -297,7 +297,7 @@ func TestPruneIdleNowUsesConfig(t *testing.T) {
 		WorktreeIdleTTLDays: new(30),
 	}
 	b := New(cfg, sessions, nil)
-	n, err := b.PruneIdleNow()
+	n, _, err := b.PruneIdleNow()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -306,7 +306,7 @@ func TestPruneIdleNowUsesConfig(t *testing.T) {
 	}
 
 	cfg.WorktreeIdleTTLDays = new(0)
-	if _, err := b.PruneIdleNow(); err == nil {
+	if _, _, err := b.PruneIdleNow(); err == nil {
 		t.Fatal("expected disabled error")
 	}
 }
