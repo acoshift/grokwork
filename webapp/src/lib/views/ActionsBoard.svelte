@@ -6,7 +6,8 @@
 	import { Resource } from '#lib/query.svelte.ts';
 	import type { ActionRun, ActionsList, DispatchInput, ProjectOverview } from '#lib/types.ts';
 	import { device } from '#lib/device.svelte.ts';
-	import { Act, Field, FormSheet, Pop, Row, Section, Status, Toggle, type Col } from '#lib/ui/index.ts';
+	import { Act, Field, FormSheet, Pop, Row, Section, Segmented, Status, Toggle, type Col } from '#lib/ui/index.ts';
+	import { actionFailed, actionTone, actionWord } from './actions.ts';
 	import ActionRunView from './ActionRunView.svelte';
 	import RecordBoard from './RecordBoard.svelte';
 	import { repoParam, repoSlug } from './repo';
@@ -21,9 +22,16 @@
 	const branches = $derived(uniq([param('branch'), ...(list.data?.runs ?? []).map((r) => r.branch)]));
 	const flows = $derived(uniq([param('workflow'), ...(list.data?.workflows ?? []).map((w) => w.name || w.path)]));
 
+	const SHOW = [
+		{ value: '', label: 'All' },
+		{ value: 'failed', label: 'Failed' },
+		{ value: 'running', label: 'Running' }
+	];
+	const show = $derived(param('show'));
+	const shown = (r: ActionRun) => (show === 'failed' ? actionFailed(r.conclusion) : show === 'running' ? r.status !== 'completed' : true);
 	const cols: Col<ActionRun>[] = [
 		{ label: 'Run', width: 34, text: (r) => r.title || r.workflowName || String(r.id) },
-		{ label: 'Status', width: 13, status: true, text: (r) => r.conclusion || r.status },
+		{ label: 'Result', width: 13, status: true, text: actionWord, tone: actionTone },
 		{ label: 'Workflow', width: 16, text: (r) => r.workflowName },
 		{ label: 'Branch', width: 14, mono: true, text: (r) => r.branch },
 		{ label: 'Commit', width: 9, mono: true, text: (r) => sha7(r.headSha) },
@@ -51,6 +59,8 @@
 </script>
 
 {#snippet controls()}
+	{#if device.mac}<Pop label="Result" value={show} options={[{ value: '', label: 'Any result' }, ...SHOW.slice(1)]} onpick={(v) => setParam('show', v)} />
+	{:else}<Segmented label="Result" value={show} options={SHOW} onpick={(v) => setParam('show', v)} />{/if}
 	{#if branches.length}<Pop label="Branch" value={param('branch')} options={[{ value: '', label: 'Any branch' }, ...branches]} onpick={(v) => setParam('branch', v)} />{/if}
 	{#if flows.length}<Pop label="Workflow" value={param('workflow')} options={[{ value: '', label: 'Any workflow' }, ...flows]} onpick={(v) => setParam('workflow', v)} />{/if}
 	<RepoPick repos={overview.data?.githubRepos} />
@@ -61,7 +71,6 @@
 			icon="play"
 			label="Run workflow"
 			primary
-			quiet={device.pad}
 			onclick={() => {
 				const first = runnable[0];
 				choose(first.path || first.name || '');
@@ -71,10 +80,9 @@
 	{/if}
 {/snippet}
 
-<RecordBoard title="Actions" one="run" icon="play" {project} of={list} rows={(d) => d.runs ?? []} {cols} key={(r) => String(r.id)} href={(r) => withQuery(path('projects', project, 'actions', r.id), { repo: repoSlug(where.owner, where.repo) })} {controls} {actions} empty="No workflow runs." min={760}>
+<RecordBoard title="Actions" one="run" icon="play" {project} of={list} rows={(d) => (d.runs ?? []).filter(shown)} {cols} key={(r) => String(r.id)} href={(r) => withQuery(path('projects', project, 'actions', r.id), { repo: repoSlug(where.owner, where.repo) })} {controls} {actions} empty={show ? 'No workflow run matches.' : 'No workflow runs yet.'} min={760}>
 	{#snippet below(d)}
 		{#if d.workflows?.length}
-			<div class="flows">
 				<Section title="Workflows">
 					{#each d.workflows as w (w.path || w.id)}
 						<Row title={w.name || w.path} sub={w.path}>
@@ -85,7 +93,6 @@
 						</Row>
 					{/each}
 				</Section>
-			</div>
 		{/if}
 	{/snippet}
 	{#snippet detail(id)}<ActionRunView {project} {id} {...where} pane />{/snippet}
@@ -102,12 +109,3 @@
 		{/if}
 	{/each}
 </FormSheet>
-
-<style>
-	.flows {
-		padding: 16px 0;
-	}
-	:global([data-ui='mac']) .flows {
-		padding: 16px 18px;
-	}
-</style>

@@ -6,10 +6,12 @@
 	import { leave, open, param } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
 	import type { FileList, StorageFile } from '#lib/types.ts';
-	import { Btn, Empty, Icon, Page, Section, State } from '#lib/ui/index.ts';
+	import { Btn, Empty, Page, Row, Section, State } from '#lib/ui/index.ts';
 	import { act, dialogs } from '#lib/ui/dialogs.svelte.ts';
 	import { base64, fromBase64, pickFiles } from '#lib/ui/files.ts';
 	import { quick } from '#lib/ui/quicklook.svelte.ts';
+	import FilesTabs from './FilesTabs.svelte';
+	import FileUpload from './FileUpload.svelte';
 
 	let { project }: { project: string } = $props();
 	const base = $derived(path('projects', project, 'files'));
@@ -72,33 +74,28 @@
 	const off = (d: FileList) => (d.storageDisabled ? 'Files are turned off for this project.' : d.storageNotConfigured || d.configured === false ? 'No storage is connected to this project yet.' : '');
 </script>
 
-<Page title="Files" subtitle={project} back={device.phone ? path('projects', project) : undefined}>
+{#snippet tabs()}<FilesTabs {project} now="files" />{/snippet}
+<Page
+	title={prefix ? prefix.replace(/\/$/, '').split('/').pop()! : 'Files'}
+	subtitle={[project, parent].filter(Boolean).join(', ')}
+	back={prefix ? withQuery(base, { prefix: parent }) : device.phone ? path('projects', project) : undefined}
+	controls={prefix ? undefined : tabs}
+>
 	{#snippet actions()}
-		{#if list.data?.folderOpenURL?.startsWith('https://')}<Btn icon="external" href={list.data.folderOpenURL}>Drive</Btn>{/if}
-		{#if canWrite && list.data && !off(list.data)}
-			<label class="upload">
-				{busy === 'upload' ? 'Uploading…' : 'Upload'}
-				<input type="file" multiple class="sr" disabled={busy === 'upload'} onchange={(ev) => (void upload([...(ev.currentTarget.files ?? [])]), (ev.currentTarget.value = ''))} />
-			</label>
-		{/if}
+		{#if list.data?.folderOpenURL?.startsWith('https://')}<Btn icon="external" label="Open in Google Drive" href={list.data.folderOpenURL} />{/if}
+		{#if canWrite && list.data && !off(list.data)}<FileUpload busy={busy === 'upload'} onfiles={(f) => void upload(f)} />{/if}
 	{/snippet}
 	<State of={list}>
 		{#snippet children(data)}
 			{#if off(data)}<Empty icon="folder" title={off(data)}>{#if me.isAdmin}<Btn href={withQuery(path('projects', project, 'settings'), { pane: 'storage' })}>Storage settings</Btn>{/if}</Empty>
 			{:else}
-				<Section title={prefix || undefined} foot={[data.clipped ? `Showing ${data.files.length} of ${data.total}.` : '', source(data)].filter(Boolean).join(' ') || undefined}>
-					{#if prefix}
-						<button type="button" class="f row" onclick={() => open(base, { prefix: parent })}><Icon name="back" size={18} />Back</button>
-					{/if}
+				<Section foot={[data.clipped ? `Showing ${data.files.length} of ${data.total}.` : '', source(data)].filter(Boolean).join(' ') || undefined}>
 					{#each data.files as f (f.key || f.path || f.name)}
-						<div class="line row">
-							<button type="button" class="f" onclick={() => pick(f)}>
-								<Icon name={f.isDir ? 'folder' : 'clip'} size={18} weight={1.6} />
-								<span class="grow name">{f.name || f.key}</span>
-								<span class="sec small">{f.isDir ? '' : [f.kindLabel, f.size ? bytes(f.size) : '', ago(f.updated, true)].filter(Boolean).join(', ')}</span>
-							</button>
-							{#if f.openURL?.startsWith('https://')}<Btn plain icon="external" label="Open {f.name} in Drive" onclick={() => leave(f.openURL!)} />{/if}
-							{#if canWrite && f.key && !f.isDir}
+						{const drive = $derived(f.openURL?.startsWith('https://'))}
+						{const gone = $derived(canWrite && f.key && !f.isDir)}
+						{#snippet end()}
+							{#if drive}<Btn plain icon="external" label="Open {f.name} in Drive" onclick={() => leave(f.openURL!)} />{/if}
+							{#if gone}
 								<Btn
 									plain
 									icon="trash"
@@ -110,70 +107,11 @@
 									}}
 								/>
 							{/if}
-						</div>
-					{:else}<Empty icon="folder" title="No files" />{/each}
+						{/snippet}
+						<Row icon={f.isDir ? 'folder' : 'file'} title={f.name || f.key} sub={f.isDir ? 'Folder' : [f.kindLabel, f.size ? bytes(f.size) : '', ago(f.updated, true)].filter(Boolean).join(', ')} onclick={() => pick(f)} end={drive || gone ? end : undefined} />
+					{:else}<Empty icon="folder" title="No files" text={canWrite ? 'Upload some, and the whole team has them.' : undefined} />{/each}
 				</Section>
 			{/if}
 		{/snippet}
 	</State>
 </Page>
-
-<style>
-	.line,
-	.f {
-		display: flex;
-		align-items: center;
-	}
-	.line {
-		padding-right: 10px;
-	}
-	.row + .row {
-		border-top: 0.5px solid var(--line);
-	}
-	.f {
-		flex: 1;
-		min-width: 0;
-		width: 100%;
-		gap: 10px;
-		min-height: 46px;
-		padding: 8px 16px;
-		border: 0;
-		background: none;
-		text-align: left;
-	}
-	.name {
-		overflow-wrap: anywhere;
-	}
-	.upload {
-		position: relative;
-		display: inline-flex;
-		align-items: center;
-		min-height: 36px;
-		padding: 0 16px;
-		border-radius: 99px;
-		background: var(--ink);
-		color: var(--onink);
-		font-size: 15px;
-		font-weight: 600;
-		cursor: pointer;
-	}
-	.upload:focus-within {
-		outline: 3px solid color-mix(in srgb, var(--blue) 65%, transparent);
-		outline-offset: 1px;
-	}
-	@media (hover: hover) {
-		.f:hover {
-			background: var(--fill);
-		}
-	}
-	:global([data-ui='mac']) .f {
-		min-height: 32px;
-		padding: 4px 6px;
-	}
-	:global([data-ui='mac']) .upload {
-		min-height: 28px;
-		padding: 0 12px;
-		border-radius: 8px;
-		font-size: 13px;
-	}
-</style>

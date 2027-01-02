@@ -329,13 +329,13 @@
 		width: min(280px, 100%);
 		height: 44px;
 		padding: 0 14px;
-		border: 0.5px solid var(--line);
-		border-radius: 12px;
-		background: var(--cell);
+		border: 0;
+		border-radius: 22px;
+		background: var(--fill);
 		font-size: 16px;
 	}
 	.wrong {
-		color: var(--red);
+		color: var(--stop);
 	}
 	/* From PDF.js's own viewer: clear text over the picture, to select and copy. */
 	.textLayer {

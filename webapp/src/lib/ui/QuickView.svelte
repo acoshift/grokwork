@@ -136,12 +136,12 @@
 	onclick={(ev) => ev.target === dialog && quick.close()}
 >
 	{#if file}
-		<div class="sheet">
+		<div class={['sheet', shown?.kind.is]}>
 			<header>
-				<button type="button" class="tool" aria-label="Close" title="Close" onclick={quick.close}><Icon name="close" size={18} weight={2.2} /></button>
+				<button type="button" class="tool glass" aria-label="Close" title="Close" onclick={quick.close}><Icon name="close" size={18} weight={2.2} /></button>
 				<div class="name">
 					<h2 class="trunc">{file.name}</h2>
-					<p class="sec small nums">{[bytes(file.size ?? shown?.blob.size), many > 1 ? `${quick.at + 1} of ${many}` : ''].filter(Boolean).join(', ')}</p>
+					<p class="sec small nums">{bytes(file.size ?? shown?.blob.size)}</p>
 				</div>
 				<span class="save"><Btn icon={homeScreen ? 'share' : 'download'} label={homeScreen ? 'Share or save' : 'Download'} onclick={save} /></span>
 			</header>
@@ -164,9 +164,15 @@
 			{/key}
 			{#if many > 1 || bar.zoom}
 				<footer>
-					{#if many > 1}<button type="button" class="tool" aria-label="Previous file" title="Previous file" disabled={quick.at === 0} onclick={() => quick.step(-1)}><Icon name="back" size={20} /></button>{/if}
-					<div class="mine">
-						{#if bar.zoom}
+					{#if many > 1}
+						<div class="glass set">
+							<button type="button" class="tool" aria-label="Previous file" title="Previous file" disabled={quick.at === 0} onclick={() => quick.step(-1)}><Icon name="back" size={20} /></button>
+							<span class="nums" aria-live="polite">{quick.at + 1} of {many}</span>
+							<button type="button" class="tool" aria-label="Next file" title="Next file" disabled={quick.at === many - 1} onclick={() => quick.step(1)}><Icon name="chev" size={20} /></button>
+						</div>
+					{/if}
+					{#if bar.zoom}
+						<div class="glass set">
 							{const zoom = $derived(bar.zoom)}
 							<button type="button" class="tool" aria-label="Zoom out" title="Zoom out" disabled={zoom.z <= 1} onclick={zoom.out}><Icon name="minus" size={18} /></button>
 							{#if bar.pages}
@@ -188,9 +194,8 @@
 								</label>
 							{:else}<button type="button" class="tool pct nums" aria-label="Fit to the screen" title="Fit to the screen" onclick={() => zoom.to(1)}>{Math.round(zoom.z * 100)}%</button>{/if}
 							<button type="button" class="tool" aria-label="Zoom in" title="Zoom in" disabled={zoom.z >= zoom.max} onclick={zoom.in}><Icon name="plus" size={18} /></button>
-						{/if}
-					</div>
-					{#if many > 1}<button type="button" class="tool" aria-label="Next file" title="Next file" disabled={quick.at === many - 1} onclick={() => quick.step(1)}><Icon name="chev" size={20} /></button>{/if}
+						</div>
+					{/if}
 				</footer>
 			{:else if device.phone}<div class="end"></div>{/if}
 		</div>
@@ -239,21 +244,17 @@
 		display: flex;
 		align-items: center;
 		gap: 8px;
-		padding: 6px max(10px, env(safe-area-inset-right, 0px)) 6px max(10px, env(safe-area-inset-left, 0px));
-		background: var(--cell);
+		padding: 8px max(16px, env(safe-area-inset-right, 0px)) 6px max(16px, env(safe-area-inset-left, 0px));
 	}
 	header {
 		padding-top: calc(6px + var(--safe-t));
-		border-bottom: 1px solid var(--line);
 	}
 	footer {
-		justify-content: space-between;
-		padding-bottom: max(6px, calc(var(--safe-b) - 6px));
-		border-top: 1px solid var(--line);
+		justify-content: center;
+		padding-bottom: max(10px, calc(var(--safe-b) - 6px));
 	}
 	.end {
 		height: var(--safe-b);
-		background: var(--cell);
 	}
 	.name {
 		flex: 1;
@@ -274,8 +275,16 @@
 		padding: 0;
 		border: 0;
 		border-radius: 99px;
-		background: none;
 		color: var(--ink);
+	}
+	.tool:not(.glass) {
+		background: none;
+	}
+	.save :global(.btn) {
+		background: var(--glass);
+		-webkit-backdrop-filter: var(--blur);
+		backdrop-filter: var(--blur);
+		box-shadow: var(--lift);
 	}
 	.tool:disabled {
 		opacity: 0.3;
@@ -290,13 +299,9 @@
 		outline: none;
 	}
 	.ring:focus-visible {
-		box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--blue) 65%, transparent);
+		box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--run) 65%, transparent);
 	}
-	.text,
-	.markdown,
-	.table {
-		background: var(--cell);
-	}
+	/* The bars have the color of what they belong to, so there is no line between them. */
 	.pdf,
 	.image,
 	.svg {
@@ -312,13 +317,13 @@
 		padding: 24px;
 		text-align: center;
 	}
-	.mine {
-		flex: 1;
+	.set {
 		display: flex;
 		align-items: center;
-		justify-content: center;
 		gap: 2px;
+		border-radius: 99px;
 		font-size: 15px;
+		white-space: nowrap;
 	}
 	label {
 		display: flex;
@@ -373,12 +378,11 @@
 		min-width: 34px;
 		height: 34px;
 		border-radius: 17px;
-		box-shadow: none;
 	}
 	:global([data-ui='mac']) .pct {
 		min-width: 52px;
 	}
-	:global([data-ui='mac']) .mine {
+	:global([data-ui='mac']) .set {
 		font-size: 12px;
 	}
 	:global([data-ui='mac']) input {

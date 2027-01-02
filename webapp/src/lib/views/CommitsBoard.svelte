@@ -1,14 +1,15 @@
 <script lang="ts">
 	import { path, post, withQuery } from '#lib/api.ts';
-	import { ago, plural, sha7 } from '#lib/format.ts';
+	import { device } from '#lib/device.svelte.ts';
+	import { plural, sha7 } from '#lib/format.ts';
 	import { me } from '#lib/me.svelte.ts';
 	import { open, param, setParam, to } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
 	import type { CherryPickResult, CommitList, CommitRow, ProjectOverview } from '#lib/types.ts';
-	import { Btn, Field, FormSheet, Menu, Pop, type Col } from '#lib/ui/index.ts';
+	import { Board, Btn, Empty, Field, FormSheet, Icon, Menu, Page, Section, State, type Col } from '#lib/ui/index.ts';
 	import { dialogs } from '#lib/ui/dialogs.svelte.ts';
 	import CommitView from './CommitView.svelte';
-	import RecordBoard from './RecordBoard.svelte';
+	import RefPick from './RefPick.svelte';
 	import { repoParam, repoSlug } from './repo';
 	import RepoPick from './RepoPick.svelte';
 
@@ -18,12 +19,32 @@
 	const page = $derived(Number(param('page')) || 1);
 	const list = new Resource<CommitList>(() => withQuery(base, { ref: param('ref'), page: page > 1 ? page : undefined, ...where }));
 	const overview = new Resource<ProjectOverview>(() => path('projects', project));
+	// The day is in the heading, so a row has only the time.
+	const clock = new Intl.DateTimeFormat('en', { hour: 'numeric', minute: '2-digit' });
 	const cols: Col<CommitRow>[] = [
-		{ label: 'Commit', width: 58, text: (c) => c.subject },
+		{ label: 'Commit', width: 62, text: (c) => c.subject || sha7(c.sha) },
 		{ label: 'SHA', width: 11, mono: true, text: (c) => c.shortSha || sha7(c.sha) },
-		{ label: 'Author', width: 17, text: (c) => c.authorName },
-		{ label: 'Date', width: 14, text: (c) => ago(c.authorDate, true), sort: (c) => -Date.parse(c.authorDate || '1970-01-01') }
+		{ label: 'Author', width: 16, text: (c) => c.authorName },
+		{ label: 'Time', width: 11, list: false, text: (c) => (c.authorDate ? clock.format(new Date(c.authorDate)) : undefined) }
 	];
+	const day = (c: CommitRow) => {
+		const at = new Date(c.authorDate ?? '');
+		if (Number.isNaN(+at)) return 'No date';
+		const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / 86_400_000);
+		return days === 0 ? 'Today' : days === 1 ? 'Yesterday' : at.toLocaleDateString('en', { month: 'short', day: 'numeric', ...(at.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) });
+	};
+	const days = $derived.by(() => {
+		const out: { name: string; commits: CommitRow[] }[] = [];
+		for (const c of list.data?.commits ?? []) {
+			const name = day(c);
+			if (out.at(-1)?.name === name) out.at(-1)!.commits.push(c);
+			else out.push({ name, commits: [c] });
+		}
+		return out;
+	});
+	const ref = $derived(param('ref') || list.data?.ref || '');
+	const sel = $derived(param('sel'));
+	const href = (c: CommitRow) => withQuery(path('projects', project, 'commits', c.sha), { repo: repoSlug(where.owner, where.repo) });
 
 	const targets = $derived(list.data?.cherryPickTargets ?? []);
 	// Some projects move a branch to a commit instead of copying commits onto it.
@@ -53,27 +74,17 @@
 </script>
 
 {#snippet controls()}
-	{#if list.data?.refs?.length}<Pop label="Branch" value={param('ref') || list.data.ref || ''} options={list.data.refs} onpick={(v) => change('ref', v)} />{/if}
+	{#if device.mac}{@render branch()}{/if}
 	<RepoPick repos={overview.data?.githubRepos} />
-	{#if targets.length && me.canPick(project)}
-		{#if picked}
-			<Btn onclick={() => (picked = undefined)}>Stop picking</Btn>
-			<Btn
-				primary
-				disabled={force ? picked.length !== 1 : !picked.length || picked.length > 20}
-				onclick={() => {
-					target = targets[0];
-					sheet = true;
-				}}>{force ? 'Force-push…' : `Cherry-pick ${picked.length}…`}</Btn
-			>
-		{:else}<Btn onclick={() => (picked = [])}>{force ? 'Force-push' : 'Cherry-pick'}</Btn>{/if}
-	{/if}
 {/snippet}
+{#snippet branch()}{#if list.data?.refs?.length}<RefPick label="Branch" value={ref} options={list.data.refs} onpick={(v) => change('ref', v)} />{/if}{/snippet}
 {#snippet actions()}
+	{#if !device.mac}{@render branch()}{/if}
 	{#if me.isMember}
 		<Menu
 			label="Commit actions"
 			items={[
+				...(targets.length && me.canPick(project) && !picked ? [{ label: force ? 'Pick one to force-push' : 'Pick several to cherry-pick', icon: 'check', onclick: () => (picked = []) } as const] : []),
 				{
 					label: 'Fetch from remote',
 					icon: 'download',
@@ -87,23 +98,57 @@
 		/>
 	{/if}
 {/snippet}
+{#snippet main()}
+	{#if picked}
+		<Btn
+			primary
+			disabled={force ? picked.length !== 1 : !picked.length || picked.length > 20}
+			onclick={() => {
+				target = targets[0];
+				sheet = true;
+			}}>{force ? 'Force-push…' : `Cherry-pick ${picked.length}…`}</Btn
+		>
+		<Btn onclick={() => (picked = undefined)}>Cancel</Btn>
+	{/if}
+{/snippet}
 
-<RecordBoard title="Commits" one="commit" icon="history" {project} of={list} rows={(d) => d.commits} {cols} key={(c) => c.sha} href={(c) => withQuery(path('projects', project, 'commits', c.sha), { repo: repoSlug(where.owner, where.repo) })} {controls} {actions} checked={picked} oncheck={(k) => (picked = force ? k.slice(-1) : k)} canCheck={(c) => force || !picked || picked.length < 20 || picked.includes(c.sha)}>
-	{#snippet detail(sha)}<CommitView {project} {sha} {...where} pane />{/snippet}
-	{#snippet above(d)}
-		{#if d.openCherryPickJob}
-			<a class="job" href={to(path('projects', project, 'cherrypick', d.openCherryPickJob.id))}>A cherry-pick onto {d.openCherryPickJob.target} stopped on a conflict. Resolve it</a>
-		{/if}
+<Page
+	title="Commits"
+	subtitle={[project, ref === 'HEAD' ? '' : ref].filter(Boolean).join(', ')}
+	back={device.phone ? path('projects', project) : undefined}
+	controls={device.mac || (overview.data?.githubRepos?.length ?? 0) > 1 ? controls : undefined}
+	{actions}
+	main={picked ? main : undefined}
+	sideOpen={!!sel}
+>
+	{#snippet side()}
+		{#if sel}{#key sel}<CommitView {project} sha={sel} {...where} pane />{/key}{:else}<Empty title="No commit selected" />{/if}
 	{/snippet}
-	{#snippet below(d)}
-		{#if page > 1 || d.hasNext}
-			<div class="pager">
-				<Btn disabled={page <= 1} onclick={() => setParam('page', page > 2 ? String(page - 1) : undefined)}>Newer</Btn>
-				<Btn disabled={!d.hasNext} onclick={() => setParam('page', String(page + 1))}>Older</Btn>
-			</div>
-		{/if}
-	{/snippet}
-</RecordBoard>
+	<State of={list}>
+		{#snippet children(d)}
+			{#if d.openCherryPickJob}
+				<div class="notice">
+					<Icon name="warn" size={18} />
+					<span class="grow">A cherry-pick onto {d.openCherryPickJob.target} stopped on a conflict.</span>
+					<Btn href={to(path('projects', project, 'cherrypick', d.openCherryPickJob.id))}>Resolve</Btn>
+				</div>
+			{/if}
+			{#each days as g, i (i)}
+				<Section title={g.name}>
+					<div class="day">
+						<Board label="Commits, {g.name}" rows={g.commits} {cols} key={(c) => c.sha} {href} selected={sel} onselect={(k) => setParam('sel', k)} checked={picked} oncheck={(k) => (picked = force ? k.slice(-1) : k)} canCheck={(c) => force || !picked || picked.length < 20 || picked.includes(c.sha)} />
+					</div>
+				</Section>
+			{:else}<Empty title="No commits" text="This branch has none, or this clone does not have them yet. Fetch and look again." />{/each}
+			{#if page > 1 || d.hasNext}
+				<div class="hrow">
+					<Btn disabled={page <= 1} onclick={() => setParam('page', page > 2 ? String(page - 1) : undefined)}>Newer</Btn>
+					<Btn disabled={!d.hasNext} onclick={() => setParam('page', String(page + 1))}>Older</Btn>
+				</div>
+			{/if}
+		{/snippet}
+	</State>
+</Page>
 
 <FormSheet
 	title={force ? `Force-push ${sha7(picked?.[0])}` : `Cherry-pick ${plural(picked?.length, 'commit')}`}
@@ -116,18 +161,17 @@
 </FormSheet>
 
 <style>
-	.job {
-		display: block;
-		padding: 10px 18px;
-		background: color-mix(in srgb, var(--orange) 13%, transparent);
+	/* The heading names the day, so the tables need none. The row stays, because it sets the
+	   widths of the columns. */
+	.day :global(thead) {
+		visibility: hidden;
 	}
-	:global(html:not([data-ui='mac'])) .job {
-		border-radius: 14px;
+	.day :global(thead :is(th, button)) {
+		height: 0;
+		font-size: 0;
+		line-height: 0;
 	}
-	.pager {
-		display: flex;
-		justify-content: center;
-		gap: 8px;
-		padding: 16px;
+	.day :global(thead th) {
+		padding-block: 0;
 	}
 </style>

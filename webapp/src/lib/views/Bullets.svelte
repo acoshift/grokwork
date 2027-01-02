@@ -16,8 +16,11 @@
 		font-weight: 600;
 	}
 	ul {
-		padding-left: 1.3em;
+		padding-left: 1.2em;
 		line-height: 1.45;
 		overflow-wrap: anywhere;
+	}
+	li + li {
+		margin-top: 2px;
 	}
 </style>

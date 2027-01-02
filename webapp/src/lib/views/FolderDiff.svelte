@@ -41,21 +41,23 @@
 <style>
 	pre {
 		margin: 0;
-		padding: 10px 0;
+		padding: 8px 0;
 		overflow-x: auto;
-		font: 12px/1.6 var(--mono);
+		border-block: 1px solid var(--line);
+		font: 12px/20px var(--mono);
 	}
 	span {
 		display: block;
 		width: max-content;
 		min-width: 100%;
-		padding: 0 14px;
+		padding-right: var(--bleed);
+		color: var(--ink);
 	}
 	.add {
-		background: color-mix(in srgb, var(--green) 14%, transparent);
+		background: color-mix(in srgb, var(--ok) 15%, transparent);
 	}
 	.del {
-		background: color-mix(in srgb, var(--red) 12%, transparent);
+		background: color-mix(in srgb, var(--stop) 12%, transparent);
 	}
 	.at {
 		-webkit-user-select: none;
@@ -64,8 +66,5 @@
 	.at,
 	p {
 		color: var(--sec);
-	}
-	p {
-		padding: 12px 16px;
 	}
 </style>

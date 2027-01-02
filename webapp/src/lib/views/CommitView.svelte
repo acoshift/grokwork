@@ -5,17 +5,26 @@
 	import { open, prPath, to } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
 	import type { CherryPickResult, CommitRevertResult, CommitRow, ProjectOverview } from '#lib/types.ts';
-	import { Btn, Field, FormSheet, KV, Row, Section, State } from '#lib/ui/index.ts';
+	import { Btn, Field, FormSheet, KV, Menu, Page, Row, Section, State, type MenuItem } from '#lib/ui/index.ts';
 	import { dialogs } from '#lib/ui/dialogs.svelte.ts';
-	import Dispatch from './Dispatch.svelte';
+	import ModelField from './ModelField.svelte';
 	import RecordHead from './RecordHead.svelte';
 	import { repoSlug } from './repo';
+	import { start } from './start';
 
 	let { project, sha, owner, repo, pane }: { project: string; sha: string; owner?: string; repo?: string; pane?: boolean } = $props();
 	const at = $derived(path('projects', project, 'commits', sha));
 	const where = $derived(owner && repo ? { owner, repo } : {});
 	const slug = $derived(repoSlug(owner, repo));
 	const one = new Resource<CommitRow>(() => withQuery(at, where));
+	const diff = $derived(to(at + '/diff', { repo: slug }));
+	const targets = $derived(one.data?.revertTargets ?? []);
+	const FEW = 12;
+	const isPicture = (p: string) => /\.(png|jpe?g|gif|webp|avif|ico)$/i.test(p);
+	let all = $state(false);
+	let reviewing = $state(false);
+	let extra = $state('');
+	let model = $state('');
 	let reverting = $state(false);
 	let target = $state('');
 
@@ -50,99 +59,98 @@
 		const pr = r.url?.match(/\/prs\/([^/]+)\/([^/]+)\/(\d+)/);
 		if (pr) await open(prPath(pr[1], pr[2], +pr[3]));
 	}
+	const menu = $derived<MenuItem[]>([
+		{ label: 'Browse the code at this commit', icon: 'code', href: to(path('projects', project, 'code'), { commit: sha, repo: slug }) },
+		// Without the main button at the bottom, this is the way to it on the commit's page.
+		...(!me.canStart(project) && !pane && onto.length && overview.data && me.canPick(project) ? [{ label: force ? 'Force-push…' : 'Cherry-pick…', icon: 'copy' as const, onclick: () => ((target = onto[0]), (picking = true)) }] : []),
+		...(targets.length && me.canPick(project) ? [{ label: 'Revert…', icon: 'history' as const, onclick: () => ((target = targets[0].branch), (reverting = true)) }] : [])
+	]);
 </script>
 
-<State of={one}>
-	{#snippet children(c)}
-		{const targets = $derived(c.revertTargets ?? [])}
-		<div class="record">
-			<div class="stack">
-				<RecordHead title={c.subject || sha7(sha)} href={pane ? withQuery(at, { repo: slug }) : undefined}>
-					{#snippet facts()}<span class="mono">{c.shortSha || sha7(sha)}</span><span>{c.authorName}</span><span>{exact(c.authorDate)}</span>{/snippet}
-					<Btn primary icon="diff" href={to(at + '/diff', { repo: slug })}>{plural(c.files?.length, 'file')} +{c.totalAdds ?? 0} −{c.totalDels ?? 0}</Btn>
-					<Btn icon="code" href={to(path('projects', project, 'code'), { commit: sha, repo: slug })}>Browse code</Btn>
-					{#if onto.length && overview.data && me.canPick(project)}
-						<Btn
-							onclick={() => {
-								target = onto[0];
-								picking = true;
-							}}>{force ? 'Force-push…' : 'Cherry-pick…'}</Btn
-						>
-					{/if}
-					{#if targets.length && me.canPick(project)}
-						<Btn
-							onclick={() => {
-								target = targets[0].branch;
-								reverting = true;
-							}}>Revert…</Btn
-						>
-					{/if}
-				</RecordHead>
-				<div class="record-grid">
-					<div class="stack">
-						{#if c.body?.trim()}<Section title="Message"><pre>{c.body.trim()}</pre></Section>{/if}
+{#snippet review()}{#if me.canStart(project)}<Btn primary onclick={() => (reviewing = true)}>Review…</Btn>{/if}{/snippet}
+{#snippet pickOne()}{#if onto.length && overview.data && me.canPick(project)}<Btn onclick={() => ((target = onto[0]), (picking = true))}>{force ? 'Force-push…' : 'Cherry-pick…'}</Btn>{/if}{/snippet}
+
+{#snippet body()}
+	<State of={one}>
+		{#snippet children(c)}
+			<div class="record">
+				<div class="stack">
+					<RecordHead title={c.subject || sha7(sha)} href={pane ? withQuery(at, { repo: slug }) : undefined}>
+						{#snippet facts()}{#if pane}<span class="mono">{c.shortSha || sha7(sha)}</span>{/if}<span>{c.authorName}</span><span>{exact(c.authorDate)}</span>{/snippet}
+						{#if pane}{@render review()}{@render pickOne()}<Menu items={menu} label="Commit actions" />{/if}
+					</RecordHead>
+					{#if c.body?.trim()}<p class="body">{c.body.trim()}</p>{/if}
+					<div class="record-grid">
 						{#if c.files?.length}
-							<Section title="Files">
-								{#each c.files.slice(0, 100) as f (f.path)}
-									<div class="file row"><span class="grow">{f.path}</span>{#if f.binary}<span class="sec">binary</span>{:else}<span class="add nums">+{f.adds ?? 0}</span><span class="del nums">−{f.dels ?? 0}</span>{/if}</div>
+							<Section title="Files" count={c.files.length}>
+								{#snippet actions()}<Btn href={diff}>Changes <span class="add nums">+{c.totalAdds ?? 0}</span> <span class="del nums">−{c.totalDels ?? 0}</span></Btn>{/snippet}
+								{#each c.files.slice(0, all ? 200 : FEW) as f (f.path)}
+									<div class="file row"><span class="grow mono">{f.path}</span>{#if f.binary}<span class="sec">{isPicture(f.path) ? 'Picture' : 'Binary'}</span>{:else}<span class="nums"><span class="add">+{f.adds ?? 0}</span> <span class="del">−{f.dels ?? 0}</span></span>{/if}</div>
 								{/each}
-								{#if c.files.length > 100}<Row href={to(at + '/diff', { repo: slug })} title="All {c.files.length} files" />{/if}
+								{#if !all && c.files.length > FEW}<div class="more"><Btn onclick={() => (all = true)}>Show {Math.min(c.files.length, 200) - FEW} more</Btn></div>
+								{:else if c.files.length > 200}<Row href={diff} title="All {c.files.length} files" />{/if}
 							</Section>
-						{/if}
-					</div>
-					<div class="stack">
-						<Section title="Details"><KV label="Commit" value={c.sha} mono /><KV label="Author" value={c.authorName} /><KV label="Email" value={c.authorEmail} /></Section>
-						<Dispatch {project} kind="review" heading="Review this commit" body={where} actions={[{ label: 'Review commit', icon: 'reviews', path: at + '/review' }]} />
+						{:else}<p class="sec">This commit changes no files.</p>{/if}
+						<Section title="Details"><KV label="Commit"><span class="mono">{sha7(c.sha)}</span> <Btn plain icon="copy" label="Copy the whole SHA" done="Copied." onclick={() => navigator.clipboard.writeText(c.sha)} /></KV><KV label="Author" value={c.authorName} /><KV label="Email" value={c.authorEmail} /></Section>
 					</div>
 				</div>
 			</div>
-		</div>
-		<FormSheet
-			title="Revert {sha7(sha)}"
-			ok="Revert"
-			note={targets.find((t) => t.branch === target)?.pullRequest ? 'Opens a pull request that undoes this commit.' : 'Pushes a commit that undoes this one straight to the branch.'}
-			bind:open={reverting}
-			submit={revert}
-		>
-			<Field label="Branch" bind:value={target} options={targets.map((t) => t.branch)} />
-		</FormSheet>
-		<FormSheet
-			title="{force ? 'Force-push' : 'Cherry-pick'} {sha7(sha)}"
-			ok={force ? 'Force-push' : 'Cherry-pick'}
-			note={force ? 'The branch is moved to this commit on the remote. Commits only on that branch are dropped from it.' : 'Copies this commit onto the branch and pushes it.'}
-			bind:open={picking}
-			submit={pick}
-		>
-			<Field label="Branch" bind:value={target} options={onto} />
-		</FormSheet>
-	{/snippet}
-</State>
+			<FormSheet
+				title="Revert {sha7(sha)}"
+				ok="Revert"
+				note={targets.find((t) => t.branch === target)?.pullRequest ? 'Opens a pull request that undoes this commit.' : 'Pushes a commit that undoes this one straight to the branch.'}
+				bind:open={reverting}
+				submit={revert}
+			>
+				<Field label="Branch" bind:value={target} options={targets.map((t) => t.branch)} />
+			</FormSheet>
+			<FormSheet
+				title="{force ? 'Force-push' : 'Cherry-pick'} {sha7(sha)}"
+				ok={force ? 'Force-push' : 'Cherry-pick'}
+				note={force ? 'The branch is moved to this commit on the remote. Commits only on that branch are dropped from it.' : 'Copies this commit onto the branch and pushes it.'}
+				bind:open={picking}
+				submit={pick}
+			>
+				<Field label="Branch" bind:value={target} options={onto} />
+			</FormSheet>
+			<FormSheet title="Review {sha7(sha)}" ok="Start the review" note="An agent reads this commit and files what it finds as GitHub issues." bind:open={reviewing} submit={() => start(at + '/review', { ...where, ...(extra.trim() ? { extra: extra.trim() } : {}), ...(model ? { model } : {}) })}>
+				<Field label="Extra instructions" rows={3} placeholder="Optional" bind:value={extra} />
+				<ModelField {project} kind="review" bind:value={model} />
+			</FormSheet>
+		{/snippet}
+	</State>
+{/snippet}
+
+{#if pane}{@render body()}
+{:else}
+	{#snippet actions()}<Menu items={menu} label="Commit actions" />{/snippet}
+	{#snippet main()}{@render review()}{@render pickOne()}{/snippet}
+	<Page title={one.data?.subject || sha7(sha)} subtitle={one.data?.shortSha || sha7(sha)} inline late back={path('projects', project, 'commits')} {actions} main={one.data && me.canStart(project) ? main : undefined}>{@render body()}</Page>
+{/if}
 
 <style>
-	pre {
-		padding: 14px 16px;
+	.body {
+		max-width: 76ch;
 		white-space: pre-wrap;
 		overflow-wrap: anywhere;
-		font-family: var(--mono);
-		font-size: 13px;
-		line-height: 19px;
 	}
 	.file {
 		display: flex;
-		gap: 8px;
-		padding: 9px 16px;
-		font-size: 13px;
+		align-items: baseline;
+		gap: 14px;
+		padding: 11px var(--bleed) 11px 0;
+		font-size: 15px;
+		line-height: 20px;
 		overflow-wrap: anywhere;
 	}
 	.file + .file {
-		border-top: 0.5px solid var(--line);
+		border-top: 1px solid var(--line);
 	}
-	:global([data-ui='mac']) pre {
-		padding: 12px 0;
-		font-size: 12px;
+	.more {
+		padding-top: 12px;
 	}
 	:global([data-ui='mac']) .file {
-		padding: 5px 0;
-		font-size: 12px;
+		padding-block: 7px;
+		font-size: 13px;
 	}
 </style>

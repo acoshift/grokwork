@@ -73,7 +73,7 @@
 	th {
 		position: sticky;
 		top: 0;
-		background: color-mix(in srgb, var(--cell), var(--ink) 6%);
+		background: color-mix(in srgb, var(--bg), var(--ink) 6%);
 		font-weight: 600;
 	}
 	.more {

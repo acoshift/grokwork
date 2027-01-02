@@ -1,41 +1,57 @@
 <script lang="ts">
 	import { path, post, withQuery } from '#lib/api.ts';
+	import { device } from '#lib/device.svelte.ts';
 	import { ago, bytes, plural } from '#lib/format.ts';
 	import { param, setParam } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
 	import type { FolderChange, FolderFile } from '#lib/types.ts';
-	import { Field, FormSheet, Segmented, type Col } from '#lib/ui/index.ts';
+	import { Btn, Empty, Field, FormSheet, Page, Pop, Row, Section, State } from '#lib/ui/index.ts';
 	import { dialogs } from '#lib/ui/dialogs.svelte.ts';
 	import { base64, pickFiles } from '#lib/ui/files.ts';
+	import FilesTabs from './FilesTabs.svelte';
+	import FileUpload from './FileUpload.svelte';
 	import FolderChangeView from './FolderChangeView.svelte';
 	import FolderFileView from './FolderFileView.svelte';
 	import { changedBy } from './folder.ts';
-	import RecordBoard from './RecordBoard.svelte';
 
 	let { project }: { project: string } = $props();
 	const base = $derived(path('projects', project, 'folder'));
 	const past = $derived(param('show') === 'history');
 	const files = new Resource<{ files: FolderFile[]; truncated?: boolean; canWrite?: boolean }>(() => base, { live: ['history'] });
-	const history = new Resource<{ changes: FolderChange[] }>(() => (past ? base + '/history' : null), { live: ['history'] });
-	const fileCols: Col<FolderFile>[] = [
-		{ label: 'File', width: 64, mono: true, text: (f) => f.path },
-		{ label: 'Size', width: 16, text: (f) => bytes(f.size), sort: (f) => f.size },
-		{ label: 'Changed', width: 20, text: (f) => ago(f.at, true), sort: (f) => -Date.parse(f.at) }
-	];
-	const changeCols: Col<FolderChange>[] = [
-		{ label: 'Files', width: 54, text: (c) => (c.files.length === 1 ? c.files[0].path : plural(c.files.length, 'file')) },
-		{ label: 'Changed by', width: 26, text: changedBy },
-		{ label: 'When', width: 20, text: (c) => ago(c.at, true), sort: (c) => -Date.parse(c.at) }
-	];
-	async function show(v: string) {
-		await setParam('sel', undefined);
-		await setParam('show', v);
-	}
+	const history = new Resource<{ changes: FolderChange[] }>(() => base + '/history', { live: ['history'] });
+	const dir = $derived(param('path'));
+	const order = $derived(param('order'));
+	const sel = $derived(param('sel'));
+
+	/** What is directly in the open folder: its folders with how many files each has, and its files. */
+	const inside = $derived.by(() => {
+		const all = files.data?.files ?? [];
+		const under = dir ? dir + '/' : '';
+		const folders = new Map<string, number>();
+		const here: FolderFile[] = [];
+		for (const f of all) {
+			if (!f.path.startsWith(under)) continue;
+			const rest = f.path.slice(under.length);
+			const cut = rest.indexOf('/');
+			if (cut < 0) here.push(f);
+			else folders.set(rest.slice(0, cut), (folders.get(rest.slice(0, cut)) ?? 0) + 1);
+		}
+		if (order === 'new') here.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+		if (order === 'big') here.sort((a, b) => b.size - a.size);
+		return { folders: [...folders].sort(([a], [b]) => a.localeCompare(b)), files: here };
+	});
+	const leaf = (p: string) => p.split('/').pop()!;
+	const fileHref = (f: FolderFile) => withQuery(base + '/file', { path: f.path });
+	const changeHref = (c: FolderChange) => withQuery(base + '/change', { id: c.id });
+	const VERB = { added: 'added', changed: 'replaced', deleted: 'deleted' };
+	const what = (c: FolderChange) => (c.files.length === 1 ? `${leaf(c.files[0].path)} ${VERB[c.files[0].status]}` : `${plural(c.files.length, 'file')} changed`);
+	const pick = (key: string) => () => void setParam('sel', key);
 
 	let folder = $state('');
 	let picked = $state.raw<File[]>([]);
 	let asking = $state(false);
 	function choose(list: File[]) {
+		folder = dir;
 		picked = pickFiles([], list);
 		asking = picked.length > 0;
 	}
@@ -50,7 +66,7 @@
 				await send(true);
 			} else await send(false);
 		}
-		await files.reload();
+		await Promise.all([files.reload(), history.reload()]);
 	}
 	const gone = async () => {
 		await setParam('sel', undefined);
@@ -58,59 +74,58 @@
 	};
 </script>
 
-{#snippet controls()}
-	<Segmented label="Show" options={[{ value: '', label: 'Files' }, { value: 'history', label: 'History' }]} value={past ? 'history' : ''} onpick={show} />
+{#snippet change(c: FolderChange)}
+	<Row title={what(c)} sub={[changedBy(c), ago(c.at, true)].join(', ')} selected={sel === 'c:' + c.id} href={device.phone ? changeHref(c) : undefined} onclick={device.phone ? undefined : pick('c:' + c.id)} />
 {/snippet}
-{#snippet actions()}
-	{#if files.data?.canWrite}
-		<label class="upload">
-			Upload
-			<input type="file" multiple class="sr" onchange={(ev) => (choose([...(ev.currentTarget.files ?? [])]), (ev.currentTarget.value = ''))} />
-		</label>
-	{/if}
+{#snippet controls()}
+	<FilesTabs {project} now="folder" />
+	{#if inside.files.length > 1}<Pop label="Order" value={order} options={[{ value: '', label: 'By name' }, { value: 'new', label: 'Newest first' }, { value: 'big', label: 'Largest first' }]} onpick={(v) => setParam('order', v)} />{/if}
 {/snippet}
 
-{#if past}
-	<RecordBoard title="Project files" one="change" icon="history" {project} of={history} rows={(d) => d.changes} cols={changeCols} key={(c) => c.id} href={(c) => withQuery(base + '/change', { id: c.id })} {controls} {actions} empty="Changes show here once a session or a person makes one.">
-		{#snippet detail(k)}<FolderChangeView {project} id={k} canWrite={!!files.data?.canWrite} />{/snippet}
-	</RecordBoard>
-{:else}
-	<RecordBoard title="Project files" one="file" icon="clip" {project} of={files} rows={(d) => d.files} cols={fileCols} key={(f) => f.path} href={(f) => withQuery(base + '/file', { path: f.path })} {controls} {actions} empty="Files here are in none of the repositories, such as a design spec. Every session of this project can read them, and sessions that ship can change them.">
-		{#snippet above(d)}{#if d.truncated}<p class="note">Showing the first {d.files.length} files.</p>{/if}{/snippet}
-		{#snippet detail(k)}<FolderFileView {project} file={k} canWrite={!!files.data?.canWrite} pane ongone={gone} />{/snippet}
-	</RecordBoard>
-{/if}
+<Page
+	title={past ? 'Changes' : dir ? leaf(dir) : 'Files'}
+	subtitle={past ? `Of the files in ${project}` : [project, dir.split('/').slice(0, -1).join('/')].filter(Boolean).join(', ')}
+	back={past ? base : dir ? withQuery(base, { path: dir.split('/').slice(0, -1).join('/'), order }) : device.phone ? path('projects', project) : undefined}
+	controls={past ? undefined : controls}
+	sideOpen={!!sel}
+>
+	{#snippet actions()}{#if files.data?.canWrite && !past}<FileUpload onfiles={choose} />{/if}{/snippet}
+	{#snippet side()}
+		{#if sel}
+			{#key sel}
+				{#if sel.startsWith('c:')}<FolderChangeView {project} id={sel.slice(2)} canWrite={!!files.data?.canWrite} pane />
+				{:else}<FolderFileView {project} file={sel} canWrite={!!files.data?.canWrite} pane ongone={gone} />{/if}
+			{/key}
+		{:else}<Empty title="Nothing selected" />{/if}
+	{/snippet}
+	{#if past}
+		<State of={history}>
+			{#snippet children(h)}
+				<Section>{#each h.changes as c (c.id)}{@render change(c)}{:else}<Empty title="No changes yet" text="They show here once a session or a person makes one." />{/each}</Section>
+			{/snippet}
+		</State>
+	{:else}
+		<State of={files}>
+			{#snippet children(d)}
+				{#if d.truncated}<p class="sec">Showing the first {d.files.length} files.</p>{/if}
+				{#if inside.folders.length || inside.files.length}
+					<Section>
+						{#each inside.folders as [name, n] (name)}<Row icon="folder" title={name} sub={plural(n, 'file')} href={withQuery(base, { path: dir ? `${dir}/${name}` : name, order })} />{/each}
+						{#each inside.files as f (f.path)}<Row icon="file" title={leaf(f.path)} sub={[bytes(f.size), ago(f.at, true)].join(', ')} selected={sel === f.path} href={device.phone ? fileHref(f) : undefined} onclick={device.phone ? undefined : pick(f.path)} />{/each}
+					</Section>
+				{:else if dir}<Empty title="This folder is empty" />
+				{:else}<Empty title="No files yet" text="Files here are in none of the repositories, such as a design spec. Every session of this project can read them, and sessions that ship can change them." />{/if}
+				{#if !dir && history.data?.changes.length}
+					<Section title="Last changes">
+						{#snippet actions()}{#if history.data!.changes.length > 5}<Btn href={withQuery(base, { show: 'history' })}>Show all</Btn>{/if}{/snippet}
+						{#each history.data.changes.slice(0, 5) as c (c.id)}{@render change(c)}{/each}
+					</Section>
+				{/if}
+			{/snippet}
+		</State>
+	{/if}
+</Page>
 
 <FormSheet title={picked.length === 1 ? `Upload ${picked[0].name}` : `Upload ${plural(picked.length, 'file')}`} ok="Upload" bind:open={asking} submit={upload}>
 	<Field label="Folder" bind:value={folder} mono autofocus placeholder="design-spec" help="Empty is the top of the project folder. Each file can be up to 20 MB." />
 </FormSheet>
-
-<style>
-	.note {
-		padding: 12px 16px;
-		color: var(--sec);
-	}
-	.upload {
-		position: relative;
-		display: inline-flex;
-		align-items: center;
-		min-height: 36px;
-		padding: 0 16px;
-		border-radius: 99px;
-		background: var(--ink);
-		color: var(--onink);
-		font-size: 15px;
-		font-weight: 600;
-		cursor: pointer;
-	}
-	.upload:focus-within {
-		outline: 3px solid color-mix(in srgb, var(--blue) 65%, transparent);
-		outline-offset: 1px;
-	}
-	:global([data-ui='mac']) .upload {
-		min-height: 28px;
-		padding: 0 12px;
-		border-radius: 8px;
-		font-size: 13px;
-	}
-</style>

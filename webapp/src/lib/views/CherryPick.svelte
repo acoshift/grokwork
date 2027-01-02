@@ -1,17 +1,20 @@
 <script lang="ts">
 	import { path, post } from '#lib/api.ts';
 	import { me } from '#lib/me.svelte.ts';
-	import { open } from '#lib/nav.ts';
-	import { plural, sha7 } from '#lib/format.ts';
+	import { open, to } from '#lib/nav.ts';
+	import { label, plural, sha7 } from '#lib/format.ts';
 	import { Resource } from '#lib/query.svelte.ts';
-	import type { CherryPickJob, CherryPickResult } from '#lib/types.ts';
-	import { Btn, Empty, Page, Section, State, Status } from '#lib/ui/index.ts';
+	import type { CherryPickJob, CherryPickResult, CommitRow } from '#lib/types.ts';
+	import { Btn, Empty, Menu, Page, Row, Section, State } from '#lib/ui/index.ts';
 	import { dialogs } from '#lib/ui/dialogs.svelte.ts';
 
 	let { project, id }: { project: string; id: string } = $props();
 	const at = (...rest: string[]) => path('projects', project, 'cherrypick', id, ...rest);
 	const commits = $derived(path('projects', project, 'commits'));
 	const job = new Resource<CherryPickJob>(() => at());
+	const stuck = $derived(job.data?.status === 'conflict');
+	const mayEdit = $derived(stuck && me.canPick(project));
+	const commit = new Resource<CommitRow>(() => (job.data?.current ? path('projects', project, 'commits', job.data.current) : null));
 	// What was typed wins over what the server has, until it is saved.
 	let edits = $state<Record<string, string>>({});
 
@@ -45,43 +48,48 @@
 	}
 </script>
 
-<Page title="Resolve cherry-pick" subtitle={project} inline back={commits}>
-	<State of={job}>
-		{#snippet children(j)}
-			{const stuck = $derived(j.status === 'conflict')}
-			{const mayEdit = $derived(stuck && me.canPick(project))}
-			<div class="hrow">
-				<Status text={j.status} />
-				<span>Picking <span class="mono">{sha7(j.current)}</span> onto <span class="mono">{j.target}</span></span>
-				<span class="sec">{plural(j.picked, 'commit')} applied, {j.remaining ?? 0} to go</span>
-			</div>
-			{#if j.error}<p class="del">{j.error}</p>{/if}
-			{#if !me.canPick(project)}<p class="sec">Only people who can ship in this project can resolve this.</p>{/if}
-			<div class="hrow">
-				{#if mayEdit}
-					<Btn primary confirm={{ title: 'Continue the cherry-pick?', message: `The files as they are here are committed and pushed to ${j.target}.`, ok: 'Continue' }} onclick={goOn}>Continue…</Btn>
-					<Btn
-						confirm={Object.keys(edits).length ? { title: 'Replace what you typed?', message: 'The suggestion writes to these files. Text you did not save is lost.', ok: 'Suggest' } : undefined}
-						onclick={suggest}>Suggest a resolution</Btn
-					>
-				{/if}
-				{#if me.canPick(project) && (stuck || j.status === 'failed')}
-				<Btn
-					danger
-					confirm={{ title: 'Stop this cherry-pick?', message: 'Nothing is pushed and your edits here are lost.', ok: 'Stop', danger: true }}
-					onclick={async () => {
+{#snippet main()}
+	<Btn primary confirm={{ title: 'Continue the cherry-pick?', message: `The files as they are here are committed and pushed to ${job.data?.target}.`, ok: 'Continue' }} onclick={goOn}>Continue…</Btn>
+	<Btn
+		confirm={Object.keys(edits).length ? { title: 'Replace what you typed?', message: 'The suggestion writes to these files. Text you did not save is lost.', ok: 'Suggest' } : undefined}
+		onclick={suggest}>Suggest a fix</Btn
+	>
+{/snippet}
+{#snippet actions()}
+	{#if me.canPick(project) && (stuck || job.data?.status === 'failed')}
+		<Menu
+			items={[
+				{
+					label: 'Stop this cherry-pick…',
+					icon: 'stop',
+					danger: true,
+					confirm: { title: 'Stop this cherry-pick?', message: 'Nothing is pushed and your edits here are lost.', ok: 'Stop', danger: true },
+					onclick: async () => {
 						await post(at('abort'));
 						await open(commits);
-					}}>Abort…</Btn
-				>
-				{/if}
-			</div>
-			{#if advice}<Section title="Suggestion"><pre>{advice}</pre></Section>{/if}
+					}
+				}
+			]}
+		/>
+	{/if}
+{/snippet}
+
+<Page title="Cherry-pick" subtitle={job.data?.target ? `${project}, into ${job.data.target}` : project} back={commits} {actions} main={mayEdit ? main : undefined}>
+	<State of={job}>
+		{#snippet children(j)}
+			<Section title="Commits" foot="{plural(j.picked, 'commit')} applied, {j.remaining ?? 0} to go.">
+				{#if j.current}<Row title={commit.data?.subject || sha7(j.current)} status={stuck ? (j.files?.length ? `Conflict in ${plural(j.files.length, 'file')}` : 'No conflicts left') : label(j.status)} tone={stuck ? (j.files?.length ? 'bad' : 'good') : undefined} sub={sha7(j.current)} href={to(path('projects', project, 'commits', j.current))} />
+				{:else}<Row title="Onto {j.target}" status={label(j.status)} />{/if}
+			</Section>
+			{#if j.error}<p class="del">{j.error}</p>{/if}
+			{#if !me.canPick(project)}<p class="sec">Only people who can ship in this project can resolve this.</p>{/if}
+			{#if advice}<Section title="Suggestion"><p class="advice">{advice}</p></Section>{/if}
 			{#each j.files ?? [] as f (f.path)}
-				<Section title={f.path} padded>
+				<Section title="Conflict" padded>
+					<p class="mono name">{f.path}</p>
 					{#if f.tooBig || f.binary}<p class="sec">{f.binary ? 'Binary file' : 'This file is too large to edit here'}. Keep one side.</p>
 					{:else}
-						<textarea aria-label="Contents of {f.path}" spellcheck="false" rows="18" readonly={!mayEdit} bind:value={() => edits[f.path] ?? f.content ?? '', (v) => (edits[f.path] = v)}></textarea>
+						<textarea aria-label="Contents of {f.path}" spellcheck="false" rows="16" readonly={!mayEdit} bind:value={() => edits[f.path] ?? f.content ?? '', (v) => (edits[f.path] = v)}></textarea>
 					{/if}
 					{#if mayEdit}<div class="hrow">
 						{#if edits[f.path] !== undefined}<Btn primary onclick={() => save(f.path, edits[f.path])}>Save file</Btn>{/if}
@@ -99,21 +107,29 @@
 <style>
 	textarea {
 		width: 100%;
-		padding: 12px;
+		padding: 14px 16px;
 		border: 0;
-		border-radius: 10px;
+		border-radius: 18px;
 		background: var(--fill);
 		font-family: var(--mono);
-		font-size: 13px;
-		line-height: 19px;
+		/* iOS zooms in on a field with smaller text. */
+		font-size: 16px;
+		line-height: 22px;
 		white-space: pre;
 		tab-size: 4;
 	}
-	pre {
-		padding: 14px 16px;
-		overflow-x: auto;
-		font-family: var(--mono);
+	:global([data-ui='mac']) textarea {
 		font-size: 12px;
 		line-height: 18px;
+	}
+	.name {
+		font-weight: 600;
+		overflow-wrap: anywhere;
+	}
+	.advice {
+		max-width: 76ch;
+		padding-right: var(--bleed);
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
 	}
 </style>
