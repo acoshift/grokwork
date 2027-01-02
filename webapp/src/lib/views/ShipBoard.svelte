@@ -7,9 +7,10 @@
 	import { param, prPath, sessionPath, setParam, to } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
 	import { watchPRs } from '#lib/refs.svelte.ts';
-	import { shipWork, type Work } from '#lib/slashes.ts';
+	import type { Work } from '#lib/slashes.ts';
 	import type { ReadyNotices, ShipBoard, ShipRow } from '#lib/types.ts';
 	import { Btn, Chips, Empty, Menu, Page, Pop, State, WorkRow, type MenuItem } from '#lib/ui/index.ts';
+	import { rowWork } from './facts.ts';
 	import { needWords } from './need.ts';
 	import { pick } from './pick.ts';
 	import PickList from './PickList.svelte';
@@ -74,9 +75,9 @@
 		if (/^merged$/i.test(r.state ?? '')) return 'Merged';
 		if (/^closed$/i.test(r.state ?? '')) return 'Closed';
 		if (r.old) return 'Old';
-		const w = shipWork(r);
+		const w = rowWork(r);
 		if (w.tone === 'active') return 'Under way';
-		if (w.tone === 'bad' || (!r.ready && /^review_required$/i.test(r.review ?? ''))) return 'Blocked';
+		if (w.tone === 'bad' || (!r.ready && (r.facts?.review === 'waiting' || /^review_required$/i.test(r.review ?? '')))) return 'Blocked';
 		return r.ready ? 'Ready' : 'Under way';
 	}
 	const FOOT: Partial<Record<Group, string>> = { Old: 'Open, with no commit or run for two weeks. Merge, update, or close them.' };
@@ -93,7 +94,7 @@
 
 	/** What an old one is ready for matters less than that nobody touches it. */
 	function work(r: ShipRow): Work {
-		const w = shipWork(r);
+		const w = rowWork(r);
 		return group(r) === 'Old' && w.tone !== 'bad' ? { steps: [w.steps[0], w.steps[1], w.steps[2], ''], text: 'No change for weeks', tone: 'neutral' } : w;
 	}
 
@@ -108,17 +109,17 @@
 
 {#snippet action(r: ShipRow)}
 	{const g = $derived(group(r))}
-	{const status = $derived(shipWork(r))}
+	{const status = $derived(rowWork(r))}
 	{#if !r.ghOwner || !r.ghRepo}
 		<!-- It has no page of its own, so there is nothing to do here. -->
 	{:else if g === 'Ready'}
-		{#if me.canMerge(r.project)}<Btn confirm={{ title: `Merge ${name(r)}?`, message: [r.title, needWords(r.quickReview?.need)?.tone === 'bad' ? 'The quick review says that a person has to read it first.' : ''].filter(Boolean).join('. '), ok: 'Merge' }} done="Added to the merge queue." onclick={() => send(r, 'merge')}>Merge</Btn>{/if}
+		{#if me.canMerge(r.project)}<Btn confirm={{ title: `Merge ${name(r)}?`, message: [r.title, needWords(r.facts?.need ?? r.quickReview?.need)?.tone === 'bad' ? 'The quick review says that a person has to read it first.' : ''].filter(Boolean).join('. '), ok: 'Merge' }} done="Added to the merge queue." onclick={() => send(r, 'merge')}>Merge</Btn>{/if}
 	{:else if g === 'Old'}
 		{#if me.canGitHub(r.project)}<Btn confirm={{ title: `Close ${name(r)}?`, message: 'It is closed on GitHub without merging.', ok: 'Close pull request', danger: true }} onclick={() => send(r, 'close')}>Close</Btn>{/if}
 	{:else if g === 'Blocked' && me.canStart(r.project)}
 		{#if status.text === 'Conflicts'}
 			<Btn confirm={{ title: `Resolve conflicts in ${name(r)}?`, message: 'A new session brings the branch up to date and resolves its conflicts.', ok: 'Resolve' }} onclick={() => start(api(r, 'resolve-conflicts'), { project: r.project })}>Resolve</Btn>
-		{:else if r.checksFailing && (r.sessionCount ?? 0) < 2}
+		{:else if (r.facts ? r.facts.checks === 'failed' : r.checksFailing) && (r.sessionCount ?? 0) < 2}
 			<Btn confirm={{ title: `Fix the failing checks of ${name(r)}?`, message: 'An agent reads the logs, fixes the code, and pushes to this branch.', ok: 'Fix' }} onclick={() => start(api(r, 'address-ci'), { project: r.project })}>Fix</Btn>
 		{/if}
 	{/if}

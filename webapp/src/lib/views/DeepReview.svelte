@@ -113,7 +113,7 @@
 				title={review.suggested ? 'Suggested for this change' : 'Not done yet'}
 				sub={review.suggested || 'An agent reads the whole change and the code around it.'}
 			>
-				{#snippet meta()}{#if review.defaultModel}<span>{review.defaultModel}</span>{/if}<span>Takes several minutes</span>{/snippet}
+				{#snippet meta()}{#if review.defaultModel}<span>{review.defaultModel}</span>{/if}<span>takes several minutes</span>{/snippet}
 			</Row>
 		{/if}
 	</Section>

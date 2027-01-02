@@ -9,6 +9,7 @@
 	import { Act, Board, Btn, Chips, Empty, Menu, Page, Pop, State, WorkRow, type Col, type MenuItem } from '#lib/ui/index.ts';
 	import { caseStatus, caseStep, deadline } from './case.ts';
 	import CaseView from './CaseView.svelte';
+	import { fixWork } from './facts.ts';
 	import { pick } from './pick.ts';
 	import PickList from './PickList.svelte';
 	import ProjectPick from './ProjectPick.svelte';
@@ -69,17 +70,18 @@
 	const id = (c: CaseRow) => c.caseKey || c.sessionId;
 	const sel = $derived(param('sel'));
 	const all: Col<CaseRow>[] = $derived([
-		{ label: 'Case', width: 28, text: (c) => c.title || id(c) },
-		{ label: 'Key', width: 10, text: (c) => c.caseKey },
+		{ label: 'Case', width: 29, text: (c) => c.title || id(c) },
+		{ label: 'Key', width: 12, text: (c) => c.caseKey },
 		{ label: 'Step', width: 17, status: true, tone: (c) => caseStep(c).tone, text: (c) => caseStep(c).text, sort: (c) => PHASES.findIndex(([p]) => p === c.phase) },
-		{ label: 'Deadline', width: 14, status: true, tone: (c) => (c.slaBreached ? 'bad' : 'neutral'), text: deadline, sort: (c) => (c.slaBreached ? 0 : c.slaBadge ? 1 : 2) },
+		{ label: 'Deadline', width: 15, status: true, tone: (c) => (c.slaBreached ? 'bad' : 'neutral'), text: deadline, sort: (c) => (c.slaBreached ? 0 : c.slaBadge ? 1 : 2) },
 		{ label: 'How bad', width: 8, text: (c) => label(c.severity), sort: (c) => ['critical', 'high', 'medium', 'low', ''].indexOf(c.severity ?? '') },
 		{ label: 'Reporter', width: 8, text: (c) => c.reporterName || c.ownerName },
 		{ label: 'Engineer', width: 9, text: (c) => c.engineerName || (c.needsEngineer ? 'Nobody' : '') },
 		...(n?.cases.some((c) => c.customerRef) ? [{ label: 'Reference', width: 9, text: (c: CaseRow) => c.customerRef }] : []),
+		...(n?.cases.some((c) => c.prs?.length) ? [{ label: 'Fix', width: 6, text: (c: CaseRow) => String(fixWork(c.prs)?.pr.number ?? '') }] : []),
 		// A key starts with its project.
 		...(where || n?.cases.every((c) => c.caseKey) ? [] : [{ label: 'Project', width: 8, text: (c: CaseRow) => c.project }]),
-		{ label: 'Changed', width: 8, text: (c) => ago(c.updatedAt, true), sort: (c) => -Date.parse(c.updatedAt || '1970-01-01') }
+		{ label: 'Changed', width: 7, text: (c) => ago(c.updatedAt, true), sort: (c) => -Date.parse(c.updatedAt || '1970-01-01') }
 	]);
 	// Beside an open case there is room for the first few.
 	const cols = $derived(sel ? all.slice(0, 4) : all);

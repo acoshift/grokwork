@@ -10,7 +10,7 @@
 		const track = caseTrack(c);
 		const end = c.sla?.resolution;
 		const due = end?.active && !end.stopped ? clock(end).text : '';
-		const notes = [c.openedAt ? ago(c.openedAt, true) : '', '', 'Or a fix', due];
+		const notes = [c.openedAt ? ago(c.openedAt, true) : '', '', track[2].state ? '' : 'Or a fix', due];
 		return track.map((s, i) => ({ ...s, note: s.note || notes[i] }));
 	});
 </script>

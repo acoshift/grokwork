@@ -1,48 +1,81 @@
 <script lang="ts">
 	import { path } from '#lib/api.ts';
 	import { device } from '#lib/device.svelte.ts';
-	import { person, plural } from '#lib/format.ts';
+	import { ago, person } from '#lib/format.ts';
 	import { to } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
-	import { newestRuns, runPath } from '#lib/runs.ts';
-	import type { ActiveRun, DeployBoard, DeployLane } from '#lib/types.ts';
+	import { newestRuns, runName, runPath } from '#lib/runs.ts';
+	import type { ActiveRun, ChecksRun, DeployProgress, RunningList } from '#lib/types.ts';
 	import { Empty, Page, Section, State, WorkRow } from '#lib/ui/index.ts';
-	import { shell } from '#lib/ui/shell.svelte.ts';
-	import RunRows from '#lib/views/RunRows.svelte';
+	import { checksEnded, took } from '#lib/views/checks.ts';
+	import { runningWork } from '#lib/views/facts.ts';
 
+	type Checks = ChecksRun & { project?: string };
+	const list = new Resource<RunningList>(() => '/running', { live: ['dashboard', 'checks', 'deploy'] });
 	const isChat = (r: ActiveRun) => r.sessionKind === 'project_agent';
-	// The latest deploy of each lane, where it has not ended.
-	const board = new Resource<DeployBoard>(() => '/deploys', { live: ['deploy'] });
-	const STATES: Record<string, string> = { pending: 'Waits for its turn', running: 'Running', cancelling: 'Stopping' };
-	const deploys = $derived((board.data?.lanes ?? []).filter((l) => l.latestRunId && STATES[l.latestStatus ?? '']));
-	const name = (l: DeployLane) => [l.service || l.project, l.env].filter(Boolean).join(' to ');
+	const total = $derived(list.data ? list.data.runs.length + list.data.checks.length + list.data.deploys.length : undefined);
+
+	const DEPLOY = new Map([
+		['pending', 'Waits for its turn'],
+		['cancelling', 'Stopping']
+	]);
+	const deploying = (d: DeployProgress) => DEPLOY.get(d.status) ?? (d.step && d.stepCount ? `Step ${d.step} of ${d.stepCount}` : 'Running');
+	const checking = (r: ChecksRun) => (r.status === 'queued' ? 'Waits for its turn' : `${r.checks.filter((c) => checksEnded(c.status)).length} of ${r.checks.length} done`);
 </script>
 
-<Page title="Running" subtitle={shell.projects?.data && shell.running ? plural(shell.running, 'run') : undefined} back={device.phone ? '/more' : undefined}>
-	{#if shell.projects}
-		<State of={shell.projects}>
-			{#snippet children(data)}
-				{const runs = $derived(data.runs ?? [])}
-				{const chats = $derived(newestRuns(runs.filter(isChat)))}
-				{const sessions = $derived(runs.filter((r) => !isChat(r)))}
-				{#if runs.length}
-					<Section>
-						<RunRows runs={sessions} project />
-						{#each chats as r (r.sessionId)}
-							<WorkRow href={to(runPath(r))} title="Your {r.project} agent" status={r.activity || 'Working'} tone="active" note={r.queueLen ? `${plural(r.queueLen, 'message waits', 'messages wait')}` : undefined} who={person(r.startedByName, r.startedById)} when={r.elapsed} />
-						{/each}
-					</Section>
-				{:else if !deploys.length}
-					<Empty title="Nothing is running" text="Sessions show here while the agent is working on them." />
-				{/if}
-				{#if deploys.length}
-					<Section title="Deploys" count={deploys.length}>
-						{#each deploys as l (`${l.project}|${l.repo}|${l.service}|${l.env}`)}
-							<WorkRow href={to(path('projects', l.project, 'deploys', l.latestRunId!))} title={name(l)} status={STATES[l.latestStatus!]} tone="active" where={l.project} />
-						{/each}
-					</Section>
-				{/if}
-			{/snippet}
-		</State>
-	{/if}
+<Page title="Running" subtitle={total === undefined ? undefined : total ? `${total} now` : 'Nothing now'} back={device.phone ? '/more' : undefined}>
+	<State of={list}>
+		{#snippet children(data)}
+			{#if !total}<Empty title="Nothing is running" text="Sessions, checks, and deploys show here while they are under way." />{/if}
+			{#if data.runs.length}
+				<Section title="Agents" count={data.runs.length}>
+					{#each newestRuns(data.runs) as r (r.sessionId)}
+						<WorkRow
+							href={to(runPath(r))}
+							title={isChat(r) ? `Your ${r.project} agent` : runName(r)}
+							work={isChat(r) ? undefined : runningWork(r)}
+							status={r.activity || 'Working'}
+							tone="active"
+							note={r.queueLen ? `${r.queueLen} queued` : undefined}
+							where={r.project}
+							who={person(r.startedByName, r.startedById)}
+							when={r.elapsed}
+						/>
+					{/each}
+				</Section>
+			{/if}
+			{#if data.checks.length}
+				<Section title="Checks" count={data.checks.length}>
+					{#each data.checks as Checks[] as r (r.id)}
+						<WorkRow
+							href={r.project ? to(path('projects', r.project, 'checks', r.id)) : undefined}
+							title={r.title || (r.session ? 'Files of a session' : `${r.repo} ${r.number || (r.branch ?? '')}`)}
+							status={checking(r)}
+							tone={r.checks.some((c) => c.status === 'failed') ? 'bad' : r.status === 'queued' ? 'neutral' : 'active'}
+							note={r.waiting || undefined}
+							where={r.number ? `${r.repo} ${r.number}` : r.project}
+							who={r.agent ? 'The agent' : person(r.byName, r.by)}
+							when={took(r.seconds)}
+						/>
+					{/each}
+				</Section>
+			{/if}
+			{#if data.deploys.length}
+				<Section title="Deploys" count={data.deploys.length}>
+					{#each data.deploys as d (d.runId)}
+						<WorkRow
+							href={to(path('projects', d.project, 'deploys', d.runId))}
+							title="{d.service || d.project} to {d.env}"
+							status={deploying(d)}
+							tone={d.status === 'pending' ? 'neutral' : 'active'}
+							note={d.status === 'running' ? d.stepName : undefined}
+							where={d.project}
+							who={person(d.actorName)}
+							when={ago(d.startedAt || d.queuedAt, true)}
+						/>
+					{/each}
+				</Section>
+			{/if}
+		{/snippet}
+	</State>
 </Page>

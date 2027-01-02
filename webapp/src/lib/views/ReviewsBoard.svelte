@@ -8,6 +8,7 @@
 	import type { Step, Work } from '#lib/slashes.ts';
 	import type { ReviewList, ReviewRow } from '#lib/types.ts';
 	import { Empty, Menu, Page, Segmented, State, WorkRow, type MenuItem } from '#lib/ui/index.ts';
+	import { factsWork } from './facts.ts';
 	import { pick } from './pick.ts';
 	import PickList from './PickList.svelte';
 	import ProjectPick from './ProjectPick.svelte';
@@ -33,13 +34,14 @@
 		...projects.map((p) => ({ label: p, checked: where === p, onclick: () => setParam('project', p) }))
 	]);
 
-	// Only the request is known here, not the checks.
 	function work(r: ReviewRow): Work {
 		const over = /^(merged|closed)$/i.test(r.state ?? '');
 		const merged: Step = /^merged$/i.test(r.state ?? '') ? 'done' : '';
 		if (r.status !== 'pending') return { steps: ['done', merged, r.status === 'completed' ? 'done' : merged, merged], text: r.status === 'completed' ? 'Done' : label(r.status), tone: 'neutral' };
+		// What is asked of the viewer is the status. The rest of the work is in the slashes.
 		const text = over ? `${label(r.state)} already` : r.stale ? 'New commits since' : 'Waits for you';
-		return { steps: ['done', merged, merged || 'wait', merged], text, tone: over ? 'neutral' : 'warning' };
+		const all = r.facts && factsWork(r.facts).steps;
+		return { steps: ['done', all?.[1] ?? merged, merged || 'wait', all?.[3] ?? merged], text, tone: over ? 'neutral' : 'warning' };
 	}
 	const id = (r: ReviewRow) => `${r.owner}/${r.repo}/${r.number}/${r.id}`;
 	const sel = $derived(param('sel'));
@@ -64,7 +66,7 @@
 				<PickList groups={[{ rows }]} key={id} side={beside}>
 					{#snippet row(r)}
 						<div class={['one', { beside }]}>
-							<WorkRow href={to(prPath(r.owner, r.repo, r.number), { project: r.project })} title="{r.repo} {r.number}" work={work(r)} where={r.project === r.repo ? undefined : r.project} who="from {person(r.requesterName, r.requesterId)}" when={ago(r.createdAt, true)} side={beside} selected={sel === id(r)} onclick={(ev) => pick(ev, id(r))} />
+							<WorkRow href={to(prPath(r.owner, r.repo, r.number), { project: r.project })} title={r.title || `${r.repo} ${r.number}`} work={work(r)} where={r.title ? `${r.repo} ${r.number}` : r.project === r.repo ? undefined : r.project} who="from {person(r.requesterName, r.requesterId)}" when={ago(r.createdAt, true)} side={beside} selected={sel === id(r)} onclick={(ev) => pick(ev, id(r))} />
 							{#if r.note}<p>“{r.note}”</p>{/if}
 						</div>
 					{/snippet}

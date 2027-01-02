@@ -1,4 +1,5 @@
 import { label, person, type Tone } from '#lib/format.ts';
+import { fixWork } from './facts.ts';
 import type { CaseDetail, CaseRow, SLAClock } from '#lib/types.ts';
 
 export const RESOLUTIONS = [
@@ -25,6 +26,10 @@ export function caseStep(c: CaseRow): { text: string; tone: Tone } {
 	if (c.phase === 'answered') return { text: 'Waits for the customer', tone: 'neutral' };
 	if (c.needsEngineer) return { text: 'Needs an engineer', tone: 'warning' };
 	if (c.prChecksFailing) return { text: 'Checks failed', tone: 'bad' };
+	const fix = /^(fixing|shipping)$/.test(c.phase ?? '') ? fixWork(c.prs)?.work : undefined;
+	if (fix?.tone === 'bad') return { text: fix.text, tone: 'bad' };
+	if (fix?.steps[3] === 'ok') return { text: 'Fix can be merged', tone: fix.tone };
+	if (fix?.text === 'Merged') return { text: 'Fix is merged', tone: 'good' };
 	if (c.phase === 'fixing') return { text: 'Being fixed', tone: 'active' };
 	if (c.phase === 'shipping') return { text: 'Fix is shipping', tone: 'active' };
 	if (c.phase === 'investigate') return { text: 'Investigating', tone: 'active' };
