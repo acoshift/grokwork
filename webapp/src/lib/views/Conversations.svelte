@@ -5,16 +5,16 @@
 	import { param, setParam } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
 	import type { ConversationList } from '#lib/types.ts';
-	import { Btn, Empty, Row, Section, State, Status } from '#lib/ui/index.ts';
+	import { Btn, Chips, Empty, Row, Section, State, Status } from '#lib/ui/index.ts';
 	import { others, preview } from './messages';
 
 	let { onnew }: { onnew: () => void } = $props();
 	const box = $derived(param('box') || 'inbox');
 	const list = new Resource<ConversationList>(() => withQuery('/messages', { box: box === 'inbox' ? '' : box }), { live: ['messages', 'config'] });
 	const BOXES = [
-		['inbox', 'Inbox'],
-		['sent', 'Sent'],
-		['archived', 'Archived']
+		{ value: 'inbox', label: 'Inbox' },
+		{ value: 'sent', label: 'Sent' },
+		{ value: 'archived', label: 'Archived' }
 	];
 	const EMPTY: Record<string, [string, string]> = {
 		inbox: ['No messages', 'Write to somebody on your projects, or hand work over to them.'],
@@ -24,65 +24,49 @@
 </script>
 
 <div class="stack">
-	<div class="hrow" role="group" aria-label="Show">
-		{#each BOXES as [v, name] (v)}<button type="button" class="chip" aria-pressed={box === v} onclick={() => setParam('box', v === 'inbox' ? '' : v)}>{name}</button>{/each}
-	</div>
+	<Chips label="Show" options={BOXES} value={box} onpick={(v) => setParam('box', v === 'inbox' ? '' : v)} />
 	<State of={list}>
 		{#snippet children(d)}
 			{#if d.conversations.length}
 				<Section foot={d.matched > d.conversations.length ? `The newest ${d.conversations.length} of ${d.matched}.` : undefined}>
 					{#each d.conversations as c (c.id)}
-						<Row title={c.subject} bold={c.unread} sub={preview(c, me.id)} href={path('messages', c.id)}>
-							{#snippet meta()}
-								{#if c.unread}<span class="dot"></span>Unread{/if}
-								{#if c.waitsForYou}<Status text="waits for your answer" as="warning" />{/if}
-								<span>{others(c, me.id)}</span><span>{c.project}</span><span>{ago(c.updatedAt)}</span>
-								{#if c.count > 1}<span>{plural(c.count, 'message')}</span>{/if}
-							{/snippet}
+						<Row title={c.subject} bold={c.unread} trail={ago(c.updatedAt, true)} href={path('messages', c.id)}>
+							<span class="last">
+								<Status text={c.waitsForYou ? 'Waits for your answer' : c.unread ? 'New' : undefined} as={c.waitsForYou ? 'warning' : 'active'} />
+								{preview(c, me.id)}
+							</span>
+							<span class="sec small">{[others(c, me.id), c.project, c.count > 1 && plural(c.count, 'message')].filter(Boolean).join(', ')}</span>
 						</Row>
 					{/each}
 				</Section>
 			{:else}
-				<Empty icon="inbox" title={EMPTY[box]?.[0] ?? 'No messages'} text={EMPTY[box]?.[1]} />
-				{#if box === 'inbox' && me.isMember}<div class="center"><Btn primary onclick={onnew}>New message</Btn></div>{/if}
+				<Empty title={EMPTY[box]?.[0] ?? 'No messages'} text={EMPTY[box]?.[1]}>
+					{#if box === 'inbox' && me.isMember}<Btn primary onclick={onnew}>New message</Btn>{/if}
+				</Empty>
 			{/if}
 		{/snippet}
 	</State>
 </div>
 
 <style>
-	.chip {
-		min-height: 32px;
-		padding: 0 14px;
-		border: 0;
-		border-radius: 99px;
-		background: var(--fill);
-		font-size: 14px;
+	.stack {
+		gap: 14px;
 	}
-	.chip[aria-pressed='true'] {
-		background: var(--ink);
-		color: var(--bg);
-	}
-	.dot {
-		width: 8px;
-		height: 8px;
-		border-radius: 50%;
-		background: var(--blue);
-	}
-	.center {
-		display: flex;
-		justify-content: center;
-	}
-	.stack :global(.sub) {
+	.last {
 		display: -webkit-box;
 		overflow: hidden;
 		line-clamp: 2;
 		-webkit-line-clamp: 2;
 		-webkit-box-orient: vertical;
+		font-size: var(--sub);
+		line-height: 20px;
+		color: var(--sec);
+		overflow-wrap: anywhere;
 	}
-	:global([data-ui='mac']) .chip {
-		min-height: 22px;
-		padding: 0 10px;
-		font-size: 12px;
+	.last > :global(.status) {
+		margin-right: 0.3em;
+	}
+	.small {
+		line-height: 18px;
 	}
 </style>

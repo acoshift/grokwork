@@ -1,13 +1,13 @@
 <script lang="ts">
 	import { path, withQuery } from '#lib/api.ts';
 	import { device } from '#lib/device.svelte.ts';
-	import { ago, exact, plural } from '#lib/format.ts';
+	import { ago, exact, label, plural } from '#lib/format.ts';
 	import { me } from '#lib/me.svelte.ts';
 	import { here, param, setParam, setParams, to } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
 	import type { AuditPage, AuditRow } from '#lib/types.ts';
-	import { Board, Btn, Empty, Field, FormSheet, Page, Pop, Segmented, State, type Col } from '#lib/ui/index.ts';
-	import { dayStart, outcomeTone, stamp, who } from './audit.ts';
+	import { Act, Board, Btn, Empty, Field, FormSheet, Page, Row, Section, Segmented, State, type Col } from '#lib/ui/index.ts';
+	import { about, byDay, dayStart, outcomeTone, stamp, timeIn, who } from './audit.ts';
 	import AuditView from './AuditView.svelte';
 
 	const FILTERS = ['person', 'project', 'kind', 'problems', 'from', 'to'] as const;
@@ -46,55 +46,76 @@
 		if (a && b) return a === b ? a : `${a} to ${b}`;
 		return a ? `Since ${a}` : b ? `Until ${b}` : 'Any date';
 	});
-	// On touch the filters scroll out of sight, so the title says what is set.
+	// The filters are in a sheet, so the line under the title says what is set.
 	const name = (all: { value: string; label: string }[], v: string) => (v ? (all.find((o) => o.value === v)?.label ?? v) : '');
 	const subtitle = $derived(
-		device.mac ? '' : [f.problems && 'Refused or failed', name(people, f.person), name(kinds, f.kind), f.project, (f.from || f.to) && dates].filter(Boolean).join(', ')
+		[f.problems && 'Refused or failed', name(people, f.person), name(kinds, f.kind), f.project, (f.from || f.to) && dates].filter(Boolean).join(', ') || 'What people and agents changed'
 	);
 
 	let choosing = $state(false);
-	let from = $state('');
-	let until = $state('');
+	let draft = $state({ person: '', kind: '', project: '', from: '', to: '' });
 	function choose() {
-		[from, until] = [f.from, f.to];
+		draft = { person: f.person, kind: f.kind, project: f.project, from: f.from, to: f.to };
 		choosing = true;
 	}
+	const clear = () => pick({ person: '', project: '', kind: '', problems: '', from: '', to: '' });
+	const result = (r: AuditRow) => (r.outcome === 'ok' ? 'Done' : label(r.outcome));
+	const facts = (r: AuditRow) => [who(r), about(r), about(r)?.split(' ')[0] !== r.project && r.project].filter(Boolean).join(', ');
 
 	const cols: Col<AuditRow>[] = [
 		{ label: 'Action', width: 26, text: (r) => r.label },
-		{ label: 'Result', width: 11, status: true, text: (r) => (r.outcome === 'ok' ? undefined : r.outcome), tone: outcomeTone },
+		{ label: 'Result', width: 11, status: true, text: result, tone: outcomeTone },
 		{ label: 'Who', width: 14, text: who },
-		{ label: 'About', width: 18, text: (r) => r.about },
+		{ label: 'About', width: 18, text: about },
 		{ label: 'Project', width: 12, text: (r) => r.project },
-		{ label: 'When', width: 19, text: (r) => stamp(r.time), sort: (r) => -Date.parse(r.time), list: (r) => ago(r.time) }
+		{ label: 'When', width: 19, text: (r) => stamp(r.time), sort: (r) => -Date.parse(r.time) }
 	];
 </script>
 
-<Page title="Audit log" {subtitle} back={device.phone ? '/more' : undefined} flush bind:scroller sideOpen={!!sel} status={list.data ? `${plural(list.data.rows.length, 'row')} on this page` : ' '}>
+<Page title="Audit log" {subtitle} back={device.phone ? '/more' : undefined} bind:scroller sideOpen={!!sel}>
 	{#snippet controls()}
 		{#if me.isAdmin}
 			<Segmented label="Result" value={f.problems} options={[{ value: '', label: 'All' }, { value: '1', label: 'Refused or failed' }]} onpick={(v) => pick({ problems: v })} />
-			<Pop label="Person" value={f.person} options={people} onpick={(v) => pick({ person: v })} />
-			<Pop label="Kind of action" value={f.kind} options={kinds} onpick={(v) => pick({ kind: v })} />
-			<Pop label="Project" value={f.project} options={projects} onpick={(v) => pick({ project: v })} />
-			<Btn onclick={choose}>{dates}</Btn>
-			{#if filtered}<Btn plain onclick={() => pick({ person: '', project: '', kind: '', problems: '', from: '', to: '' })}>Clear</Btn>{/if}
+		{/if}
+	{/snippet}
+	{#snippet actions()}
+		{#if me.isAdmin}
+			{#if filtered}<Act icon="close" label="Clear the filter" onclick={clear} />{/if}
+			<Act icon="filter" label="Filter" onclick={choose} />
 		{/if}
 	{/snippet}
 	{#snippet side()}
-		{#if sel}{#key sel}<AuditView id={sel} pane />{/key}{:else}<Empty icon="list" title="No row selected" />{/if}
+		{#if sel}{#key sel}<AuditView id={sel} pane />{/key}{:else}<Empty title="No row selected" />{/if}
 	{/snippet}
 	{#if !me.isAdmin}
-		<Empty icon="list" title="Only admins can read the audit log" />
+		<Empty title="Only admins can read the audit log" />
 	{:else}
 		<State of={list}>
 			{#snippet children(d)}
 				{#if f.project}<p class="note">Some actions do not say which project they are about. They are not shown here.</p>{/if}
 				{#if d.unreadable}<p class="note">{plural(d.unreadable, 'damaged line')} in the log could not be read.</p>{/if}
 				{#if d.rows.length}
-					<Board label="Audit log" rows={d.rows} {cols} key={(r) => r.id} href={(r) => path('audit', r.id)} selected={sel} onselect={(k) => setParam('sel', k)} min={820} />
+					{#if device.mac}
+						<Board label="Audit log" rows={d.rows} {cols} key={(r) => r.id} href={(r) => path('audit', r.id)} selected={sel} onselect={(k) => setParam('sel', k)} min={820} />
+					{:else}
+						{#each byDay(d.rows) as g (g.name)}
+							<Section title={g.name}>
+								{#each g.rows as r (r.id)}
+									<Row
+										title={r.label}
+										status={result(r)}
+										tone={outcomeTone(r)}
+										sub={facts(r)}
+										trail={g.name === 'Today' ? ago(r.time, true) : timeIn(r.time)}
+										selected={sel === r.id}
+										{...device.phone ? { href: to(path('audit', r.id)) } : { onclick: () => void setParam('sel', r.id) }}
+									/>
+								{/each}
+							</Section>
+						{/each}
+					{/if}
 				{:else if !d.limited}
-					<Empty icon="list" title={cursor ? 'Nothing older' : 'Nothing found'} text={filtered ? 'Change the filter to see other rows.' : undefined} />
+					<Empty title={cursor ? 'Nothing older' : 'Nothing found'} text={filtered ? 'Change the filter to see other rows.' : undefined} />
 				{/if}
 				{#if d.limited}
 					<p class="note stop" role="status">
@@ -108,36 +129,28 @@
 						{#if d.next}<Btn primary={d.limited} href={at(d.next)}>{d.limited ? 'Keep looking' : 'Older'}</Btn>{/if}
 					</div>
 				{/if}
-				{#if d.rows.length && !d.next}<p class="note end">These are the oldest{filtered ? ' that match' : ''}.</p>{/if}
+				{#if d.rows.length && !d.next}<p class="note">These are the oldest{filtered ? ' that match' : ''}.</p>{/if}
 			{/snippet}
 		</State>
 	{/if}
 </Page>
 
-<FormSheet title="Dates" ok="Show" note="Whole days, in your time zone. Leave one empty for no limit." bind:open={choosing} submit={() => pick({ from, to: until })}>
-	<Field label="From" type="date" bind:value={from} />
-	<Field label="To" type="date" bind:value={until} />
+<FormSheet title="Filter" ok="Show" bind:open={choosing} submit={() => pick({ ...draft })}>
+	<Field label="Person" options={people} bind:value={draft.person} />
+	<Field label="Kind of action" options={kinds} bind:value={draft.kind} />
+	<Field label="Project" options={projects} bind:value={draft.project} />
+	<Field label="From" type="date" bind:value={draft.from} />
+	<Field label="To" type="date" bind:value={draft.to} help="Whole days, in your time zone. Leave one empty for no limit." />
 </FormSheet>
 
 <style>
 	.note {
-		padding: 0 16px;
-		font-size: 14px;
+		font-size: var(--small);
+		line-height: 18px;
 		color: var(--sec);
-	}
-	.end {
-		text-align: center;
 	}
 	.pager {
 		display: flex;
-		justify-content: center;
 		gap: 8px;
-	}
-	:global([data-ui='mac']) .note {
-		padding: 10px 18px;
-		font-size: 12px;
-	}
-	:global([data-ui='mac']) .pager {
-		padding: 12px;
 	}
 </style>

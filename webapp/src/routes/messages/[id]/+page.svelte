@@ -54,11 +54,11 @@
 		el.scrollIntoView({ block: 'center' });
 	}
 	const KIND = { session: 'Session', case: 'Case', pr: 'Pull request', issue: 'Issue' };
-	const STATE = { open: 'waits for an answer', accepted: 'accepted', declined: 'declined', withdrawn: 'taken back', ended: 'no longer open' };
+	const STATE = { open: 'Waits for an answer', accepted: 'Accepted', declined: 'Declined', withdrawn: 'Taken back', ended: 'No longer open' };
 	const TONE = { open: 'warning', accepted: 'good', declined: 'neutral', withdrawn: 'neutral', ended: 'neutral' } as const;
 </script>
 
-<Page title={c?.subject ?? 'Message'} subtitle={c ? [others(c, me.id), c.project].join(' · ') : undefined} inline late back={shell.cameTo(path('messages', id)) || '/inbox?tab=messages'}>
+<Page title={c?.subject ?? 'Message'} subtitle={c?.project} inline late back={shell.cameTo(path('messages', id)) || '/inbox?tab=messages'}>
 	{#snippet actions()}
 		{#if c}
 			<Menu
@@ -78,35 +78,34 @@
 			<div class="talk">
 				<header>
 					<h2 class="record-title">{c.subject}</h2>
-					<span class="sec small">{c.people.map((p) => (p.id === me.id ? 'You' : p.name)).join(', ')}</span>
+					<p class="sec">{c.people.map((p) => (p.id === me.id ? 'You' : p.name)).join(', ')}, in {c.project}</p>
 				</header>
 				{#if c.link}
 					<Section>
-						{#if c.link.url}<Row title={[KIND[c.link.kind], c.link.ref].filter(Boolean).join(' ')} sub={c.link.title && !c.subject.includes(c.link.title) ? c.link.title : undefined} href={c.link.url} />
+						{#if c.link.url}<Row title={c.link.title || c.link.ref || KIND[c.link.kind]} sub={[KIND[c.link.kind], c.link.title && c.link.ref].filter(Boolean).join(' ')} href={c.link.url} />
 						{:else}<Row sub="This was about a session that is gone." />{/if}
 					</Section>
 				{/if}
 				{#each c.messages as m, n (m.id)}
 					{#if m.event}
-						<div class="event small"><span>{eventText({ name: m.mine ? 'You' : m.name, event: m.event })} <span title={exact(m.at)}>{ago(m.at)}</span></span>{#if m.text}<Markdown text={m.text} project={c.project} />{/if}</div>
+						<div class="event small"><span>{eventText({ name: m.mine ? 'You' : m.name, event: m.event })}, <span title={exact(m.at)}>{ago(m.at, true)}</span></span>{#if m.text}<Markdown text={m.text} project={c.project} />{/if}</div>
 					{:else}
 						<article class={{ mine: m.mine }} {@attach n && n === c.messages.length - 1 ? newest : undefined}>
-							<div class="head small">
-								<strong>{m.mine ? 'You' : m.name}</strong>
-								{#if m.via}<span>{byline(m)}</span>{/if}
-								<span title={exact(m.at)}>{ago(m.at)}</span>
-							</div>
-							<Markdown text={m.text ?? ''} project={c.project} />
+							<div class={{ bubble: m.mine }}><Markdown text={m.text ?? ''} project={c.project} /></div>
+							<p class="by small">{m.mine ? 'You' : m.name}{#if m.via}, {byline(m)}{/if}, <span title={exact(m.at)}>{ago(m.at, true)}</span></p>
 							{#if m.offer}
 								{const o = $derived(m.offer)}
 								<div class="offer">
-									<span class="grow">{m.mine ? 'You offer' : `${m.name} offers`} {o.to === me.id ? 'you' : o.toName} {o.asEngineer ? 'the engineering of this case' : c.link?.kind === 'case' ? 'this case' : 'this session'}.</span>
+									<p class="what">{m.mine ? 'You offer' : `${m.name} offers`} {o.to === me.id ? 'you' : o.toName} {o.asEngineer ? 'the engineering of this case' : c.link?.kind === 'case' ? 'this case' : 'this session'}</p>
+									{#if c.link?.title}<p>{c.link.title}</p>{/if}
 									<Status text={STATE[o.state]} as={TONE[o.state]} />
 									{#if o.canAnswer}
-										<Btn primary onclick={() => answer(m, 'accept')} done="It is yours now.">Accept</Btn>
-										<Btn onclick={() => ((reason = ''), (declining = m))}>Decline…</Btn>
+										<div class="answer">
+											<Btn primary onclick={() => answer(m, 'accept')} done="It is yours now.">Take over</Btn>
+											<Btn onclick={() => ((reason = ''), (declining = m))}>Decline…</Btn>
+										</div>
 									{/if}
-									{#if o.canWithdraw}<Btn confirm={{ title: 'Take the offer back?', message: `${o.toName} can’t accept it any more.`, ok: 'Take back' }} onclick={() => answer(m, 'withdraw')}>Take back…</Btn>{/if}
+									{#if o.canWithdraw}<div class="answer"><Btn confirm={{ title: 'Take the offer back?', message: `${o.toName} can’t accept it any more.`, ok: 'Take back' }} onclick={() => answer(m, 'withdraw')}>Take back…</Btn></div>{/if}
 								</div>
 							{/if}
 							{#if !m.mine && !m.offer && c.link?.sessionId && me.canControl}<div><Btn onclick={() => give(m)}>Give this to the session…</Btn></div>{/if}
@@ -138,51 +137,44 @@
 </FormSheet>
 
 <style>
-	.talk {
-		display: flex;
-		flex-direction: column;
-		gap: 16px;
-		width: 100%;
-		max-width: 720px;
-		margin: 0 auto;
-	}
 	header {
 		display: flex;
 		flex-direction: column;
 		gap: 4px;
-		padding: 0 4px;
 	}
 	article {
 		display: flex;
 		flex-direction: column;
-		gap: 10px;
-		padding: 14px 16px;
-		border-radius: 18px;
-		background: var(--cell);
+		gap: 6px;
+		min-width: 0;
 		overflow-wrap: anywhere;
 	}
-	article.mine {
-		background: var(--fill);
-	}
-	.head {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 2px 10px;
+	.by {
 		color: var(--sec);
 	}
-	.head strong {
-		color: var(--ink);
+	.mine .by {
+		align-self: flex-end;
 	}
+	/* Like the work cards of a chat, this asks for an answer in the middle of the text. */
 	.offer {
 		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 8px 10px;
-		padding-top: 10px;
-		border-top: 0.5px solid var(--line);
+		flex-direction: column;
+		gap: 2px;
+		margin-top: 6px;
+		padding: 16px;
+		border: 1px solid var(--line);
+		border-radius: 22px;
 	}
-	.offer .grow {
-		min-width: 200px;
+	.what {
+		font-weight: 600;
+	}
+	.answer {
+		display: flex;
+		gap: 8px;
+		margin-top: 12px;
+	}
+	:global([data-ui='phone']) .answer > :global(.btn) {
+		flex: 1;
 	}
 	.event {
 		display: flex;
@@ -191,13 +183,5 @@
 		gap: 4px;
 		color: var(--sec);
 		text-align: center;
-	}
-	:global([data-ui='mac']) .talk {
-		max-width: 632px;
-	}
-	:global([data-ui='mac']) article {
-		border: 0.5px solid var(--line);
-		padding: 10px 12px;
-		border-radius: 8px;
 	}
 </style>

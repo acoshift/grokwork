@@ -5,7 +5,7 @@
 	import { param, setParam } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
 	import type { Note, NoteList } from '#lib/types.ts';
-	import { Btn, Segmented, type Col } from '#lib/ui/index.ts';
+	import { Act, Segmented, type Col } from '#lib/ui/index.ts';
 	import NoteForm from './NoteForm.svelte';
 	import NoteView from './NoteView.svelte';
 	import RecordBoard from './RecordBoard.svelte';
@@ -18,13 +18,13 @@
 	const when = (n: Note) => n.deletedAt ?? n.updatedAt;
 	const who = (n: Note) => {
 		const by = n.deletedBy ?? n.updatedBy;
-		return by.sessionId ? 'Agent' : by.name || by.actorId;
+		return by.sessionId ? 'From an agent' : by.name || by.actorId;
 	};
 	// The same name can be in the trash more than once.
 	const key = (n: Note) => (n.deletedAt ? `${n.name}@${n.revision}` : n.name);
 	const cols: Col<Note>[] = $derived([
 		{ label: 'About', width: 48, text: (n) => n.description },
-		{ label: 'Name', width: 24, mono: true, text: (n) => n.name },
+		{ label: 'Name', width: 24, mono: true, text: (n) => n.name, list: false },
 		{ label: trash ? 'Deleted by' : 'Changed by', width: 14, text: who },
 		{ label: trash ? 'Deleted' : 'Changed', width: 14, text: (n) => ago(when(n), true), sort: (n) => -Date.parse(when(n)) }
 	]);
@@ -39,7 +39,7 @@
 	<Segmented label="Show" options={[{ value: '', label: 'Notes' }, { value: 'deleted', label: 'Deleted' }]} value={trash ? 'deleted' : ''} onpick={show} />
 {/snippet}
 {#snippet actions()}
-	{#if me.canPick(project)}<Btn icon="plus" onclick={() => (adding = true)}>New note</Btn>{/if}
+	{#if me.canPick(project)}<Act icon="plus" label="New note" primary onclick={() => (adding = true)} />{/if}
 {/snippet}
 
 <RecordBoard
@@ -70,7 +70,6 @@
 
 <style>
 	.off {
-		padding: 12px 16px;
 		color: var(--sec);
 	}
 </style>

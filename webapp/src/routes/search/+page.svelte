@@ -1,11 +1,12 @@
 <script lang="ts">
 	import { withQuery } from '#lib/api.ts';
-	import { device } from '#lib/device.svelte.ts';
 	import { me } from '#lib/me.svelte.ts';
 	import { fromServer, isExternal, open, param, setParam } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
 	import type { SearchResponse } from '#lib/types.ts';
-	import { Empty, Page, Pop, Row, Search, Section, State, Status } from '#lib/ui/index.ts';
+	import { Chips, Empty, Page, Row, Search, Section, State, Status } from '#lib/ui/index.ts';
+	import { found } from '#lib/views/found.ts';
+	import Found from '#lib/views/Found.svelte';
 
 	const q = $derived(param('q'));
 	const project = $derived(param('project'));
@@ -17,42 +18,66 @@
 	});
 </script>
 
-{#snippet picker()}
-	<Pop label="Project" value={project} options={[{ value: '', label: 'All projects' }, ...(me.who?.projects ?? [])]} onpick={(v) => setParam('project', v)} />
-{/snippet}
-
-<Page title="Search" controls={picker}>
-	<div class={{ field: device.mac }}><Search label="Search cases, sessions, pull requests, issues" value={q} onsearch={(v) => setParam('q', v)} autofocus wide /></div>
+<Page title="Search">
+	<div class="top">
+		<div class="find"><Search label="Search cases, sessions, pull requests, issues" value={q} onsearch={(v) => setParam('q', v)} autofocus wide /></div>
+		{#if (me.who?.projects.length ?? 0) > 1}
+			<Chips label="Project" value={project} options={[{ value: '', label: 'All projects' }, ...me.who!.projects.map((p) => ({ value: p, label: p }))]} onpick={(v) => setParam('project', v)} />
+		{/if}
+	</div>
 	{#if q}
 		<State of={results}>
 			{#snippet children(r)}
 				{#each (r.groups ?? []).filter((g) => g.hits?.length) as g (g.kind)}
-					<Section title="{g.label} ({g.total ?? g.hits!.length})" foot={g.capped ? `Showing the first ${g.hits!.length} of ${g.total}.` : undefined}>
+					<Section title={g.label} count={g.total ?? g.hits!.length} foot={g.capped ? `Showing the first ${g.hits!.length} of ${g.total}.` : undefined}>
 						{#each g.hits ?? [] as h, i (i)}
 							{const link = $derived(fromServer(h.href))}
-							<Row title={h.title} href={link || undefined} external={!!link && isExternal(link)}>
-								{#snippet meta()}
-									<Status text={h.badge} />
-									{#if h.mono}<span class="mono">{h.mono}</span>{/if}
-									{#if h.project && !project}<span>{h.project}</span>{/if}
-									{#if h.detail}<span>{h.detail}</span>{/if}
-								{/snippet}
+							{const f = $derived(found(h, q))}
+							<Row href={link || undefined} external={!!link && isExternal(link)}>
+								<span class="title"><Found text={h.title ?? ''} {q} /></span>
+								<span class="sub facts">
+									<Status text={f.status?.text} as={f.status?.tone} />
+									{#each f.facts as fact, n (n)}<span><Found text={fact} {q} /></span>{/each}
+									{#if h.project && !project && !f.facts.some((x) => x.split(' ')[0] === h.project)}<span>{h.project}</span>{/if}
+									{#if h.badge === 'Linear' || h.badge === 'ClickUp'}<span>{h.badge}</span>{/if}
+								</span>
 							</Row>
 						{/each}
 					</Section>
 				{/each}
-				{#if !r.total}<Empty icon="search" title="No results for “{q}”" />{/if}
-				{#if r.commitNote || !r.commitsSearched}<p class="sec small inset">{r.commitNote || 'Pick a project to search its commits too.'}</p>{/if}
+				{#if !r.total}<Empty title="No results for “{q}”" text="Try fewer words, or a number such as 128." />{/if}
+				{#if r.commitNote || !r.commitsSearched}
+					<Section title="Commits"><p class="sec note">{project && r.commitNote ? r.commitNote : 'Choose a project to search its commits.'}</p></Section>
+				{/if}
 			{/snippet}
 		</State>
 	{:else}
-		<Empty icon="search" title="Search everything" text="Cases, sessions, pull requests, and issues. A case key opens its case." />
+		<Empty title="Search everything" text="Cases, sessions, pull requests, and issues. A case key opens its case." />
 	{/if}
 </Page>
 
 <style>
-	.field {
+	.top {
 		display: flex;
-		max-width: 520px;
+		flex-direction: column;
+		gap: 12px;
+		max-width: 720px;
+	}
+	.find {
+		display: flex;
+	}
+	.title {
+		line-height: 22px;
+		font-weight: 500;
+		overflow-wrap: anywhere;
+	}
+	.sub {
+		font-size: var(--sub);
+		line-height: 20px;
+		color: var(--sec);
+		overflow-wrap: anywhere;
+	}
+	.note {
+		padding: 4px 0;
 	}
 </style>

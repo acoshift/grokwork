@@ -2,7 +2,7 @@
 	import { untrack } from 'svelte';
 	import { me } from '#lib/me.svelte.ts';
 	import type { Schedule } from '#lib/types.ts';
-	import { Field, FormSheet } from '#lib/ui/index.ts';
+	import { Field, FormSheet, Segmented } from '#lib/ui/index.ts';
 	import ModelField from './ModelField.svelte';
 
 	interface Props {
@@ -69,47 +69,69 @@
 	submit={save}
 >
 	<Field label="Name" bind:value={f.name} autofocus placeholder="Weekly dependency update" />
-	<Field label="Task" {project} rows={7} bind:value={f.prompt} placeholder="What should be done each time?" />
+	<Field label="Task" {project} rows={6} bind:value={f.prompt} placeholder="What should the agent do each time?" />
+	<div class="group">
+		<p class="label">How often</p>
+		<Segmented label="How often" value={f.every} options={[{ value: 'hour', label: 'Hour' }, { value: 'day', label: 'Day' }, { value: 'week', label: 'Week' }, { value: 'month', label: 'Month' }]} onpick={(v) => (f.every = v)} />
+	</div>
+	{#if f.every === 'week'}
+		<div class="group">
+			<p class="label">On</p>
+			<div class="days" role="group" aria-label="Days">
+				{#each [1, 2, 3, 4, 5, 6, 0] as d (d)}
+					<button type="button" aria-pressed={days.includes(d)} aria-label={DAYS[d]} onclick={() => (days = days.includes(d) ? days.filter((x) => x !== d) : [...days, d])}>{DAYS[d].slice(0, 3)}</button>
+				{/each}
+			</div>
+		</div>
+	{:else if f.every === 'month'}
+		<Field label="Day of the month" bind:value={f.day} type="number" help="In a shorter month it runs on the last day." />
+	{/if}
+	<Field label="At" bind:value={f.time} placeholder="09:00" help={f.every === 'hour' ? 'Only the minutes count: 00:15 runs at a quarter past every hour.' : 'Hours and minutes, 00:00 to 23:59.'} />
+	<Field label="Time zone" bind:value={f.timezone} options={zones.includes(f.timezone) ? zones : [f.timezone, ...zones]} />
 	<Field
-		label="Mode"
+		label="How"
 		bind:value={f.mode}
 		options={[{ value: '', label: 'Project default' }, { value: 'fix', label: 'Fix' }, { value: 'investigate', label: 'Investigate' }, { value: 'explain', label: 'Explain' }, { value: 'plan', label: 'Plan' }, { value: 'operate', label: 'Operate' }]}
 	/>
 	<ModelField {project} bind:value={f.model} />
-	<Field label="Repeat" bind:value={f.every} options={[{ value: 'hour', label: 'Every hour' }, { value: 'day', label: 'Every day' }, { value: 'week', label: 'Every week' }, { value: 'month', label: 'Every month' }]} />
-	{#if f.every === 'week'}
-		<fieldset>
-			<legend>Days</legend>
-			{#each [1, 2, 3, 4, 5, 6, 0] as d (d)}
-				<label><input type="checkbox" checked={days.includes(d)} onchange={(ev) => (days = ev.currentTarget.checked ? [...days, d] : days.filter((x) => x !== d))} />{DAYS[d].slice(0, 3)}</label>
-			{/each}
-		</fieldset>
-	{:else if f.every === 'month'}
-		<Field label="Day of the month" bind:value={f.day} type="number" help="In a shorter month it runs on the last day." />
-	{/if}
-	<Field label="Time" bind:value={f.time} placeholder="09:00" help={f.every === 'hour' ? 'Only the minutes count: 00:15 runs at a quarter past every hour.' : 'Hours and minutes, 00:00 to 23:59.'} />
-	<Field label="Time zone" bind:value={f.timezone} options={zones.includes(f.timezone) ? zones : [f.timezone, ...zones]} />
-	<Field label="Spending limit per month, in dollars" bind:value={f.limit} type="number" placeholder="No limit" help="No new run starts once its sessions have cost this much. It uses the prices in Settings, and runs are skipped while the cost of a model is not known." />
+	<Field label="Limit for a month ($)" bind:value={f.limit} type="number" placeholder="No limit" help="No new run starts once its sessions have cost this much. It uses the prices in Settings, and runs are skipped while the cost of a model is not known." />
 </FormSheet>
 
 <style>
-	fieldset {
+	.group {
 		display: flex;
-		flex-wrap: wrap;
-		gap: 6px 14px;
-		margin: 0;
+		flex-direction: column;
+		gap: 6px;
+	}
+	.label {
+		font-size: 15px;
+		line-height: 20px;
+		font-weight: 600;
+	}
+	.days {
+		display: flex;
+		gap: 5px;
+	}
+	button {
+		flex: 1;
+		min-width: 0;
+		height: 44px;
 		padding: 0;
 		border: 0;
+		border-radius: 16px;
+		background: var(--fill);
+		font-size: 14px;
+		font-weight: 500;
 	}
-	legend {
-		padding: 0 0 6px;
-		font-size: 13px;
-		color: var(--sec);
+	[aria-pressed='true'] {
+		background: var(--ink);
+		color: var(--inv);
 	}
-	fieldset label {
-		display: inline-flex;
-		align-items: center;
-		gap: 6px;
-		min-height: 32px;
+	:global([data-ui='mac']) .label {
+		font-size: 14px;
+	}
+	:global([data-ui='mac']) button {
+		height: 34px;
+		border-radius: 17px;
 	}
 </style>
