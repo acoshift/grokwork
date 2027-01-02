@@ -141,7 +141,7 @@
 			<button type="button" class="attach hash" {title} aria-label={name} onpointerdown={(ev) => ev.preventDefault()} onmousedown={(ev) => ev.preventDefault()} onclick={() => complete?.start(what)}>{what}</button>
 		{/snippet}
 		<!-- On a phone only in an empty box, where a skill goes, to leave room for the text. -->
-		{#if !people && (device.mac || !text)}{@render sign('/', 'Skill', 'Use a skill (/)')}{/if}
+		{#if !people && (device.mac || (!text && !(beside && device.phone)))}{@render sign('/', 'Skill', 'Use a skill (/)')}{/if}
 		{#if !people}{@render sign('@', 'File', 'Name a file (@)')}{/if}
 		{@render sign('#', 'Mention', 'Mention a pull request, issue, case, or session (# or ⌃Space)')}
 	{/if}

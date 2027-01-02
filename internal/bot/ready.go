@@ -195,12 +195,12 @@ func (b *Bot) prPeople(project, owner, repo string, number int) (people, units [
 func (b *Bot) sendReadyNotice(r ShipPRRow, people []string) bool {
 	body := r.Title
 	if found := b.quickReviewLine(r); found != "" {
-		body = found + " · " + body // first, because a lock screen cuts the end
+		body = found + ": " + body // first, because a lock screen cuts the end
 	}
 	delivered := false
 	for _, id := range people {
 		err := b.QueueInbox(id, inbox.KindPRReady,
-			fmt.Sprintf("Ready to merge · %s/%s#%d", r.GHOwner, r.GHRepo, r.Number),
+			fmt.Sprintf("Ready to merge: %s/%s#%d", r.GHOwner, r.GHRepo, r.Number),
 			truncateRunes(body, 200),
 			inboxPRPath(r.GHOwner, r.GHRepo, r.Number, r.Project), "", r.Project)
 		if err != nil {

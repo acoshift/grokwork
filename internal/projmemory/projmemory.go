@@ -86,8 +86,10 @@ type file struct {
 type Store struct {
 	root string
 	mu   sync.Mutex
-	rev  atomic.Int64
-	now  func() time.Time
+	// readsMu is for the counts of reads only (reads.go), and is never held with mu.
+	readsMu sync.Mutex
+	rev     atomic.Int64
+	now     func() time.Time
 }
 
 // New returns the store under dataDir/memory.
@@ -280,6 +282,7 @@ func (s *Store) Archive(project string) error {
 	if s == nil {
 		return nil
 	}
+	s.dropReads(project)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	p, err := s.path(project)

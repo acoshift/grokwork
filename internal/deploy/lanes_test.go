@@ -259,3 +259,20 @@ func TestLaneStatesEmptyStore(t *testing.T) {
 		t.Fatalf("empty store = %+v truncated=%v err=%v", states, truncated, err)
 	}
 }
+
+func TestLaneStatesListsWhatHasNotEnded(t *testing.T) {
+	s := testStore(t)
+	now := time.Now()
+	running := laneRun(NewRunID(), "shop", "api", "prod", "aaaaaaa", "running", "2026-07-01T00:00:00Z")
+	queued := laneRun(NewRunID(), "shop", "api", "prod", "bbbbbbb", "queued", "2026-07-02T00:00:00Z")
+	for _, r := range []Run{running, queued, laneRun(NewRunID(), "shop", "api", "prod", "ccccccc", "failed", "2026-07-03T00:00:00Z")} {
+		createAt(t, s, r, now)
+	}
+	states, _, err := s.LaneStates(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := findLane(t, states, "shop", "api", "prod").Active; len(got) != 2 || got[0].ID != queued.ID || got[1].ID != running.ID {
+		t.Fatalf("active = %+v", got)
+	}
+}

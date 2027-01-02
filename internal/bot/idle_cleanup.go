@@ -72,7 +72,8 @@ func (b *Bot) sweepIdleWorktrees() int {
 		log.Printf("bg: idle-worktree sweep skipped (ttl disabled)")
 		return 0
 	}
-	return b.pruneIdleWorktrees(time.Now(), ttl)
+	removed, _ := b.pruneIdleWorktrees(time.Now(), ttl)
+	return removed
 }
 
 // sweepTerminalSessions deletes done/abandoned session tombstones older than
@@ -123,8 +124,8 @@ func (b *Bot) pruneTerminalSessions(now time.Time, ttl time.Duration) (removed, 
 			log.Printf("terminal-session: skip busy thread=%s", threadID)
 			continue
 		}
-		if kept := b.sessionReposWithWork(b.bgContext(), e); len(kept) > 0 {
-			log.Printf("terminal-session: keep unsaved work thread=%s repos=%v", threadID, kept)
+		if len(e.Repos) > 0 && b.hasUnsavedWork(b.bgContext(), idleCandidate{threadID: threadID, inFolder: true}) {
+			log.Printf("terminal-session: keep unsaved work thread=%s", threadID)
 			continue
 		}
 		if err := b.removeSessionRepos(threadID, true); err != nil {
@@ -238,6 +239,10 @@ type WorktreeInfo struct {
 	OnDisk       bool      `json:"onDisk"`
 	HasSession   bool      `json:"hasSession"`
 	IdlePastTTL  bool      `json:"idlePastTTL"`
+	// SizeBytes and Unsaved are measured in the background. Nil means not known yet.
+	// Unsaved says that removing the worktree would lose work.
+	SizeBytes *int64 `json:"sizeBytes,omitempty"`
+	Unsaved   *bool  `json:"unsaved,omitempty"`
 }
 
 type idleCandidate struct {
@@ -275,6 +280,8 @@ func (b *Bot) ListWorktrees() []WorktreeInfo {
 			OnDisk:     c.onDisk,
 			HasSession: c.hasSession,
 		}
+		facts := b.worktreeFactsOf(c)
+		info.SizeBytes, info.Unsaved = facts.size, facts.unsaved
 		if !c.last.IsZero() {
 			info.LastActiveAt = c.last.UTC().Format(time.RFC3339)
 			info.IdleFor = formatCoarseDuration(now.Sub(c.last))
@@ -335,25 +342,26 @@ func (b *Bot) PruneWorktree(threadID string) error {
 }
 
 // PruneIdleNow removes worktrees past the configured idle TTL.
-// Returns how many were removed. Errors when TTL cleanup is disabled.
-func (b *Bot) PruneIdleNow() (int, error) {
+// Returns how many were removed, and how many were kept because they have work that is
+// nowhere else. Errors when TTL cleanup is disabled.
+func (b *Bot) PruneIdleNow() (removed, kept int, err error) {
 	ttl := b.cfg.WorktreeIdleTTL()
 	if ttl <= 0 {
-		return 0, fmt.Errorf("idle cleanup is disabled (worktreeIdleTTLDays=0)")
+		return 0, 0, fmt.Errorf("idle cleanup is disabled (worktreeIdleTTLDays=0)")
 	}
-	n := b.pruneIdleWorktrees(time.Now(), ttl)
-	return n, nil
+	removed, kept = b.pruneIdleWorktrees(time.Now(), ttl)
+	return removed, kept, nil
 }
 
 // pruneIdleWorktrees removes per-thread worktrees (and managed branches) that
 // have been inactive for at least ttl. Ephemeral sessions become abandoned
-// tombstones; terminal/PR/case sessions keep metadata. Returns how many removed.
-func (b *Bot) pruneIdleWorktrees(now time.Time, ttl time.Duration) int {
+// tombstones; terminal/PR/case sessions keep metadata. One with work that is nowhere
+// else stays, whoever asks: only PruneWorktree removes that.
+func (b *Bot) pruneIdleWorktrees(now time.Time, ttl time.Duration) (removed, kept int) {
 	if ttl <= 0 {
-		return 0
+		return 0, 0
 	}
 	cutoff := now.Add(-ttl)
-	removed := 0
 	for _, c := range b.collectAllWorktrees() {
 		if c.last.IsZero() || c.last.After(cutoff) {
 			continue
@@ -362,11 +370,14 @@ func (b *Bot) pruneIdleWorktrees(now time.Time, ttl time.Duration) int {
 			log.Printf("idle-worktree: skip busy thread=%s", c.threadID)
 			continue
 		}
-		if e, ok := b.sessions.Get(c.threadID); ok {
-			if kept := b.sessionReposWithWork(b.bgContext(), e); len(kept) > 0 {
-				log.Printf("idle-worktree: keep unsaved work thread=%s repos=%v", c.threadID, kept)
-				continue
-			}
+		if b.hasUnsavedWork(b.bgContext(), c) {
+			log.Printf("idle-worktree: keep unsaved work thread=%s", c.threadID)
+			kept++
+			continue
+		}
+		// A run can have started while git was asked.
+		if b.isThreadBusy(c.threadID) {
+			continue
 		}
 		if err := b.removeWorktreeCandidate(c, "idle"); err != nil {
 			log.Printf("warn: idle-worktree remove thread=%s: %v", c.threadID, err)
@@ -375,7 +386,7 @@ func (b *Bot) pruneIdleWorktrees(now time.Time, ttl time.Duration) int {
 		}
 		removed++
 	}
-	return removed
+	return removed, kept
 }
 
 func (b *Bot) removeWorktreeCandidate(c idleCandidate, reason string) error {

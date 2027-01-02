@@ -6,7 +6,7 @@ import "github.com/acoshift/grokwork/internal/config"
 func secretsJSON(list []config.SecretItem) []map[string]any {
 	out := make([]map[string]any, 0, len(list))
 	for _, x := range list {
-		out = append(out, map[string]any{"name": x.Name, "changedAt": userMCPTimeJSON(x.ChangedAt)})
+		out = append(out, map[string]any{"name": x.Name, "changedAt": userMCPTimeJSON(x.ChangedAt), "changedBy": x.ChangedBy})
 	}
 	return out
 }

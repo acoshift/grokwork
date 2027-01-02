@@ -112,6 +112,7 @@ type liveRevCache struct {
 	jobRev     uint64
 	quickRev   uint64
 	overlapRev uint64
+	wtRev      uint64
 	busyKey    string
 	wtBucket   int64
 	casesUntil time.Time
@@ -136,6 +137,7 @@ func (s *Server) computeLiveRevs() liveRevs {
 	}
 	wtBucket := now.Unix() / 60
 	overlapRev := s.bot.OverlapRev()
+	wtRev := s.bot.WorktreeFactsRev()
 
 	s.liveMu.Lock()
 	defer s.liveMu.Unlock()
@@ -156,6 +158,7 @@ func (s *Server) computeLiveRevs() liveRevs {
 		s.liveCache.jobRev == jobRev &&
 		s.liveCache.quickRev == quickRev &&
 		s.liveCache.overlapRev == overlapRev &&
+		s.liveCache.wtRev == wtRev &&
 		s.liveCache.busyKey == busyKey &&
 		s.liveCache.wtBucket == wtBucket &&
 		now.Before(s.liveCache.casesUntil) {
@@ -180,6 +183,7 @@ func (s *Server) computeLiveRevs() liveRevs {
 		jobRev:     jobRev,
 		quickRev:   quickRev,
 		overlapRev: overlapRev,
+		wtRev:      wtRev,
 		busyKey:    busyKey,
 		wtBucket:   wtBucket,
 		casesUntil: casesUntil,
@@ -380,11 +384,18 @@ func (s *Server) fpWorktrees() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "ttl=%d n=%d\n", s.cfg.WorktreeIdleTTLDaysValue(), len(list))
 	for _, w := range list {
-		fmt.Fprintf(&b, "%s|%s|%s|%s|%s|%v|%v|%v|%v\n",
+		fmt.Fprintf(&b, "%s|%s|%s|%s|%s|%v|%v|%v|%v|%s|%s\n",
 			w.ThreadID, w.Project, w.Branch, w.LastActiveAt, w.IdleFor,
-			w.Busy, w.OnDisk, w.HasSession, w.IdlePastTTL)
+			w.Busy, w.OnDisk, w.HasSession, w.IdlePastTTL, known(w.SizeBytes), known(w.Unsaved))
 	}
 	return hashFingerprint(b.String())
+}
+
+func known[T any](v *T) string {
+	if v == nil {
+		return "?"
+	}
+	return fmt.Sprint(*v)
 }
 
 func (s *Server) fpConfig() string {

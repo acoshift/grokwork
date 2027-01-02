@@ -134,9 +134,9 @@ func (b *Bot) sweepOneSLACase(threadID string, e sessionstore.Entry, now time.Ti
 }
 
 func (b *Bot) appendSLAClock(threadID string, e sessionstore.Entry, recipients []string, name string, clock SLAClock) (int, bool) {
-	subject := slaClockPhrase(name, clock)
+	subject := "SLA: " + slaClockText(name, clock)
 	if suffix := cmp.Or(strings.TrimSpace(e.CaseKey), strings.TrimSpace(e.Project)); suffix != "" {
-		subject += " · " + suffix
+		subject += ", " + suffix
 	}
 	item := inbox.Item{
 		Kind:    inbox.KindSLABreached,
@@ -162,8 +162,13 @@ func slaAlreadyAlerted(watermark string, start time.Time) bool {
 	return ok && alerted.Equal(start)
 }
 
+// slaClockPhrase is the line in a Discord message.
 func slaClockPhrase(name string, clock SLAClock) string {
-	return "SLA · " + name + " " + formatCoarseDuration(clock.Over()) + " over"
+	return "SLA · " + slaClockText(name, clock)
+}
+
+func slaClockText(name string, clock SLAClock) string {
+	return name + " " + formatCoarseDuration(clock.Over()) + " over"
 }
 
 func slaNotifyTitle(e sessionstore.Entry) string {

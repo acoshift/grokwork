@@ -96,8 +96,8 @@ func TestCleanupKeepsUnsavedRepo(t *testing.T) {
 	if b.worktreeCleanupPending("s1", e) {
 		t.Fatal("ui is kept, so the poller must not try again")
 	}
-	if kept := b.sessionReposWithWork(t.Context(), e); len(kept) != 1 || kept[0] != "ui" {
-		t.Fatalf("kept=%v", kept)
+	if !b.hasUnsavedWork(t.Context(), idleCandidate{threadID: "s1", inFolder: true}) {
+		t.Fatal("the commit in ui is nowhere else")
 	}
 
 	// api opens again from the primary branch, without the old commit.

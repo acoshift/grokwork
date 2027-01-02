@@ -30,6 +30,10 @@ func (s *Server) userAPIConfigGet(w http.ResponseWriter, r *http.Request, p user
 	out["storageInheritCount"] = s.cfg.CountInheritingStorageProjects()
 	out["quotas"] = s.quotasJSON()
 	out["githubApp"] = s.globalGitHubAppJSON()
+	out["discordConnected"] = s.bot.DiscordConnected()
+	if used, err := s.bot.ModelsUsed(time.Now()); err == nil {
+		out["modelsUsed"] = used
+	}
 	// Names come from Discord when nothing here knows them, so they are looked up
 	// for the one project a page shows and never for all of them.
 	one := strings.TrimSpace(argString(args, "project")) != ""

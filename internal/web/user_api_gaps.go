@@ -563,6 +563,7 @@ func (s *Server) userDeploysBoard(p userMCPPrincipal, project string) (map[strin
 			"project": st.Project, "repo": st.Repo, "service": st.Service, "env": st.Env,
 			"hasCurrent": st.HasCurrent, "currentUnknown": boardRow.CurrentUnknown,
 			"latestRunId": st.Latest.ID, "latestStatus": st.Latest.Status,
+			"latest": s.deployProgressJSON(st.Latest),
 		}
 		if st.HasCurrent {
 			cur := st.Current
@@ -821,7 +822,7 @@ func (s *Server) userAPIApplyConfig(p userMCPPrincipal, action string, args map[
 		err := s.cfg.SetProjectClaudeToken(project, argString(args, "token"), clear)
 		return map[string]any{"ok": err == nil}, err
 	case "project-secret":
-		err := s.cfg.SetProjectSecret(project, argString(args, "key"), argString(args, "value"))
+		err := s.cfg.SetProjectSecretBy(project, argString(args, "key"), argString(args, "value"), cmp.Or(p.DisplayName, p.ActorID))
 		return map[string]any{"ok": err == nil}, err
 	case "project-secret-remove":
 		err := s.cfg.RemoveProjectSecret(project, argString(args, "key"))

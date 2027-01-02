@@ -174,8 +174,8 @@ func fillAlertFallback(alert *apns.Alert, it inbox.Item) {
 }
 
 func parseReviewSubject(alert *apns.Alert, subject string) {
-	subject = strings.TrimSpace(subject)
-	_, ref, ok := strings.CutLast(subject, " · ")
+	// The pull request is the last word.
+	_, ref, ok := strings.CutLast(strings.TrimSpace(subject), " ")
 	if !ok {
 		return
 	}

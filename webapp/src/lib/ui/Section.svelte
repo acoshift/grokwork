@@ -33,11 +33,13 @@
 	header {
 		display: flex;
 		align-items: center;
+		flex-wrap: wrap;
 		gap: 8px;
 		padding-bottom: 4px;
 	}
 	h2 {
 		flex: 1;
+		min-width: min-content;
 		font-size: 20px;
 		line-height: 25px;
 		font-weight: 700;

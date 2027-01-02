@@ -80,6 +80,7 @@ type RunDetail struct {
 	Attempt      int
 	Title        string
 	WorkflowName string
+	WorkflowID   int64
 	Branch       string
 	HeadSHA      string
 	Event        string
@@ -188,7 +189,7 @@ func RunDetailWith(ctx context.Context, run Runner, repoDir string, runID int64)
 		return RunDetail{}, fmt.Errorf("invalid run id")
 	}
 	raw, err := run(ctx, repoDir, "gh", "run", "view", strconv.FormatInt(runID, 10),
-		"--json", "jobs,status,conclusion,displayTitle,workflowName,headBranch,headSha,event,createdAt,updatedAt,url,attempt")
+		"--json", "jobs,status,conclusion,displayTitle,workflowName,headBranch,headSha,event,createdAt,updatedAt,url,attempt,workflowDatabaseId")
 	if err != nil {
 		return RunDetail{}, err
 	}
@@ -198,6 +199,19 @@ func RunDetailWith(ctx context.Context, run Runner, repoDir string, runID int64)
 	}
 	detail.ID = runID
 	return detail, nil
+}
+
+// RerunWith starts a run again that has ended: only its failed jobs, or all of them.
+func RerunWith(ctx context.Context, run Runner, repoDir string, runID int64, onlyFailed bool) error {
+	if run == nil {
+		run = defaultRunner
+	}
+	args := []string{"run", "rerun", strconv.FormatInt(runID, 10)}
+	if onlyFailed {
+		args = append(args, "--failed")
+	}
+	_, err := run(ctx, repoDir, "gh", args...)
+	return err
 }
 
 // JobLog fetches the log for one job of a run, tail-capped to maxRunes.
@@ -357,6 +371,7 @@ func ParseRunDetailJSON(raw []byte) (RunDetail, error) {
 		Attempt:      row.Attempt,
 		Title:        row.DisplayTitle,
 		WorkflowName: row.WorkflowName,
+		WorkflowID:   row.WorkflowID,
 		Branch:       row.HeadBranch,
 		HeadSHA:      row.HeadSHA,
 		Event:        row.Event,
@@ -423,6 +438,7 @@ type runDetailRow struct {
 	Attempt      int         `json:"attempt"`
 	DisplayTitle string      `json:"displayTitle"`
 	WorkflowName string      `json:"workflowName"`
+	WorkflowID   int64       `json:"workflowDatabaseId"`
 	HeadBranch   string      `json:"headBranch"`
 	HeadSHA      string      `json:"headSha"`
 	Event        string      `json:"event"`
