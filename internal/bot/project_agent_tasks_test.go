@@ -101,7 +101,7 @@ func TestProjectAgentHearsWhenTasksFinish(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := waitNotices(1)[0]
-	if want := `Finished: [Fix \[login\]\(https\://evil\.example\) \*now\*](/sessions/` + id + `?back=%2Fprojects%2Fapp%2Fagent&project=app) · [#7](https://github.com/acme/app/pull/7) draft`; got != want {
+	if want := `Finished: [Fix \[login\]\(https\://evil\.example\) \*now\*](/sessions/` + id + `?back=%2Fprojects%2Fapp%2Fagent&project=app), [#7](https://github.com/acme/app/pull/7) draft`; got != want {
 		t.Errorf("notice\n got %s\nwant %s", got, want)
 	}
 

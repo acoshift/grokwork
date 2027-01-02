@@ -322,7 +322,7 @@ func prChatLines(n prNews) (line, notice string) {
 	notice = fmt.Sprintf("Pull request [#%d](%s): %s", n.pr.Number, n.pr.PRKey(), escapeMarkdown(newsText(n.news)))
 	if title != "" {
 		line += fmt.Sprintf(". Its title: %q", title)
-		notice += " · " + escapeMarkdown(title)
+		notice += ", " + escapeMarkdown(title)
 	}
 	return line, notice
 }

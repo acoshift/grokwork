@@ -148,14 +148,14 @@ Bind for Tailscale or LAN with `"httpListen": "0.0.0.0:8787"` (or a Tailscale IP
 
 #### Building the web app
 
-The web UI at `/` is a SvelteKit single-page app in `webapp/`. It looks like a Mac app on a desktop, an iPad app on a tablet, and an iOS app on a phone. Build it before the binary, which embeds it:
+The web UI at `/` is a SvelteKit single-page app in `webapp/`. It looks like a Mac app on a desktop, an iPad app on a tablet, and an iOS app on a phone. The binary holds the built app, so nothing that changes on disk later reaches a running server. One command builds both in the right order:
 
 ```bash
-cd webapp && bun install --frozen-lockfile && bun run build   # writes internal/web/app/dist
-cd .. && go build -o grokwork .
+./build.sh                       # writes ./grokwork
+./build.sh -o /path/to/grokwork  # or somewhere else
 ```
 
-**Without that step `go build` still works, but there is no web UI:** every page says the app was not built. Discord, the APIs, and MCP are not affected. To work on it, run the server on `:8787` and `bun run dev` in `webapp/`.
+**`go build` alone takes the web app that is in `internal/web/app/dist`, however old it is.** In a fresh checkout there is none, and every page says the app was not built. Discord, the APIs, and MCP are not affected. To work on it, run the server on `:8787` and `bun run dev` in `webapp/`.
 
 Addresses from the server-rendered UI that was here before redirect to the matching page in the app (`webAppMoved` in `internal/web/web_app.go`).
 
@@ -247,9 +247,7 @@ The cached login is **re-proved on every GitHub sign-in** and **expires after 30
 ## 3. Run
 
 ```bash
-go run .
-# or
-go build -o grokwork .
+./build.sh
 ./grokwork
 ```
 
@@ -461,8 +459,7 @@ User agent that starts on login, restarts on crash, and keeps the process in the
 
 ```bash
 cd /path/to/grokwork
-(cd webapp && bun install --frozen-lockfile && bun run build)
-go build -o grokwork .
+./build.sh
 mkdir -p data
 ```
 
@@ -524,15 +521,14 @@ launchctl bootout gui/$(id -u)/com.acoshift.grokwork
 # launchd SIGKILLs the new image (exit 78, Launch Constraint Violation),
 # and the repair stays stuck on the old registration. bootout + bootstrap
 # pins the constraint to this build.
-(cd webapp && bun install --frozen-lockfile && bun run build)
-go build -o grokwork .
+./build.sh
 launchctl bootout gui/$(id -u)/com.acoshift.grokwork
 launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.acoshift.grokwork.plist
 launchctl enable gui/$(id -u)/com.acoshift.grokwork
 launchctl kickstart gui/$(id -u)/com.acoshift.grokwork
 ```
 
-A plain `go build -o grokwork .` overwrites the file on disk but does not replace the running process. Re-register the job after every rebuild.
+A build overwrites the file on disk but does not replace the running process. Re-register the job after every rebuild.
 
 `bootout` on a job that is not loaded prints “No such process”; that is fine. If `bootstrap` fails with “service already loaded”, bootout first, then bootstrap again.
 

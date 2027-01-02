@@ -205,3 +205,13 @@ func TestViewByHeadPrefersOpen(t *testing.T) {
 		t.Fatalf("want open PR #2 got %+v", info)
 	}
 }
+
+func TestParseChecksJSONTimes(t *testing.T) {
+	list, err := ParseChecksJSON([]byte(`[{"name":"a","state":"IN_PROGRESS","bucket":"pending","startedAt":"2026-07-02T15:04:00Z","completedAt":"0001-01-01T00:00:00Z"},{"name":"b","state":"PENDING","startedAt":"soon"}]`))
+	if err != nil || len(list) != 2 {
+		t.Fatalf("list=%v err=%v", list, err)
+	}
+	if list[0].StartedAt.IsZero() || !list[0].CompletedAt.IsZero() || !list[1].StartedAt.IsZero() {
+		t.Errorf("list=%+v", list)
+	}
+}
