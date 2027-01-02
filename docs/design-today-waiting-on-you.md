@@ -305,7 +305,7 @@ None that block implementation. Locked above:
 
 ## PR Plan
 
-Each PR is independently reviewable and mergeable. **Scrutinize that PR before starting the next** ([contract](#implementation-scrutinize-contract)).
+Each PR is independently reviewable and mergeable. **Scrutinize that PR before starting the next** ([contract](#implementation-scrutinize-contract-mandatory)).
 
 ### PR 1 — Join: `ListWaitingOnYou`
 
@@ -369,7 +369,7 @@ Traced against: `home` / `navScopeFromURL` / `navScopeOf`, `inbox` + `fpInbox`, 
 | Major | `mergeShipRows` owner skew if Today filtered the ship board. | Already decided to walk `Entry.PRs`; left as a pinned test (11). |
 | Nit | PR 2 “prefer” nav count. | Required in PR 2. Admin `Among=nil` called out. |
 
-Verdict after edits: **ship** (plan). Implementation still runs the [scrutinize contract](#implementation-scrutinize-contract) per PR and on the full train.
+Verdict after edits: **ship** (plan). Implementation still runs the [scrutinize contract](#implementation-scrutinize-contract-mandatory) per PR and on the full train.
 
 ---
 
