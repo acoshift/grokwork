@@ -2,7 +2,7 @@
 	import { untrack, type Snippet } from 'svelte';
 	import { device } from '#lib/device.svelte.ts';
 	import type { Tone } from '#lib/format.ts';
-	import { to } from '#lib/nav.ts';
+	import { setParam, to } from '#lib/nav.ts';
 	import Act from './Act.svelte';
 	import { shell } from './shell.svelte';
 
@@ -27,8 +27,9 @@
 		flush?: boolean;
 		/** Diffs and code: as wide as the window, with the usual spacing. */
 		wide?: boolean;
-		/** Second pane: an inspector on the Mac, the detail pane on a tablet, and
-		 * nothing on a phone, where the row opens its own page. */
+		/** Second pane for the record that `sel` in the address names: an inspector on
+		 * the Mac, which can be closed, the detail pane on a tablet, and nothing on a
+		 * phone, where the row opens its own page. */
 		side?: Snippet;
 		sideOpen?: boolean;
 		/** Extra facts beside a chat, on both wide layouts. */
@@ -93,7 +94,26 @@
 		ev.preventDefault();
 		history.back();
 	}
+
+	// On a tablet the detail pane is always there, so nothing closes it.
+	const closes = $derived(device.mac && !!side && sideOpen);
+	let pane = $state<HTMLElement>();
+	async function closeSide() {
+		const inside = pane?.contains(document.activeElement);
+		const row = scroller?.querySelector<HTMLElement>('a[aria-current="true"]');
+		await setParam('sel', undefined);
+		// The arrow keys go on from the row that was open.
+		if (inside) row?.focus();
+	}
+	function key(ev: KeyboardEvent) {
+		if (!closes || ev.key !== 'Escape' || ev.defaultPrevented || ev.isComposing) return;
+		// What is open over the page, or a field that somebody types in, comes first.
+		if (document.querySelector('dialog[open], [popover]:not([popover="manual"]):popover-open') || (ev.target as Element).closest?.('input, textarea, select, [contenteditable]')) return;
+		void closeSide();
+	}
 </script>
+
+<svelte:window onkeydown={key} />
 
 <svelte:head><title>{title}, Grok Work</title></svelte:head>
 
@@ -149,7 +169,10 @@
 		{/if}
 	</div>
 	{#if side && !device.phone && (split || sideOpen)}
-		<aside aria-label="Details">{@render side()}</aside>
+		<aside bind:this={pane} class={{ closes }} aria-label="Details">
+			{#if closes}<div class="close"><Act icon="close" label="Close" quiet onclick={closeSide} /></div>{/if}
+			{@render side()}
+		</aside>
 	{/if}
 	{#if inspector && !device.phone && inspectorOpen}
 		<aside class="insp" aria-label="Details">{@render inspector()}</aside>
@@ -411,6 +434,19 @@
 	aside {
 		min-width: 0;
 		overflow-y: auto;
+	}
+	/* It stays in the corner while the pane scrolls, and takes no height. */
+	.close {
+		position: sticky;
+		top: -6px;
+		z-index: 3;
+		display: flex;
+		justify-content: flex-end;
+		height: 0;
+		margin: -6px -8px 6px 0;
+	}
+	.closes :global(.record-title) {
+		padding-right: 36px;
 	}
 	.split aside {
 		flex: 1;

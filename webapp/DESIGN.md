@@ -55,7 +55,7 @@ Global classes: `.glass` (with `.tint`), `.facts`, `.notice`, `.talk` and `.bubb
 | Name and value | `KV` |
 | The state of one record | `Track` with `prTrack` or `caseTrack` |
 | A table with many columns | `Board`: a table on the Mac, a list elsewhere |
-| List and detail | `Page` with `side` (and `split`), or `Split` when both are pages |
+| List and detail | `Page` with `side` (and `split`), or `Split` when both are pages. The record is named by `sel` in the address, because on a desktop the close button and Escape take that away |
 | Filters | `Chips` with counts, `Segmented` for two to four views, `Pop` for a long list, `Menu` in the header for many |
 | On or off | `Toggle`. Many people or things by many rights: `TickGrid` |
 | A share of something | `FigureBar` |
