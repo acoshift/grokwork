@@ -17,8 +17,9 @@
 	const where = $derived({ location, name });
 	const one = new Resource<ErrorRow>(() => withQuery(at, where), { live: ['history'] });
 	const may = $derived(me.canStartFix(project));
-	// The session that found the cause goes on, unless it is gone or closed.
-	const fix = (sessionId?: string) => start(at + '/fix', { ...where, threadId: one.data?.fixHits?.some((h) => h.sessionId === sessionId) ? sessionId : undefined });
+	// The session that found the cause goes on, unless it is gone or closed. Then it is the
+	// first of the others: with several of them, the server does not choose.
+	const fix = (e: ErrorRow) => start(at + '/fix', { ...where, threadId: (e.fixHits?.find((h) => h.sessionId === e.watch?.sessionId) ?? e.fixHits?.[0])?.sessionId });
 	async function resolve(status: string) {
 		await post(at + '/resolve', { status, ...where });
 		await one.reload();
@@ -29,7 +30,7 @@
 
 {#snippet buttons(e: ErrorRow)}
 	{const resolved = $derived(e.status === 'resolved')}
-	{#if !resolved}<Btn primary onclick={() => fix(e.watch?.sessionId ?? e.fixHits?.[0]?.sessionId)}>Fix it</Btn>{/if}
+	{#if !resolved}<Btn primary onclick={() => fix(e)}>Fix it</Btn>{/if}
 	<Btn
 		primary={resolved}
 		confirm={resolved ? { title: 'Reopen this error?', message: 'It is marked open where it was reported.', ok: 'Reopen' } : { title: 'Mark this error as resolved?', message: 'It is marked resolved where it was reported.', ok: 'Resolve' }}

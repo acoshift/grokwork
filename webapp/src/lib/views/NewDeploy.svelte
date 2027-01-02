@@ -5,6 +5,7 @@
 	import { open, param } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
 	import type { DeployList, DeployPreview, DeployPreviewService } from '#lib/types.ts';
+	import { dialogs } from '#lib/ui/dialogs.svelte.ts';
 	import { Btn, Empty, Field, Page, Row, Section, Segmented, State, Toggle } from '#lib/ui/index.ts';
 	import { envOrder } from './deploys.ts';
 	import { repoParam, repoSlug } from './repo';
@@ -54,26 +55,34 @@
 	const news = $derived(p?.commits.filter((c) => c.services.some((s) => chosen.includes(s))) ?? []);
 	const lost = $derived(chosen.filter((s) => at(s)?.behind));
 
+	const what = $derived(chosen.length > 1 ? plural(chosen.length, 'service') : chosen[0] || project);
 	async function deploy() {
-		const r = await post<{ runId?: string }>(base, {
-			...(chosen.length === 1 ? { service: chosen[0] } : { services: chosen }),
+		// Read before the question: the preview goes on while it is open, and the commit
+		// that goes out must be the one that was agreed to.
+		const services = chosen;
+		const body = {
+			...(services.length === 1 ? { service: services[0] } : { services }),
 			env,
 			ref,
 			owner: d?.owner,
 			repo: d?.repo,
 			...(gated ? { expectSha: p?.sha } : {})
-		});
-		await open(chosen.length === 1 && r.runId ? path('projects', project, 'deploys', r.runId) : back);
+		};
+		const to = back;
+		const message = lost.length
+			? `Commits that are live in ${lost.join(', ')} would go away, because ${ref} does not have them.`
+			: `${p?.shortSha || sha7(p?.sha)} goes out. If the branch has moved since, the deploy is refused.`;
+		if ((gated || lost.length) && !(await dialogs.confirm({ title: `Deploy ${what} to ${env}?`, message, ok: 'Deploy' }))) return;
+		const r = await post<{ runId?: string }>(base, body);
+		if (services.length > 1) dialogs.say(`${plural(services.length, 'deploy')} started.`);
+		await open(services.length === 1 && r.runId ? path('projects', project, 'deploys', r.runId) : to);
 	}
-	const what = $derived(chosen.length > 1 ? plural(chosen.length, 'service') : chosen[0] || project);
 </script>
 
 {#snippet main()}
 	<Btn
 		primary
 		disabled={!chosen.length || !ref || (gated && !p)}
-		done={chosen.length > 1 ? `${plural(chosen.length, 'deploy')} started.` : undefined}
-		confirm={gated || lost.length ? { title: `Deploy ${what} to ${env}?`, message: lost.length ? `Commits that are live in ${lost.join(', ')} would go away, because ${ref} does not have them.` : `${p?.shortSha} goes out. If the branch has moved since, the deploy is refused.`, ok: 'Deploy' } : undefined}
 		onclick={deploy}>{chosen.length ? `Deploy ${what} to ${env}` : 'Pick a service'}</Btn
 	>
 {/snippet}

@@ -29,6 +29,8 @@
 	const may = $derived(me.canStartFix(project));
 	const fixable = $derived(!!run.data?.canFix && may);
 	let fixing = $state(false);
+	// As the server decides it: for anything else, all jobs run again.
+	const failed = (r: ActionRunDetail) => /^(failure|timed_out|startup_failure)$/.test(r.conclusion ?? '');
 	async function again() {
 		await post(at + '/rerun', where);
 		await run.reload();
@@ -38,7 +40,7 @@
 {#snippet buttons(r: ActionRunDetail)}
 	{#if fixable}<Btn primary onclick={() => (fixing = true)}>Fix with an agent…</Btn>
 	{:else if r.pr}<Btn primary href={to(prPath(r.pr.owner, r.pr.repo, r.pr.number), { project })}>Open pull request</Btn>{/if}
-	{#if r.canRerun}<Btn primary={!fixable && !r.pr} confirm={{ title: 'Run it again on GitHub?', message: actionFailed(r.conclusion) ? 'Only the jobs that failed run again.' : 'All jobs run again.', ok: 'Run again' }} done="It runs again." onclick={again}>Run again…</Btn>{/if}
+	{#if r.canRerun}<Btn primary={!fixable && !r.pr} confirm={{ title: 'Run it again on GitHub?', message: failed(r) ? 'Only the jobs that failed run again.' : 'All jobs run again.', ok: 'Run again' }} done="It runs again." onclick={again}>Run again…</Btn>{/if}
 {/snippet}
 
 {#snippet body()}
@@ -88,7 +90,7 @@
 {:else}
 	{#snippet actions()}{#if run.data?.url?.startsWith('https://')}<Menu items={[{ label: 'Open on GitHub', icon: 'external', href: run.data.url }]} />{/if}{/snippet}
 	{#snippet main()}{#if run.data}{@render buttons(run.data)}{/if}{/snippet}
-	<Page title={name} subtitle="{project}, on GitHub" inline late back={path('projects', project, 'actions')} {actions} main={fixable || run.data?.pr || run.data?.canRerun ? main : undefined}>{@render body()}</Page>
+	<Page title={name} subtitle="{project}, on GitHub" inline late back={withQuery(path('projects', project, 'actions'), { repo: repoSlug(owner, repo) })} {actions} main={fixable || run.data?.pr || run.data?.canRerun ? main : undefined}>{@render body()}</Page>
 {/if}
 
 <style>

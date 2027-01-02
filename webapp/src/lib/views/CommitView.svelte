@@ -125,7 +125,7 @@
 {:else}
 	{#snippet actions()}<Menu items={menu} label="Commit actions" />{/snippet}
 	{#snippet main()}{@render review()}{@render pickOne()}{/snippet}
-	<Page title={one.data?.subject || sha7(sha)} subtitle={one.data?.shortSha || sha7(sha)} inline late back={path('projects', project, 'commits')} {actions} main={one.data && me.canStart(project) ? main : undefined}>{@render body()}</Page>
+	<Page title={one.data?.subject || sha7(sha)} subtitle={one.data?.shortSha || sha7(sha)} inline late back={withQuery(path('projects', project, 'commits'), { repo: slug })} {actions} main={one.data && me.canStart(project) ? main : undefined}>{@render body()}</Page>
 {/if}
 
 <style>

@@ -21,8 +21,9 @@
 		else result = { bad: false, text: `${res.service} took the test and should show it on ${where} within a minute. If nothing comes, check that ${where} allows notifications for Grok Work and that no Focus is on, then turn notifications off and on again there.` };
 	}
 	async function change(on: boolean) {
-		if (on) return void act(push.turnOn, 'Notifications are on.');
-		if (await dialogs.confirm({ title: `Turn off notifications on ${push.here}?`, ok: 'Turn off' })) await act(() => push.remove(push.id));
+		const done = on ? await act(push.turnOn, 'Notifications are on.') : (await dialogs.confirm({ title: `Turn off notifications on ${push.here}?`, ok: 'Turn off' })) && (await act(() => push.remove(push.id)));
+		// The switch has moved already. Reading again puts it back to what is true.
+		if (!done) await push.load();
 	}
 	const status = (d: PushDevice) =>
 		[d.id === push.id ? 'This device' : `Opened ${ago(d.seen, true)}`, d.problem ? `last one not sent: ${d.problem}` : d.sent ? `last sent ${ago(d.sent, true)}` : ''].filter(Boolean).join(', ');
