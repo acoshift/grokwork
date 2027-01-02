@@ -20,10 +20,10 @@
 	const pinned = stick(() => scroller, () => at);
 </script>
 
-<Page title="Ask" subtitle={pr.data?.title ?? `#${p.n}`} inline back={withQuery(at, { project })} bind:scroller>
+<Page title="Ask about {p.repo} {p.n}" subtitle="Ask about {p.repo} {p.n}" inline late back={withQuery(at, { project })} bind:scroller>
 	{#snippet bottom()}
 		<Composer
-			label="Ask about this pull request…"
+			label="Ask about this change"
 			draft={'ask' + at}
 			project={pr.data?.project}
 			next={thread.data?.running ? undefined : thread.data?.turns?.at(-1)?.next}
@@ -37,19 +37,19 @@
 	<State of={thread}>
 		{#snippet children(t)}
 			<div class="talk">
+				<p class="sec note">Only you see this. Nothing is posted on GitHub.</p>
 				{#each t.turns ?? [] as turn, i (turn.n ?? i)}
 					<article>
-						<div class="ask"><Markdown text={turn.prompt} project={pr.data?.project} repo="{p.owner}/{p.repo}" /></div>
+						<div class="bubble"><Markdown text={turn.prompt} project={pr.data?.project} repo="{p.owner}/{p.repo}" /></div>
 						<Markdown text={turn.response} project={pr.data?.project} repo="{p.owner}/{p.repo}" />
 						{#if turn.error}<p class="del">{turn.error}</p>{/if}
-						<span class="small sec">{ago(turn.at)}</span>
+						<span class="small sec">{ago(turn.at, true)}</span>
 					</article>
 				{/each}
 				{#if t.running}<LiveTurn run={t} project={pr.data?.project} />
 				{:else if !t.turns?.length}
-					<Empty icon="ask" title="Ask about this pull request" text="Only you see this thread. Nothing is posted to GitHub.">
-						{#if pr.data?.project}<div class="model"><ModelField project={pr.data.project} kind="ask" bind:value={model} /></div>{/if}
-					</Empty>
+					<Empty title={pr.data?.title ?? 'Ask about this pull request'} text="An agent reads the change and the code around it, and answers here." />
+					{#if pr.data?.project}<div class="model"><ModelField project={pr.data.project} kind="ask" bind:value={model} /></div>{/if}
 				{/if}
 			</div>
 		{/snippet}
@@ -57,27 +57,15 @@
 </Page>
 
 <style>
-	.talk {
-		display: flex;
-		flex-direction: column;
-		gap: 26px;
-		width: 100%;
-		max-width: 680px;
-		margin: 0 auto;
-	}
 	article {
 		display: flex;
 		flex-direction: column;
-		gap: 10px;
+		gap: 14px;
 	}
-	.ask {
-		padding: 10px 14px;
-		border-radius: 16px;
-		background: var(--fill);
+	.note {
+		font-size: var(--sub);
 	}
 	.model {
-		width: 260px;
-		margin-top: 12px;
-		text-align: left;
+		max-width: 340px;
 	}
 </style>

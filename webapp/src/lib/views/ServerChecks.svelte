@@ -28,11 +28,11 @@
 		{#if r.conflict}<Row sub="It conflicts with {r.base}, so only the branch itself was checked." />{/if}
 		{#each r.checks as c (c.name)}
 			<Row title={c.name} href={at}>
-				{#snippet meta()}<Status text={c.status} as={c.status === 'skipped' ? 'neutral' : undefined} />{#if c.seconds}<span class="nums">{took(c.seconds)}</span>{/if}{#if c.from}<span>from an earlier run</span>{/if}{#if c.error}<span>{c.error}</span>{/if}{/snippet}
+				{#snippet meta()}<Status text={c.status} as={c.status === 'skipped' || c.status === 'passed' ? 'neutral' : undefined} />{#if c.seconds}<span class="nums">{took(c.seconds)}</span>{/if}{#if c.from}<span>from an earlier run</span>{/if}{#if c.error}<span>{c.error}</span>{/if}{/snippet}
 			</Row>
 		{/each}
-		<Row href={at}>
-			{#snippet meta()}<span class="mono">{sha7(r.sha)}</span>{#if checks.old}<Status text="Older commit" as="warning" />{/if}<span title={exact(r.queuedAt)}>{ago(r.queuedAt)}</span>{/snippet}
+		<Row title="All results and logs" href={at}>
+			{#snippet meta()}<span class="mono">{sha7(r.sha)}</span>{#if checks.old}<Status text="Older commit" as="warning" />{/if}<span title={exact(r.queuedAt)}>{ago(r.queuedAt, true)}</span>{/snippet}
 		</Row>
 	{/if}
 </Section>
