@@ -99,6 +99,7 @@ func (s *Server) addProjectSettingsJSON(row map[string]any, item *config.Project
 		"prefix": item.StorageEffectivePrefix, "driveFolderId": item.StorageEffectiveDriveFolderID,
 		"isolation": item.StorageEffectiveIsolation,
 	}
+	row["errorWatchWorkflows"] = s.actionsDeploysJSON(item.Name)
 	row["storageWarning"] = s.projectStorageWarning(item.Name)
 	row["githubApp"] = s.projectGitHubAppJSON(item.Name)
 
@@ -308,6 +309,15 @@ func userAPIConfigAudit(action, project string, args map[string]any) (string, ma
 			detail["dailyLimit"] = n
 		}
 		return audit.ActionConfigSetErrorWatch, detail
+	case "project-errors-watch-workflow", "project-errors-watch-workflow-remove":
+		text("repo", "repo")
+		text("workflow", "workflow")
+		text("env", "env")
+		if _, ok := args["branches"]; ok {
+			detail["branches"] = len(opsArgStringSlice(args, "branches"))
+		}
+		detail["removed"] = action == "project-errors-watch-workflow-remove"
+		return audit.ActionConfigSetErrorWatchWorkflow, detail
 	case "project-errors-sentry":
 		flag("enabled")
 		text("org", "org")

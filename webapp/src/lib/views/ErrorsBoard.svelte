@@ -6,6 +6,7 @@
 	import { Resource } from '#lib/query.svelte.ts';
 	import type { ErrorList, ErrorRow, ErrorWatch } from '#lib/types.ts';
 	import { Btn, Pop, Row, Section, type Col } from '#lib/ui/index.ts';
+	import { deployMissed, deployName, deployState } from './actions.ts';
 	import ErrorView from './ErrorView.svelte';
 	import RecordBoard from './RecordBoard.svelte';
 
@@ -37,7 +38,8 @@
 	const tone = (e: ErrorRow) => (e.status === 'resolved' ? 'good' : e.watch?.running ? 'active' : e.watch?.cause ? 'warning' : 'neutral');
 	const times = (e: ErrorRow) => (e.count === 1 ? 'once' : e.count ? `${e.count.toLocaleString('en')} times` : undefined);
 	const settings = $derived(withQuery(path('projects', project, 'settings'), { pane: 'errors' }));
-	const wrong = (w: ErrorWatch) => !!w.stopped || w.sources.some((s) => s.error);
+	const wrong = (w: ErrorWatch) => !!w.stopped || w.sources.some((s) => s.error) || !!w.workflows?.some(deployMissed);
+	const flows = (w: ErrorWatch) => (w.stopped ? [] : (w.workflows ?? []));
 	const cols: Col<ErrorRow>[] = [
 		{ label: 'Error', width: 50, text: (e) => e.title || e.name || e.id },
 		{ label: 'Status', width: 12, status: true, text: word, tone },
@@ -69,6 +71,10 @@
 		{#each w.stopped ? [] : w.sources as s (s.src)}
 			{#if s.error}<Row title={s.label} status="Does not answer" tone="bad" sub={s.error} />
 			{:else if s.checkedAt}<Row title={s.label}>{#snippet meta()}<span title={exact(s.checkedAt)}>checked {ago(s.checkedAt, true)}</span>{/snippet}</Row>{/if}
+		{/each}
+		{#each flows(w) as d (`${d.repo}/${d.workflow} ${d.env}`)}
+			{const s = $derived(deployState(d, true))}
+			<Row title={deployName(d)} status={s.status} tone={s.tone} sub={s.text} />
 		{/each}
 	</Section>
 {/snippet}

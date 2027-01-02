@@ -20,14 +20,16 @@ func TestConfigAPIWritesNeedAdmin(t *testing.T) {
 	member := signIn(t, srv, "member-1", config.WebRoleMember)
 	before := srv.fpConfig()
 	for action, args := range map[string]map[string]any{
-		"project-disabled":     {"project": "proj", "disabled": true},
-		"models":               {"disabled": []string{"claude-opus-5-high"}},
-		"project-team-set":     {"project": "proj", "key": "eng", "capabilities": "builder"},
-		"project-deploy-var":   {"project": "proj", "env": "prod", "key": "A", "value": "b"},
-		"worktrees":            {"worktreeIdleTTLDays": 3},
-		"project-secret":       {"project": "proj", "key": "A", "value": "long-enough"},
-		"project-secrets-host": {"project": "proj"},
-		"api-tokens":           {"label": "x"},
+		"project-disabled":               {"project": "proj", "disabled": true},
+		"models":                         {"disabled": []string{"claude-opus-5-high"}},
+		"project-team-set":               {"project": "proj", "key": "eng", "capabilities": "builder"},
+		"project-deploy-var":             {"project": "proj", "env": "prod", "key": "A", "value": "b"},
+		"worktrees":                      {"worktreeIdleTTLDays": 3},
+		"project-secret":                 {"project": "proj", "key": "A", "value": "long-enough"},
+		"project-secrets-host":           {"project": "proj"},
+		"project-errors-watch-workflow":  {"project": "proj", "repo": "acme/app", "workflow": "deploy.yml", "env": "prod"},
+		"project-errors-watch-workflows": {"project": "proj"},
+		"api-tokens":                     {"label": "x"},
 	} {
 		member.post("/config/"+action, args).want(403).wantNot("gw_")
 	}

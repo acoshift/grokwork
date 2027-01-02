@@ -24,6 +24,8 @@
 		await post(at + '/resolve', { status, ...where });
 		await one.reload();
 	}
+	type Deploy = NonNullable<NonNullable<ErrorRow['watch']>['deploy']>;
+	const runPage = (d: Deploy) => (d.repo ? withQuery(path('projects', project, 'actions', d.runId), { repo: d.repo }) : (d.url ?? path('projects', project, 'deploys', d.runId)));
 	const title = $derived(one.data?.title || one.data?.name || id);
 	const times = (n: number) => (n === 1 ? 'once' : `${n.toLocaleString('en')} times`);
 </script>
@@ -58,8 +60,8 @@
 								</Section>
 								{#if w.deploy}
 									<div class="rows"><Section title="It started after this deploy" foot={w.deploy.prs.length ? undefined : 'No new pull requests are known in it.'}>
-										<Row title={[w.deploy.service, w.deploy.env].filter(Boolean).join(' to ') || 'Deploy'} href={path('projects', project, 'deploys', w.deploy.runId)}>
-											{#snippet meta()}<span class="mono">{w.deploy?.shortSha}</span><span title={exact(w.deploy?.endedAt)}>{ago(w.deploy?.endedAt, true)}</span>{/snippet}
+										<Row title={[w.deploy.service, w.deploy.env].filter(Boolean).join(' to ') || 'Deploy'} href={runPage(w.deploy)} external={!!w.deploy.url && !w.deploy.repo}>
+											{#snippet meta()}{#if w.deploy?.workflow}<span>{w.deploy.workflow} on GitHub Actions</span>{/if}<span class="mono">{w.deploy?.shortSha}</span><span title={exact(w.deploy?.endedAt)}>{ago(w.deploy?.endedAt, true)}</span>{/snippet}
 										</Row>
 										{#each w.deploy.prs as pr (`${pr.owner}/${pr.repo}#${pr.number}`)}
 											<WorkRow title={pr.title || `${pr.repo} ${pr.number}`} work={pr.facts && factsWork(pr.facts)} where={pr.title ? `${pr.repo} ${pr.number}` : 'New in it'} href={withQuery(path('prs', pr.owner, pr.repo, pr.number), { project })} />

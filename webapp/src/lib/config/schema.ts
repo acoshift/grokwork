@@ -1,5 +1,7 @@
 import { plural, type Tone } from '#lib/format.ts';
 import type { IconName } from '#lib/ui/icons.ts';
+import type { DeployWorkflow } from '#lib/types.ts';
+import { deployMissed } from '#lib/views/actions.ts';
 import { modelName, quotasOf, strings } from './models';
 
 /** Settings are described as data: which stored value fills a field, and which
@@ -598,6 +600,7 @@ export const PROJECT: Pane[] = [
 		group: 'Connections',
 		sum: (c) => {
 			if (c.errorWatchStopped) return warn('The watch was turned off');
+			if (c.errorWatchEnabled && (rows(c.errorWatchWorkflows) as DeployWorkflow[]).some(deployMissed)) return warn('Deploys are not seen');
 			const on = [c.gcpErrorsEnabled && 'Google Cloud', c.sentryEnabled && 'Sentry', c.deploysErrorsEnabled && 'deploys.app'].filter(Boolean).join(', ');
 			return on ? `${on}, watch is ${c.errorWatchEnabled ? 'on' : 'off'}` : 'None';
 		},

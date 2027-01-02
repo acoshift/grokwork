@@ -8,9 +8,11 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/acoshift/grokwork/internal/config"
 	"github.com/acoshift/grokwork/internal/deploy"
 	"github.com/acoshift/grokwork/internal/errsrc"
 	"github.com/acoshift/grokwork/internal/errsrc/deploys"
@@ -47,6 +49,10 @@ func (w watchedSource) WatchedErrors(ctx context.Context, project, provider stri
 
 func (w watchedSource) WatchedError(ctx context.Context, project string, g errsrc.Group) (errsrc.GroupDetail, error) {
 	return w.s.userMCPFetchError(ctx, project, g.Provider, g.ID, g.Location, g.Resource, "")
+}
+
+func (w watchedSource) PRsBetween(ctx context.Context, project, owner, repo, from, to string) ([]errwatch.PR, error) {
+	return w.s.prsBetween(ctx, project, owner, repo, from, to)
 }
 
 // listErrors reads one page of a project's error source. location and name are for
@@ -133,11 +139,17 @@ func (s *Server) deployedPRs(ctx context.Context, run deploy.Run) ([]errwatch.PR
 	if i < 0 || lane[i].SHA == run.SHA {
 		return nil, nil
 	}
-	root, err := s.projectPath(run.Project)
+	owner, repo, _ := strings.Cut(run.Repo, "/")
+	return s.prsBetween(ctx, run.Project, owner, repo, lane[i].SHA, run.SHA)
+}
+
+// prsBetween are the pull requests that commit to has and commit from has not. An empty
+// repo is the only one of the project.
+func (s *Server) prsBetween(ctx context.Context, project, owner, repo, from, to string) ([]errwatch.PR, error) {
+	root, err := s.projectPath(project)
 	if err != nil {
 		return nil, err
 	}
-	owner, repo, _ := strings.Cut(run.Repo, "/")
 	dir, err := gitworktree.ResolveLocalRepo(ctx, root, owner, repo)
 	if err != nil {
 		return nil, err
@@ -149,7 +161,11 @@ func (s *Server) deployedPRs(ctx context.Context, run deploy.Run) ([]errwatch.PR
 	if owner == "" || repo == "" {
 		return nil, nil // not on GitHub
 	}
-	subjects, err := ghpr.SubjectsBetween(ctx, s.ghRun(), dir, lane[i].SHA, run.SHA)
+	subjects, err := ghpr.SubjectsBetween(ctx, s.ghRun(), dir, from, to)
+	if err != nil && gitworktree.FetchOrigin(ctx, dir) == nil {
+		// GitHub Actions can deploy a commit that is not here yet.
+		subjects, err = ghpr.SubjectsBetween(ctx, s.ghRun(), dir, from, to)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -183,12 +199,129 @@ func (s *Server) errorFoundJSON(f errwatch.Found, project string, facts *prFacts
 		"running": f.SessionID != "" && !f.Reported,
 	}
 	if f.Deploy != nil {
-		out["deploy"] = map[string]any{
+		d := map[string]any{
 			"runId": f.Deploy.RunID, "service": f.Deploy.Service, "env": f.Deploy.Env, "shortSha": f.Deploy.ShortSHA,
 			"endedAt": f.Deploy.EndedAt.Format(time.RFC3339), "prs": errorPRsJSON(f.Deploy.PRs, project, facts),
 		}
+		if link := f.Deploy.ActionsURL(); link != "" {
+			d["workflow"], d["url"] = f.Deploy.Workflow, link
+			// The page of the run is here as long as the project has the repository.
+			owner, repo, _ := strings.Cut(f.Deploy.Repo, "/")
+			if catalog, err := s.cfg.ProjectRepoCatalogWith(context.Background(), project, nil); err == nil {
+				if _, err := config.ResolveRepoPicker(catalog, owner, repo); err == nil {
+					d["repo"] = f.Deploy.Repo
+				}
+			}
+		}
+		out["deploy"] = d
 	}
 	return out
+}
+
+// actionsDeploysJSON lists the workflows that the error watch takes for deploys, and what
+// GitHub said about each the last time.
+func (s *Server) actionsDeploysJSON(project string) []map[string]any {
+	known := s.bot.ErrorWatch().Get(project).Workflows
+	out := []map[string]any{}
+	for _, d := range s.cfg.ProjectErrorWatch(project).ActionsDeploys {
+		row := map[string]any{
+			"repo": d.Repo, "workflow": d.Workflow, "env": d.Env, "branches": userMCPStringList(d.Branches), "title": d.Title,
+		}
+		if w := known[d.Key()]; w != nil {
+			row["error"] = w.Error
+			if !w.CheckedAt.IsZero() {
+				row["checkedAt"] = w.CheckedAt.Format(time.RFC3339)
+			}
+			if !w.LastRunAt.IsZero() {
+				row["lastRunAt"] = w.LastRunAt.UTC().Format(time.RFC3339)
+			}
+		}
+		out = append(out, row)
+	}
+	return out
+}
+
+// actionsDeployArgs reads which workflow a request means. workflow may name the
+// repository too (owner/name/deploy.yml), and a project with one repository needs none.
+func (s *Server) actionsDeployArgs(ctx context.Context, project string, args map[string]any) (config.ActionsDeploy, error) {
+	d := config.ActionsDeploy{
+		Repo: strings.TrimSpace(argString(args, "repo")), Workflow: strings.TrimSpace(argString(args, "workflow")), Env: strings.TrimSpace(argString(args, "env")),
+		Branches: opsArgStringSlice(args, "branches"), Title: argString(args, "title"),
+	}
+	if slug, file, ok := strings.CutLast(d.Workflow, "/"); ok && d.Repo == "" && !strings.HasPrefix(slug, ".github") {
+		d.Repo, d.Workflow = slug, file
+	}
+	if d.Repo == "" {
+		catalog, err := s.cfg.ProjectRepoCatalogWith(ctx, project, nil)
+		if err != nil {
+			return d, err
+		}
+		if len(catalog) != 1 {
+			return d, errors.New("name the repository of the workflow, as owner/name")
+		}
+		d.Repo = catalog[0].Slug()
+	}
+	return d, nil
+}
+
+// setActionsDeploy has the error watch take a workflow for a deploy, and reads it at once
+// so that the page can say whether anything matches.
+func (s *Server) setActionsDeploy(ctx context.Context, project string, args map[string]any) error {
+	d, err := s.actionsDeployArgs(ctx, project, args)
+	if err != nil {
+		return err
+	}
+	owner, repo, _ := strings.Cut(d.Repo, "/")
+	_, ref, _, err := s.resolveCatalogRepo(ctx, project, owner, repo)
+	if err != nil {
+		return err
+	}
+	d.Repo = ref.Slug()
+	if err := s.cfg.SetActionsDeploy(project, d); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	s.bot.CheckActionsDeploys(ctx, project)
+	return nil
+}
+
+// listActionsWorkflows lists the workflow files of a project's repositories, to pick from.
+func (s *Server) listActionsWorkflows(ctx context.Context, project string) (map[string]any, error) {
+	root, err := s.projectPath(project)
+	if err != nil {
+		return nil, errUserMCPNotFound
+	}
+	catalog, err := s.cfg.ProjectRepoCatalogWith(ctx, project, nil)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	found := make([][]map[string]any, len(catalog))
+	failed := make([]bool, len(catalog))
+	var wg sync.WaitGroup
+	slots := make(chan struct{}, 4)
+	for i, r := range catalog {
+		wg.Go(func() {
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			list, err := ghpr.ListWorkflowsWith(ctx, ghpr.WithRepo(s.ghRun(), r.Owner, r.Repo), root)
+			failed[i] = err != nil
+			for _, w := range list {
+				// GitHub lists workflows of its own too, which have no file.
+				if file, ok := strings.CutPrefix(w.Path, ".github/workflows/"); ok {
+					found[i] = append(found[i], map[string]any{"repo": r.Slug(), "workflow": file, "name": w.Name})
+				}
+			}
+		})
+	}
+	wg.Wait()
+	out := slices.Concat(found...)
+	if out == nil {
+		out = []map[string]any{}
+	}
+	return map[string]any{"workflows": out, "incomplete": slices.Contains(failed, true)}, nil
 }
 
 func errorPRsJSON(prs []errwatch.PR, project string, facts *prFacts) []map[string]any {
@@ -222,7 +355,7 @@ func (s *Server) errorWatchJSON(project string, p errwatch.Project) map[string]a
 	}
 	return map[string]any{
 		"enabled": w.Enabled, "stopped": w.Stopped, "owner": w.OwnerName, "limit": w.Limit(),
-		"started": p.StartedSince(time.Now().Add(-24 * time.Hour)), "sources": sources,
+		"started": p.StartedSince(time.Now().Add(-24 * time.Hour)), "sources": sources, "workflows": s.actionsDeploysJSON(project),
 	}
 }
 

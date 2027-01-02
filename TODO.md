@@ -147,7 +147,7 @@ The merge queue fixes each conflict once. This is about having fewer of them.
 - [x] One read-only investigation per new error, up to a daily limit, with the access of whoever turned it on. The cause goes to the inbox, and the error's page has it with a Fix button
 - [x] A new error shows the deploy it came after and the PRs that were new in it, and the PR's page shows the error
 - [x] A source that does not answer for six hours is told to the owner
-- [ ] Deploys through GitHub Actions. Only grokwork's own deploys are known to the watch
+- [x] Deploys through GitHub Actions (2027-01-02): the settings name the workflows, one for each environment, and their good runs count like grokwork's own deploys
 - [ ] An old error that comes back after it was resolved
 
 ### N6. Checks of pull requests on this server

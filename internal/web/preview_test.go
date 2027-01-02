@@ -742,6 +742,15 @@ func seedPreviewErrors(t *testing.T, srv *Server) {
 	if err := srv.cfg.SetProjectErrorWatch("webapp", true, 5, "111111111111111111", "mint", now.Add(-48*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
+	flows := []config.ActionsDeploy{
+		{Repo: "acme/webapp", Workflow: "deploy.yml", Env: "production"},
+		{Repo: "acme/webapp", Workflow: "deploy.yml", Env: "staging", Branches: []string{"release-*"}, Title: "to staging"},
+	}
+	for _, d := range flows {
+		if err := srv.cfg.SetActionsDeploy("webapp", d); err != nil {
+			t.Fatal(err)
+		}
+	}
 	found := func(i int, f errwatch.Found) errwatch.Found {
 		is := issues[i]
 		f.Error = sessionstore.TrackedError{Provider: "deploys", ID: is["id"].(string), Title: is["title"].(string), Location: "gke-1", Resource: "api"}
@@ -757,11 +766,19 @@ func seedPreviewErrors(t *testing.T, srv *Server) {
 		StartedAt: now.Add(-50 * time.Minute), EndedAt: now.Add(-45 * time.Minute),
 		PRs: []errwatch.PR{{Owner: "acme", Repo: "webapp", Number: 151}, {Owner: "acme", Repo: "webapp", Number: 155}},
 	}
+	byActions := &errwatch.Deploy{
+		RunID: "3017", Repo: "acme/webapp", Workflow: "deploy.yml", Service: "webapp", Env: "production", ShortSHA: "b7d21c3",
+		StartedAt: now.Add(-30 * time.Minute), EndedAt: now.Add(-24 * time.Minute), PRs: []errwatch.PR{{Owner: "acme", Repo: "webapp", Number: 149}},
+	}
 	if err := srv.bot.ErrorWatch().Update("webapp", func(p *errwatch.Project) error {
+		p.Workflows = map[string]*errwatch.Workflow{
+			flows[0].Key(): {CheckedAt: now.Add(-3 * time.Minute), LastRunAt: byActions.StartedAt},
+			flows[1].Key(): {CheckedAt: now.Add(-3 * time.Minute)},
+		}
 		p.Sources = map[string]*errwatch.Source{"deploys": {Target: "t", Since: now.Add(-48 * time.Hour), CheckedAt: now.Add(-3 * time.Minute)}}
 		p.Found = []errwatch.Found{
 			found(0, errwatch.Found{SessionID: "1390000000000000001", Reported: true, Deploy: deployed, Cause: "The checkout writes to the cart's map before anything makes it, when a guest has no cart yet. #151 removed the line that made it."}),
-			found(1, errwatch.Found{SessionID: "1390000000000000022"}),
+			found(1, errwatch.Found{SessionID: "1390000000000000022", Deploy: byActions}),
 			found(2, errwatch.Found{Note: "the daily limit was reached"}),
 		}
 		return nil
@@ -1274,6 +1291,10 @@ func previewGitRunner() func(ctx context.Context, dir, name string, args ...stri
 			return []byte(`{"data":{"repository":{` + strings.Join(nodes, ",") + `}},"errors":[` + strings.Join(errs, ",") + `]}`), nil
 		case name == "gh" && strings.Contains(joined, "/actions/runs/30"):
 			return []byte(`{"status":"completed","conclusion":"success"}`), nil
+		case name == "gh" && strings.HasPrefix(joined, "workflow list"):
+			return []byte(`[{"id":1,"name":"Deploy","path":".github/workflows/deploy.yml","state":"active"},{"id":2,"name":"CI","path":".github/workflows/ci.yml","state":"active"}]`), nil
+		case name == "gh" && strings.HasPrefix(joined, "run view 3017"):
+			return []byte(`{"attempt":1,"status":"completed","conclusion":"success","displayTitle":"fix: debounce payment retry queue (#149)","workflowName":"Deploy","headBranch":"main","headSha":"` + sha + `","event":"push","url":"https://github.com/acme/webapp/actions/runs/3017","jobs":[{"databaseId":1,"name":"deploy","status":"completed","conclusion":"success"}]}`), nil
 		case name == "gh" && strings.HasPrefix(joined, "issue list"):
 			return []byte(`[
 				{"number":12,"url":"https://github.com/acme/webapp/issues/12","title":"Checkout webhook duplicates settle jobs","state":"OPEN","author":{"login":"beam"},

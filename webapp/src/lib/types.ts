@@ -852,6 +852,21 @@ export interface ErrorWatch {
 	/** Investigations in the last 24 hours. */
 	started: number;
 	sources: { src: string; label: string; checkedAt?: string; error?: string }[];
+	workflows?: DeployWorkflow[];
+}
+
+/** A GitHub Actions workflow whose good runs the error watch takes for deploys. */
+export interface DeployWorkflow {
+	repo: string;
+	workflow: string;
+	env: string;
+	/** Empty is the main branch. */
+	branches?: string[];
+	title?: string;
+	checkedAt?: string;
+	error?: string;
+	/** Missing when no run matches. */
+	lastRunAt?: string;
 }
 
 /** What the error watch knows about an error it found. */
@@ -861,7 +876,8 @@ export interface ErrorFound {
 	note?: string;
 	cause?: string;
 	running?: boolean;
-	deploy?: { runId: string; service?: string; env?: string; shortSha?: string; endedAt: string; prs: { owner: string; repo: string; number: number; title?: string; facts?: PRFacts }[] };
+	/** workflow and url are set for a run of GitHub Actions, and repo while it has a page here. */
+	deploy?: { runId: string; workflow?: string; url?: string; repo?: string; service?: string; env?: string; shortSha?: string; endedAt: string; prs: { owner: string; repo: string; number: number; title?: string; facts?: PRFacts }[] };
 }
 
 export interface ErrorAfterDeploy {

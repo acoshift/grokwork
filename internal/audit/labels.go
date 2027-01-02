@@ -52,6 +52,7 @@ var labels = map[string]string{
 	ActionConfigSetErrorsDeploys:            "Change deploys.app error settings",
 	ActionConfigGenerateErrorsDeploysToken:  "Create a deploys.app token",
 	ActionConfigSetErrorWatch:               "Change the error watch",
+	ActionConfigSetErrorWatchWorkflow:       "Change the deploys that the error watch knows",
 	ActionConfigSetProjectChecks:            "Change check settings",
 	ActionConfigSetGitHubApp:                "Change the GitHub App",
 	ActionConfigSetProjectGitHubApp:         "Change a project’s GitHub App",

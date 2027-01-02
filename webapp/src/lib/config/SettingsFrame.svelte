@@ -37,9 +37,11 @@
 		below?: Snippet<[Conf]>;
 		/** Above and under the pane's forms. */
 		lead?: Snippet<[string, Conf, string]>;
+		/** Under the form with this action. */
+		under?: Snippet<[string, Conf]>;
 		extra: Snippet<[string, Conf, string]>;
 	}
-	let { title, subtitle, wideTitle = title, base, back, panes, of, pick = (c) => c, project, models, sums = {}, moved = {}, more, actions, below, lead, extra }: Props = $props();
+	let { title, subtitle, wideTitle = title, base, back, panes, of, pick = (c) => c, project, models, sums = {}, moved = {}, more, actions, below, lead, under, extra }: Props = $props();
 
 	const wanted = $derived(moved[param('pane')] ?? param('pane'));
 	const pane = $derived(panes.find((p) => p.id === wanted) ?? (device.phone ? undefined : panes.find((p) => p.id === 'general')));
@@ -100,7 +102,7 @@
 				{const at = $derived(screen?.id ?? '')}
 				{#key p.id + at}
 					{@render lead?.(p.id, conf, at)}
-					{#each forms as form (form.id ?? form.action)}<ConfigForm {form} {editor} {models} />{/each}
+					{#each forms as form (form.id ?? form.action)}<ConfigForm {form} {editor} {models} />{@render under?.(form.action, conf)}{/each}
 					{@render extra(p.id, conf, at)}
 				{/key}
 			{:else}<p class="sec">These settings are not available to you.</p>{/if}

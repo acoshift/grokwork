@@ -2,13 +2,14 @@
 	import { path, post, withQuery } from '#lib/api.ts';
 	import { plural } from '#lib/format.ts';
 	import { open, param, to } from '#lib/nav.ts';
-	import type { ChecksFiles, GrokOriginStatus, SpendReport } from '#lib/types.ts';
+	import type { ChecksFiles, DeployWorkflow, GrokOriginStatus, SpendReport } from '#lib/types.ts';
 	import { Resource } from '#lib/query.svelte.ts';
 	import { shell } from '#lib/ui/shell.svelte.ts';
 	import { Act, Avatar, Btn, Empty, KV, Menu, Row, Section, Status, type MenuItem } from '#lib/ui/index.ts';
 	import { dialogs } from '#lib/ui/dialogs.svelte.ts';
 	import AskSheet, { type Ask, type AskSpec } from './AskSheet.svelte';
 	import ChecksFile from './ChecksFile.svelte';
+	import DeployWorkflows from './DeployWorkflows.svelte';
 	import GitHubApp from './GitHubApp.svelte';
 	import ItemSheet from './ItemSheet.svelte';
 	import Remove from './Remove.svelte';
@@ -231,6 +232,11 @@
 					</Row>
 				{:else}<Row sub="No repository yet. Sessions can start once there is one." />{/each}
 			</Section>
+		{/if}
+	{/snippet}
+	{#snippet under(action, c)}
+		{#if action === 'project-errors-watch'}
+			<DeployWorkflows {project} list={list<DeployWorkflow>(c.errorWatchWorkflows)} on={!!c.errorWatchEnabled} repos={list<{ owner: string; repo: string }>(c.githubRepos).map((r) => `${r.owner}/${r.repo}`)} {reload} />
 		{/if}
 	{/snippet}
 	{#snippet extra(pane, c)}

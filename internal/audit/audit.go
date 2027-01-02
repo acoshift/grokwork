@@ -64,6 +64,8 @@ const (
 	ActionScheduleDelete      = "schedule.delete"
 	ActionErrorWatchStop      = "error_watch.stop"
 	ActionConfigSetErrorWatch = "config.set_project_error_watch"
+	// ActionConfigSetErrorWatchWorkflow adds, changes, or removes a workflow that deploys.
+	ActionConfigSetErrorWatchWorkflow = "config.set_project_error_watch_workflow"
 
 	ActionConfigSetProjectChecks = "config.set_project_checks"
 	// The GitHub App that sends check results. Rows never hold its key.

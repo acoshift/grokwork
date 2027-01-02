@@ -45,6 +45,8 @@ const ViaErrorWatch = "error watch"
 type ErrorSource interface {
 	WatchedErrors(ctx context.Context, project, provider string, q errsrc.ListQuery) (errsrc.ListResult, error)
 	WatchedError(ctx context.Context, project string, g errsrc.Group) (errsrc.GroupDetail, error)
+	// PRsBetween lists the pull requests that commit to has and commit from has not.
+	PRsBetween(ctx context.Context, project, owner, repo, from, to string) ([]errwatch.PR, error)
 }
 
 // SetErrorSource gives the error watch its sources. Call it before StartErrorWatch.
@@ -87,7 +89,19 @@ func (b *Bot) watchErrors(ctx context.Context, now time.Time) {
 			continue
 		}
 		b.reportEnded(project, now)
+		deploys := make(chan struct{})
+		go func() {
+			defer close(deploys)
+			b.checkActionsDeploys(ctx, project, w, now)
+		}()
 		b.checkErrors(ctx, project, w, now)
+		if slices.ContainsFunc(b.errorWatch.Get(project).Found, errwatch.Found.Pending) {
+			// An investigation is told about the deploy before the error.
+			select {
+			case <-deploys:
+			case <-time.After(errorWatchDeployWait):
+			}
+		}
 		b.investigateErrors(ctx, project, w, now)
 	}
 }
@@ -349,6 +363,9 @@ func errorWatchContext(f errwatch.Found, sample string) string {
 		fmt.Fprintf(&sb, "\nIt was first seen at %s, around or after a deploy of %s to %s (commit %s, %s to %s). That may be the reason, or not: check it.\n",
 			f.FirstSeen.UTC().Format(time.RFC3339), cmp.Or(d.Service, "the project"), cmp.Or(d.Env, "an environment"), d.ShortSHA,
 			d.StartedAt.UTC().Format(time.RFC3339), d.EndedAt.UTC().Format(time.RFC3339))
+		if d.Repo != "" {
+			fmt.Fprintf(&sb, "GitHub Actions did that deploy with %s: %s\n", d.Workflow, d.ActionsURL())
+		}
 		if len(d.PRs) > 0 {
 			var prs []string
 			for _, pr := range d.PRs {

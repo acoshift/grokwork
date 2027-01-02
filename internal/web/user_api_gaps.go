@@ -975,6 +975,17 @@ func (s *Server) userAPIApplyConfig(p userMCPPrincipal, action string, args map[
 		}
 		err := s.cfg.SetProjectErrorWatch(project, on, limit, p.ActorID, p.DisplayName, time.Now())
 		return map[string]any{"ok": err == nil}, err
+	case "project-errors-watch-workflow":
+		err := s.setActionsDeploy(userMCPCtx(), project, args)
+		return map[string]any{"ok": err == nil}, err
+	case "project-errors-watch-workflow-remove":
+		d, err := s.actionsDeployArgs(userMCPCtx(), project, args)
+		if err == nil {
+			err = s.cfg.RemoveActionsDeploy(project, d)
+		}
+		return map[string]any{"ok": err == nil}, err
+	case "project-errors-watch-workflows":
+		return s.listActionsWorkflows(userMCPCtx(), project)
 	case "project-errors-sentry":
 		item, _ := s.userMCPProjectConfigItem(project)
 		enabled := argBoolOrStored(args, "enabled", item.SentryEnabled)

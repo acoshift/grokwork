@@ -326,6 +326,8 @@ type Bot struct {
 	errorWatch     *errwatch.Store
 	errorWatchOnce sync.Once
 	errorSource    ErrorSource
+	// actionsChecks has the projects whose workflows are being read (error_watch_actions.go).
+	actionsChecks sync.Map
 	// What active sessions change (overlap.go). The first two belong to the scan.
 	overlapCache  map[string]cachedWork
 	overlapMerges map[[2]string][]string

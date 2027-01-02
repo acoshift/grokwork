@@ -1,9 +1,13 @@
 package web
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"path/filepath"
 	"slices"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -127,4 +131,96 @@ func TestErrorWatchSetting(t *testing.T) {
 	c.get("/config?project=proj").want(http.StatusOK, `"errorWatchEnabled":true`, `"errorWatchLimit":3`)
 	cfg.WebAuth.Features.StartSessions = false
 	c.post("/config/project-errors-watch", on).want(http.StatusBadRequest, "start sessions")
+}
+
+func TestActionsDeploySetting(t *testing.T) {
+	srv, cfg, _ := authOnServer(t)
+	newErrorProvider(t, srv, "proj")
+	pc := cfg.Projects["proj"]
+	pc.GitHub = &config.ProjectGitHubConfig{Repos: []config.GitHubRepoRef{{Owner: "acme", Repo: "app"}, {Owner: "acme", Repo: "site"}}}
+	cfg.Projects["proj"] = pc
+	var calls []string
+	var mu sync.Mutex
+	gh := func(_ context.Context, _, name string, args ...string) ([]byte, error) {
+		call := name + " " + strings.Join(args, " ")
+		mu.Lock()
+		calls = append(calls, call)
+		mu.Unlock()
+		switch {
+		case strings.HasPrefix(call, "gh workflow list") && strings.HasSuffix(call, "--repo acme/app"):
+			return []byte(`[{"id":1,"name":"Ship it","path":".github/workflows/deploy.yml","state":"active"},{"id":2,"name":"pages","path":"dynamic/pages/build","state":"active"}]`), nil
+		case strings.HasPrefix(call, "gh run list"):
+			return []byte(`[]`), nil
+		}
+		return nil, errors.New("no")
+	}
+	srv.ghRunner = gh
+	srv.bot.SetGHRunner(gh)
+	c := signIn(t, srv, "admin-1", config.WebRoleAdmin)
+	c.post("/config/project-errors-watch-workflows", map[string]any{"project": "proj"}).
+		want(http.StatusOK, `"workflow":"deploy.yml"`, "Ship it", `"incomplete":true`).wantNot("dynamic")
+
+	body := map[string]any{"project": "proj", "workflow": "other/secret/deploy.yml", "env": "production", "branches": []string{"v*"}}
+	c.post("/config/project-errors-watch-workflow", body).want(http.StatusBadRequest, "catalog")
+	body["workflow"] = "deploy.yml"
+	c.post("/config/project-errors-watch-workflow", body).want(http.StatusBadRequest, "name the repository")
+	calls = nil
+	body["workflow"] = "Acme/app/deploy.yml"
+	c.post("/config/project-errors-watch-workflow", body).want(http.StatusOK)
+	if len(calls) != 0 {
+		t.Fatalf("read with the watch off: %v", calls)
+	}
+	c.get("/config?project=proj").want(http.StatusOK, `"errorWatchWorkflows":[{`, `"repo":"acme/app"`).wantNot(`"checkedAt"`)
+
+	// With the watch on, a save says at once that nothing matches.
+	if err := cfg.SetProjectErrorWatch("proj", true, 5, "owner-1", "Owner", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	c.post("/config/project-errors-watch-workflow", body).want(http.StatusOK)
+	if len(calls) != 1 || cfg.ProjectErrorWatch("proj").OwnerID != "owner-1" {
+		t.Fatalf("calls=%v watch=%+v", calls, cfg.ProjectErrorWatch("proj"))
+	}
+	member := signIn(t, srv, "member-1", config.WebRoleMember)
+	member.get("/projects/proj/errors").want(http.StatusOK, `"workflow":"deploy.yml"`, `"checkedAt"`).wantNot(`"lastRunAt"`)
+	c.post("/config/project-errors-watch-workflow-remove", map[string]any{"project": "proj", "repo": "acme/app", "workflow": "deploy.yml", "env": "production"}).want(http.StatusOK)
+	if got := cfg.ProjectErrorWatch("proj").ActionsDeploys; len(got) != 0 {
+		t.Fatalf("got=%+v", got)
+	}
+
+	// The run has a page here while the project has its repository.
+	f := errwatch.Found{Deploy: &errwatch.Deploy{RunID: "42", Repo: "acme/app", Workflow: "deploy.yml"}}
+	d := srv.errorFoundJSON(f, "proj", nil)["deploy"].(map[string]any)
+	if d["repo"] != "acme/app" || d["url"] != "https://github.com/acme/app/actions/runs/42" {
+		t.Fatalf("deploy=%v", d)
+	}
+	f.Deploy.Repo = "acme/gone"
+	if d := srv.errorFoundJSON(f, "proj", nil)["deploy"].(map[string]any); d["repo"] != nil || d["url"] == nil {
+		t.Fatalf("deploy=%v", d)
+	}
+}
+
+// GitHub Actions deploys commits that the server has not fetched yet.
+func TestPRsBetweenFetchesWhatIsMissing(t *testing.T) {
+	srv, cfg, _ := authOnServer(t)
+	dir := t.TempDir()
+	origin, repo := filepath.Join(dir, "origin"), filepath.Join(dir, "repo")
+	runGitWeb(t, ".", "init", "-q", "-b", "main", origin)
+	runGitWeb(t, origin, "commit", "-q", "--allow-empty", "-m", "one (#1)")
+	runGitWeb(t, ".", "clone", "-q", origin, repo)
+	runGitWeb(t, origin, "commit", "-q", "--allow-empty", "-m", "two (#2)")
+	from, err := gitworktreeOutput(t, repo, "rev-parse", "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	to, err := gitworktreeOutput(t, origin, "rev-parse", "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pc := cfg.Projects["proj"]
+	pc.Path = repo
+	cfg.Projects["proj"] = pc
+	got, err := watchedSource{srv}.PRsBetween(t.Context(), "proj", "acme", "app", from, to)
+	if err != nil || !slices.Equal(got, []errwatch.PR{{Owner: "acme", Repo: "app", Number: 2}}) {
+		t.Fatalf("got=%v err=%v", got, err)
+	}
 }

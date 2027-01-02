@@ -64,6 +64,7 @@ func TestUserAPIConfigWritesAudit(t *testing.T) {
 		{"project-checks", `{"project":"proj","enabled":true}`, audit.ActionConfigSetProjectChecks, map[string]any{"enabled": true}},
 		{"checks", `{"paused":true,"maxParallel":3}`, settings, map[string]any{"section": "checks"}},
 		{"project-errors-watch", `{"project":"proj","enabled":false,"dailyLimit":3}`, audit.ActionConfigSetErrorWatch, map[string]any{"enabled": false, "dailyLimit": 3.0}},
+		{"project-errors-watch-workflow-remove", `{"project":"proj","repo":"acme/app","workflow":"deploy.yml","env":"prod"}`, audit.ActionConfigSetErrorWatchWorkflow, map[string]any{"workflow": "deploy.yml", "env": "prod", "removed": true}},
 		{"storage", `{"backend":"gcs","gcsBucket":"bucket-a","credentialsFile":"/SECRET/key.json"}`, audit.ActionConfigSetGlobalStorage, map[string]any{"bucket": "bucket-a", "credentialsFileSet": true, "cleared": false, "inheritProjectCount": 1.0}},
 		{"project-storage", `{"project":"proj","gcsBucket":"bucket-b"}`, audit.ActionConfigSetProjectStorage, map[string]any{"bucket": "bucket-b", "action": "save"}},
 		{"project-storage", `{"project":"proj","action":"disable"}`, audit.ActionConfigSetProjectStorage, map[string]any{"action": "disable"}},

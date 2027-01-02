@@ -20,6 +20,18 @@ type fakeErrors struct {
 	groups []errsrc.Group
 	err    error
 	lists  int
+	// prs is the pull request that came with a commit, by its first letter. between has
+	// what was compared.
+	prs     map[string]int
+	between []string
+}
+
+func (f *fakeErrors) PRsBetween(_ context.Context, _, owner, repo, from, to string) ([]errwatch.PR, error) {
+	f.between = append(f.between, from[:1]+".."+to[:1])
+	if n := f.prs[to[:1]]; n > 0 {
+		return []errwatch.PR{{Owner: owner, Repo: repo, Number: n}}, nil
+	}
+	return nil, nil
 }
 
 func (f *fakeErrors) WatchedErrors(_ context.Context, _, provider string, _ errsrc.ListQuery) (errsrc.ListResult, error) {

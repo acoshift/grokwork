@@ -41,13 +41,21 @@ type RunInfo struct {
 	Conclusion   string
 	URL          string
 	CreatedAt    time.Time
-	UpdatedAt    time.Time
+	// StartedAt is when this attempt began. CreatedAt stays that of the first one.
+	StartedAt time.Time
+	// UpdatedAt is when the run ended, while it is new. GitHub moves it again months
+	// later, when it deletes the logs.
+	UpdatedAt time.Time
 }
 
 // RunListOpts filters gh run list.
 type RunListOpts struct {
 	// WorkflowID, when >0, restricts to that workflow (gh --workflow <id>).
 	WorkflowID int64
+	// Workflow restricts to a workflow file, when WorkflowID is unset.
+	Workflow string
+	// Status is a status or a conclusion, such as success.
+	Status string
 	// Branch restricts to runs on that branch tip.
 	Branch string
 	// Limit defaults to DefaultRunListLimit when <=0.
@@ -159,10 +167,15 @@ func ListRunsWith(ctx context.Context, run Runner, repoDir string, opts RunListO
 	}
 	args := []string{"run", "list",
 		"--limit", strconv.Itoa(limit),
-		"--json", "databaseId,number,attempt,displayTitle,workflowName,workflowDatabaseId,headBranch,headSha,event,status,conclusion,url,createdAt,updatedAt",
+		"--json", "databaseId,number,attempt,displayTitle,workflowName,workflowDatabaseId,headBranch,headSha,event,status,conclusion,url,createdAt,startedAt,updatedAt",
 	}
 	if opts.WorkflowID > 0 {
 		args = append(args, "--workflow", strconv.FormatInt(opts.WorkflowID, 10))
+	} else if opts.Workflow != "" {
+		args = append(args, "--workflow", opts.Workflow)
+	}
+	if opts.Status != "" {
+		args = append(args, "--status", opts.Status)
 	}
 	if b := strings.TrimSpace(opts.Branch); b != "" {
 		args = append(args, "--branch", b)
@@ -351,6 +364,7 @@ func ParseRunsJSON(raw []byte) ([]RunInfo, error) {
 			Conclusion:   r.Conclusion,
 			URL:          r.URL,
 			CreatedAt:    parseGHTime(r.CreatedAt),
+			StartedAt:    parseGHTime(r.StartedAt),
 			UpdatedAt:    parseGHTime(r.UpdatedAt),
 		})
 	}
@@ -431,6 +445,7 @@ type runListRow struct {
 	Conclusion         string `json:"conclusion"`
 	URL                string `json:"url"`
 	CreatedAt          string `json:"createdAt"`
+	StartedAt          string `json:"startedAt"`
 	UpdatedAt          string `json:"updatedAt"`
 }
 

@@ -19,6 +19,7 @@ import (
 
 	"github.com/acoshift/grokwork/internal/atomicfile"
 	"github.com/acoshift/grokwork/internal/errsrc"
+	"github.com/acoshift/grokwork/internal/ghpr"
 	"github.com/acoshift/grokwork/internal/sessionstore"
 )
 
@@ -46,6 +47,8 @@ type Project struct {
 	// Found and Deploys are oldest first.
 	Found   []Found  `json:"found,omitempty"`
 	Deploys []Deploy `json:"deploys,omitempty"`
+	// Workflows are the GitHub Actions workflows that deploy, by config.ActionsDeploy.Key.
+	Workflows map[string]*Workflow `json:"workflows,omitempty"`
 	// LimitNotedAt is when the owner last heard that the daily limit was reached.
 	LimitNotedAt time.Time `json:"limitNotedAt,omitzero"`
 }
@@ -64,6 +67,62 @@ type Source struct {
 	ErrorNoted bool `json:"errorNoted,omitzero"`
 	// Seen is when each error was last listed.
 	Seen map[string]time.Time `json:"seen,omitempty"`
+}
+
+// Workflow is what is known about a GitHub Actions workflow that deploys to one
+// environment.
+type Workflow struct {
+	// Target is what was read. Another one starts from nothing.
+	Target string `json:"target"`
+	// CheckedAt is the last time GitHub answered.
+	CheckedAt time.Time `json:"checkedAt,omitzero"`
+	// Error is why it did not answer the last time.
+	Error string `json:"error,omitempty"`
+	// LastRunAt is when the newest run that counts as a deploy began, also one from
+	// before the watch. Without one, the settings match nothing.
+	LastRunAt time.Time `json:"lastRunAt,omitzero"`
+	// Seen are the runs that were listed the last time, each with its attempt.
+	Seen []string `json:"seen,omitempty"`
+	// SHA is the last deploy that was noted, which ended at DeployedAt.
+	SHA        string    `json:"sha,omitempty"`
+	DeployedAt time.Time `json:"deployedAt,omitzero"`
+}
+
+// runLate is how long after its end a run may first be listed.
+const runLate = time.Hour
+
+// News records the good runs that GitHub listed at now, and returns those that are new,
+// the one that ended first in front. The first answer for a target only says what is
+// there already. A run that runs again is new, because it puts its commit live again.
+func (w *Workflow) News(target string, runs []ghpr.RunInfo, now time.Time) []ghpr.RunInfo {
+	first := w.Target != target
+	if first {
+		*w = Workflow{Target: target}
+	}
+	var news []ghpr.RunInfo
+	var listed []string
+	for _, r := range runs {
+		key := fmt.Sprintf("%d/%d", r.ID, r.Attempt)
+		// The time alone is not enough: GitHub changes it again when it deletes old logs.
+		if !first && !slices.Contains(w.Seen, key) && r.UpdatedAt.After(w.CheckedAt.Add(-runLate)) {
+			news = append(news, r)
+		}
+		listed = append(listed, key)
+		if r.StartedAt.After(w.LastRunAt) {
+			w.LastRunAt = r.StartedAt
+		}
+	}
+	w.Seen, w.CheckedAt, w.Error = listed, now.UTC(), ""
+	slices.SortStableFunc(news, func(a, b ghpr.RunInfo) int { return a.UpdatedAt.Compare(b.UpdatedAt) })
+	return news
+}
+
+// Fail records that GitHub did not answer.
+func (w *Workflow) Fail(target, why string) {
+	if w.Target != target {
+		*w = Workflow{} // the first answer is still to come
+	}
+	w.Error = why
 }
 
 // Found is one new error.
@@ -88,14 +147,26 @@ func (f Found) Pending() bool { return f.StartedAt.IsZero() && f.SessionID == ""
 
 // Deploy is a deploy that ended well.
 type Deploy struct {
-	RunID     string    `json:"runId"`
-	Service   string    `json:"service,omitempty"`
-	Env       string    `json:"env,omitempty"`
-	ShortSHA  string    `json:"shortSha,omitempty"`
+	RunID    string `json:"runId"`
+	Service  string `json:"service,omitempty"`
+	Env      string `json:"env,omitempty"`
+	ShortSHA string `json:"shortSha,omitempty"`
+	// Repo (owner/name) and Workflow (its file) are set for a run of GitHub Actions, and
+	// RunID is then GitHub's.
+	Repo      string    `json:"repo,omitempty"`
+	Workflow  string    `json:"workflow,omitempty"`
 	StartedAt time.Time `json:"startedAt"`
 	EndedAt   time.Time `json:"endedAt"`
 	// PRs are the pull requests that were not in the deploy before it.
 	PRs []PR `json:"prs,omitempty"`
+}
+
+// ActionsURL is the run on GitHub, and empty for a deploy that grokwork ran.
+func (d Deploy) ActionsURL() string {
+	if d.Repo == "" {
+		return ""
+	}
+	return "https://github.com/" + d.Repo + "/actions/runs/" + d.RunID
 }
 
 // PR names a pull request.
@@ -111,6 +182,12 @@ func (p Project) clone() Project {
 		cp := *src
 		cp.Seen = maps.Clone(src.Seen)
 		p.Sources[k] = &cp
+	}
+	p.Workflows = maps.Clone(p.Workflows)
+	for k, w := range p.Workflows {
+		cp := *w
+		cp.Seen = slices.Clone(w.Seen)
+		p.Workflows[k] = &cp
 	}
 	p.Deploys = slices.Clone(p.Deploys)
 	for i := range p.Deploys {
@@ -248,9 +325,11 @@ func (p *Project) deployBefore(t time.Time) *Deploy {
 	return nil
 }
 
-// AddDeploy records a deploy. An error may have been found before the deploy ended.
-func (p *Project) AddDeploy(d Deploy) {
-	p.Deploys = append(p.Deploys, d)
+// AddDeploy records deploys. An error may have been found before they ended, and one of
+// GitHub Actions is known only some minutes later.
+func (p *Project) AddDeploy(ds ...Deploy) {
+	p.Deploys = append(p.Deploys, ds...)
+	slices.SortStableFunc(p.Deploys, func(a, b Deploy) int { return a.EndedAt.Compare(b.EndedAt) })
 	p.Deploys = p.Deploys[max(0, len(p.Deploys)-maxDeploys):]
 	for i, f := range p.Found {
 		if f.Deploy == nil {
