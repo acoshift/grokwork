@@ -12,7 +12,7 @@ func TestErrorWatchSettingSurvives(t *testing.T) {
 	t.Setenv("GROK_WORK_CONFIG", path)
 	c := &Config{
 		DiscordToken: "tok", Model: "grok-4.5-high", ConfigPath: path, DataDir: dir, GrokBin: "grok",
-		Projects: PathProjects(map[string]string{"app": dir}), Channels: map[string]string{"1": "app"},
+		Projects: PathProjects(map[string]string{"app": dir}), Channels: map[string]string{"1": "app"}, WebAuth: &WebAuthConfig{},
 	}
 	at := time.Date(2026, 12, 29, 8, 0, 0, 0, time.UTC)
 	if err := c.SetProjectErrorWatch("app", true, 5, "u1", "One", at); err == nil {
@@ -61,7 +61,7 @@ func TestActionsDeploySetting(t *testing.T) {
 	t.Setenv("GROK_WORK_CONFIG", path)
 	c := &Config{
 		DiscordToken: "tok", Model: "grok-4.5-high", ConfigPath: path, DataDir: dir, GrokBin: "grok",
-		Projects: PathProjects(map[string]string{"app": dir}), Channels: map[string]string{"1": "app"},
+		Projects: PathProjects(map[string]string{"app": dir}), Channels: map[string]string{"1": "app"}, WebAuth: &WebAuthConfig{},
 	}
 	good := ActionsDeploy{Repo: "acme/app", Workflow: "deploy.yml", Env: "production", Branches: []string{" main ", ""}}
 	for name, bad := range map[string]ActionsDeploy{

@@ -182,21 +182,21 @@ func (c *Config) AnyOAuthProviderConfigured() bool {
 //
 // One complete provider is enough, so a deployment that logs people in with
 // Google is not forced to also hold Discord OAuth credentials. When nothing is
-// complete we name what was half-attempted; when nothing was attempted at all we
-// fall back to the Discord fields, which is what a fresh config is expected to
-// fill in.
+// complete we name what was half-attempted, or else the choice. A Discord client id
+// that only comes from the bot token is no attempt.
 func (c *Config) missingProviderFields() []string {
+	c.mu.RLock()
+	noDiscordID := strings.TrimSpace(c.DiscordClientID) == ""
+	c.mu.RUnlock()
 	var partial []string
-	attempted := false
 	for _, kind := range oauthProviderKinds {
 		id, secret := c.OAuthProviderCreds(kind)
 		if id != "" && secret != "" {
 			return nil
 		}
-		if id == "" && secret == "" {
+		if secret == "" && (id == "" || kind == ActorKindDiscord && noDiscordID) {
 			continue
 		}
-		attempted = true
 		fields := providerFields[kind]
 		if id == "" {
 			partial = append(partial, fields.id)
@@ -205,11 +205,8 @@ func (c *Config) missingProviderFields() []string {
 			partial = append(partial, fields.secret)
 		}
 	}
-	if !attempted {
-		return []string{
-			providerFields[ActorKindDiscord].id,
-			providerFields[ActorKindDiscord].secret,
-		}
+	if len(partial) == 0 {
+		return []string{"the client id and secret of a login provider: webAuth.providers.github, webAuth.providers.google, or discordClientId and discordClientSecret"}
 	}
 	return partial
 }
@@ -230,8 +227,8 @@ func (c *Config) warnHalfConfiguredProviders() {
 		if (id == "") == (secret == "") {
 			continue
 		}
-		// Discord's client id is DERIVED from the bot token, which every install
-		// has, so a deployment that logs people in with Google only would trip
+		// Discord's client id is DERIVED from the bot token, which most installs
+		// have, so a deployment that logs people in with Google only would trip
 		// this on every boot — told to fix a credential it never set and cannot
 		// remove. An unactionable warning is worse than none here: the same
 		// stderr channel carries the teams-migration lockout notice, which

@@ -68,7 +68,8 @@ func ActorFromUser(u *discordgo.User) Actor {
 	return Actor{ID: u.ID, DisplayName: u.String()}
 }
 
-// Discord returns the gateway session held after Register (may be nil before Open).
+// Discord returns the gateway session held after Register. It is nil for good on a
+// server without a bot token, so every caller must work without one.
 func (b *Bot) Discord() *discordgo.Session {
 	if b == nil {
 		return nil

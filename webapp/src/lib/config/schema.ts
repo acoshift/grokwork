@@ -87,6 +87,8 @@ const get = (path: string) => (c: Conf) => path.split('.').reduce<unknown>((o, k
 const set = (key: string) => (c: Conf) => !!get(key)(c);
 const opts = (...pairs: [string, string][]) => pairs.map(([value, label]) => ({ value, label }));
 const rows = (v: unknown) => (v as unknown[] | null | undefined) ?? [];
+/** Without a bot token, nothing about Discord works. */
+const hasBot = (c: Conf) => !!c.discordEnabled;
 const warn = (text: string): Sum => ({ text, tone: 'warning' });
 
 const BACKUP = 'Used in this order while the model above is over its limit or its provider is down. The Tasks models come last.';
@@ -324,15 +326,17 @@ export const GLOBAL: Pane[] = [
 		icon: 'sessions',
 		group: 'Connections',
 		sum: (c) => {
+			if (!hasBot(c)) return 'Off';
 			const n = plural(rows(c.channels).length, 'channel');
 			return c.discordConnected === false ? warn('Not connected') : c.discordConnected ? `Connected, ${n}` : n;
 		},
 		forms: [
-			{ action: 'guild', title: 'Server', fields: [{ key: 'discordGuildId', label: 'Discord server ID', from: get('discordGuildID'), mono: true, help: 'For projects that don’t set their own.' }] },
-			{ action: 'pr-links', title: 'Pull request links', fields: [{ key: 'discordPRLink', label: 'Links in Discord open', type: 'segment', options: opts(['github', 'GitHub'], ['web', 'Grok Work']), hint: (c) => (c.webPublicBaseURL ? `Links here start with ${c.webPublicBaseURL}.` : 'Links open GitHub until webPublicBaseURL is set in config.json.') }] },
+			{ action: 'guild', title: 'Server', when: hasBot, fields: [{ key: 'discordGuildId', label: 'Discord server ID', from: get('discordGuildID'), mono: true, help: 'For projects that don’t set their own.' }] },
+			{ action: 'pr-links', title: 'Pull request links', when: hasBot, fields: [{ key: 'discordPRLink', label: 'Links in Discord open', type: 'segment', options: opts(['github', 'GitHub'], ['web', 'Grok Work']), hint: (c) => (c.webPublicBaseURL ? `Links here start with ${c.webPublicBaseURL}.` : 'Links open GitHub until webPublicBaseURL is set in config.json.') }] },
 			{
 				action: 'board',
 				title: 'Activity board',
+				when: hasBot,
 				foot: 'What @Grok /board shows in Discord.',
 				fields: [
 					{ key: 'boardStaleDays', label: 'Days before work counts as stale', type: 'number' },
@@ -393,7 +397,7 @@ export const PROJECT: Pane[] = [
 		id: 'general',
 		title: 'General',
 		icon: 'config',
-		sum: (c) => `${c.disabled ? 'Background work is off' : 'Active'}, ${c.discordChannelID || rows(c.channels).length ? 'Discord channel is set' : 'no Discord channel'}`,
+		sum: (c) => `${c.disabled ? 'Background work is off' : 'Active'}${!hasBot(c) ? '' : c.discordChannelID || rows(c.channels).length ? ', Discord channel is set' : ', no Discord channel'}`,
 		forms: [
 			{
 				action: 'project-mode',
@@ -405,6 +409,7 @@ export const PROJECT: Pane[] = [
 			{
 				action: 'project-discord',
 				title: 'Discord',
+				when: hasBot,
 				fields: [
 					{ key: 'channelId', label: 'Channel for new threads', type: 'select', from: get('discordChannelID'), choices: (c) => [{ value: '', label: 'Automatic' }, ...((c.channels as { channelId: string }[] | null) ?? []).map((x) => ({ value: x.channelId, label: x.channelId }))] },
 					{ key: 'guildId', label: 'Server ID', from: get('discordGuildID'), mono: true, placeholder: 'Same as for all projects' }

@@ -37,9 +37,7 @@ The web app has a design each for phone, tablet, and desktop. On a phone, add it
 
 ## Where Discord fits in
 
-Discord is optional for the people who use Grok Work. It brings notices and direct messages to those who are there already, and `@Grok fix the flaky test` in a channel still starts a session in a thread.
-
-The server itself still needs a Discord bot to start: a bot token, and at least one channel that belongs to a project. See [docs/discord.md](docs/discord.md).
+Discord is optional. Without a bot, everything works in the web app. With one, notices and direct messages also go to Discord, and `@Grok fix the flaky test` in a channel starts a session in a thread. See [docs/discord.md](docs/discord.md).
 
 ## Set it up
 
@@ -48,7 +46,7 @@ You need:
 - Go 1.27.5 or later, and [Bun](https://bun.sh) to build the web app
 - `git`, and `gh` signed in with access to your repositories
 - at least one agent, signed in: [`grok`](https://x.ai), `claude`, or `agy` for [Gemini models](#gemini-models)
-- a [Discord bot](docs/discord.md#create-the-bot)
+- an OAuth app at GitHub, Google, or Discord, for [login](docs/login.md)
 
 ```bash
 git clone https://github.com/acoshift/grokwork.git
@@ -60,13 +58,14 @@ Change these in `config.json`, and remove the sample projects and settings that 
 
 | Setting | What |
 |---|---|
-| `discordToken`, `channels` | The bot, and one channel with its project |
 | `projects` | A name for each project, and the full path of its folder |
 | `model` | The model for new sessions |
 | `webPublicBaseURL` | The address that people open. Notifications need `https` |
-| `webAuth` | Login with GitHub, Google, or Discord, the admins, and the features that are on |
+| `webAuth` | Login with GitHub, Google, or Discord, the admins, and the features that are on, such as `startSessions` |
 
-Set up [login](docs/login.md) before other people can reach the address. Without it, everyone who opens the app is an admin, who can read everything and change the settings, and nobody can start work from it. Then build and start:
+Login is on by default, and Grok Work does not start until it is [set up](docs/login.md). To try it on your own machine first, turn login off with `"webAuth": { "enabled": false }`, and set `httpListen` to `127.0.0.1:8787` so that only your machine reaches it. Without login, everyone who can open the address is an admin, who can read everything and change the settings, and nobody can start work from the app.
+
+Then build and start:
 
 ```bash
 ./build.sh
@@ -83,7 +82,8 @@ On a Mac, [launchd](docs/macos-service.md) keeps it running. There is also a [Do
 ## Security
 
 - **Agents run commands on your machine as your user.** With `yolo` on, which unattended work needs, they do not ask first. Use a machine and accounts where that is fine.
-- Keep it on a private network, such as Tailscale, with login turned on.
+- **Login is on by default.** When you turn it off, everyone who can open the address is an admin. By default that is every machine in your network, not only your own.
+- Keep it on a private network, such as Tailscale, also with login.
 - A project with no members is closed to everyone but web admins.
 - `config.json` holds tokens and is ignored by git. Never commit it.
 

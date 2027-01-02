@@ -108,11 +108,12 @@ func formatNotifyDoneMessage(ids []string, outcome runOutcome, elapsed time.Dura
 // notifySend posts a notify-done message. Injectable for tests.
 type notifySend func(threadID, content string, userIDs []string) error
 
+// discordNotifySend is nil without Discord, and callers then send nothing.
 func discordNotifySend(s *discordgo.Session) notifySend {
+	if s == nil {
+		return nil
+	}
 	return func(threadID, content string, userIDs []string) error {
-		if s == nil {
-			return fmt.Errorf("discord session is nil")
-		}
 		_, err := s.ChannelMessageSendComplex(threadID, &discordgo.MessageSend{
 			Content: sanitizeDiscordContent(content),
 			AllowedMentions: &discordgo.MessageAllowedMentions{
@@ -286,12 +287,13 @@ func looksLikeDiscordUserID(id string) bool {
 	return true
 }
 
-// discordDMSend opens (or reuses) the recipient's DM channel and posts there.
+// discordDMSend opens (or reuses) the recipient's DM channel and posts there. It is nil
+// without Discord, like discordNotifySend.
 func discordDMSend(s *discordgo.Session) dmSend {
+	if s == nil {
+		return nil
+	}
 	return func(userID, content string) error {
-		if s == nil {
-			return fmt.Errorf("discord session is nil")
-		}
 		ch, err := s.UserChannelCreate(userID)
 		if err != nil {
 			return fmt.Errorf("open dm: %w", err)

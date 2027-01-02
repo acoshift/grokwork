@@ -1,10 +1,13 @@
 package deploy
 
 import (
+	"errors"
 	"fmt"
 	"log"
 	"slices"
 	"strings"
+
+	"github.com/acoshift/grokwork/internal/config"
 )
 
 // batch is the runs that one request started together. They share one notice at the
@@ -81,7 +84,9 @@ func (e *Engine) notifyBatch(b *batch) {
 	if err == nil {
 		return
 	}
-	log.Printf("deploy: channel notice for %d runs: %v", len(runs), err)
+	if !errors.Is(err, config.ErrDiscordOff) {
+		log.Printf("deploy: channel notice for %d runs: %v", len(runs), err)
+	}
 	if good == len(runs) || r.ActorID == "" {
 		return
 	}

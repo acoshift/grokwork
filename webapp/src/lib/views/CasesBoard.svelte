@@ -118,7 +118,7 @@
 	<State of={list}>
 		{#snippet children(data)}
 			{#if !data.cases.length}
-				<Empty title="No cases" text={data.total ? 'Change the filter to see others.' : 'Cases filed here or from Discord show up in this list.'}>
+				<Empty title="No cases" text={data.total ? 'Change the filter to see others.' : `Cases filed here${me.discord ? ' or from Discord' : ''} show up in this list.`}>
 					{#if data.total && chip !== 'open'}<Btn onclick={() => choose('open')}>Show open cases</Btn>{/if}
 				</Empty>
 			{:else if device.mac}

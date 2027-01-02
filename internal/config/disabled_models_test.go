@@ -241,6 +241,7 @@ func TestLoadDropsUnknownDisabledNames(t *testing.T) {
 		"discordToken": "tok",
 		"projects": { "p": "` + proj + `" },
 		"channels": { "c1": "p" },
+		"webAuth": {"enabled": false},
 		"disabledModels": ["claude-opus-5-high", "not-a-real-model", "claude-opus-5-high"]
 	}`
 	if err := os.WriteFile(path, []byte(raw), 0o600); err != nil {

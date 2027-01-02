@@ -31,9 +31,10 @@ type WebAuthFeatures struct {
 	ProjectAgent bool `json:"projectAgent,omitempty"`
 }
 
-// WebAuthConfig is optional private-web authentication (Discord OAuth).
-// When Enabled is false or WebAuth is nil, the web UI stays open LAN mode (legacy).
+// WebAuthConfig is login for the web UI. It is on by default (see Load). When it is
+// off, everyone who can open the address is an admin, and the write features are off.
 type WebAuthConfig struct {
+	// Enabled is always written, or a saved "off" would read as on again.
 	Enabled       bool   `json:"enabled"`
 	SessionSecret string `json:"sessionSecret,omitempty"`
 	// AdminDiscordIDs / MemberDiscordIDs / ViewerDiscordIDs are namespaced actor
@@ -50,7 +51,7 @@ type WebAuthConfig struct {
 	Providers *WebAuthProviders `json:"providers,omitempty"`
 }
 
-// WebAuthEnabled reports whether Discord OAuth web auth is turned on.
+// WebAuthEnabled reports whether people have to log in to the web UI.
 func (c *Config) WebAuthEnabled() bool {
 	if c == nil {
 		return false
@@ -295,14 +296,18 @@ func (c *Config) ValidateWebAuth() error {
 	// the deployment, so a Google-only install needs no Discord OAuth app.
 	missing = append(missing, c.missingProviderFields()...)
 	if c.WebPublicBaseURLValue() == "" {
-		missing = append(missing, "webPublicBaseURL (or GROK_WORK_PUBLIC_BASE_URL)")
+		missing = append(missing, "webPublicBaseURL (or GROK_WORK_PUBLIC_BASE_URL): the address that people open")
 	}
 	admins := c.WebAuthAdminIDs()
 	if len(admins) == 0 {
-		missing = append(missing, "webAuth.adminDiscordIds (or GROK_WORK_BOOTSTRAP_ADMIN_DISCORD_ID)")
+		missing = append(missing, "webAuth.adminDiscordIds (or GROK_WORK_BOOTSTRAP_ADMIN_DISCORD_ID): the id of the first admin, such as github:583231")
 	}
 	if len(missing) > 0 {
-		return fmt.Errorf("webAuth.enabled requires: %s", strings.Join(missing, "; "))
+		return fmt.Errorf("login is on, which is the default, and config.json does not have what it needs:\n"+
+			"  - %s\n"+
+			"docs/login.md explains how to set them.\n"+
+			`To start without a login, set "webAuth": {"enabled": false}. Everyone who can open the address is then an admin.`,
+			strings.Join(missing, "\n  - "))
 	}
 	return nil
 }

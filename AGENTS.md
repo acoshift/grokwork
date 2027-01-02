@@ -4,7 +4,7 @@ This file provides guidance to coding agents when working with code in this repo
 
 ## What this is
 
-**Grok Work** (`grokwork`): a single Go process that bridges Discord and the `grok` CLI. Users tag `@Grok <task>` in a mapped channel; the bot runs Grok Build headless (`grok -p … --cwd <project>`) against a local checkout and streams the reply into a Discord thread. It also serves a private-network admin web UI (OAuth-optional) on `:8787` with a **project-first IA**: `/` is a project launcher; `/projects/{name}` is a per-project workspace (overview, ship, issues, Linear, commits, sessions, worktrees, settings); cross-project lead views (`/ship`, `/sessions`, `/worktrees`, `/spend`, `/deploys`, `/search`), the per-user `/account` (link/unlink logins) and global `/config` remain in the global shell.
+**Grok Work** (`grokwork`): a single Go process that bridges Discord and the `grok` CLI. Users tag `@Grok <task>` in a mapped channel; the bot runs Grok Build headless (`grok -p … --cwd <project>`) against a local checkout and streams the reply into a Discord thread. It also serves a private-network web UI on `:8787`, with login on by default (`config.Load` refuses to start until it is set up, unless `webAuth.enabled` is `false`), with a **project-first IA**: `/` is a project launcher; `/projects/{name}` is a per-project workspace (overview, ship, issues, Linear, commits, sessions, worktrees, settings); cross-project lead views (`/ship`, `/sessions`, `/worktrees`, `/spend`, `/deploys`, `/search`), the per-user `/account` (link/unlink logins) and global `/config` remain in the global shell.
 
 Module: `github.com/acoshift/grokwork`. Binary: `grokwork`. Env: `GROK_WORK_*` only.
 
@@ -60,6 +60,8 @@ This repository **vendors** the full skill at `.grok/skills/scrutinize/` (plus t
 ## Architecture
 
 Wiring lives in `main.go`: `config.Load()` → `sessionstore.New` → `history.New` → `bot.New` → `web.New`. The bot and web UI share the same `*config.Config`, `*sessionstore.Store`, and `*history.Store` instances; web reads live bot state via `bot.StatusSnapshot()`.
+
+**Discord is optional.** Without a bot token (`config.DiscordEnabled`) `bot.Discord()` stays nil, and everything else has to work. So a nil session is no error: record first (timeline, inbox), then skip the send without a log line. `hasDiscordSurface` says only that a unit is a thread, which one from before Discord was turned off still is, so a send needs both. Never start a background loop from `onReady`. In the app, show nothing about Discord unless `me.discord`.
 
 ### Core invariant (see TODO.md "Design principles")
 

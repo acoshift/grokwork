@@ -21,7 +21,7 @@ func TestQuickReviewSettingsSurviveAndClear(t *testing.T) {
 	t.Setenv("GROK_WORK_CONFIG", path)
 	c := &Config{
 		DiscordToken: "tok", Model: "grok-4.5-high", ConfigPath: path, DataDir: dir, GrokBin: "grok",
-		Projects: PathProjects(map[string]string{"app": dir}), Channels: map[string]string{"1": "app"},
+		Projects: PathProjects(map[string]string{"app": dir}), Channels: map[string]string{"1": "app"}, WebAuth: &WebAuthConfig{},
 	}
 	if _, ok := c.QuickReviewCLI(); ok {
 		t.Fatal("no model is set, and the task model must not stand in")

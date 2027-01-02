@@ -64,6 +64,7 @@ var DefaultRiskyPathGlobs = []string{
 }
 
 type Config struct {
+	// Empty means that Discord is off. See DiscordEnabled.
 	DiscordToken string `json:"discordToken"`
 	// DiscordClientID is optional; when empty the client id is decoded from discordToken.
 	DiscordClientID string `json:"discordClientId,omitempty"`
@@ -180,7 +181,8 @@ type Config struct {
 	// "github" (default) → https://github.com/owner/repo/pull/N
 	// "web" → {webPublicBaseURL}/prs/owner/repo/N (falls back to GitHub when base URL unset).
 	DiscordPRLink string `json:"discordPRLink,omitempty"`
-	// WebAuth enables Discord OAuth for the private web UI. Nil/disabled = open LAN mode.
+	// WebAuth is login for the web UI. Load turns it on unless the file says
+	// "enabled": false. Nil, which only hand-made configs have, means off.
 	WebAuth *WebAuthConfig `json:"webAuth,omitempty"`
 	// API is the machine-to-machine HTTP API. Nil/omitted/disabled = no /api/v1 routes.
 	API *APIConfig `json:"api,omitempty"`
@@ -832,9 +834,13 @@ func Load() (*Config, error) {
 		return nil, fmt.Errorf("missing config at %s (copy config.example.json → config.json): %w", path, err)
 	}
 
-	var c Config
+	// Login is on unless the file says "enabled": false.
+	c := Config{WebAuth: &WebAuthConfig{Enabled: true}}
 	if err := json.Unmarshal(raw, &c); err != nil {
 		return nil, fmt.Errorf("parse config: %w", err)
+	}
+	if c.WebAuth == nil { // "webAuth": null
+		c.WebAuth = &WebAuthConfig{Enabled: true}
 	}
 
 	// Global storage has no UnmarshalJSON hook (projects normalize via
@@ -893,8 +899,8 @@ func Load() (*Config, error) {
 	if token := os.Getenv("DISCORD_BOT_TOKEN"); token != "" {
 		c.DiscordToken = token
 	}
-	if c.DiscordToken == "" || c.DiscordToken == "YOUR_BOT_TOKEN" {
-		return nil, fmt.Errorf("set discordToken in config.json or DISCORD_BOT_TOKEN")
+	if t := strings.TrimSpace(c.DiscordToken); t == "" || t == "YOUR_BOT_TOKEN" {
+		c.DiscordToken = "" // Discord is off
 	}
 
 	if c.Projects == nil {
@@ -905,9 +911,6 @@ func Load() (*Config, error) {
 	}
 	if len(c.Projects) == 0 {
 		return nil, fmt.Errorf("config.projects must map project names → absolute paths")
-	}
-	if len(c.Channels) == 0 {
-		return nil, fmt.Errorf("config.channels must map Discord channel IDs → project names")
 	}
 
 	for _, name := range slices.Sorted(maps.Keys(c.Projects)) {
@@ -1977,6 +1980,14 @@ func (c *Config) ProjectPath(name string) (string, bool) {
 		}
 	}
 	return pc.Path, true
+}
+
+// DiscordEnabled reports that there is a bot token. Without one there is no Discord
+// session, and the channels in the config do nothing. Login with Discord is separate.
+func (c *Config) DiscordEnabled() bool {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.DiscordToken != ""
 }
 
 func (c *Config) ChannelProject(channelID string) (string, bool) {

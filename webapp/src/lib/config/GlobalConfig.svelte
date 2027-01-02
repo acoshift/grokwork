@@ -110,6 +110,12 @@
 			{:else if !at}<ModelsPane conf={c} {reload} />{/if}
 		{:else if pane === 'prices'}
 			<Prices conf={c} {reload} />
+		{:else if pane === 'discord' && !c.discordEnabled}
+			<Section title="Discord is off">
+				<Row sub="There is no bot token. Everything else works without it." />
+				<Row title="Turn it on" sub="Set discordToken in config.json, or DISCORD_BOT_TOKEN, and restart Grok Work.{channels(c).length ? ` The ${plural(channels(c).length, 'channel')} in the config ${channels(c).length === 1 ? 'does' : 'do'} nothing until then.` : ''}" />
+				<Row title="What the bot does, and how to make one" href="https://github.com/acoshift/grokwork/blob/main/docs/discord.md" external />
+			</Section>
 		{:else if pane === 'discord'}
 			<Section title="Channels">
 				{#snippet actions()}
@@ -195,7 +201,7 @@
 					<NewProject />
 				{/snippet}
 				{#each projects(c) as p (p.name)}
-					<Row title={p.name} sub={[p.path, p.memberIds?.length ? plural(p.memberIds.length, 'member') : 'no members', plural(channels(c).filter((x) => x.project === p.name).length, 'channel'), p.disabled ? 'background work off' : ''].filter(Boolean).join(', ')} href={to(`/projects/${encodeURIComponent(p.name)}/settings`)}>
+					<Row title={p.name} sub={[p.path, p.memberIds?.length ? plural(p.memberIds.length, 'member') : 'no members', c.discordEnabled ? plural(channels(c).filter((x) => x.project === p.name).length, 'channel') : '', p.disabled ? 'background work off' : ''].filter(Boolean).join(', ')} href={to(`/projects/${encodeURIComponent(p.name)}/settings`)}>
 						{#snippet end()}
 							<Remove
 								what="project {p.name}"

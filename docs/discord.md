@@ -1,6 +1,10 @@
 # Discord
 
-Most people use the web app. Discord is for notices, direct messages, and quick tasks from a channel. Grok Work still needs a bot token and one mapped channel to start.
+Most people use the web app. Discord is for notices, direct messages, and quick tasks from a channel. The bot is optional: without a token, Discord is off and everything else works.
+
+To turn it on, create the bot, set `discordToken` in `config.json` (or `DISCORD_BOT_TOKEN`), and restart. Then give each project a channel under **Settings → Discord**, or in `channels`. When a token is set and Discord refuses it, Grok Work does not start.
+
+To turn it off, empty the token and restart. Sessions that began in a thread go on in the web app, and `channels` stays for later. [Login with Discord](login.md) does not need the bot, but then `discordClientId` must be set.
 
 ## Create the bot
 

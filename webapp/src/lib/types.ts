@@ -11,6 +11,8 @@ export interface WhoAmI {
 	authEnabled: boolean;
 	/** Where the server is reached from outside, when that is set. */
 	publicBaseURL?: string;
+	/** There is a Discord bot. */
+	discordEnabled?: boolean;
 	projects: string[];
 	features: Features;
 	capabilities: Record<string, Caps>;

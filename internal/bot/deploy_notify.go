@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/acoshift/grokwork/internal/config"
 	"github.com/acoshift/grokwork/internal/inbox"
 )
 
@@ -23,13 +24,13 @@ func (b *Bot) SendProjectMessage(project, content string) error {
 	if b.projectSendHook != nil {
 		return b.projectSendHook(project, content)
 	}
+	s := b.Discord()
+	if s == nil {
+		return config.ErrDiscordOff
+	}
 	ch, err := b.cfg.PreferDiscordChannel(project)
 	if err != nil {
 		return err
-	}
-	s := b.Discord()
-	if s == nil {
-		return fmt.Errorf("bot: no discord session")
 	}
 	// Same sanitizer the rest of the bot uses: local paths must never reach
 	// Discord even if a caller assembles them by accident.

@@ -4,7 +4,7 @@
 docker build -t grokwork .
 ```
 
-The image is a distroless binary of `grokwork` (Discord bot **and** web UI). It does **not** include `grok`, `git`, or `gh` — mount those (and auth, config, project trees) at runtime:
+The image is a distroless binary of `grokwork` (the web UI, and the Discord bot if you use one). It does **not** include `grok`, `git`, or `gh` — mount those (and auth, config, project trees) at runtime:
 
 ```bash
 docker run --rm \

@@ -1402,11 +1402,8 @@ func (b *Bot) upsertPRStatusMessage(s *discordgo.Session, threadID, msgID, conte
 		return msgID, fmt.Errorf("empty card content")
 	}
 	// Web-native units have no channel — never post cards there.
-	if !b.hasDiscordSurface(threadID) {
+	if s == nil || !b.hasDiscordSurface(threadID) {
 		return msgID, nil
-	}
-	if s == nil {
-		return msgID, fmt.Errorf("discord session nil")
 	}
 	b.appendTimeline(threadID, timeline.KindPRStatus, timeline.Notice{Text: content})
 	if msgID != "" {

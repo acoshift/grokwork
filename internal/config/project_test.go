@@ -647,7 +647,8 @@ func TestLoadStringProjectsStillWorks(t *testing.T) {
 	raw := []byte(`{
 		"discordToken": "tok",
 		"projects": { "p": "` + proj + `" },
-		"channels": { "c1": "p" }
+		"channels": { "c1": "p" },
+		"webAuth": {"enabled": false}
 	}`)
 	if err := os.WriteFile(cfgPath, raw, 0o600); err != nil {
 		t.Fatal(err)

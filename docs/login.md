@@ -1,12 +1,18 @@
 # Login and accounts
 
-## Turn on login
+## Set up login
 
-Without login, the app is **open to everyone who can reach the address**, and each of them is an admin who can read everything and change the settings. Starting sessions, messages, notifications, the project agent, and everything else that changes something need a login. For a login with Discord:
+Login is **on by default**. Grok Work does not start until it knows three things: one login provider, `webPublicBaseURL`, and the first admin. The message at start lists what is missing.
+
+To start without a login, set `"webAuth": { "enabled": false }`. The app is then **open to everyone who can reach the address**, and each of them is an admin who can read everything and change the settings. Starting sessions, messages, notifications, the project agent, and everything else that changes something need a login. An older installation that had no login needs this line after an update, or it does not start.
+
+**The first admin** is an id, not a name or an email. For GitHub it is `github:` and the `id` in `https://api.github.com/users/YOUR_LOGIN`. For Discord it is your user ID. Google shows its id nowhere: put `google:unknown` in `adminDiscordIds`, start, and log in once. The login is refused, and the page shows your id, such as `google:1029384756`. Put that one in instead, and restart. This works for every provider.
+
+[Providers](#providers) has the settings for GitHub and Google. For a login with Discord, which needs no bot:
 
 1. Developer Portal → your app → **OAuth2** → add redirect  
    `http://{host}:8787/auth/discord/callback` (use your real `webPublicBaseURL`).
-2. Copy the **Client Secret** into `discordClientSecret` (or `DISCORD_CLIENT_SECRET`).
+2. Copy the **Client Secret** into `discordClientSecret` (or `DISCORD_CLIENT_SECRET`), and without a bot token also the **Client ID** into `discordClientId`.
 3. Set config (or env):
 
 ```json
@@ -22,7 +28,7 @@ Without login, the app is **open to everyone who can reach the address**, and ea
 
 | Field / env | Purpose |
 |-------------|---------|
-| `webAuth.enabled` | Turn on OAuth gates |
+| `webAuth.enabled` | On when left out. `false` turns login off |
 | `webAuth.sessionSecret` | Optional / reserved (web sessions are opaque server-side IDs, not HMAC cookies) |
 | `webAuth.adminDiscordIds` | Actors who may change config / prune worktrees. Namespaced actor ids (`discord:123`, `google:<sub>`, `github:<numeric id>`); a bare snowflake still means Discord. The JSON key keeps its historical name |
 | `webAuth.memberDiscordIds` / `viewerDiscordIds` | Optional explicit lists, same namespaced-actor-id form |
@@ -35,11 +41,11 @@ When enabled: unauthenticated page GETs redirect to `/login`; config and worktre
 
 ## Providers
 
-`/login` renders **one button per fully configured provider** — a provider missing either half of its credential pair shows no button **and** its `/auth/<provider>` + `/auth/<provider>/callback` routes refuse before any network call. At least one provider must be complete when `webAuth.enabled`, or the process refuses to boot; a deployment that logs people in with Google needs no Discord OAuth app.
+`/login` renders **one button per fully configured provider** — a provider missing either half of its credential pair shows no button **and** its `/auth/<provider>` + `/auth/<provider>/callback` routes refuse before any network call. At least one provider must be complete while login is on, or the process refuses to boot; a deployment that logs people in with Google needs no Discord OAuth app.
 
 | Provider | Credentials | Env fallback for the secret | Redirect URI to register | Scopes |
 |----------|-------------|-----------------------------|--------------------------|--------|
-| Discord | `discordClientId` (or decoded from the bot token) + `discordClientSecret` | `DISCORD_CLIENT_SECRET`, `GROK_WORK_DISCORD_CLIENT_SECRET` | `{webPublicBaseURL}/auth/discord/callback` | `identify` |
+| Discord | `discordClientId` (decoded from the bot token when empty) + `discordClientSecret` | `DISCORD_CLIENT_SECRET`, `GROK_WORK_DISCORD_CLIENT_SECRET` | `{webPublicBaseURL}/auth/discord/callback` | `identify` |
 | Google | `webAuth.providers.google.clientId` + `.clientSecret` | `GOOGLE_CLIENT_SECRET`, `GROK_WORK_GOOGLE_CLIENT_SECRET` | `{webPublicBaseURL}/auth/google/callback` | `openid email profile` |
 | GitHub | `webAuth.providers.github.clientId` + `.clientSecret` | `GITHUB_CLIENT_SECRET`, `GROK_WORK_GITHUB_CLIENT_SECRET` | `{webPublicBaseURL}/auth/github/callback` | `read:user` |
 

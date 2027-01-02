@@ -11,7 +11,7 @@ import (
 // pull request as merged. Duplicate observations from the web merge job,
 // ApplyPRTerminalState, and the poller share this chokepoint.
 func (b *Bot) notePRMerged(project, owner, repo string, number int, title, url string) {
-	if b == nil || number <= 0 {
+	if b == nil || number <= 0 || b.Discord() == nil && b.projectSendHook == nil {
 		return
 	}
 	owner = strings.TrimSpace(owner)

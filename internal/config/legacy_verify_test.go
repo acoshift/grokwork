@@ -13,7 +13,7 @@ func TestLoadNamesProjectsWithVerifyCommands(t *testing.T) {
 	path := filepath.Join(dir, "config.json")
 	load := func(project string) (*Config, string) {
 		t.Helper()
-		raw := `{"discordToken": "test-token", "projects": {"app": ` + project + `, "plain": "` + dir + `"}, "channels": {"c1": "app"}}`
+		raw := `{"discordToken": "test-token", "projects": {"app": ` + project + `, "plain": "` + dir + `"}, "channels": {"c1": "app"}, "webAuth": {"enabled": false}}`
 		if err := os.WriteFile(path, []byte(raw), 0o600); err != nil {
 			t.Fatal(err)
 		}

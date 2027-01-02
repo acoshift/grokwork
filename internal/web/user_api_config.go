@@ -33,6 +33,7 @@ func (s *Server) userAPIConfigGet(w http.ResponseWriter, r *http.Request, p user
 		s.bot.RefreshProjectQuotas()
 	}
 	out["githubApp"] = s.globalGitHubAppJSON()
+	out["discordEnabled"] = s.cfg.DiscordEnabled()
 	out["discordConnected"] = s.bot.DiscordConnected()
 	if used, err := s.bot.ModelsUsed(time.Now()); err == nil {
 		out["modelsUsed"] = used

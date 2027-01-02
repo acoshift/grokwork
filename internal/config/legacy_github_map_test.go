@@ -52,6 +52,7 @@ func TestLoadWarnsAboutDroppedGitHubMap(t *testing.T) {
   "discordToken": "test-token",
   "projects": {"app": {"path": "` + proj + `", "allowedUserIds": ["111"]}},
   "channels": {"c1": "app"},
+  "webAuth": {"enabled": false},
   "discordUserGitHub": {
     "222": {"login": "bob", "name": "Bob"},
     "111": {"login": "alice"}
@@ -103,7 +104,8 @@ func TestLoadSaysNothingWithoutLegacyGitHubMap(t *testing.T) {
 	raw := `{
   "discordToken": "test-token",
   "projects": {"app": {"path": "` + proj + `", "allowedUserIds": ["111"]}},
-  "channels": {"c1": "app"}
+  "channels": {"c1": "app"},
+  "webAuth": {"enabled": false}
 }`
 	if err := os.WriteFile(cfgPath, []byte(raw), 0o600); err != nil {
 		t.Fatal(err)

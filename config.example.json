@@ -1,5 +1,5 @@
 {
-  "discordToken": "YOUR_BOT_TOKEN",
+  "discordToken": "",
   "discordClientId": "",
   "discordClientSecret": "",
   "discordGuildId": "",
@@ -111,10 +111,7 @@
       }
     }
   },
-  "channels": {
-    "DISCORD_CHANNEL_ID_FOR_APP": "app",
-    "DISCORD_CHANNEL_ID_FOR_API": "api"
-  },
+  "channels": {},
   "storage": {
     "backend": "gcs",
     "gcsBucket": "acme-company-files",
@@ -191,7 +188,7 @@
     "allowedHosts": []
   },
   "webAuth": {
-    "enabled": false,
+    "enabled": true,
     "sessionSecret": "",
     "adminDiscordIds": [],
     "memberDiscordIds": [],

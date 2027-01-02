@@ -106,7 +106,7 @@
 		if (me.isMember && me.id && s.stored !== false) items.push(s.watching ? { label: 'Stop watching', icon: 'bell', onclick: run('unwatch'), done: 'You won’t be told when runs finish.' } : { label: 'Watch', icon: 'bell', onclick: run('watch'), done: 'You’ll be told when a run finishes.' });
 		if (mail) items.push({ label: 'Send to someone…', icon: 'inbox', gap: true, onclick: () => (writing = 'send') });
 		if (mail && !closedCase && s.label !== 'abandoned' && (controls || s.engineerId === me.id)) items.push({ label: 'Hand over…', icon: 'account', onclick: () => (writing = 'handover') });
-		if (s.discordUrl) items.push({ label: 'Open in Discord', icon: 'external', href: s.discordUrl });
+		if (s.discordUrl && me.discord) items.push({ label: 'Open in Discord', icon: 'external', href: s.discordUrl });
 		if (canWrite)
 			items.push({
 				label: 'Edit goal…',

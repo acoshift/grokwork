@@ -80,7 +80,7 @@ func (s *Server) personName(actorID string) string {
 		return name.(string)
 	}
 	name := s.resolveDiscordUserNames([]string{actorID})[actorID]
-	if name != "" || s.bot.DiscordReady() {
+	if name != "" || s.bot.DiscordReady() || !s.cfg.DiscordEnabled() {
 		s.foundNames.Store(actorID, name)
 	}
 	return name

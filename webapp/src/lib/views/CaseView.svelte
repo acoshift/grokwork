@@ -54,7 +54,7 @@
 		const open = !isClosed(c);
 		return [
 			{ label: 'Open session', icon: 'sessions', href: to(sessionPath(c.sessionId)) },
-			...(c.discordUrl ? [{ label: 'Open in Discord', icon: 'external', href: c.discordUrl } as const] : []),
+			...(c.discordUrl && me.discord ? [{ label: 'Open in Discord', icon: 'external', href: c.discordUrl } as const] : []),
 			{ label: 'Copy link', icon: 'copy', onclick: () => copier?.copy() },
 			...(open && me.canDraft(c.project) && !isEngineering(c) ? [{ label: 'Mark answered…', icon: 'check', gap: true, onclick: () => show('answer') } as const] : []),
 			...(mayLink(c) ? [{ label: 'Link a case…', icon: 'cases', onclick: () => show('link') } as const] : []),

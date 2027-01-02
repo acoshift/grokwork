@@ -35,7 +35,7 @@
 	};
 	const pick = (c: Conf) => {
 		const row = (c.projects as Conf[] | null)?.find((p) => p.name === project);
-		return row && { ...row, channels: list<{ project: string }>(c.channels).filter((x) => x.project === project), features: c.features, globalStorage: (c.storage as Conf | undefined)?.configured, spentNow: spent() };
+		return row && { ...row, channels: list<{ project: string }>(c.channels).filter((x) => x.project === project), features: c.features, discordEnabled: c.discordEnabled, globalStorage: (c.storage as Conf | undefined)?.configured, spentNow: spent() };
 	};
 	const list = <T,>(v: unknown) => (v as T[] | null) ?? [];
 
@@ -241,12 +241,14 @@
 	{/snippet}
 	{#snippet extra(pane, c)}
 		{#if pane === 'general'}
-			<Section title="Discord channels" foot="A message in one of these starts work in this project.">
-				{#snippet actions()}<ItemSheet label="Add channel" title="Add a channel" action="channel-add" extra={{ project }} asks={[{ key: 'channelId', label: 'Channel ID', mono: true }]} saved={reload} />{/snippet}
-				{#each list<{ channelId: string }>(c.channels) as ch (ch.channelId)}
-					<Row title={ch.channelId} mono>{#snippet end()}<Remove what="channel {ch.channelId}" action="channel-remove" body={{ channelId: ch.channelId }} saved={reload} />{/snippet}</Row>
-				{:else}<Empty title="No channels" />{/each}
-			</Section>
+			{#if c.discordEnabled}
+				<Section title="Discord channels" foot="A message in one of these starts work in this project.">
+					{#snippet actions()}<ItemSheet label="Add channel" title="Add a channel" action="channel-add" extra={{ project }} asks={[{ key: 'channelId', label: 'Channel ID', mono: true }]} saved={reload} />{/snippet}
+					{#each list<{ channelId: string }>(c.channels) as ch (ch.channelId)}
+						<Row title={ch.channelId} mono>{#snippet end()}<Remove what="channel {ch.channelId}" action="channel-remove" body={{ channelId: ch.channelId }} saved={reload} />{/snippet}</Row>
+					{:else}<Empty title="No channels" />{/each}
+				</Section>
+			{/if}
 			<Section title="This project">
 				<Row title="Spending limit" sub={Number(c.spendLimitUsd) ? `$${Number(c.spendLimitUsd)} a month` : 'None'} href={to(base, { pane: 'rules' })} />
 				<KV label="Folder" value={String(c.path ?? '')} mono />

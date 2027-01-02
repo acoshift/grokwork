@@ -92,24 +92,26 @@ func main() {
 	phase("bot", t)
 
 	t = time.Now()
-	dg, err := discordgo.New("Bot " + cfg.DiscordToken)
+	dg, err := registerDiscord(cfg, b)
 	if err != nil {
 		log.Fatalf("discord session: %v", err)
 	}
-	b.Register(dg)
-	dg.LogLevel = discordgo.LogWarning
-	phase("discord_session", t)
-
-	// Open the gateway in parallel with web setup. Discord Open is usually the
-	// multi-second stall after restart; the HTTP UI must not wait on it.
-	// Recover still runs after Open succeeds so resume can post/heal messages.
 	openErr := make(chan error, 1)
-	go func() {
-		openErr <- dg.Open()
-	}()
+	if dg != nil {
+		phase("discord_session", t)
+		// Open the gateway in parallel with web setup. Discord Open is usually the
+		// multi-second stall after restart; the HTTP UI must not wait on it.
+		// Recover still runs after Open succeeds so resume can post/heal messages.
+		go func() {
+			openErr <- dg.Open()
+		}()
+	}
 
 	t = time.Now()
 	addr := cfg.ListenAddr()
+	if !cfg.WebAuthEnabled() {
+		log.Printf("warn: login is off: everyone who can reach %s is an admin (webAuth.enabled is false in the config)", addr)
+	}
 	webSrv := web.New(cfg, sessions, hist, b)
 	// The agent plane is created in bot.New, before this engine exists.
 	// Operate tools read the engine at call time.
@@ -126,20 +128,22 @@ func main() {
 	}()
 	phase("web", t)
 
-	t = time.Now()
-	if err := <-openErr; err != nil {
-		if strings.Contains(err.Error(), "4014") {
-			log.Fatalf("open gateway: %v\n\n"+
-				"Discord rejected privileged intents.\n"+
-				"In https://discord.com/developers/applications → your app → Bot →\n"+
-				"Privileged Gateway Intents, enable:\n"+
-				"  • MESSAGE CONTENT INTENT\n"+
-				"Then restart this process. (Server Members Intent is not required.)\n", err)
+	if dg != nil {
+		t = time.Now()
+		if err := <-openErr; err != nil {
+			if strings.Contains(err.Error(), "4014") {
+				log.Fatalf("open gateway: %v\n\n"+
+					"Discord rejected privileged intents.\n"+
+					"In https://discord.com/developers/applications → your app → Bot →\n"+
+					"Privileged Gateway Intents, enable:\n"+
+					"  • MESSAGE CONTENT INTENT\n"+
+					"Then restart this process. (Server Members Intent is not required.)\n", err)
+			}
+			log.Fatalf("open gateway: %v", err)
 		}
-		log.Fatalf("open gateway: %v", err)
+		phase("discord_open", t)
+		defer dg.Close()
 	}
-	phase("discord_open", t)
-	defer dg.Close()
 
 	// Recover while ready=false so user claims get ErrNotReady (no double-Grok).
 	t = time.Now()
@@ -148,7 +152,7 @@ func main() {
 	}
 	phase("recover", t)
 	b.SetReady(true)
-	log.Printf("startup: ready total=%s (discord open, active-run recovery done)",
+	log.Printf("startup: ready total=%s (active-run recovery done)",
 		time.Since(boot).Round(time.Millisecond))
 
 	fmt.Println("Grok Work bridge running. Ctrl+C to stop.")
@@ -172,4 +176,23 @@ func main() {
 	stopCtx, cancel := context.WithTimeout(context.Background(), b.ShutdownTimeout())
 	b.Stop(stopCtx)
 	cancel()
+}
+
+// registerDiscord gives the bot its Discord session, which is not open yet. Without a
+// token there is none, and the bot works without Discord.
+func registerDiscord(cfg *config.Config, b *bot.Bot) (*discordgo.Session, error) {
+	if !cfg.DiscordEnabled() {
+		log.Print("Discord is off: no bot token (discordToken or DISCORD_BOT_TOKEN)")
+		if n := cfg.ChannelCount(); n > 0 {
+			log.Printf("warn: the Discord channels in the config (%d) do nothing without a bot token", n)
+		}
+		return nil, nil
+	}
+	dg, err := discordgo.New("Bot " + cfg.DiscordToken)
+	if err != nil {
+		return nil, err
+	}
+	b.Register(dg)
+	dg.LogLevel = discordgo.LogWarning
+	return dg, nil
 }

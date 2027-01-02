@@ -89,7 +89,8 @@ func TestLoadFailsClosedOnRoleOnlyProject(t *testing.T) {
       "teams": {"eng": {"members": ["discord:456"], "capabilities": "builder"}}
     }
   },
-  "channels": {"c1": "roleonly", "c2": "teamed"}
+  "channels": {"c1": "roleonly", "c2": "teamed"},
+  "webAuth": {"enabled": false}
 }`
 	if err := os.WriteFile(cfgPath, []byte(raw), 0o600); err != nil {
 		t.Fatal(err)

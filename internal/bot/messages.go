@@ -578,6 +578,9 @@ func (b *Bot) tellMessage(c messages.Conversation, m messages.Message) {
 
 // CanMessageOnDiscord reports whether the account has a Discord login to write to.
 func (b *Bot) CanMessageOnDiscord(actorID string) bool {
+	if !b.cfg.DiscordEnabled() && b.messageDM == nil {
+		return false
+	}
 	_, ok := b.discordDMTarget(actorID)
 	return ok
 }

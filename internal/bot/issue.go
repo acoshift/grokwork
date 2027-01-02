@@ -39,7 +39,7 @@ func issueBindingPromptMode(issues []sessionstore.TrackedIssue, direct bool) str
 		return ""
 	}
 	var b strings.Builder
-	b.WriteString("Linked tickets for this Discord thread:\n")
+	b.WriteString("Linked tickets for this session:\n")
 	for _, iss := range issues {
 		ref := iss.DisplayRef()
 		b.WriteString(fmt.Sprintf("- %s (%s)", ref, iss.EffectiveKeyword()))

@@ -13,7 +13,7 @@ func TestChecksSettingsSurvive(t *testing.T) {
 	t.Setenv("GROK_WORK_CONFIG", path)
 	c := &Config{
 		DiscordToken: "tok", Model: "grok-4.5-high", ConfigPath: path, DataDir: dir, GrokBin: "grok",
-		Projects: PathProjects(map[string]string{"app": dir}), Channels: map[string]string{"1": "app"},
+		Projects: PathProjects(map[string]string{"app": dir}), Channels: map[string]string{"1": "app"}, WebAuth: &WebAuthConfig{},
 	}
 	def := c.ChecksSettings()
 	if c.ProjectChecks("app") || def.Paused || def.MaxParallel != DefaultChecksParallel || def.CPUs < 1 {

@@ -103,7 +103,7 @@ See [safe-team-unmapped.md](./safe-team-unmapped.md) and [support-case-guide.md]
 
 ## How to assign
 
-1. `webAuth.enabled = true` with OAuth secrets and `webPublicBaseURL`.  
+1. Set up [login](../login.md): OAuth secrets and `webPublicBaseURL`.  
 2. Set `webAuth.adminDiscordIds` to Discord user snowflakes (or bootstrap env once).  
 3. Optionally mirror capability template `admin` on the same users for Discord superpowers.  
 4. Prefer least privilege: few web admins; most staff as web members + Discord templates.

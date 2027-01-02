@@ -26,7 +26,7 @@ const ciLogSnippetRunes = 1500
 func (b *Bot) ciNotice(s *discordgo.Session, threadID, content string) {
 	// Recorded for every unit; posted only where there is a thread.
 	b.appendTimeline(threadID, timeline.KindNotice, timeline.Notice{Level: "info", Text: content})
-	if !b.hasDiscordSurface(threadID) {
+	if s == nil || !b.hasDiscordSurface(threadID) {
 		return
 	}
 	if _, err := discordSend(s, threadID, content); err != nil {
@@ -40,7 +40,7 @@ func (b *Bot) ciNotice(s *discordgo.Session, threadID, content string) {
 // prefetched is non-nil when this poll already listed checks; the digest uses
 // that list instead of calling gh again.
 func (b *Bot) maybeHandleCIFailure(s *discordgo.Session, threadID string, info ghpr.Info, budget *ghPollBudget, prefetched *[]ghpr.Check) {
-	if s == nil || threadID == "" || info.Number <= 0 {
+	if threadID == "" || info.Number <= 0 {
 		return
 	}
 	if ghpr.IsTerminal(info.State) {
@@ -154,8 +154,8 @@ func (b *Bot) maybeHandleCIFailure(s *discordgo.Session, threadID string, info g
 	// here (which a failed send used to do) left CINotifiedSHA unwritten, so the
 	// debounce never engaged and auto-fix was unreachable: the poller would
 	// re-derive the same failure every 90s forever.
-	if !b.hasDiscordSurface(threadID) {
-		log.Printf("ci-triage: web-native unit thread=%s pr=%s sha=%s fails=%d — recorded, no Discord post",
+	if s == nil || !b.hasDiscordSurface(threadID) {
+		log.Printf("ci-triage: thread=%s pr=%s sha=%s fails=%d — recorded, no Discord post",
 			threadID, sel, shortSHA(headSHA), len(failed))
 	} else if _, err := discordSend(s, threadID, digest); err != nil {
 		log.Printf("ci-triage: digest thread=%s: %v", threadID, err)
@@ -429,8 +429,8 @@ func buildFixCIPrompt(info ghpr.Info, branch string, failed []ghpr.Check, logSni
 
 // queueSystemTask enqueues a Grok task on an existing thread without a user message.
 func (b *Bot) queueSystemTask(s *discordgo.Session, threadID, prompt, label string) error {
-	if s == nil || threadID == "" || strings.TrimSpace(prompt) == "" {
-		return fmt.Errorf("missing session, thread, or prompt")
+	if threadID == "" || strings.TrimSpace(prompt) == "" {
+		return fmt.Errorf("missing thread or prompt")
 	}
 	e, ok := b.sessions.Get(threadID)
 	if !ok {

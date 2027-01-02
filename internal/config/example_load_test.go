@@ -47,3 +47,27 @@ func TestExampleConfigParses(t *testing.T) {
 		t.Fatalf("example model = %q, want grok-4.6-high", cfg.Model)
 	}
 }
+
+// The file as people copy it, with only what the README tells them to change.
+func TestExampleConfigStarts(t *testing.T) {
+	raw, err := os.ReadFile("../../config.example.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var settings map[string]any
+	if err := json.Unmarshal(raw, &settings); err != nil {
+		t.Fatal(err)
+	}
+	settings["webPublicBaseURL"] = "http://127.0.0.1:8787"
+	login := settings["webAuth"].(map[string]any)
+	login["adminDiscordIds"] = []string{"github:1"}
+	login["providers"].(map[string]any)["github"] = map[string]string{"clientId": "id", "clientSecret": "secret"}
+	writeStartConfig(t, settings)
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.WebAuthEnabled() || cfg.DiscordEnabled() {
+		t.Fatalf("login=%v discord=%v", cfg.WebAuthEnabled(), cfg.DiscordEnabled())
+	}
+}

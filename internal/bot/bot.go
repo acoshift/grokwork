@@ -2600,7 +2600,7 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 			}
 			sendChunks(s, threadID, "Could not create git worktree: "+wtErr.Error())
 		}
-		if present && s != nil {
+		if present || s == nil && b.hasDiscordSurface(threadID) {
 			b.notifyRunFailed(s, threadID, b.taskAuthorID(item, m), time.Since(job.start))
 		}
 		return outcomeError
@@ -2675,7 +2675,7 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 				if present {
 					sendChunks(s, threadID, msg)
 				}
-				if present && s != nil {
+				if present || s == nil && b.hasDiscordSurface(threadID) {
 					b.notifyRunFailed(s, threadID, b.taskAuthorID(item, m), time.Since(job.start))
 				}
 				return outcomeError
@@ -3369,14 +3369,14 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 	// mention; a web-native unit has no channel, so recipients are DMed — `present`
 	// is false for those, which is why it is not the only gate. (A *degraded* Discord
 	// thread, where the status message failed to post, still skips: the thread exists
-	// but Discord was refusing writes.)
+	// but Discord was refusing writes.) Without Discord only the inbox gets it.
 	skipNotify := reviewing // finishDeepReview tells who started it
 	if b.sessions != nil {
 		if e, ok := b.sessions.Get(threadID); ok && e.OwnerOnly() {
 			skipNotify = true
 		}
 	}
-	if !skipNotify && s != nil && (present || !b.hasDiscordSurface(threadID)) {
+	if !skipNotify && (s == nil || present || !b.hasDiscordSurface(threadID)) {
 		b.notifyRunDone(s, threadID, b.taskAuthorID(item, m), result, elapsed)
 	}
 	if reviewErr != nil && !result.Cancelled {

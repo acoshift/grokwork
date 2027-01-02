@@ -98,13 +98,14 @@ func (s *Server) requireWebAPISession(next http.Handler) http.Handler {
 }
 
 // webAPIWhoami is the native whoami plus what only a browser needs: the CSRF
-// token for writes, whether there is a login to sign out of, and the
-// public address for links that people copy.
+// token for writes, whether there is a login to sign out of, the public address
+// for links that people copy, and whether there is a Discord bot.
 func (s *Server) webAPIWhoami(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
 	out := s.userMCPWhoami(p)
 	out["csrf"] = webAPIOpenCSRF
 	out["authEnabled"] = s.cfg.WebAuthEnabled()
 	out["publicBaseURL"] = s.cfg.WebPublicBaseURLValue()
+	out["discordEnabled"] = s.cfg.DiscordEnabled()
 	if sess := sessionFromContext(r.Context()); sess != nil {
 		out["csrf"] = sess.CSRF
 	}

@@ -359,6 +359,7 @@ func (b *Bot) notifyResumeFail(threadID, text string) {
 	s := b.Discord()
 	if s == nil {
 		log.Printf("resume: fail thread=%s: %s", threadID, text)
+		b.appendTimeline(threadID, timeline.KindNotice, timeline.Notice{Level: "warn", Text: text})
 		return
 	}
 	if _, err := s.ChannelMessageSend(threadID, text); err != nil {

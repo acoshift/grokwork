@@ -1,10 +1,15 @@
 package deploy
 
 import (
+	"bytes"
 	"errors"
+	"log"
+	"os"
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/acoshift/grokwork/internal/config"
 )
 
 type fakeNotifier struct {
@@ -104,6 +109,25 @@ func TestDeployNoticeClampedToDiscordLimit(t *testing.T) {
 	got := eng.formatNotice(r)
 	if len(got) > discordMaxMsg {
 		t.Fatalf("notice is %d bytes, over the %d Discord cap", len(got), discordMaxMsg)
+	}
+}
+
+// Without Discord the inbox has the notice, and the log does not repeat with each
+// deploy that there is no channel.
+func TestNotifyWithoutDiscord(t *testing.T) {
+	var logged bytes.Buffer
+	log.SetOutput(&logged)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	eng, n := noticeEngine(t)
+	n.chanErr = config.ErrDiscordOff
+	r := succeededRun()
+	r.Status = StatusFailed
+	eng.notifyFinished(r)
+	if _, ib := n.snapshot(); len(ib) != 1 {
+		t.Fatalf("inbox: %v", ib)
+	}
+	if strings.Contains(logged.String(), "channel notice") {
+		t.Fatalf("logged: %s", logged.String())
 	}
 }
 

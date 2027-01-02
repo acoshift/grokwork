@@ -230,6 +230,7 @@ func TestValidatePreferredChannelsOnLoad(t *testing.T) {
 		"discordToken":   "tok",
 		"allowedUserIds": []string{"u"},
 		"channels":       map[string]string{"ch1": "p"},
+		"webAuth":        map[string]any{"enabled": false},
 		"projects": map[string]any{
 			"p": map[string]any{
 				"path":             proj,
@@ -249,6 +250,7 @@ func TestValidatePreferredChannelsOnLoad(t *testing.T) {
 		"discordToken":   "tok",
 		"allowedUserIds": []string{"u"},
 		"channels":       map[string]string{"ch1": "p"},
+		"webAuth":        map[string]any{"enabled": false},
 		"projects": map[string]any{
 			"p": map[string]any{
 				"path":             proj,

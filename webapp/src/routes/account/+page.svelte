@@ -93,7 +93,7 @@
 				{const discord = $derived(settings.data?.messages)}
 				{#if discord?.canDiscord}
 					<div class="switch"><Toggle label="New messages on Discord" help="Only who wrote, never the subject or text" bind:checked={() => discord.discord, (on) => void act(async () => (settings.data = await post('/account/settings/message-discord', { on }))).then((ok) => void (ok || settings.reload()))} /></div>
-				{:else if discord}<Row title="New messages on Discord" sub="Your account has no Discord login, so there is nowhere to send them" />{/if}
+				{:else if discord && me.discord}<Row title="New messages on Discord" sub="Your account has no Discord login, so there is nowhere to send them" />{/if}
 				<Row title="Ready to merge" sub="Choose projects on the Ship page" href="/ship" />
 				{#if weekly.data?.notice?.available}
 					<div class="switch"><Toggle label="Weekly summary" help="Once a week, in your inbox" bind:checked={() => !!weekly.data?.notice?.on, (on) => void act(async () => post('/weekly/notice', { on })).then(() => weekly.reload())} /></div>

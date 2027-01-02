@@ -23,7 +23,8 @@ func loadAgentConfig(t *testing.T, extra string) (*Config, error) {
 	raw := `{
 		"discordToken": "tok",
 		"projects": { "p": "` + proj + `" },
-		"channels": { "c1": "p" }` + extra + `
+		"channels": { "c1": "p" },
+		"webAuth": {"enabled": false}` + extra + `
 	}`
 	if err := os.WriteFile(cfgPath, []byte(raw), 0o600); err != nil {
 		t.Fatal(err)

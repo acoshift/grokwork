@@ -25,6 +25,7 @@ func TestAddProjectUserRolePersistAndRuntime(t *testing.T) {
 			},
 		},
 		"channels":   map[string]string{"ch1": "existing"},
+		"webAuth":    map[string]any{"enabled": false},
 		"httpListen": "127.0.0.1:9876",
 	}
 	raw, err := json.MarshalIndent(initial, "", "  ")

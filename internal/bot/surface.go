@@ -16,7 +16,8 @@ import (
 // Note what this does NOT answer: whether Discord is reachable right now. A
 // thread whose writes are failing is a degraded Discord unit, not a web-native
 // one, and callers that conflate the two send a web unit's notification into a
-// channel that does not exist. Gate rendering on this AND on a live session.
+// channel that does not exist. Gate rendering on this AND on a live session: a
+// thread from before Discord was turned off still has a surface, and no session.
 func (b *Bot) hasDiscordSurface(unitID string) bool {
 	unitID = strings.TrimSpace(unitID)
 	if unitID == "" {

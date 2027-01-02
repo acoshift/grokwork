@@ -67,7 +67,7 @@ A support investigator often wants **web member** (not viewer) if they open case
 
 ## How an admin assigns this role
 
-1. Enable `webAuth.enabled` with OAuth prerequisites.  
+1. Set up [login](../login.md), which is on by default.  
 2. Add Discord user snowflake to `webAuth.viewerDiscordIds` (web config UI or `config.json`).  
 3. Put their user id on each project’s `allowedUserIds` they should see.  
 4. Do **not** also put them only on member/admin lists if you want pure viewer (higher lists win).

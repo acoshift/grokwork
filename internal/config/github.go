@@ -279,6 +279,10 @@ func ResolveRepoPicker(catalog []GitHubRepoRef, owner, repo string) (GitHubRepoR
 // project would hide it indefinitely.
 var ErrNoDiscordChannel = errors.New("no Discord channel mapped")
 
+// ErrDiscordOff is a send to a project's channel while there is no Discord bot. To a
+// caller it is a project without a channel.
+var ErrDiscordOff = fmt.Errorf("Discord is off: %w", ErrNoDiscordChannel)
+
 // PreferDiscordChannel returns the channel ID for web-started threads for project.
 func (c *Config) PreferDiscordChannel(project string) (string, error) {
 	project = strings.TrimSpace(project)

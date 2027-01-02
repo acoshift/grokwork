@@ -1,10 +1,13 @@
 package deploy
 
 import (
+	"errors"
 	"fmt"
 	"log"
 	"strings"
 	"time"
+
+	"github.com/acoshift/grokwork/internal/config"
 )
 
 // discordMaxMsg mirrors internal/bot's cap.
@@ -65,7 +68,7 @@ func (e *Engine) notifyFinished(r Run) {
 	content := e.formatNotice(r)
 	if err := e.notifier.SendChannel(r.Project, content); err == nil {
 		return
-	} else {
+	} else if !errors.Is(err, config.ErrDiscordOff) {
 		log.Printf("deploy: channel notice for %s: %v", r.ID, err)
 	}
 	// No channel (or delivery failed). A success needs no chasing, but a

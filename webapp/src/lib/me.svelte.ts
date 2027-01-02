@@ -35,6 +35,11 @@ class Me {
 		return this.isAdmin || this.who?.role === 'member';
 	}
 
+	/** Without a bot, links to Discord threads and its settings are left out. */
+	get discord() {
+		return !!this.who?.discordEnabled;
+	}
+
 	/** Write to people on a project they are on. */
 	get canWrite() {
 		return this.isMember && !!this.who?.authEnabled;

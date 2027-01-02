@@ -81,7 +81,7 @@
 		{#if s.coOwnerIds?.length}<KV label="Co-owners" value={s.coOwnerIds.join(', ')} mono />{/if}
 		{#if s.origin}<KV label="From" value={label(s.origin)} />{/if}
 		<KV label="ID"><span class="id"><span class="mono">{s.sessionId}</span>{#if navigator.clipboard}<Btn plain icon="copy" label="Copy the session ID" done="Session ID copied." onclick={() => navigator.clipboard.writeText(s.sessionId)} />{/if}</span></KV>
-		{#if s.discordUrl}<Row href={s.discordUrl} external title="Open in Discord" />{/if}
+		{#if s.discordUrl && me.discord}<Row href={s.discordUrl} external title="Open in Discord" />{/if}
 	</Section>
 	{#if s.issues?.length}
 		<Section title="Issues">

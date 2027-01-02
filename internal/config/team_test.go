@@ -234,7 +234,8 @@ func TestLoadWarnsUnresolvedCapabilityTemplate(t *testing.T) {
       }
     }
   },
-  "channels": {"c1": "app"}
+  "channels": {"c1": "app"},
+  "webAuth": {"enabled": false}
 }`
 	if err := os.WriteFile(cfgPath, []byte(raw), 0o600); err != nil {
 		t.Fatal(err)

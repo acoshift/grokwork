@@ -4,14 +4,14 @@ Settings live in `config.json`, next to the program. Most of them can be changed
 
 | Field | Purpose |
 |--------|---------|
-| `discordToken` | Bot token (or `DISCORD_BOT_TOKEN` env) |
-| `discordClientId` | Optional application/client ID for the install URL (decoded from the token when empty) |
+| `discordToken` | Bot token (or `DISCORD_BOT_TOKEN` env). Empty = Discord is off, and the log says so at start |
+| `discordClientId` | Application/client ID for the install URL and for login with Discord. Decoded from the token when empty, so without a bot, login with Discord needs it |
 | `projects.<name>.allowedUserIds` | Per-project direct members. Namespaced actor ids (`discord:123`, `google:<sub>`, `github:<numeric id>`); a bare id still means Discord. |
 | `projects.<name>.teams` | `{ "<key>": { "label", "members", "capabilities" } }`. Team membership grants **both** project access and the named capability template. Fail-closed when there are no `allowedUserIds` and no team with members. Replaces the removed `allowedRoleIds` / `capabilityByRole`. **Teams are per project and are not shared:** a `support` team on eight projects is eight `members` lists to keep in sync — for one person on many projects, `allowedUserIds` + `capabilityByUser` is less to maintain. |
 | `projects.<name>.caseKey` | Override the prefix new case keys take (`WEBAPP` → `WEBAPP-14`). Empty derives it from the project name; a non-ASCII name falls back to `CASE`. Read **only when minting**, so changing it never renames a case already quoted. Editable on project settings → Workflow |
 | `projects.<name>.sla` | Per-severity case deadlines: `{ "<severity>": { "firstResponseMinutes", "resolutionMinutes" } }`. Both are tri-state — omit one and that clock simply does not run, so a project with no SLA reads as nothing being late rather than everything. An unknown severity key is a **load error**, not an inert row. Editable on project settings → Workflow |
 | `projects` | Name → **absolute** path string, or object `{ "path", "github", "linear", "discordChannelId", "discordGuildId", "repoFetchIntervalMinutes", "preferGrokOrigin", "grokOriginRepo", "caseKey", "sla" }` |
-| `channels` | Discord channel ID → project name (**required**: at least one; in Discord it is the only way to select a project) |
+| `channels` | Discord channel ID → project name. Optional; in Discord it is the only way to select a project. Does nothing without a bot token |
 | `agyBin` · `agyExtraArgs` | The Antigravity CLI that runs Gemini models (default `agy` on PATH), and extra flags for it |
 | `quickReviewModel` · `quickReviewBackupModels` | The model that takes a quick look at every pull request in projects with `quickReview` on, again on each new commit, and its backups in order. It also helps to say if a person has to read the change. Choose a small, fast, cheap one. Empty turns quick reviews off everywhere: the Tasks and `reviewModel` models are never used for them |
 | `projects.<name>.quickReview` · `projects.<name>.sensitivePaths` | `true` has `quickReviewModel` look at every open pull request of the project. The result is shown in Grok Work only and blocks nothing. A change that matches one of the `sensitivePaths` globs (such as `**/payment/**`) always needs a review, and suggests a deep one, which a person starts and which runs on `reviewModel`. See [Does a person have to read it?](features.md#does-a-person-have-to-read-it) |
@@ -58,9 +58,9 @@ Settings live in `config.json`, next to the program. Most of them can be changed
 | `grokBuildHook` | Message a Grok Build agent each time a session it follows goes idle with the Cursor API key that each person saves at `/account`. On by default; `enabled: false` turns it off. Requires `userMCP`. See `user-mcp.md` |
 | `sessionWebhook` | Let people have grokwork POST to their own URL each time a session goes idle or something happens to its pull requests (`enabled`, and `allowedHosts`, the only hosts it sends to). Default off. Requires `userMCP`. See `user-mcp.md` |
 | `httpListen` | Private-network web UI bind address (default `:8787`; override with `GROK_WORK_HTTP_LISTEN`) |
-| `webPublicBaseURL` | Absolute origin for OAuth redirect URIs (e.g. `http://100.x.y.z:8787`). Required when `webAuth.enabled` |
+| `webPublicBaseURL` | Absolute origin for OAuth redirect URIs (e.g. `http://100.x.y.z:8787`). Required for login |
 | `discordClientSecret` | Discord OAuth2 client secret for web login (or env `DISCORD_CLIENT_SECRET` / `GROK_WORK_DISCORD_CLIENT_SECRET`) |
-| `webAuth` | Optional OAuth login for the web UI — Discord, Google and/or GitHub (see [login.md](login.md)). Default / omitted = open LAN mode (no login) |
+| `webAuth` | Login for the web UI with Discord, Google, or GitHub (see [login.md](login.md)). **On by default**, also when it is left out: Grok Work does not start until login is set up. `"enabled": false` turns it off, and then everyone who can open the address is an admin. Before January 2027 it was off when left out, so an older installation without login needs that line after an update |
 | `webAuth.providers.google` | `{ clientId, clientSecret }` for Google login; secret may instead come from env `GOOGLE_CLIENT_SECRET` / `GROK_WORK_GOOGLE_CLIENT_SECRET` |
 | `webAuth.providers.github` | `{ clientId, clientSecret }` for GitHub login; secret may instead come from env `GITHUB_CLIENT_SECRET` / `GROK_WORK_GITHUB_CLIENT_SECRET` |
 | `discordGuildId` | Optional default Discord server id for deep links when a project omits its own |
