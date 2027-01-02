@@ -9,6 +9,7 @@ import (
 )
 
 func TestJobRoundTripAndOpenForTarget(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	id := "cp_" + "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	j := Job{
@@ -47,6 +48,7 @@ func TestJobRoundTripAndOpenForTarget(t *testing.T) {
 }
 
 func TestSweepExpiredCherryPicks(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	dataDir := t.TempDir()
 	_, main, checkout, _, _ := parkConflict(t)

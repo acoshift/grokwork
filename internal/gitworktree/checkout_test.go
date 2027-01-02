@@ -8,6 +8,7 @@ import (
 )
 
 func TestFastForwardCheckout(t *testing.T) {
+	t.Parallel()
 	seed := initTestRepo(t)
 	branch := strings.TrimSpace(gitOutputOrFatal(t, seed, "rev-parse", "--abbrev-ref", "HEAD"))
 	repo := filepath.Join(t.TempDir(), "clone")
@@ -55,6 +56,7 @@ func TestFastForwardCheckout(t *testing.T) {
 
 // Two owners can have a repository of the same name.
 func TestResolveLocalRepoPrefersMatchingOrigin(t *testing.T) {
+	t.Parallel()
 	project := t.TempDir()
 	add := func(dir, origin string) string {
 		t.Helper()

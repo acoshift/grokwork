@@ -9,8 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bwmarrin/discordgo"
-
 	"github.com/acoshift/grokwork/internal/audit"
 	"github.com/acoshift/grokwork/internal/config"
 	"github.com/acoshift/grokwork/internal/ghpr"
@@ -22,9 +20,6 @@ import (
 	"github.com/acoshift/grokwork/internal/schedule"
 	"github.com/acoshift/grokwork/internal/sessionstore"
 )
-
-// stubSession answers every Discord call. A subtest sets it.
-var stubSession *discordgo.Session
 
 var mergeDetailForTest = ghpr.PRDetail{State: "OPEN", HeadSHA: "abc", HeadRef: "feat", BaseRef: "main"}
 
@@ -89,13 +84,24 @@ func newFakeCLIs(t *testing.T) fakeCLIs {
 		}
 		return path
 	}
-	// The steps after a run ask GitHub about its branch.
+	f.grok, f.claude = wrap("grok", writeFakeGrok(t)), wrap("claude", writeFakeClaude(t))
+	return f
+}
+
+// noGitHub gives the steps after a run, which ask GitHub about its branch, a gh that fails.
+// It is not t.Setenv, which does not allow parallel subtests: a test that has some must not
+// be parallel itself, and then nothing else runs until they have ended.
+func noGitHub(t *testing.T) {
+	t.Helper()
+	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "gh"), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
-	f.grok, f.claude = wrap("grok", writeFakeGrok(t)), wrap("claude", writeFakeClaude(t))
-	return f
+	path := os.Getenv("PATH")
+	t.Cleanup(func() { _ = os.Setenv("PATH", path) })
+	if err := os.Setenv("PATH", dir+string(os.PathListSeparator)+path); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // use gives them to b, and counts from here.
@@ -270,7 +276,8 @@ func TestSpendLimitSaysWhenItIsAMinimum(t *testing.T) {
 // Each way to start work, in a project at its limit and after the limit was raised.
 func TestSpendLimitCoversEveryStart(t *testing.T) {
 	ann := Actor{ID: "u1", DisplayName: "Ann"}
-	clis := newFakeCLIs(t)
+	noGitHub(t)
+	session := auditTestSession(t) // for the one case that needs it
 	one := func(_ FixStartResult, err error) error { return err }
 	for _, tc := range []struct {
 		name  string
@@ -348,7 +355,7 @@ func TestSpendLimitCoversEveryStart(t *testing.T) {
 			return b.startAgentReport(b.FindProjectAgent("app", ann.ID), "Session x finished")
 		}},
 		{"automatic fix of checks", nil, func(b *Bot) error {
-			return b.queueSystemTask(stubSession, "work", "fix it", "auto-fix-ci")
+			return b.queueSystemTask(session, "work", "fix it", "auto-fix-ci")
 		}},
 		{"title", nil, func(b *Bot) error {
 			_, err := titleForTest(b)
@@ -358,11 +365,11 @@ func TestSpendLimitCoversEveryStart(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			b, _ := testAddressBot(t)
 			b.cfg.SummarizeThreadTitle = new(false)
-			starts := clis.use(b)
+			starts := newFakeCLIs(t).use(b)
+			t.Parallel() // after the scripts are written
 			if err := b.sessions.Set("work", sessionstore.Entry{Project: "app"}); err != nil {
 				t.Fatal(err)
 			}
-			stubSession = auditTestSession(t)
 			if tc.setup != nil {
 				tc.setup(b)
 			}
@@ -399,7 +406,7 @@ func TestSpendLimitCoversEveryStart(t *testing.T) {
 	// The answer goes to Discord, and the row in the audit log says what it was.
 	t.Run("message in Discord", func(t *testing.T) {
 		b, _ := testAddressBot(t)
-		starts := clis.use(b)
+		starts := newFakeCLIs(t).use(b)
 		b.cfg.Channels["ch1"] = "app"
 		spendTurn(t, b, pricedModel, 10)
 		setLimit(t, b, 10, config.SpendLimitStop)
@@ -452,7 +459,7 @@ func TestSpendLimitCoversEveryStart(t *testing.T) {
 
 	t.Run("judge of auto", func(t *testing.T) {
 		b, _ := testAddressBot(t)
-		starts := clis.use(b)
+		starts := newFakeCLIs(t).use(b)
 		spendTurn(t, b, pricedModel, 10)
 		setLimit(t, b, 10, config.SpendLimitStop)
 		err := b.TryModels(t.Context(), "app", config.AgentCLI{Agent: grokrun.AgentClaude, Model: pricedModel}, true, func(config.AgentCLI) error {
@@ -488,6 +495,7 @@ func titleForTest(b *Bot) (string, error) {
 // What waited in the queue, and what a restart cut off, is refused when its turn comes.
 func TestSpendLimitRefusesQueuedAndResumedWork(t *testing.T) {
 	b, _ := testAddressBot(t)
+	noGitHub(t)
 	starts := newFakeCLIs(t).use(b)
 	if err := b.sessions.Set("work", sessionstore.Entry{Project: "app"}); err != nil {
 		t.Fatal(err)
@@ -545,6 +553,7 @@ func TestSpendLimitRefusesQueuedAndResumedWork(t *testing.T) {
 // Shipping what is finished takes no agent.
 func TestSpendLimitDoesNotStopShipping(t *testing.T) {
 	b, _ := testAddressBot(t)
+	noGitHub(t)
 	starts := newFakeCLIs(t).use(b)
 	if err := b.sessions.Set("work", sessionstore.Entry{Project: "app", ShipMode: sessionstore.ShipModeDirect, ShipBlocked: "checks"}); err != nil {
 		t.Fatal(err)

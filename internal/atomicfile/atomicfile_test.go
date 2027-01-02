@@ -6,6 +6,12 @@ import (
 	"testing"
 )
 
+func TestMain(m *testing.M) {
+	// What runs here is what runs in production.
+	syncs = true
+	os.Exit(m.Run())
+}
+
 func TestWriteCreatesFileWithPermAndNoLeftovers(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "store.json")

@@ -11,7 +11,13 @@ package atomicfile
 import (
 	"os"
 	"path/filepath"
+	"testing"
 )
+
+// syncs is off in tests: their folders need not survive a power loss, and thousands of
+// waits for the disk were most of the time of the test suite. The tests of this package
+// turn it on.
+var syncs = !testing.Testing()
 
 // Write durably replaces path with data.
 //
@@ -56,9 +62,11 @@ func Write(path string, data []byte, perm os.FileMode) error {
 		tmp.Close()
 		return err
 	}
-	if err := tmp.Sync(); err != nil {
-		tmp.Close()
-		return err
+	if syncs {
+		if err := tmp.Sync(); err != nil {
+			tmp.Close()
+			return err
+		}
 	}
 	if err := tmp.Close(); err != nil {
 		return err
@@ -67,6 +75,9 @@ func Write(path string, data []byte, perm os.FileMode) error {
 		return err
 	}
 
+	if !syncs {
+		return nil
+	}
 	d, err := os.Open(dir)
 	if err != nil {
 		return err

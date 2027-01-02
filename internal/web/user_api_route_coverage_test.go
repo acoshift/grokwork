@@ -238,7 +238,7 @@ func TestUserAPIUncoveredRoutesAnswerBearer(t *testing.T) {
 		}
 	}
 	_ = os.Remove(fx.hold)
-	bot.WaitIdleForTest(fx.srv.bot, 10*time.Second)
+	// The fixture stops the runs that are still going.
 }
 
 type userAPICoverFixture struct {

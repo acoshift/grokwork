@@ -48,6 +48,7 @@ func (r *revertRepo) opts(sha string, newBranch bool) RevertOpts {
 }
 
 func TestRevertPushesOntoBase(t *testing.T) {
+	t.Parallel()
 	r := newRevertRepo(t)
 	bad := r.commit("b.txt", "bad\n")
 	tip := r.commit("c.txt", "later\n")
@@ -76,6 +77,7 @@ func TestRevertPushesOntoBase(t *testing.T) {
 }
 
 func TestRevertNewBranchLeavesBase(t *testing.T) {
+	t.Parallel()
 	r := newRevertRepo(t)
 	bad := r.commit("b.txt", "bad\n")
 	res, err := Revert(t.Context(), r.opts(bad, true))
@@ -109,6 +111,7 @@ func TestRevertNewBranchLeavesBase(t *testing.T) {
 }
 
 func TestRevertMergeCommit(t *testing.T) {
+	t.Parallel()
 	r := newRevertRepo(t)
 	runGitTest(t, r.seed, "checkout", "-b", "feature")
 	if err := os.WriteFile(filepath.Join(r.seed, "f.txt"), []byte("f\n"), 0o644); err != nil {
@@ -128,6 +131,7 @@ func TestRevertMergeCommit(t *testing.T) {
 }
 
 func TestRevertRefusals(t *testing.T) {
+	t.Parallel()
 	r := newRevertRepo(t)
 	bad := r.commit("a.txt", "two\n")
 	tip := r.commit("a.txt", "three\n")
@@ -154,6 +158,7 @@ func TestRevertRefusals(t *testing.T) {
 // The oldest commit of a shallow clone has no parent there, so a revert
 // without the full history would remove every file.
 func TestRevertShallowClone(t *testing.T) {
+	t.Parallel()
 	r := newRevertRepo(t)
 	bad := r.commit("b.txt", "bad\n")
 	shallow := filepath.Join(t.TempDir(), "shallow")

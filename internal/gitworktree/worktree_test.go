@@ -10,6 +10,7 @@ import (
 )
 
 func TestResolveSessionWorktreePathPrefersLiveSessionThenCanonical(t *testing.T) {
+	t.Parallel()
 	data := t.TempDir()
 	// Real worktree under current dataDir; session still has old absolute path.
 	repo := initTestRepo(t)
@@ -53,6 +54,7 @@ func TestResolveSessionWorktreePathPrefersLiveSessionThenCanonical(t *testing.T)
 }
 
 func TestIsRepoRequiresWorktreeRoot(t *testing.T) {
+	t.Parallel()
 	repo := initTestRepo(t)
 	if !IsRepo(repo) {
 		t.Fatal("main repo should be a worktree root")
@@ -71,6 +73,7 @@ func TestIsRepoRequiresWorktreeRoot(t *testing.T) {
 }
 
 func TestResolveLocalRepoSingleAndMulti(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	// Single-repo: project path is the git root.
 	single := initTestRepo(t)
@@ -114,6 +117,7 @@ func TestResolveLocalRepoSingleAndMulti(t *testing.T) {
 }
 
 func TestResolveLocalRepoByRemote(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	// Child folder name ≠ GitHub repo name; match via origin remote.
@@ -147,6 +151,7 @@ func TestResolveLocalRepoByRemote(t *testing.T) {
 }
 
 func TestParseGitHubRemote(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		in   string
 		want string
@@ -168,6 +173,7 @@ func TestParseGitHubRemote(t *testing.T) {
 }
 
 func TestFindOnDiskByUnitID(t *testing.T) {
+	t.Parallel()
 	data := t.TempDir()
 	repo := initTestRepo(t)
 	tr, err := Ensure(context.Background(), repo, data, "homeconnect", "1524411722717335604")
@@ -184,6 +190,7 @@ func TestFindOnDiskByUnitID(t *testing.T) {
 }
 
 func TestEnsureReuseAndRemove(t *testing.T) {
+	t.Parallel()
 	repo := initTestRepo(t)
 	data := t.TempDir()
 	ctx := context.Background()
@@ -235,6 +242,7 @@ func TestEnsureReuseAndRemove(t *testing.T) {
 }
 
 func TestEnsureNotARepo(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	_, err := Ensure(context.Background(), dir, t.TempDir(), "p", "1")
 	if err == nil {
@@ -243,6 +251,7 @@ func TestEnsureNotARepo(t *testing.T) {
 }
 
 func TestSanitizePathSegment(t *testing.T) {
+	t.Parallel()
 	if got := sanitizePathSegment("my app"); got != "my_app" {
 		t.Fatalf("got %q", got)
 	}
@@ -256,6 +265,7 @@ func TestSanitizePathSegment(t *testing.T) {
 }
 
 func TestTerminalPRState(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name   string
 		states []string
@@ -281,6 +291,7 @@ func TestTerminalPRState(t *testing.T) {
 }
 
 func TestCleanupIfPRDoneNoTree(t *testing.T) {
+	t.Parallel()
 	repo := initTestRepo(t)
 	cleaned, state, err := CleanupIfPRDone(context.Background(), repo, t.TempDir(), "app", "999")
 	if err != nil {
@@ -292,6 +303,7 @@ func TestCleanupIfPRDoneNoTree(t *testing.T) {
 }
 
 func TestIsManagedBranch(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		branch string
 		ok     bool
@@ -329,6 +341,7 @@ func TestIsManagedBranch(t *testing.T) {
 }
 
 func TestEnsureWebPrefix(t *testing.T) {
+	t.Parallel()
 	repo := initTestRepo(t)
 	data := t.TempDir()
 	ctx := context.Background()
@@ -368,6 +381,7 @@ func TestEnsureWebPrefix(t *testing.T) {
 }
 
 func TestEnsureDefaultPrefix(t *testing.T) {
+	t.Parallel()
 	repo := initTestRepo(t)
 	tr, err := Ensure(context.Background(), repo, t.TempDir(), "app", "1524726013211316294")
 	if err != nil {
@@ -379,6 +393,7 @@ func TestEnsureDefaultPrefix(t *testing.T) {
 }
 
 func TestEnsureReusesLegacyDiscordBranch(t *testing.T) {
+	t.Parallel()
 	// Existing grok/discord/* branches must keep working after the prefix rename.
 	repo := initTestRepo(t)
 	data := t.TempDir()
@@ -414,6 +429,7 @@ func TestEnsureReusesLegacyDiscordBranch(t *testing.T) {
 }
 
 func TestEnsureReusesLegacyOnDiskHead(t *testing.T) {
+	t.Parallel()
 	repo := initTestRepo(t)
 	data := t.TempDir()
 	ctx := context.Background()
@@ -435,6 +451,7 @@ func TestEnsureReusesLegacyOnDiskHead(t *testing.T) {
 }
 
 func TestNewWebUnitIDAndHelpers(t *testing.T) {
+	t.Parallel()
 	id := NewWebUnitID()
 	if !IsWebUnitID(id) {
 		t.Fatalf("NewWebUnitID=%q not web form", id)
@@ -472,6 +489,7 @@ func TestNewWebUnitIDAndHelpers(t *testing.T) {
 }
 
 func TestRemoveStaleWorktreeMissingFolder(t *testing.T) {
+	t.Parallel()
 	// Worktree folder deleted outside git still leaves a registration that
 	// blocks `git branch -D` with "used by worktree at …".
 	repo := initTestRepo(t)
@@ -511,6 +529,7 @@ func TestRemoveStaleWorktreeMissingFolder(t *testing.T) {
 }
 
 func TestEnsureRecoversMissingWorktreeFolder(t *testing.T) {
+	t.Parallel()
 	repo := initTestRepo(t)
 	data := t.TempDir()
 	ctx := context.Background()
@@ -559,6 +578,7 @@ func TestEnsureRecoversMissingWorktreeFolder(t *testing.T) {
 }
 
 func TestRemoveWebManagedBranch(t *testing.T) {
+	t.Parallel()
 	repo := initTestRepo(t)
 	ctx := context.Background()
 	run := func(args ...string) {
@@ -585,6 +605,7 @@ func TestRemoveWebManagedBranch(t *testing.T) {
 }
 
 func TestRemoveRefusesProjectCheckout(t *testing.T) {
+	t.Parallel()
 	// A multi-repo project folder is not a git repo. PR-ask cleanup stored that
 	// folder as the session cwd and Remove fell through to os.RemoveAll.
 	ctx := t.Context()
@@ -651,6 +672,7 @@ func TestRemoveRefusesProjectCheckout(t *testing.T) {
 }
 
 func TestRemoveRefusesUnprotectedBranch(t *testing.T) {
+	t.Parallel()
 	repo := initTestRepo(t)
 	ctx := context.Background()
 
@@ -696,6 +718,7 @@ func TestRemoveRefusesUnprotectedBranch(t *testing.T) {
 }
 
 func TestAddDetachedAtCommit(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	repo := initTestRepo(t)
 	// Second commit so we can pin an older SHA.

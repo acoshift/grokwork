@@ -8,6 +8,7 @@ import (
 )
 
 func TestListOnDisk(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	if got, err := ListOnDisk(root); err != nil || got != nil {
 		t.Fatalf("empty: got %v err %v", got, err)
@@ -48,6 +49,7 @@ func TestListOnDisk(t *testing.T) {
 }
 
 func TestDirModTime(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	mt := DirModTime(dir)
 	if mt.IsZero() {

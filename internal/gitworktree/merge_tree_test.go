@@ -10,6 +10,7 @@ import (
 )
 
 func TestCommitMergeStatus(t *testing.T) {
+	t.Parallel()
 	repo := initMergeRepo(t)
 	base := gitRev(t, repo, "HEAD")
 
@@ -69,6 +70,7 @@ func TestCommitMergeStatus(t *testing.T) {
 }
 
 func TestIsAncestor(t *testing.T) {
+	t.Parallel()
 	repo := initMergeRepo(t)
 	parent := gitRev(t, repo, "HEAD")
 	runMergeGit(t, repo, "commit", "--allow-empty", "-m", "child")
@@ -93,6 +95,7 @@ func TestIsAncestor(t *testing.T) {
 }
 
 func TestLocalBaseTip(t *testing.T) {
+	t.Parallel()
 	repo := initMergeRepo(t)
 	want := gitRev(t, repo, "HEAD")
 	bare := t.TempDir()

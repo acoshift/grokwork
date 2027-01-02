@@ -10,6 +10,7 @@ import (
 )
 
 func TestParseCloneRemote(t *testing.T) {
+	t.Parallel()
 	ok := []struct {
 		in, spec, scheme, host, audit string
 		gh                            bool
@@ -65,6 +66,7 @@ func TestParseCloneRemote(t *testing.T) {
 }
 
 func TestOriginMatches(t *testing.T) {
+	t.Parallel()
 	slug, err := ParseCloneRemote("acoshift/grokwork")
 	if err != nil {
 		t.Fatal(err)
@@ -109,6 +111,7 @@ func TestOriginMatches(t *testing.T) {
 }
 
 func TestRejectCloneConfig(t *testing.T) {
+	t.Parallel()
 	dir := initCloneRepo(t)
 	cfg := filepath.Join(dir, ".git", "config")
 	if err := rejectCloneConfig(t.Context(), cfg); err != nil {
@@ -130,6 +133,7 @@ func TestRejectCloneConfig(t *testing.T) {
 }
 
 func TestFinishCloneCredentialHelper(t *testing.T) {
+	t.Parallel()
 	dir := initCloneRepo(t)
 	if err := runGitCmd(t, dir, "remote", "add", "origin", "https://github.com/acoshift/grokwork.git"); err != nil {
 		t.Fatal(err)
@@ -159,6 +163,7 @@ func TestFinishCloneCredentialHelper(t *testing.T) {
 }
 
 func TestCloneWithGitLocal(t *testing.T) {
+	t.Parallel()
 	src := initCloneRepo(t)
 	if err := os.WriteFile(filepath.Join(src, "f"), []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
@@ -198,6 +203,7 @@ func TestCloneWithGitLocal(t *testing.T) {
 }
 
 func TestCloneAtRejectsFlagBranch(t *testing.T) {
+	t.Parallel()
 	const secret = "ghp_thisIsNotARealToken0123456789"
 	err := CloneAt(t.Context(), "https://example.com/acme/app", filepath.Join(t.TempDir(), "out"), "https://user:"+secret+"@github.com/acme/app")
 	if err == nil || !strings.Contains(err.Error(), "invalid branch") {

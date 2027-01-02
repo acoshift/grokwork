@@ -12,6 +12,7 @@ import (
 )
 
 func TestCherryPickFFKeepsOriginalSHA(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	_, main := setupCherryPickFixture(t)
 	b := commitOnMain(t, main, "b.txt", "b\n", "add b")
@@ -34,6 +35,7 @@ func TestCherryPickFFKeepsOriginalSHA(t *testing.T) {
 }
 
 func TestCherryPickDoesNotBringIntermediates(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	_, main := setupCherryPickFixture(t)
 	b := commitOnMain(t, main, "b.txt", "b\n", "add b")
@@ -59,6 +61,7 @@ func TestCherryPickDoesNotBringIntermediates(t *testing.T) {
 }
 
 func TestCherryPickOrdersOldestFirst(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	_, main := setupCherryPickFixture(t)
 	b := commitOnMain(t, main, "b.txt", "b\n", "add b")
@@ -82,6 +85,7 @@ func TestCherryPickOrdersOldestFirst(t *testing.T) {
 }
 
 func TestCherryPickSkipAlreadyOnTarget(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	_, main := setupCherryPickFixture(t)
 	initSHA := originSHA(t, main, "staging")
@@ -106,6 +110,7 @@ func TestCherryPickSkipAlreadyOnTarget(t *testing.T) {
 }
 
 func TestCherryPickEmptyPatchSkipsAndContinues(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	remote, main := setupCherryPickFixture(t)
 	// Independent same-tree change on staging, then a later unique commit on main.
@@ -149,6 +154,7 @@ func TestCherryPickEmptyPatchSkipsAndContinues(t *testing.T) {
 }
 
 func TestCherryPickConflictParks(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	remote, main := setupCherryPickFixture(t)
 
@@ -206,6 +212,7 @@ func TestCherryPickConflictParks(t *testing.T) {
 }
 
 func TestCherryPickAbortDeletes(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	_, main, checkout, before, _ := parkConflict(t)
 	if err := AbortCherryPick(ctx, main, checkout); err != nil {
@@ -219,6 +226,7 @@ func TestCherryPickAbortDeletes(t *testing.T) {
 }
 
 func TestCherryPickContinuePushes(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	_, main, checkout, _, conflictSHA := parkConflict(t)
 	if err := WriteWorkingFile(checkout, "README", []byte("mainline\n")); err != nil {
@@ -246,6 +254,7 @@ func TestCherryPickContinuePushes(t *testing.T) {
 }
 
 func TestCherryPickContinueStaleTarget(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	remote, main, checkout, from, _ := parkConflict(t)
 	side := filepath.Join(t.TempDir(), "mover")
@@ -281,6 +290,7 @@ func TestCherryPickContinueStaleTarget(t *testing.T) {
 }
 
 func TestCherryPickContinueOursIsNoopAndCleans(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	_, main, checkout, from, _ := parkConflict(t)
 	if err := CheckoutConflictSide(ctx, checkout, "README", "ours"); err != nil {
@@ -302,6 +312,7 @@ func TestCherryPickContinueOursIsNoopAndCleans(t *testing.T) {
 }
 
 func TestCherryPickContinueLeftoverMarkers(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	_, main, checkout, from, _ := parkConflict(t)
 	if err := WriteWorkingFile(checkout, "README", []byte("<<<<<<< ours\nstaging\n=======\nmainline\n>>>>>>> theirs\n")); err != nil {
@@ -322,6 +333,7 @@ func TestCherryPickContinueLeftoverMarkers(t *testing.T) {
 }
 
 func TestCheckoutConflictSideOursTheirs(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	_, main, checkout, from, _ := parkConflict(t)
 	if err := CheckoutConflictSide(ctx, checkout, "README", "ours"); err != nil {
@@ -374,6 +386,7 @@ func TestContainedRelPathRejectsEscape(t *testing.T) {
 }
 
 func TestCherryPickContinueHasNoForce(t *testing.T) {
+	t.Parallel()
 	src, err := os.ReadFile("cherrypick_continue.go")
 	if err != nil {
 		t.Fatal(err)
@@ -412,6 +425,7 @@ func parkConflict(t *testing.T) (remote, main, checkout, fromSHA, conflictSHA st
 }
 
 func TestCherryPickRefusesMissingTarget(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	_, main := setupCherryPickFixture(t)
 	sha := commitOnMain(t, main, "x.txt", "x\n", "x")
@@ -432,6 +446,7 @@ func TestCherryPickRefusesMissingTarget(t *testing.T) {
 }
 
 func TestCherryPickRefusesPrimary(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	_, main := setupCherryPickFixture(t)
 	sha := commitOnMain(t, main, "x.txt", "x\n", "x")
@@ -448,6 +463,7 @@ func TestCherryPickRefusesPrimary(t *testing.T) {
 }
 
 func TestCherryPickRefusesMergeCommit(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	_, main := setupCherryPickFixture(t)
 	runGitTest(t, main, "checkout", "-b", "side")
@@ -474,6 +490,7 @@ func TestCherryPickRefusesMergeCommit(t *testing.T) {
 }
 
 func TestCherryPickRefusesNonHexSHA(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	_, main := setupCherryPickFixture(t)
 	checkout := CherryPickCheckoutPath(t.TempDir(), "proj", "hex")
@@ -488,6 +505,7 @@ func TestCherryPickRefusesNonHexSHA(t *testing.T) {
 }
 
 func TestCherryPickPushHasNoForce(t *testing.T) {
+	t.Parallel()
 	src, err := os.ReadFile("cherrypick.go")
 	if err != nil {
 		t.Fatal(err)
@@ -616,6 +634,7 @@ func assertMainCleanOnMain(t *testing.T, main string) {
 // A commit can put a symlink where a conflicted file was. Following it would read
 // or write any file on the host.
 func TestWorkingFileRefusesSymlinks(t *testing.T) {
+	t.Parallel()
 	dir, outside := t.TempDir(), t.TempDir()
 	secret := filepath.Join(outside, "secret")
 	if err := os.WriteFile(secret, []byte("keep"), 0o600); err != nil {
@@ -645,6 +664,7 @@ func TestWorkingFileRefusesSymlinks(t *testing.T) {
 // A continue that a hook refused has staged the files already. What is written
 // after that must be what is pushed, and checked for markers again.
 func TestCherryPickContinueAfterHookFailure(t *testing.T) {
+	t.Parallel()
 	_, main, checkout, from, _ := parkConflict(t)
 	hook := filepath.Join(main, ".git", "hooks", "pre-commit")
 	if err := os.WriteFile(hook, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
@@ -680,6 +700,7 @@ func TestCherryPickContinueAfterHookFailure(t *testing.T) {
 
 // Git quotes names outside ASCII by default, and a quoted name opens no file.
 func TestCherryPickConflictInNonASCIIName(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	const name = "เอกสาร.md"
 	remote, main := setupCherryPickFixture(t)

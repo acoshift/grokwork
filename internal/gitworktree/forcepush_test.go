@@ -9,6 +9,7 @@ import (
 )
 
 func TestForcePushFF(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	_, main := setupCherryPickFixture(t)
 	b := commitOnMain(t, main, "b.txt", "b\n", "add b")
@@ -28,6 +29,7 @@ func TestForcePushFF(t *testing.T) {
 }
 
 func TestForcePushNoop(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	_, main := setupCherryPickFixture(t)
 	cur := originSHA(t, main, "staging")
@@ -42,6 +44,7 @@ func TestForcePushNoop(t *testing.T) {
 }
 
 func TestForcePushRewind(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	_, main := setupCherryPickFixture(t)
 	old := originSHA(t, main, "staging")
@@ -63,6 +66,7 @@ func TestForcePushRewind(t *testing.T) {
 }
 
 func TestForcePushSideways(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	remote, main := setupCherryPickFixture(t)
 	side := filepath.Join(t.TempDir(), "side")
@@ -89,6 +93,7 @@ func TestForcePushSideways(t *testing.T) {
 }
 
 func TestForcePushStaleLease(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	_, main := setupCherryPickFixture(t)
 	b := commitOnMain(t, main, "b.txt", "b\n", "add b")
@@ -103,6 +108,7 @@ func TestForcePushStaleLease(t *testing.T) {
 }
 
 func TestForcePushCreatesMissingTarget(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	_, main := setupCherryPickFixture(t)
 	sha := commitOnMain(t, main, "x.txt", "x\n", "x")
@@ -152,6 +158,7 @@ func TestForcePushCreatesMissingTarget(t *testing.T) {
 }
 
 func TestForcePushRefusesCreatingPrimary(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	_, main := setupCherryPickFixture(t)
 	sha := commitOnMain(t, main, "x.txt", "x\n", "x")
@@ -169,6 +176,7 @@ func TestForcePushRefusesCreatingPrimary(t *testing.T) {
 }
 
 func TestForcePushRefusesPrimary(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	_, main := setupCherryPickFixture(t)
 	sha := commitOnMain(t, main, "x.txt", "x\n", "x")
@@ -182,6 +190,7 @@ func TestForcePushRefusesPrimary(t *testing.T) {
 }
 
 func TestForcePushRefusesManaged(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	_, main := setupCherryPickFixture(t)
 	sha := commitOnMain(t, main, "x.txt", "x\n", "x")
@@ -192,6 +201,7 @@ func TestForcePushRefusesManaged(t *testing.T) {
 }
 
 func TestForcePushRefusesNonCommit(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	_, main := setupCherryPickFixture(t)
 	for _, sha := range []string{"HEAD", "staging", "origin/main", "abc", ""} {
@@ -215,6 +225,7 @@ func TestForcePushRefusesNonCommit(t *testing.T) {
 }
 
 func TestForcePushAllowsMergeCommit(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	_, main := setupCherryPickFixture(t)
 	runGitTest(t, main, "checkout", "-b", "side")
@@ -263,6 +274,7 @@ func TestForcePushArgs(t *testing.T) {
 }
 
 func TestForcePushSourceHasLeaseNotBareForce(t *testing.T) {
+	t.Parallel()
 	src, err := os.ReadFile("forcepush.go")
 	if err != nil {
 		t.Fatal(err)
@@ -278,6 +290,7 @@ func TestForcePushSourceHasLeaseNotBareForce(t *testing.T) {
 }
 
 func TestForcePushFastForwardOnly(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	_, main := setupCherryPickFixture(t)
 	old := originSHA(t, main, "staging")
@@ -317,6 +330,7 @@ func TestForcePushFastForwardOnly(t *testing.T) {
 // A branch that moves between the fetch and the push is refused, and the error
 // says where it is now.
 func TestForcePushExpectationRace(t *testing.T) {
+	t.Parallel()
 	remote, main := setupCherryPickFixture(t)
 	old := originSHA(t, main, "staging")
 	b := commitOnMain(t, main, "b.txt", "b\n", "add b")

@@ -94,6 +94,7 @@ func TestGitHubRateLimited(t *testing.T) {
 }
 
 func TestRefreshTrackingRefs(t *testing.T) {
+	t.Parallel()
 	const github = "git@github.com:acme/app.git"
 	const mirror = "git@origin.cursor.com:acme/app.git"
 	rateErr := errors.New("git fetch --all --prune: The requested URL returned error: 429")

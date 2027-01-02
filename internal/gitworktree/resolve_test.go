@@ -10,6 +10,7 @@ import (
 )
 
 func TestFindRepoCheckout(t *testing.T) {
+	t.Parallel()
 	parent := t.TempDir()
 	child := mkRepo(t, filepath.Join(parent, "platform"))
 	other := mkRepo(t, t.TempDir())
@@ -23,6 +24,7 @@ func TestFindRepoCheckout(t *testing.T) {
 }
 
 func TestFindRepoCheckoutSkipsDifferentOrigin(t *testing.T) {
+	t.Parallel()
 	parent := t.TempDir()
 	child := filepath.Join(parent, "platform")
 	if err := os.MkdirAll(child, 0o755); err != nil {
@@ -67,6 +69,7 @@ func mkRepo(t *testing.T, dir string) string {
 // viewer's project ACL was never consulted about, because the ACL only sees
 // the project that was named in the path.
 func TestResolveLocalRepoRefusesToLeaveTheProject(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	project := filepath.Join(root, "public") // multi-repo folder, not a repo itself

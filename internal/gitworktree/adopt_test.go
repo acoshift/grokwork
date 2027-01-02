@@ -39,6 +39,7 @@ func TestCanAdoptBranch(t *testing.T) {
 }
 
 func TestEnsureAdoptedUsesExistingBranch(t *testing.T) {
+	t.Parallel()
 	repo := initTestRepo(t)
 	ctx := t.Context()
 	primary := currentBranch(t, repo)
@@ -89,6 +90,7 @@ func TestEnsureAdoptedUsesExistingBranch(t *testing.T) {
 }
 
 func TestEnsureAdoptedRefusesPrimaryAndManaged(t *testing.T) {
+	t.Parallel()
 	repo := initTestRepo(t)
 	ctx := t.Context()
 	data := t.TempDir()
@@ -102,6 +104,7 @@ func TestEnsureAdoptedRefusesPrimaryAndManaged(t *testing.T) {
 }
 
 func TestEnsureAdoptedRefusesCheckedOutElsewhere(t *testing.T) {
+	t.Parallel()
 	repo := initTestRepo(t)
 	ctx := t.Context()
 	runGitTest(t, repo, "checkout", "-b", "feat-busy")
@@ -123,6 +126,7 @@ func TestEnsureAdoptedRefusesCheckedOutElsewhere(t *testing.T) {
 }
 
 func TestEnsureAdoptedFromOriginRef(t *testing.T) {
+	t.Parallel()
 	repo := initTestRepo(t)
 	ctx := t.Context()
 	primary := currentBranch(t, repo)

@@ -8,6 +8,7 @@ import (
 )
 
 func TestChangedFilesAndMergeConflicts(t *testing.T) {
+	t.Parallel()
 	repo := t.TempDir()
 	git := func(dir string, args ...string) string {
 		t.Helper()

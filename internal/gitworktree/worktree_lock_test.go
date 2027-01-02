@@ -9,6 +9,7 @@ import (
 
 // Every add prunes first, and a prune must not delete the record of an add that runs.
 func TestAddDetachedAtTheSameTime(t *testing.T) {
+	t.Parallel()
 	repo := t.TempDir()
 	runGitTest(t, repo, "init", "-q", "-b", "main")
 	runGitTest(t, repo, "commit", "-q", "--allow-empty", "-m", "one")

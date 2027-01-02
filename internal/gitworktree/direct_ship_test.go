@@ -11,6 +11,7 @@ import (
 )
 
 func TestResolvePrimaryBranch(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	repo := initTestRepo(t)
 	// Set default branch to main if git used master.
@@ -29,6 +30,7 @@ func TestResolvePrimaryBranch(t *testing.T) {
 }
 
 func TestDirectShipFFRefusesCreateWhenPrimaryArgMissingOnOrigin(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	_, main, worktree, branch := setupDirectShipFixture(t)
 	if err := os.WriteFile(filepath.Join(worktree, "f.txt"), []byte("y\n"), 0o644); err != nil {
@@ -54,6 +56,7 @@ func TestDirectShipFFRefusesCreateWhenPrimaryArgMissingOnOrigin(t *testing.T) {
 }
 
 func TestDirectShipFFSuccessAndNoop(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	remote, main, worktree, branch := setupDirectShipFixture(t)
 
@@ -111,6 +114,7 @@ func TestDirectShipFFSuccessAndNoop(t *testing.T) {
 }
 
 func TestDirectShipFFRejectsNonManagedAndDirty(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	_, main, worktree, branch := setupDirectShipFixture(t)
 
@@ -135,6 +139,7 @@ func TestDirectShipFFRejectsNonManagedAndDirty(t *testing.T) {
 }
 
 func TestDirectShipFFNonFastForward(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	remote, main, worktree, branch := setupDirectShipFixture(t)
 
@@ -178,6 +183,7 @@ func TestDirectShipFFNonFastForward(t *testing.T) {
 }
 
 func TestIsNonFastForward(t *testing.T) {
+	t.Parallel()
 	if IsNonFastForward(nil) {
 		t.Fatal("nil")
 	}
@@ -196,6 +202,7 @@ func TestIsNonFastForward(t *testing.T) {
 }
 
 func TestDirectShipFFCatchUpMergesThenShips(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	remote, main, worktree, branch := setupDirectShipFixture(t)
 
@@ -232,6 +239,7 @@ func TestDirectShipFFCatchUpMergesThenShips(t *testing.T) {
 }
 
 func TestDirectShipFFCatchUpMergesRemoteWhenOriginNameIsAmbiguous(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	remote, main, worktree, branch := setupDirectShipFixture(t)
 
@@ -281,6 +289,7 @@ func TestDirectShipFFCatchUpMergesRemoteWhenOriginNameIsAmbiguous(t *testing.T) 
 }
 
 func TestDirectShipFFCatchUpConflictAbortsClean(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	remote, main, worktree, branch := setupDirectShipFixture(t)
 

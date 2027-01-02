@@ -9,6 +9,7 @@ import (
 )
 
 func TestCheckpointRefRoundTrip(t *testing.T) {
+	t.Parallel()
 	ref := CheckpointRef("123456789012345678", "cp01")
 	want := "refs/grok-cp/123456789012345678/cp01"
 	if ref != want {
@@ -30,6 +31,7 @@ func TestCheckpointRefRoundTrip(t *testing.T) {
 }
 
 func TestCreateCheckpointAndReset(t *testing.T) {
+	t.Parallel()
 	repo := t.TempDir()
 	runGitTest(t, repo, "init")
 	runGitTest(t, repo, "config", "user.email", "t@t")

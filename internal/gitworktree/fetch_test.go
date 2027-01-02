@@ -12,6 +12,7 @@ import (
 )
 
 func TestResolveNewBranchStartPrefersOrigin(t *testing.T) {
+	t.Parallel()
 	repo := initTestRepo(t)
 	ctx := context.Background()
 	if got := resolveNewBranchStart(ctx, repo, ""); got != "HEAD" {
@@ -37,6 +38,7 @@ func TestResolveNewBranchStartPrefersOrigin(t *testing.T) {
 }
 
 func TestPrimaryStartRefPreferred(t *testing.T) {
+	t.Parallel()
 	repo := initTestRepo(t)
 	ctx := t.Context()
 	runGitTest(t, repo, "update-ref", "refs/remotes/origin/main", "HEAD")
@@ -63,6 +65,7 @@ func TestPrimaryStartRefPreferred(t *testing.T) {
 }
 
 func TestEnsureUsesRemoteTrackingWhenOriginNameIsAmbiguous(t *testing.T) {
+	t.Parallel()
 	repo := initTestRepo(t)
 	ctx := t.Context()
 	base, err := gitOutput(ctx, repo, "rev-parse", "HEAD")
@@ -105,6 +108,7 @@ func TestEnsureUsesRemoteTrackingWhenOriginNameIsAmbiguous(t *testing.T) {
 }
 
 func TestEnsurePreferredNoHEADFallback(t *testing.T) {
+	t.Parallel()
 	repo := initTestRepo(t)
 	ctx := t.Context()
 	// Only origin/main exists — preferred prod must fail without HEAD fallback.
