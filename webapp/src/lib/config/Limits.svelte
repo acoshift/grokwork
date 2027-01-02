@@ -14,7 +14,7 @@
 
 <Section
 	title="Plan limits"
-	foot="{mark ? `The mark at ${mark}% is where Auto moves on to the next plan. ` : ''}Claude reports its use as it runs. Grok is asked every 5 minutes while a setting uses it, and Gemini while it is installed and one of its models is on. Gemini has no limits to show when it is paid by use."
+	foot="{mark ? `The mark at ${mark}% is where Auto moves on to the next plan. ` : ''}Claude and Grok are asked every 5 minutes while a setting uses them, and Gemini while it is installed and one of its models is on. A project’s own Claude account is known only after it has run. Gemini has no limits to show when it is paid by use."
 >
 	{#each quotasOf(conf) as q (q.account)}
 		{const r = $derived(room(q, mark))}

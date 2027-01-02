@@ -73,3 +73,19 @@ func TestReadingIsDetached(t *testing.T) {
 		t.Fatalf("used=%v", got)
 	}
 }
+
+func TestAskingKeepsARefusal(t *testing.T) {
+	var s Store
+	now := time.Now()
+	until := now.Add(time.Hour)
+	s.Record("claude", "opus", Update{Refused: true, RefusedUntil: until}, now)
+	s.Record("claude", "", Update{Asked: true, Windows: []Window{{Name: "five_hour", UsedPercent: 40}}}, now)
+	r := s.Get("claude", now)
+	if got, blocked := r.Blocked("opus"); !blocked || !got.Equal(until) || !r.Known() {
+		t.Fatalf("until=%v blocked=%v reading=%+v", got, blocked, r)
+	}
+	s.Record("claude", "opus", Update{}, now)
+	if _, blocked := s.Get("claude", now).Blocked("opus"); blocked {
+		t.Fatal("a request that went through did not end the refusal")
+	}
+}

@@ -39,6 +39,9 @@ type Update struct {
 	RefusedUntil time.Time
 	// ModelOnly means the refusal is for the model that ran, not the account.
 	ModelOnly bool
+	// Asked means the CLI was asked about the plan. No request to a model went
+	// through, so a refusal that holds stays.
+	Asked bool
 }
 
 // Reading is what is known about an account at one moment.
@@ -136,6 +139,7 @@ func (s *Store) Record(account, model string, u Update, now time.Time) {
 		}
 	case u.Refused:
 		r.refusedUntil = until
+	case u.Asked:
 	default:
 		// The request went through, so neither refusal holds any more.
 		r.refusedUntil = time.Time{}

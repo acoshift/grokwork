@@ -30,13 +30,17 @@ func (b *Bot) AccountQuota(account string, now time.Time) quota.Reading {
 	return b.quotas.Get(account, now)
 }
 
-// startQuotaPoll asks grok and agy for their plan usage in the background. Their runs
-// do not report it, and asking takes seconds, so nothing waits for the answer.
+// startQuotaPoll asks the CLIs for their plan usage in the background. Only claude's
+// runs report it, and a restart forgets that. Asking takes seconds, so nothing waits
+// for the answer.
 func (b *Bot) startQuotaPoll() {
 	b.quotaPollOnce.Do(func() {
 		go func() {
 			ctx := b.bgContext()
 			for delay := quotaPollInitialDelay; sleepCtx(ctx, delay); delay = quotaPollInterval {
+				if b.cfg.UsesAgent(grokrun.AgentClaude) {
+					b.pollClaudeQuota(ctx)
+				}
 				if b.cfg.UsesAgent(grokrun.AgentGrok) {
 					b.pollGrokQuota(ctx)
 				}
@@ -84,4 +88,18 @@ func (b *Bot) pollGrokQuota(ctx context.Context) {
 		return
 	}
 	b.quotas.Record(b.cfg.QuotaAccount("", grokrun.AgentGrok), "", u, time.Now())
+}
+
+// pollClaudeQuota asks for the login on the host only. Accounts of projects are known
+// from their runs.
+func (b *Bot) pollClaudeQuota(ctx context.Context) {
+	cli := b.cfg.ProjectCLI("", b.cfg.ResolveAgentCLI(grokrun.AgentClaude.String()))
+	u, err := grokrun.ClaudeUsage(ctx, cli)
+	if err != nil {
+		if ctx.Err() == nil {
+			log.Printf("quota: claude usage is unknown: %v", err)
+		}
+		return
+	}
+	b.quotas.Record(b.cfg.QuotaAccount("", grokrun.AgentClaude), "", u, time.Now())
 }

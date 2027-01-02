@@ -66,3 +66,19 @@ func TestPollGrokQuota(t *testing.T) {
 		t.Fatalf("window=%+v", w)
 	}
 }
+
+func TestPollClaudeQuota(t *testing.T) {
+	b, _ := testBotWithData(t)
+	b.cfg.ClaudeBin = filepath.Join(t.TempDir(), "claude")
+	script := `#!/bin/sh
+cat >/dev/null
+echo '{"type":"control_response","response":{"response":{"rate_limits":{"seven_day":{"utilization":49,"resets_at":"2100-01-01T00:00:00+00:00"}}}}}'
+`
+	if err := os.WriteFile(b.cfg.ClaudeBin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	b.pollClaudeQuota(t.Context())
+	if w := b.AccountQuota("claude", time.Now()).Fullest(); w.Name != "seven_day" || w.UsedPercent != 49 {
+		t.Fatalf("window=%+v", w)
+	}
+}
