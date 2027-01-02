@@ -23,7 +23,7 @@ export function split(name: string) {
 	return m ? { base: m[1], effort: m[2] } : { base: name, effort: '' };
 }
 
-/** claude-opus-5-6-xhigh as "Opus 5.6". A name that an admin typed in another form stays as it is. */
+/** The model name without its maker and effort, for people. A name that an admin typed in another form stays as it is. */
 export function baseName(base: string): string {
 	const claude = /^(grok-)?claude-([a-z]+)((?:-\d+)*)$/.exec(base);
 	if (claude) return `${cap(claude[2])}${claude[3] ? ' ' + claude[3].slice(1).replaceAll('-', '.') : ''}${claude[1] ? ' on Grok' : ''}`;
