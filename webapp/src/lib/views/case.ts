@@ -1,5 +1,5 @@
 import { label, person, type Tone } from '#lib/format.ts';
-import { fixWork } from './facts.ts';
+import { leadPR, trackedWork } from '#lib/slashes.ts';
 import type { CaseDetail, CaseRow, SLAClock } from '#lib/types.ts';
 
 export const RESOLUTIONS = [
@@ -26,7 +26,8 @@ export function caseStep(c: CaseRow): { text: string; tone: Tone } {
 	if (c.phase === 'answered') return { text: 'Waits for the customer', tone: 'neutral' };
 	if (c.needsEngineer) return { text: 'Needs an engineer', tone: 'warning' };
 	if (c.prChecksFailing) return { text: 'Checks failed', tone: 'bad' };
-	const fix = /^(fixing|shipping)$/.test(c.phase ?? '') ? fixWork(c.prs)?.work : undefined;
+	const pr = /^(fixing|shipping)$/.test(c.phase ?? '') ? leadPR(c.prs) : undefined;
+	const fix = pr && trackedWork(pr);
 	if (fix?.tone === 'bad') return { text: fix.text, tone: 'bad' };
 	if (fix?.steps[3] === 'ok') return { text: 'Fix can be merged', tone: fix.tone };
 	if (fix?.text === 'Merged') return { text: 'Fix is merged', tone: 'good' };

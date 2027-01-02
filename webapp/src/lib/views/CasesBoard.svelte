@@ -5,11 +5,11 @@
 	import { me } from '#lib/me.svelte.ts';
 	import { param, setParam, setParams, to } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
+	import { leadPR } from '#lib/slashes.ts';
 	import type { CaseList, CaseRow } from '#lib/types.ts';
 	import { Act, Board, Btn, Chips, Empty, Menu, Page, Pop, State, WorkRow, type Col, type MenuItem } from '#lib/ui/index.ts';
 	import { caseStatus, caseStep, deadline } from './case.ts';
 	import CaseView from './CaseView.svelte';
-	import { fixWork } from './facts.ts';
 	import { pick } from './pick.ts';
 	import PickList from './PickList.svelte';
 	import ProjectPick from './ProjectPick.svelte';
@@ -78,7 +78,7 @@
 		{ label: 'Reporter', width: 8, text: (c) => c.reporterName || c.ownerName },
 		{ label: 'Engineer', width: 9, text: (c) => c.engineerName || (c.needsEngineer ? 'Nobody' : '') },
 		...(n?.cases.some((c) => c.customerRef) ? [{ label: 'Reference', width: 9, text: (c: CaseRow) => c.customerRef }] : []),
-		...(n?.cases.some((c) => c.prs?.length) ? [{ label: 'Fix', width: 6, text: (c: CaseRow) => String(fixWork(c.prs)?.pr.number ?? '') }] : []),
+		...(n?.cases.some((c) => c.prs?.length) ? [{ label: 'Fix', width: 6, text: (c: CaseRow) => String(leadPR(c.prs)?.number ?? '') }] : []),
 		// A key starts with its project.
 		...(where || n?.cases.every((c) => c.caseKey) ? [] : [{ label: 'Project', width: 8, text: (c: CaseRow) => c.project }]),
 		{ label: 'Changed', width: 7, text: (c) => ago(c.updatedAt, true), sort: (c) => -Date.parse(c.updatedAt || '1970-01-01') }

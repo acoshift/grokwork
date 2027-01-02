@@ -7,10 +7,9 @@
 	import { param, prPath, sessionPath, setParam, to } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
 	import { watchPRs } from '#lib/refs.svelte.ts';
-	import type { Work } from '#lib/slashes.ts';
+	import { shipWork, type Work } from '#lib/slashes.ts';
 	import type { ReadyNotices, ShipBoard, ShipRow } from '#lib/types.ts';
 	import { Btn, Chips, Empty, Menu, Page, Pop, State, WorkRow, type MenuItem } from '#lib/ui/index.ts';
-	import { rowWork } from './facts.ts';
 	import { needWords } from './need.ts';
 	import { pick } from './pick.ts';
 	import PickList from './PickList.svelte';
@@ -75,7 +74,7 @@
 		if (/^merged$/i.test(r.state ?? '')) return 'Merged';
 		if (/^closed$/i.test(r.state ?? '')) return 'Closed';
 		if (r.old) return 'Old';
-		const w = rowWork(r);
+		const w = shipWork(r);
 		if (w.tone === 'active') return 'Under way';
 		if (w.tone === 'bad' || (!r.ready && (r.facts?.review === 'waiting' || /^review_required$/i.test(r.review ?? '')))) return 'Blocked';
 		return r.ready ? 'Ready' : 'Under way';
@@ -94,7 +93,7 @@
 
 	/** What an old one is ready for matters less than that nobody touches it. */
 	function work(r: ShipRow): Work {
-		const w = rowWork(r);
+		const w = shipWork(r);
 		return group(r) === 'Old' && w.tone !== 'bad' ? { steps: [w.steps[0], w.steps[1], w.steps[2], ''], text: 'No change for weeks', tone: 'neutral' } : w;
 	}
 
@@ -109,7 +108,7 @@
 
 {#snippet action(r: ShipRow)}
 	{const g = $derived(group(r))}
-	{const status = $derived(rowWork(r))}
+	{const status = $derived(shipWork(r))}
 	{#if !r.ghOwner || !r.ghRepo}
 		<!-- It has no page of its own, so there is nothing to do here. -->
 	{:else if g === 'Ready'}

@@ -5,10 +5,10 @@
 	import { to } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
 	import { newestRuns, runName, runPath } from '#lib/runs.ts';
+	import { runWork } from '#lib/slashes.ts';
 	import type { ActiveRun, ChecksRun, DeployProgress, RunningList } from '#lib/types.ts';
 	import { Empty, Page, Section, State, WorkRow } from '#lib/ui/index.ts';
 	import { checksEnded, took } from '#lib/views/checks.ts';
-	import { runningWork } from '#lib/views/facts.ts';
 
 	type Checks = ChecksRun & { project?: string };
 	const list = new Resource<RunningList>(() => '/running', { live: ['dashboard', 'checks', 'deploy'] });
@@ -33,7 +33,7 @@
 						<WorkRow
 							href={to(runPath(r))}
 							title={isChat(r) ? `Your ${r.project} agent` : runName(r)}
-							work={isChat(r) ? undefined : runningWork(r)}
+							work={isChat(r) ? undefined : runWork(r)}
 							status={r.activity || 'Working'}
 							tone="active"
 							note={r.queueLen ? `${r.queueLen} queued` : undefined}

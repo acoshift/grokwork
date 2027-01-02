@@ -5,10 +5,9 @@
 	import { me } from '#lib/me.svelte.ts';
 	import { param, prPath, setParam, to } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
-	import type { Step, Work } from '#lib/slashes.ts';
+	import { factsWork, type Step, type Work } from '#lib/slashes.ts';
 	import type { ReviewList, ReviewRow } from '#lib/types.ts';
 	import { Empty, Menu, Page, Segmented, State, WorkRow, type MenuItem } from '#lib/ui/index.ts';
-	import { factsWork } from './facts.ts';
 	import { pick } from './pick.ts';
 	import PickList from './PickList.svelte';
 	import ProjectPick from './ProjectPick.svelte';
