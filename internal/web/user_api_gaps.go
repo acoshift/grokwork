@@ -407,22 +407,28 @@ func (s *Server) serveUserAPISessionFile(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	defer f.Close()
+	serveUserAPIFile(w, r, f, meta.Name, sessionFileType(meta))
+}
+
+// serveUserAPIFile sends a file that somebody uploaded. On the web app's mount it can only
+// be downloaded (setDownloadOnlyHeaders).
+func serveUserAPIFile(w http.ResponseWriter, r *http.Request, f *os.File, name, contentType string) {
 	fi, err := f.Stat()
 	if err != nil {
 		writeUserAPIError(w, http.StatusInternalServerError, "internal", "read file")
 		return
 	}
-	w.Header().Set("Content-Type", sessionFileType(meta))
+	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	http.ServeContent(w, r, meta.Name, fi.ModTime(), f)
+	http.ServeContent(w, r, name, fi.ModTime(), f)
 }
 
 func sessionFileType(meta history.Attachment) string {
-	return cmp.Or(
-		mediaTypeOnly(meta.ContentType),
-		mediaTypeOnly(mime.TypeByExtension(filepath.Ext(meta.Name))),
-		"application/octet-stream",
-	)
+	return cmp.Or(mediaTypeOnly(meta.ContentType), fileTypeByName(meta.Name))
+}
+
+func fileTypeByName(name string) string {
+	return cmp.Or(mediaTypeOnly(mime.TypeByExtension(filepath.Ext(name))), "application/octet-stream")
 }
 
 func (s *Server) userAPIForcePush(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {

@@ -5,12 +5,14 @@
 	import { param, setParam } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
 	import type { ConversationList } from '#lib/types.ts';
-	import { Avatar, Btn, Chips, Empty, Row, Section, State, Status } from '#lib/ui/index.ts';
-	import { face, others, preview } from './messages';
+	import { Avatar, Btn, Chips, Empty, Row, Search, Section, State, Status } from '#lib/ui/index.ts';
+	import { face, found, others } from './messages';
 
 	let { onnew }: { onnew: () => void } = $props();
 	const box = $derived(param('box') || 'inbox');
-	const list = new Resource<ConversationList>(() => withQuery('/messages', { box: box === 'inbox' ? '' : box }), { live: ['messages', 'config'] });
+	// A search looks in every box.
+	const q = $derived(param('q'));
+	const list = new Resource<ConversationList>(() => withQuery('/messages', q ? { query: q } : { box: box === 'inbox' ? '' : box }), { live: ['messages', 'config'] });
 	const BOXES = [
 		{ value: 'inbox', label: 'Inbox' },
 		{ value: 'sent', label: 'Sent' },
@@ -24,22 +26,25 @@
 </script>
 
 <div class="stack">
-	<Chips label="Show" options={BOXES} value={box} onpick={(v) => setParam('box', v === 'inbox' ? '' : v)} />
+	<div class="find"><Search label="Search messages" value={q} onsearch={(v) => setParam('q', v)} wide /></div>
+	{#if !q}<Chips label="Show" options={BOXES} value={box} onpick={(v) => setParam('box', v === 'inbox' ? '' : v)} />{/if}
 	<State of={list}>
 		{#snippet children(d)}
 			{#if d.conversations.length}
-				<Section foot={d.matched > d.conversations.length ? `The newest ${d.conversations.length} of ${d.matched}.` : undefined}>
+				<Section foot={d.matched > d.conversations.length ? `The newest ${d.conversations.length} of ${d.matched}.${q ? ' Add a word to find fewer.' : ''}` : undefined}>
 					{#each d.conversations as c (c.id)}
-						<Row title={c.subject} bold={c.unread} trail={ago(c.updatedAt, true)} href={path('messages', c.id)}>
+						<Row title={c.subject} bold={c.unread} trail={ago(c.updatedAt, true)} href={withQuery(path('messages', c.id), { at: c.match?.messageId })}>
 							{#snippet lead()}{const p = $derived(face(c, me.id))}<Avatar id={p?.id} name={p?.name} size={44} />{/snippet}
 							<span class="last">
-								<Status text={c.waitsForYou ? 'Waits for your answer' : c.unread ? 'New' : undefined} as={c.waitsForYou ? 'warning' : 'active'} />
-								{preview(c, me.id)}
+								<Status text={c.waitsForYou ? 'Waits for your answer' : c.reminder?.sent ? 'Nobody has answered' : c.unread ? 'New' : undefined} as={c.waitsForYou || c.reminder?.sent ? 'warning' : 'active'} />
+								{found(c, me.id)}
 							</span>
 							<span class="sec small">{[others(c, me.id), c.project, c.count > 1 && plural(c.count, 'message')].filter(Boolean).join(', ')}</span>
 						</Row>
 					{/each}
 				</Section>
+			{:else if q}
+				<Empty title="Nothing found" text="A search looks in subjects, messages, and the names of people and files. Every word has to be there." />
 			{:else}
 				<Empty title={EMPTY[box]?.[0] ?? 'No messages'} text={EMPTY[box]?.[1]}>
 					{#if box === 'inbox' && me.isMember}<Btn primary onclick={onnew}>New message</Btn>{/if}
@@ -52,6 +57,9 @@
 <style>
 	.stack {
 		gap: 14px;
+	}
+	.find {
+		display: flex;
 	}
 	.last {
 		display: -webkit-box;

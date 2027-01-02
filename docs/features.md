@@ -111,7 +111,7 @@ On a project's Schedules page (web), a member who may ship can have a task run e
 
 ## Messages between people
 
-People who share a project write to each other in the inbox: a subject, a text, and replies. A message can be about a session, a case, a pull request, or an issue. A hand-over is a message with an offer on it, and nothing moves until the other person accepts. Agents can write for you when you ask them to, and every message from an agent says so. Only the people in a conversation can open it. Somebody with a Discord login also gets a direct message that names only the sender, and can turn that off. Nothing is sent as email. It needs web login. See [design-messages.md](design-messages.md).
+People who share a project write to each other in the inbox: a subject, a text, and replies. A message can be about a session, a case, a pull request, or an issue. A hand-over is a message with an offer on it, and nothing moves until the other person accepts. Files can go with every message. A search looks in all of your conversations, and you can ask for a reminder when nobody has answered after some days. Agents can write for you when you ask them to, and every message from an agent says so. Only the people in a conversation can open it. Somebody with a Discord login also gets a direct message that names only the sender, and can turn that off. Nothing is sent as email. It needs web login. See [design-messages.md](design-messages.md).
 
 ## Notices
 

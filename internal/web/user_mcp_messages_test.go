@@ -1,8 +1,12 @@
 package web
 
 import (
+	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -146,6 +150,179 @@ func TestMessagesAPI(t *testing.T) {
 	}
 	if got := ok(sender, "POST", "/account/settings/message-discord", `{"on":false}`)["messages"].(map[string]any); got["discord"] != false {
 		t.Errorf("settings=%v", got)
+	}
+}
+
+func TestMessageFilesAPI(t *testing.T) {
+	f := projectAgentFixture(t)
+	enableUserAPI(t, f.cfg)
+	sender := loginTokenFor(t, f.srv, "member-1", "Mia", config.WebRoleMember)
+	reader := loginTokenFor(t, f.srv, "allow-user", "Ann", config.WebRoleMember)
+	do := func(token, method, path, body string) *httptest.ResponseRecorder {
+		t.Helper()
+		return userAPIReq(t, f.srv, method, "/api/user/v1"+path, token, "", body)
+	}
+	decode := func(w *httptest.ResponseRecorder) map[string]any {
+		t.Helper()
+		var out map[string]any
+		if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || w.Code != http.StatusOK {
+			t.Fatalf("%d %s", w.Code, w.Body)
+		}
+		return out
+	}
+	stored := func() int {
+		t.Helper()
+		files, err := filepath.Glob(filepath.Join(f.cfg.DataDir, "messages", "*", "*"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(files)
+	}
+	file := func(name string, size int) string {
+		return `{"name":"` + name + `","content":"` + base64.StdEncoding.EncodeToString(bytes.Repeat([]byte("x"), size)) + `"}`
+	}
+	message := func(key string, files ...string) string {
+		return `{"to":["allow-user"],"subject":"s","idempotencyKey":"` + key + `","attachments":[` + strings.Join(files, ",") + `]}`
+	}
+
+	// More than one over the limit, or too big: nothing is sent or kept.
+	for name, body := range map[string]string{
+		"too many": message("many", slices.Repeat([]string{file("a.txt", 1)}, messages.MaxFiles+1)...),
+		"too big":  message("big", file("a.txt", 25<<20+1)),
+		"no file":  message("none"),
+	} {
+		if w := do(sender, "POST", "/projects/proj/messages", body); w.Code == http.StatusOK {
+			t.Errorf("%s: %s", name, w.Body)
+		}
+	}
+	if n := len(decode(do(sender, "GET", "/messages?box=sent", ""))["conversations"].([]any)); n != 0 || stored() != 0 {
+		t.Fatalf("%d conversations and %d files left", n, stored())
+	}
+
+	page, shot := file(`../../SECRET\u001b\u202egnp.html`, 5), file("shot.png", 3)
+	id := decode(do(sender, "POST", "/projects/proj/messages", message("k", page, shot)))["conversationId"].(string)
+	if again := decode(do(sender, "POST", "/projects/proj/messages", message("k", page, shot)))["conversationId"]; again != id || stored() != 2 {
+		t.Errorf("sent again: %v, %d files", again, stored())
+	}
+	c := decode(do(reader, "GET", "/messages/"+id, ""))
+	got := c["messages"].([]any)[0].(map[string]any)["files"].([]any)
+	first, second := got[0].(map[string]any), got[1].(map[string]any)
+	if name := first["name"].(string); strings.ContainsAny(name, "/\\\x1b\u202e") || !strings.HasSuffix(name, ".html") || first["contentType"] != "text/html" || second["contentType"] != "image/png" || second["size"] != 3.0 {
+		t.Errorf("files=%v", got)
+	}
+	if row := decode(do(reader, "GET", "/messages", ""))["conversations"].([]any)[0].(map[string]any); row["last"].(map[string]any)["files"] != 2.0 {
+		t.Errorf("row=%v", row)
+	}
+
+	path := "/messages/" + id + "/files/" + first["id"].(string)
+	w := do(reader, "GET", path, "")
+	if w.Code != http.StatusOK || w.Body.String() != "xxxxx" || w.Header().Get("X-Content-Type-Options") != "nosniff" || !strings.Contains(w.Header().Get("Cache-Control"), "no-cache") {
+		t.Errorf("%d %q %v", w.Code, w.Body, w.Header())
+	}
+	// On the web app's address, HTML cannot run.
+	web := webAPIAs(t, f.srv, "allow-user", config.WebRoleMember)
+	w = webAPIReq(t, f.srv, "GET", path, web.sid, "", "")
+	if w.Code != http.StatusOK || !strings.HasPrefix(w.Header().Get("Content-Disposition"), "attachment") || !strings.Contains(w.Header().Get("Content-Security-Policy"), "sandbox") {
+		t.Errorf("%d %v", w.Code, w.Header())
+	}
+	// Somebody outside gets what anybody gets for a file that does not exist.
+	missing := "/messages/" + messages.NewID() + "/files/" + first["id"].(string)
+	outside := map[string]string{"viewer": mintViewerLoginToken(t, f.srv), "admin": mintUserAPIAdminToken(t, f.srv)}
+	check := func() {
+		t.Helper()
+		for name, token := range outside {
+			w, none := do(token, "GET", path, ""), do(token, "GET", missing, "")
+			if w.Code != http.StatusNotFound || none.Code != w.Code || none.Body.String() != w.Body.String() {
+				t.Errorf("%s: %d %s, missing: %d %s", name, w.Code, w.Body, none.Code, none.Body)
+			}
+		}
+	}
+	check()
+	if w := do(reader, "GET", "/messages/"+id+"/files/f_"+strings.Repeat("0", 32), ""); w.Code != http.StatusNotFound {
+		t.Errorf("a file that is not there: %d", w.Code)
+	}
+	pc := f.cfg.Projects["proj"]
+	pc.AllowedUserIDs = slices.DeleteFunc(slices.Clone(pc.AllowedUserIDs), func(id string) bool { return id == "allow-user" })
+	f.cfg.Projects["proj"] = pc
+	outside = map[string]string{"lost access": reader}
+	check()
+
+	assertAuditDetailOmits(t, f.srv, "SECRET")
+	// Agents cannot attach.
+	args := map[string]any{"project": "proj", "to": []any{"admin-1"}, "subject": "s", "text": "t", "attachments": []any{map[string]any{"name": "a", "content": "eA=="}}}
+	mcp := userMCPPrincipal{ActorID: "member-1", Role: config.WebRoleMember}
+	if _, err := f.srv.callUserMCPTool(t.Context(), mcp, usermcp.ToolMessageSend, args); err == nil {
+		t.Error("the user MCP attached a file")
+	}
+	if _, err := f.srv.ProjectAgentCall(t.Context(), chatCred("member-1"), usermcp.ToolMessageSend, args); err == nil {
+		t.Error("the project agent attached a file")
+	}
+	if stored() != 2 {
+		t.Errorf("%d files", stored())
+	}
+}
+
+func TestMessageSearchAndReminderAPI(t *testing.T) {
+	f := projectAgentFixture(t)
+	enableUserAPI(t, f.cfg)
+	sender := loginTokenFor(t, f.srv, "member-1", "Mia", config.WebRoleMember)
+	reader := loginTokenFor(t, f.srv, "allow-user", "Ann", config.WebRoleMember)
+	admin := mintUserAPIAdminToken(t, f.srv)
+	ok := func(token, method, path, body string) map[string]any {
+		t.Helper()
+		w := userAPIReq(t, f.srv, method, "/api/user/v1"+path, token, "", body)
+		var out map[string]any
+		if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || w.Code != http.StatusOK {
+			t.Fatalf("%s %s: %d %s", method, path, w.Code, w.Body)
+		}
+		return out
+	}
+	rows := func(out map[string]any) []any { return out["conversations"].([]any) }
+	id := ok(sender, "POST", "/projects/proj/messages", `{"to":["allow-user"],"subject":"Invoices","text":"the SECRETWORD is here","remindAfterDays":2}`)["conversationId"].(string)
+	for range shownMessageHits {
+		ok(sender, "POST", "/projects/proj/messages", `{"to":["allow-user"],"subject":"Many","text":"filler"}`)
+	}
+
+	found := ok(sender, "GET", "/messages?box=archived&query=secretword%20INVOICES", "")
+	row := rows(found)[0].(map[string]any)
+	if match := row["match"].(map[string]any); found["matched"] != 1.0 || row["id"] != id || match["text"] != "the SECRETWORD is here" || match["name"] != "Mia" {
+		t.Errorf("found=%v", found)
+	}
+	if out := ok(admin, "GET", "/messages?query=secretword", ""); len(rows(out)) != 0 {
+		t.Errorf("an admin found a conversation of others: %v", out)
+	}
+	if out := ok(sender, "GET", "/messages?query=filler", ""); len(rows(out)) != shownMessageHits || out["matched"] != float64(shownMessageHits) {
+		t.Errorf("found %d of %v", len(rows(out)), out["matched"])
+	}
+	if out := ok(reader, "GET", "/messages?query=mia", ""); len(rows(out)) != shownMessageHits || out["matched"] != float64(shownMessageHits+1) {
+		t.Errorf("more than one page: %d of %v", len(rows(out)), out["matched"])
+	}
+	out, err := f.srv.ProjectAgentCall(t.Context(), chatCred("member-1"), usermcp.ToolMessagesList, map[string]any{"query": "secretword"})
+	if err != nil || len(out.(map[string]any)["conversations"].([]map[string]any)) != 1 {
+		t.Errorf("the project agent: %v %v", out, err)
+	}
+	assertAuditDetailOmits(t, f.srv, "ecretword")
+	assertAuditDetailOmits(t, f.srv, "SECRETWORD")
+
+	// Only the person who set it hears of the reminder.
+	if c := ok(sender, "GET", "/messages/"+id, ""); c["reminder"].(map[string]any)["sent"] != false || c["canRemind"] != true {
+		t.Errorf("%v", c)
+	}
+	if c := ok(reader, "GET", "/messages/"+id, ""); c["reminder"] != nil || c["canRemind"] != false {
+		t.Errorf("the other person sees it: %v", c)
+	}
+	for _, days := range []string{"0", "7"} {
+		ok(sender, "POST", "/messages/"+id+"/update", `{"remindAfterDays":`+days+`}`)
+		if c := ok(sender, "GET", "/messages/"+id, ""); (c["reminder"] != nil) != (days == "7") {
+			t.Errorf("after %s days: %v", days, c)
+		}
+	}
+	if w := userAPIReq(t, f.srv, "POST", "/api/user/v1/messages/"+id+"/update", reader, "", `{"remindAfterDays":1}`); w.Code == http.StatusOK {
+		t.Error("set by somebody who did not write last")
+	}
+	offer := ok(sender, "POST", "/sessions/w_here/handover", `{"to":"allow-user","text":"please","remindAfterDays":1}`)["conversationId"].(string)
+	if c := ok(sender, "GET", "/messages/"+offer, ""); c["reminder"] == nil {
+		t.Errorf("no reminder for an offer: %v", c)
 	}
 }
 

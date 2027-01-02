@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"os"
 	"regexp"
 	"slices"
 	"strconv"
@@ -116,16 +117,21 @@ type MessageDraft struct {
 	HandOver bool
 
 	Text string
-	From Actor
-	Via  messages.Via
+	// Files are staged files. They are copied, and stay with the caller.
+	Files []string
+	// RemindDays is after how many days From is told that nobody has answered (0 for no
+	// reminder, and then one that waits already stays).
+	RemindDays int
+	From       Actor
+	Via        messages.Via
 	// ViaSession is the session whose agent wrote it.
 	ViaSession string
 }
 
-func cleanMessageText(text string) (string, error) {
+func cleanMessageText(text string, files int) (string, error) {
 	text = strings.TrimSpace(strings.ReplaceAll(text, "\r\n", "\n"))
 	switch n := len([]rune(text)); {
-	case n == 0:
+	case n == 0 && files == 0:
 		return "", errors.New("write a message")
 	case n > messages.MaxText:
 		return "", fmt.Errorf("the message is too long: %d characters is the limit", messages.MaxText)
@@ -138,14 +144,19 @@ func (b *Bot) SendMessage(ctx context.Context, d MessageDraft) (messages.Convers
 	none := func(err error) (messages.Conversation, messages.Message, error) {
 		return messages.Conversation{}, messages.Message{}, err
 	}
-	text, err := cleanMessageText(d.Text)
-	if err != nil {
+	text, err := cleanMessageText(d.Text, len(d.Files))
+	switch {
+	case err != nil:
 		return none(err)
+	case len(d.Files) > messages.MaxFiles:
+		return none(fmt.Errorf("a message can have at most %d files", messages.MaxFiles))
+	case d.RemindDays < 0 || d.RemindDays > maxRemindDays:
+		return none(errRemindDays)
 	}
 	m := messages.Message{ID: messages.NewID(), At: time.Now().UTC(), From: d.From.ID, Text: text, Via: d.Via, SessionID: d.ViaSession}
 	var c messages.Conversation
 	if d.ConversationID != "" {
-		c, err = b.reply(d, m)
+		c, m, err = b.reply(d, m)
 	} else {
 		c, m, err = b.startConversation(ctx, d, m)
 	}
@@ -156,14 +167,17 @@ func (b *Bot) SendMessage(ctx context.Context, d MessageDraft) (messages.Convers
 	return c, m, nil
 }
 
-func (b *Bot) reply(d MessageDraft, m messages.Message) (messages.Conversation, error) {
+func (b *Bot) reply(d MessageDraft, m messages.Message) (messages.Conversation, messages.Message, error) {
+	none := func(err error) (messages.Conversation, messages.Message, error) {
+		return messages.Conversation{}, m, err
+	}
 	if d.HandOver || len(d.To) > 0 {
-		return messages.Conversation{}, errors.New("a reply goes to everyone in the conversation: leave out the people, or start a new one")
+		return none(errors.New("a reply goes to everyone in the conversation: leave out the people, or start a new one"))
 	}
 	if err := b.agentMessageRoom(d); err != nil {
-		return messages.Conversation{}, err
+		return none(err)
 	}
-	return b.changeConversation(d.ConversationID, d.From.ID, func(c *messages.Conversation) error {
+	may := func(c *messages.Conversation) error {
 		switch {
 		case d.Project != "" && !strings.EqualFold(c.Project, d.Project):
 			return ErrNoConversation
@@ -172,8 +186,38 @@ func (b *Bot) reply(d MessageDraft, m messages.Message) (messages.Conversation, 
 		case d.Via != messages.ByPerson && len(c.People)-1 > agentMessagePeople:
 			return fmt.Errorf("an agent can write to at most %d people: ask the person to answer here", agentMessagePeople)
 		}
-		return c.Add(m)
+		return nil
+	}
+	// Files take a while to store, so not while the store is locked. Somebody who may not
+	// write here leaves none.
+	c, err := b.Conversation(d.ConversationID, d.From.ID)
+	if err == nil {
+		err = may(&c)
+	}
+	if err != nil {
+		return none(err)
+	}
+	files, discard, err := b.messages.SaveFiles(c.ID, d.Files)
+	if err != nil {
+		return none(err)
+	}
+	m.Files = files
+	c, err = b.changeConversation(c.ID, d.From.ID, func(c *messages.Conversation) error {
+		if err := may(c); err != nil {
+			return err
+		}
+		if err := c.Add(m); err != nil {
+			return err
+		}
+		if d.RemindDays > 0 {
+			c.SetReminder(d.From.ID, b.newReminder(*c, d.From.ID, d.RemindDays))
+		}
+		return nil
 	})
+	if err != nil {
+		discard()
+	}
+	return c, m, err
 }
 
 func (b *Bot) startConversation(ctx context.Context, d MessageDraft, m messages.Message) (messages.Conversation, messages.Message, error) {
@@ -228,8 +272,17 @@ func (b *Bot) startConversation(ctx context.Context, d MessageDraft, m messages.
 		return none(err)
 	}
 	c := messages.Conversation{ID: messages.NewID(), Project: b.projectName(d.Project), Subject: subject, People: people, Link: link}
-	if err := c.Add(m); err != nil {
+	files, discard, err := b.messages.SaveFiles(c.ID, d.Files)
+	if err != nil {
 		return none(err)
+	}
+	m.Files = files
+	if err := c.Add(m); err != nil {
+		discard()
+		return none(err)
+	}
+	if d.RemindDays > 0 {
+		c.SetReminder(d.From.ID, b.newReminder(c, d.From.ID, d.RemindDays))
 	}
 	err = b.messages.Create(c, func(all map[string]messages.Conversation) error {
 		if m.Offer == nil {
@@ -244,6 +297,9 @@ func (b *Bot) startConversation(ctx context.Context, d MessageDraft, m messages.
 		}
 		return nil
 	})
+	if err != nil {
+		discard()
+	}
 	return c, m, err
 }
 
@@ -412,6 +468,28 @@ func (b *Bot) Conversation(id, actorID string) (messages.Conversation, error) {
 		return messages.Conversation{}, ErrNoConversation
 	}
 	return c, nil
+}
+
+// OpenMessageFile opens a file of a conversation that actorID is in, and may still see.
+func (b *Bot) OpenMessageFile(id, fileID, actorID string) (*os.File, messages.File, error) {
+	c, err := b.Conversation(id, actorID)
+	if err != nil {
+		return nil, messages.File{}, err
+	}
+	for _, m := range c.Messages {
+		for _, f := range m.Files {
+			if f.ID != fileID {
+				continue
+			}
+			file, err := b.messages.OpenFile(c.ID, f.ID)
+			if err != nil {
+				log.Printf("error: messages: %v", err)
+				return nil, f, ErrNoConversation
+			}
+			return file, f, nil
+		}
+	}
+	return nil, messages.File{}, ErrNoConversation
 }
 
 // changeConversation is Conversation and a change in one step.

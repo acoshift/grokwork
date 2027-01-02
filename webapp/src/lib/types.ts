@@ -432,15 +432,19 @@ export interface ConversationRow {
 	updatedAt: string;
 	/** Somebody offers them work and waits for an answer. */
 	waitsForYou: boolean;
-	last: { from: string; name: string; text: string; via?: string; event?: string; offer?: boolean };
+	last: { from: string; name: string; text: string; via?: string; event?: string; offer?: boolean; files?: number };
+	/** The caller's own, which nobody else sees. */
+	reminder?: { at: string; sent: boolean };
+	/** Where a search found it, when that is in a message and not in the subject or a name. */
+	match?: { messageId: string; from: string; name: string; text: string; file: string };
 }
 
 export interface ConversationList {
 	box: string;
 	conversations: ConversationRow[];
 	matched: number;
-	/** In the whole inbox, whatever the box. */
-	unread: number;
+	/** In the whole inbox, whatever the box. A search leaves it out. */
+	unread?: number;
 }
 
 export interface Offer {
@@ -465,11 +469,14 @@ export interface PersonMessage {
 	event?: string;
 	sessionId?: string;
 	offer?: Offer;
+	files?: { id: string; name: string; size: number; contentType?: string }[];
 }
 
 export interface Conversation extends ConversationRow {
 	messages: PersonMessage[];
 	canWrite: boolean;
+	/** The caller wrote last, and waits for an answer. */
+	canRemind: boolean;
 	link?: { kind: 'session' | 'case' | 'pr' | 'issue'; ref?: string; title?: string; url?: string; sessionId?: string };
 }
 

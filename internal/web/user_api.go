@@ -147,6 +147,7 @@ func (s *Server) registerUserAPIRoutes(h func(string, userAPIHandler)) {
 	h("POST /projects/{project}/messages", s.userAPIMessageNew)
 	h("GET /messages", s.userAPIMessages)
 	h("GET /messages/{id}", s.userAPIMessageGet)
+	h("GET /messages/{id}/files/{file}", s.userAPIMessageFile)
 	h("POST /messages/{id}/reply", s.userAPIMessageReply)
 	h("POST /messages/{id}/update", s.userAPIMessageUpdate)
 	h("POST /messages/{id}/answer", s.userAPIHandOverAnswer)
@@ -516,9 +517,11 @@ func userAPIBodyLimit(r *http.Request) int64 {
 			return userAPIUploadLimit
 		}
 		// Start, continue, and case create may carry the same staged attachments
-		// as the web multipart forms. 50 MiB decoded plus base64 framing.
-		if strings.HasSuffix(path, "/continue") ||
-			(strings.Contains(path, "/projects/") && (strings.HasSuffix(path, "/sessions") || strings.HasSuffix(path, "/cases"))) {
+		// as the web multipart forms, and so may a message to people. 50 MiB decoded
+		// plus base64 framing.
+		if strings.HasSuffix(path, "/continue") || strings.HasSuffix(path, "/handover") ||
+			(strings.Contains(path, "/messages/") && strings.HasSuffix(path, "/reply")) ||
+			(strings.Contains(path, "/projects/") && (strings.HasSuffix(path, "/sessions") || strings.HasSuffix(path, "/cases") || strings.HasSuffix(path, "/messages"))) {
 			return userAPIUploadLimit
 		}
 	}

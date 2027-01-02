@@ -61,7 +61,7 @@
 </Page>
 
 {#snippet tabs()}
-	<Segmented label="Show" value={tab} options={[{ value: 'notices', label: count('Notices', shell.unreadNotices) }, { value: 'messages', label: count('Messages', shell.unreadMessages) }]} onpick={(v) => setParams({ tab: v, box: undefined })} />
+	<Segmented label="Show" value={tab} options={[{ value: 'notices', label: count('Notices', shell.unreadNotices) }, { value: 'messages', label: count('Messages', shell.unreadMessages) }]} onpick={(v) => setParams({ tab: v, box: undefined, q: undefined })} />
 {/snippet}
 
 <MessageForm bind:open={writing} />

@@ -1,6 +1,6 @@
 // Package messages keeps what people write to each other in Grok Work, in
-// data/messages: one file for each conversation. It is not email, and nothing leaves
-// the server.
+// data/messages: one file for each conversation, and beside it a folder with the files
+// that people attached. It is not email, and nothing leaves the server.
 //
 // The store knows nothing about access. Who may read, write, or answer an offer is
 // decided in internal/bot, on every call.
@@ -78,6 +78,7 @@ type Message struct {
 	SessionID string `json:"sessionId,omitempty"`
 	Offer     *Offer `json:"offer,omitempty"`
 	Event     Event  `json:"event,omitempty"`
+	Files     []File `json:"files,omitempty"`
 }
 
 // Link is what a conversation is about. At most one of its parts is set.
@@ -96,6 +97,18 @@ type Mine struct {
 	Read int `json:"read,omitzero"`
 	// Archived is how many there were when they archived it, so a new one brings it back.
 	Archived int `json:"archived,omitzero"`
+	// Remind is nobody else's business: it is never shown to the others.
+	Remind Reminder `json:"remind,omitzero"`
+}
+
+// Reminder tells somebody that nobody has answered them. Whatever counts as an answer
+// takes it away (see Add).
+type Reminder struct {
+	At time.Time `json:"at,omitzero"`
+	// Offer is the message with the offer that it waits for, if there is one.
+	Offer string `json:"offer,omitempty"`
+	// Sent says that they were told.
+	Sent bool `json:"sent,omitzero"`
 }
 
 type Conversation struct {
@@ -115,6 +128,7 @@ func (c Conversation) clone() Conversation {
 		if m.Offer != nil {
 			c.Messages[i].Offer = new(*m.Offer)
 		}
+		c.Messages[i].Files = slices.Clone(m.Files)
 	}
 	c.State = maps.Clone(c.State)
 	return c
@@ -147,11 +161,21 @@ func (c *Conversation) Find(id string) *Message {
 }
 
 // Add appends m, which its author has read.
+//
+// It also ends the reminders that it answers: those of everybody but its author, and with
+// the end of an offer also the author's own. Another message of the same person is no
+// answer, so a reminder that they still wait for stays. One that they had already is over,
+// because they did something about it.
 func (c *Conversation) Add(m Message) error {
 	if len(c.Messages) >= MaxMessages {
 		return fmt.Errorf("this conversation is full (%d messages): start a new one", MaxMessages)
 	}
 	c.Messages = append(c.Messages, m)
+	for id, x := range c.State {
+		if id != m.From || x.Remind.Sent || m.Event != "" && x.Remind.Offer != "" {
+			c.SetReminder(id, Reminder{})
+		}
+	}
 	c.set(m.From, func(x *Mine) { x.Read = len(c.Messages) })
 	return nil
 }
@@ -184,6 +208,11 @@ func (c *Conversation) SetArchived(actor string, on bool) {
 	})
 }
 
+// SetReminder replaces the reminder of actor. An empty one turns it off.
+func (c *Conversation) SetReminder(actor string, r Reminder) {
+	c.set(actor, func(x *Mine) { x.Remind = r })
+}
+
 var (
 	ErrNotFound = errors.New("no such conversation")
 	// ErrUnreadable is a file that is there and cannot be read. It is never taken for
@@ -212,7 +241,9 @@ var idRe = regexp.MustCompile(`^m_[0-9a-f]{32}$`)
 const prefsFile = "settings.json"
 
 // NewID makes an id for a conversation or message.
-func NewID() string { return "m_" + strings.ReplaceAll(uuid.New().String(), "-", "") }
+func NewID() string { return "m_" + newHex() }
+
+func newHex() string { return strings.ReplaceAll(uuid.New().String(), "-", "") }
 
 func New(dataDir string) (*Store, error) {
 	s := &Store{dir: filepath.Join(dataDir, "messages"), all: map[string]Conversation{}, bad: map[string]bool{}, rev: 1}
@@ -243,6 +274,7 @@ func New(dataDir string) (*Store, error) {
 		}
 		s.all[id] = c
 	}
+	s.sweepFiles(files)
 	raw, err := os.ReadFile(filepath.Join(s.dir, prefsFile))
 	if errors.Is(err, fs.ErrNotExist) {
 		return s, nil
@@ -434,7 +466,10 @@ func (s *Store) RewriteActor(same func(id string) bool, to string) error {
 			}
 			delete(c.State, a)
 			have := c.State[to]
-			c.State[to] = Mine{Read: max(have.Read, x.Read), Archived: max(have.Archived, x.Archived)}
+			c.State[to] = Mine{
+				Read: max(have.Read, x.Read), Archived: max(have.Archived, x.Archived),
+				Remind: cmp.Or(have.Remind, x.Remind),
+			}
 		}
 		if err := s.putLocked(c); err != nil {
 			return err

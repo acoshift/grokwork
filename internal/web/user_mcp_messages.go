@@ -21,8 +21,10 @@ import (
 // API, the user MCP, and the project agent share these handlers. No audit row here holds
 // a subject or a text.
 
-// shownConversations is how many one list has.
-const shownConversations = 200
+const (
+	shownConversations = 200 // in one list
+	shownMessageHits   = 50  // of one search
+)
 
 func (s *Server) callUserMCPMessages(ctx context.Context, p userMCPPrincipal, name string, args map[string]any) (any, error) {
 	if s.bot.Messages() == nil || p.ActorID == "" || !s.cfg.WebAuthEnabled() {
@@ -63,6 +65,9 @@ func (s *Server) userMCPPeopleList(p userMCPPrincipal, args map[string]any) (any
 }
 
 func (s *Server) userMCPMessagesList(p userMCPPrincipal, args map[string]any) (any, error) {
+	if query := strings.TrimSpace(argString(args, "query")); query != "" {
+		return s.searchMessages(p, strings.TrimSpace(argString(args, "project")), query)
+	}
 	box := cmp.Or(strings.TrimSpace(argString(args, "box")), "inbox")
 	if !slices.Contains([]string{"inbox", "sent", "archived"}, box) {
 		return nil, errors.New("box must be inbox, sent, or archived")
@@ -84,6 +89,23 @@ func (s *Server) userMCPMessagesList(p userMCPPrincipal, args map[string]any) (a
 		rows = append(rows, s.conversationRow(p, c))
 	}
 	return map[string]any{"box": box, "conversations": rows, "matched": matched, "unread": unread}, nil
+}
+
+// searchMessages looks through every box. What was searched for is in no log.
+func (s *Server) searchMessages(p userMCPPrincipal, project, query string) (any, error) {
+	hits, err := s.bot.SearchMessages(p.ActorID, project, query)
+	if err != nil {
+		return nil, err
+	}
+	rows := []map[string]any{}
+	for _, h := range hits[:min(len(hits), shownMessageHits)] {
+		row := s.conversationRow(p, h.Conversation)
+		if m := h.At; m != nil {
+			row["match"] = map[string]any{"messageId": m.ID, "name": s.bot.PersonName(m.From), "from": m.From, "text": h.Text, "file": h.File}
+		}
+		rows = append(rows, row)
+	}
+	return map[string]any{"box": "all", "conversations": rows, "matched": len(hits)}, nil
 }
 
 // viaLabel says which agent wrote a message, or "" for the person.
@@ -109,15 +131,20 @@ func (s *Server) conversationRow(p userMCPPrincipal, c messages.Conversation) ma
 	waits := slices.ContainsFunc(c.Messages, func(m messages.Message) bool {
 		return m.Offer != nil && m.Offer.To == p.ActorID && s.bot.OfferState(m) == bot.OfferOpen
 	})
-	return map[string]any{
+	row := map[string]any{
 		"id": c.ID, "project": c.Project, "subject": c.Subject, "people": people, "url": "/messages/" + c.ID,
 		"unread": c.Unread(p.ActorID), "archived": c.Archived(p.ActorID), "count": len(c.Messages),
 		"updatedAt": c.UpdatedAt().Format(time.RFC3339), "waitsForYou": waits,
 		"last": map[string]any{
 			"from": last.From, "name": s.bot.PersonName(last.From), "text": truncateRunes(last.Text, 300),
-			"via": viaLabel(last.Via), "event": last.Event, "offer": last.Offer != nil,
+			"via": viaLabel(last.Via), "event": last.Event, "offer": last.Offer != nil, "files": len(last.Files),
 		},
 	}
+	// Only the reminder of whoever asks.
+	if r, ok := s.bot.Reminder(c, p.ActorID); ok {
+		row["reminder"] = map[string]any{"at": r.At.Format(time.RFC3339), "sent": r.Sent}
+	}
+	return row
 }
 
 func (s *Server) conversationJSON(p userMCPPrincipal, c messages.Conversation) map[string]any {
@@ -131,6 +158,13 @@ func (s *Server) conversationJSON(p userMCPPrincipal, c messages.Conversation) m
 		if m.SessionID != "" {
 			row["sessionId"] = m.SessionID
 		}
+		if len(m.Files) > 0 {
+			files := []map[string]any{}
+			for _, f := range m.Files {
+				files = append(files, map[string]any{"id": f.ID, "name": f.Name, "size": f.Size, "contentType": fileTypeByName(f.Name)})
+			}
+			row["files"] = files
+		}
 		if o := m.Offer; o != nil {
 			state := s.bot.OfferState(m)
 			open := state == bot.OfferOpen
@@ -142,6 +176,7 @@ func (s *Server) conversationJSON(p userMCPPrincipal, c messages.Conversation) m
 		rows = append(rows, row)
 	}
 	out["messages"], out["canWrite"] = rows, s.bot.MayWriteMessages(c.Project, p.ActorID)
+	out["canRemind"] = s.bot.CanRemind(c, p.ActorID)
 	if link := s.messageLinkJSON(c); link != nil {
 		out["link"] = link
 	}
@@ -191,8 +226,19 @@ func (p userMCPPrincipal) messageVia() messages.Via {
 	}
 }
 
-func (s *Server) sendMessage(ctx context.Context, p userMCPPrincipal, d bot.MessageDraft) (any, error) {
-	d.From, d.Via = bot.Actor{ID: p.ActorID}, p.messageVia()
+// sendMessage also reads what a new message, a reply, and a hand-over have in common.
+func (s *Server) sendMessage(ctx context.Context, p userMCPPrincipal, d bot.MessageDraft, args map[string]any) (any, error) {
+	d.From, d.Via, d.Text = bot.Actor{ID: p.ActorID}, p.messageVia(), argString(args, "text")
+	d.RemindDays, _ = opsArgInt(args, "remindAfterDays")
+	if args["attachments"] != nil && d.Via != messages.ByPerson {
+		return nil, errors.New("an agent cannot attach files to a message")
+	}
+	files, cleanup, err := s.userMCPStageAttachments(args)
+	if err != nil {
+		return nil, err
+	}
+	defer cleanup()
+	d.Files = files
 	c, _, err := s.bot.SendMessage(ctx, d)
 	action := audit.ActionMessageSend
 	if d.HandOver {
@@ -206,6 +252,9 @@ func (s *Server) sendMessage(ctx context.Context, p userMCPPrincipal, d bot.Mess
 	if detail["to"] = to; d.SessionID != "" {
 		detail["threadId"] = d.SessionID
 	}
+	if len(d.Files) > 0 {
+		detail["files"] = len(d.Files)
+	}
 	s.auditUserP(p, action, err, detail)
 	if err != nil {
 		return nil, err
@@ -216,7 +265,7 @@ func (s *Server) sendMessage(ctx context.Context, p userMCPPrincipal, d bot.Mess
 func (s *Server) userMCPMessageSend(ctx context.Context, p userMCPPrincipal, args map[string]any) (any, error) {
 	d := bot.MessageDraft{
 		ConversationID: strings.TrimSpace(argString(args, "conversationId")), To: opsArgStringSlice(args, "to"),
-		Subject: argString(args, "subject"), Text: argString(args, "text"),
+		Subject:   argString(args, "subject"),
 		SessionID: argString(args, "sessionId"), CaseKey: argString(args, "caseKey"), PR: argString(args, "pr"), Issue: argString(args, "issue"),
 	}
 	project := argString(args, "project")
@@ -226,7 +275,7 @@ func (s *Server) userMCPMessageSend(ctx context.Context, p userMCPPrincipal, arg
 			return nil, err
 		}
 	}
-	return s.sendMessage(ctx, p, d)
+	return s.sendMessage(ctx, p, d, args)
 }
 
 func (s *Server) userMCPHandOverOffer(ctx context.Context, p userMCPPrincipal, args map[string]any) (any, error) {
@@ -235,15 +284,16 @@ func (s *Server) userMCPHandOverOffer(ctx context.Context, p userMCPPrincipal, a
 	if err != nil {
 		return nil, err
 	}
-	return s.sendMessage(ctx, p, bot.MessageDraft{Project: project, To: []string{argString(args, "to")}, Text: argString(args, "text"), SessionID: id, HandOver: true})
+	return s.sendMessage(ctx, p, bot.MessageDraft{Project: project, To: []string{argString(args, "to")}, SessionID: id, HandOver: true}, args)
 }
 
 func (s *Server) userMCPMessageUpdate(p userMCPPrincipal, args map[string]any) (any, error) {
 	id := argString(args, "conversationId")
 	read, setRead := opsArgBool(args, "read")
 	archived, setArchived := opsArgBool(args, "archived")
-	if !setRead && !setArchived {
-		return nil, errors.New("give read or archived")
+	days, setReminder := opsArgInt(args, "remindAfterDays")
+	if !setRead && !setArchived && !setReminder {
+		return nil, errors.New("give read, archived, or remindAfterDays")
 	}
 	c, err := s.bot.Conversation(id, p.ActorID)
 	if err == nil && setRead {
@@ -251,6 +301,9 @@ func (s *Server) userMCPMessageUpdate(p userMCPPrincipal, args map[string]any) (
 	}
 	if err == nil && setArchived {
 		c, err = s.bot.SetConversationArchived(id, p.ActorID, archived)
+	}
+	if err == nil && setReminder {
+		c, err = s.bot.SetReminder(id, p.ActorID, days)
 	}
 	if err != nil {
 		return nil, err
@@ -284,6 +337,22 @@ func (s *Server) userAPIMessages(w http.ResponseWriter, r *http.Request, p userM
 
 func (s *Server) userAPIMessageGet(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
 	s.userAPICall(w, r, p, usermcp.ToolMessageGet, map[string]any{"conversationId": r.PathValue("id")})
+}
+
+func (s *Server) userAPIMessageFile(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
+	if s.bot.Messages() == nil || p.ActorID == "" {
+		s.writeUserAPIResult(w, errUserMCPNotFound, nil)
+		return
+	}
+	f, meta, err := s.bot.OpenMessageFile(r.PathValue("id"), r.PathValue("file"), p.ActorID)
+	if err != nil {
+		s.writeUserAPIResult(w, err, nil)
+		return
+	}
+	defer f.Close()
+	// A browser may keep it, but has to ask each time if the viewer may still see it.
+	w.Header().Set("Cache-Control", "private, no-cache")
+	serveUserAPIFile(w, r, f, meta.Name, fileTypeByName(meta.Name))
 }
 
 func (s *Server) userAPIMessageNew(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {

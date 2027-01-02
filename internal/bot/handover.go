@@ -85,7 +85,7 @@ func (b *Bot) AnswerOffer(conversationID, messageID, actorID string, answer mess
 	line := messages.Message{ID: messages.NewID(), At: time.Now().UTC(), From: actorID, Event: answer}
 	if line.Text = strings.TrimSpace(reason); line.Text != "" {
 		var err error
-		if line.Text, err = cleanMessageText(reason); err != nil {
+		if line.Text, err = cleanMessageText(reason, 0); err != nil {
 			return messages.Conversation{}, offer, err
 		}
 	}

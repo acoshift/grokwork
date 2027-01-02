@@ -1,11 +1,26 @@
 import { dialogs } from './dialogs.svelte';
 
-/** The server's limit for one request's files, before encoding. */
+/** The server's limits for one request's files, before encoding. */
 const MAX = 50 * 1024 * 1024;
+const ONE = 25 * 1024 * 1024;
+const COUNT = 10;
 
 export interface Attachment {
 	name: string;
 	content: string;
+}
+
+/** The files that go along with a message or a task, which is stricter than pickFiles.
+ * What does not fit is left out, and said. */
+export function attachFiles(have: File[], add: File[]): File[] {
+	const big = add.filter((f) => f.size > ONE);
+	if (big.length) dialogs.say(`${big.map((f) => f.name).join(', ')} ${big.length > 1 ? 'are' : 'is'} too big. One file can have up to 25 MB.`, true);
+	const fits = add.filter((f) => f.size <= ONE);
+	if (have.length + fits.length > COUNT) {
+		dialogs.say(`You can attach up to ${COUNT} files.`, true);
+		return have;
+	}
+	return pickFiles(have, fits);
 }
 
 export function pickFiles(have: File[], add: File[]): File[] {

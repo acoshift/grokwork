@@ -82,13 +82,17 @@ var hiddenReads = map[string]string{
 	"/projects/{project}/people":                   "/projects/secret/people",
 	"/people/{id}/picture":                         "/people/other-user/picture",
 	"/messages/{id}":                               "/messages/" + hiddenConversation,
+	"/messages/{id}/files/{file}":                  "/messages/" + hiddenConversation + "/files/" + hiddenFile,
 	"/sessions/{sessionId}/handover":               "/sessions/th-secret/handover",
 	"/prs/{owner}/{repo}/{n}":                      "/prs/acme/secret/2?project=secret",
 	"/prs/{owner}/{repo}/{n}/diff":                 "/prs/acme/secret/2/diff?project=secret",
 	"/prs/{owner}/{repo}/{n}/ask":                  "/prs/acme/secret/2/ask?project=secret",
 }
 
-const hiddenConversation = "m_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+const (
+	hiddenConversation = "m_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+	hiddenFile         = "f_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+)
 
 const hiddenJob = "cp_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
 
@@ -134,7 +138,7 @@ func TestWebAPIReadsHideOtherProjects(t *testing.T) {
 	}
 	// The caller is in this one, and has no access to its project.
 	talk := messages.Conversation{ID: hiddenConversation, Project: "secret", Subject: "work on secret", People: []string{"admin-1", "member-1"}}
-	if err := talk.Add(messages.Message{ID: messages.NewID(), From: "admin-1", Text: "work on secret"}); err != nil {
+	if err := talk.Add(messages.Message{ID: messages.NewID(), From: "admin-1", Text: "work on secret", Files: []messages.File{{ID: hiddenFile, Name: "work on secret"}}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := srv.bot.Messages().Create(talk, nil); err != nil {

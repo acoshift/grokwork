@@ -485,6 +485,7 @@ func New(cfg *config.Config, sessions *sessionstore.Store, hist *history.Store) 
 		b.startQuotaPoll()
 		b.startSpendCheck()
 		b.startWeekly()
+		go b.runMessageReminders()
 	}
 	b.resumeMergeJobs()
 	return b

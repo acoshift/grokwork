@@ -3,7 +3,7 @@
 	import { device } from '#lib/device.svelte.ts';
 	import { bytes } from '#lib/format.ts';
 	import { act } from './dialogs.svelte';
-	import { encodeAll, pickFiles, type Attachment } from './files';
+	import { attachFiles, encodeAll, type Attachment } from './files';
 	import Complete from './Complete.svelte';
 	import { readDraft, writeDraft } from './drafts';
 	import Icon from './Icon.svelte';
@@ -25,6 +25,8 @@
 		/** What this person sent here before, the newest last. The up arrow brings it back. */
 		sent?: string[];
 		send: (text: string, attachments: Attachment[]) => Promise<unknown>;
+		/** A line under the text while there is something to send. */
+		below?: Snippet;
 		/** A round button beside the box, such as Stop. */
 		beside?: Snippet;
 		/** After a message went out, in place of waiting for the next one. */
@@ -32,7 +34,7 @@
 		/** In a sheet, which is the box already: no frame, and the buttons under the text. */
 		sheet?: boolean;
 	}
-	let { label, draft, attach, project, session, people, next, sent = [], send, beside, onsent, sheet }: Props = $props();
+	let { label, draft, attach, project, session, people, next, sent = [], send, below, beside, onsent, sheet }: Props = $props();
 
 	// svelte-ignore state_referenced_locally
 	let text = $state(readDraft(draft));
@@ -86,7 +88,7 @@
 		if (!ok) return;
 		// Nothing else does it for a box that is gone by now, such as in a closed sheet.
 		writeDraft(name, '');
-		here = [...here, text.trim()];
+		if (text.trim()) here = [...here, text.trim()];
 		back = 0;
 		text = '';
 		files = [];
@@ -116,7 +118,7 @@
 		await tick();
 		box.setSelectionRange(s.length, s.length);
 	}
-	const add = (list: File[]) => (files = pickFiles(files, list));
+	const add = (list: File[]) => (files = attachFiles(files, list));
 	function paste(ev: ClipboardEvent) {
 		const got = [...(ev.clipboardData?.files ?? [])];
 		if (!attach || !got.length) return;
@@ -188,7 +190,7 @@
 		<ul>
 			{#each files as f, i (f.name + i)}
 				<li>
-					<span class="trunc">{f.name}</span><span class="sec">{bytes(f.size)}</span>
+					<span class="trunc">{f.name}</span><span class="size">{bytes(f.size)}</span>
 					<button type="button" aria-label="Remove {f.name}" onclick={() => (files = files.toSpliced(i, 1))}><Icon name="close" size={13} weight={2.4} /></button>
 				</li>
 			{/each}
@@ -200,6 +202,7 @@
 		{@render mention()}
 		<button type="submit" class="send" disabled={!ready} aria-label="Send" title={device.mac ? 'Send (⌘ Return)' : undefined}>{#if sending}<Spinner size={16} label="Sending" />{:else}<Icon name="up" size={19} weight={2.4} />{/if}</button>
 	</div>
+	{#if below && (text.trim() || files.length)}{@render below()}{/if}
 	{#if project}<Complete bind:this={complete} {box} {project} {session} {people} />{/if}
 </form>
 {@render beside?.()}
@@ -236,6 +239,10 @@
 	}
 	.over {
 		outline: 3px solid var(--run);
+	}
+	.size {
+		flex: none;
+		color: var(--sec);
 	}
 	.line {
 		display: flex;

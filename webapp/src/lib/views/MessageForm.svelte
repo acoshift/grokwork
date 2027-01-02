@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { path, post, withQuery } from '#lib/api.ts';
+	import { path, withQuery } from '#lib/api.ts';
 	import { me } from '#lib/me.svelte.ts';
 	import { open as openPage } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
@@ -7,7 +7,9 @@
 	import { Avatar, Btn, Field, FormSheet, MultiSelect } from '#lib/ui/index.ts';
 	import { dialogs } from '#lib/ui/dialogs.svelte.ts';
 	import { shell } from '#lib/ui/shell.svelte.ts';
-	import { sendKey, type About } from './messages';
+	import { encodeAll } from '#lib/ui/files.ts';
+	import Attach from './Attach.svelte';
+	import { REMIND, remind, sender, type About } from './messages';
 
 	interface Props {
 		open: boolean;
@@ -25,6 +27,10 @@
 	let to = $state<string[]>([]);
 	let title = $state('');
 	let text = $state('');
+	let files = $state.raw<File[]>([]);
+	// Work that is offered waits until somebody takes it.
+	let chosenDays = $state<string>();
+	const days = $derived(chosenDays ?? (handOver ? '1' : ''));
 	const names = $derived((shell.projects?.data?.projects ?? []).map((p) => p.name));
 	const where = $derived(project || picked || (names.length === 1 ? names[0] : ''));
 	const people = new Resource<{ people: MessagePerson[] }>(() => (open && where ? path('projects', where, 'people') : null));
@@ -32,7 +38,7 @@
 	const choice = $derived((people.data?.people ?? []).filter((p) => p.id !== me.id && (!handOver || p.canAnswer)));
 	// Somebody picked for another project is not on this one.
 	const chosen = $derived(to.filter((id) => choice.some((p) => p.id === id)));
-	const key = sendKey();
+	const send = sender();
 
 	// A new message can be about something too. The lists are read when somebody asks for them.
 	let attaching = $state(false);
@@ -64,9 +70,11 @@
 	async function submit() {
 		const body = handOver ? { to: chosen[0], text: text.trim() } : { to: chosen, subject: title.trim(), text: text.trim(), ...(about ?? attached) };
 		const at = handOver ? path('sessions', handOver, 'handover') : path('projects', where, 'messages');
-		const r = await post<{ conversationId: string }>(at, { ...body, idempotencyKey: key(at + JSON.stringify(body)) });
+		const r = await send<{ conversationId: string }>(at, { ...body, ...remind(days), ...(files.length ? { attachments: await encodeAll(files) } : {}) });
 		to = [];
 		title = text = filled = thing = '';
+		files = [];
+		chosenDays = undefined;
 		attaching = false;
 		if (handOver) dialogs.say('Offered. It stays yours until they accept.');
 		else if (about) dialogs.say('Sent.');
@@ -77,7 +85,7 @@
 <FormSheet
 	title={handOver ? 'Hand over' : 'New message'}
 	ok={handOver ? 'Offer' : 'Send'}
-	disabled={!chosen.length || !text.trim() || (!handOver && !title.trim()) || !!offer.data?.open}
+	disabled={!chosen.length || (!text.trim() && !files.length) || (!handOver && !title.trim()) || !!offer.data?.open}
 	bind:open
 	{submit}
 >
@@ -109,4 +117,6 @@
 		{:else}<div><Btn onclick={() => (attaching = true)}>Attach a pull request or case</Btn></div>{/if}
 	{/if}
 	<Field label="Message" project={where} people rows={handOver ? 9 : 6} bind:value={text} help="Only the people in it can read it. Whoever runs this server could open the files." />
+	<Attach bind:files />
+	<Field label="Remind me if nobody answers" options={REMIND} bind:value={() => days, (v) => (chosenDays = v)} />
 </FormSheet>

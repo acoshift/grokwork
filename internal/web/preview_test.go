@@ -853,6 +853,27 @@ func seedPreviewMessages(t *testing.T, srv *Server) {
 	if _, _, err := srv.sessions.Patch("1390000000000000024", func(e *sessionstore.Entry) { e.OwnerID, e.OwnerName = poon, "poon" }); err != nil {
 		t.Fatal(err)
 	}
+	dir := t.TempDir()
+	shot, doc := filepath.Join(dir, "checkout on a phone.png"), filepath.Join(dir, "refund rules 2027.pdf")
+	writePreviewShot(t, shot)
+	if err := os.WriteFile(doc, previewPDF, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c = send(bot.MessageDraft{Project: "webapp", From: bot.Actor{ID: poon}, To: []string{mint}, SessionID: "w_preview_ready_152", Subject: "The refund text is cut off on small phones", Files: []string{shot, doc},
+		Text: "The button covers the last line of the reason. The rules for the text are in the PDF."})
+	send(bot.MessageDraft{ConversationID: c.ID, From: bot.Actor{ID: mint}, Text: "Thanks, I see it. Does it also happen in landscape?", RemindDays: 3})
+	// The timer does not run in tests, so this one is told here.
+	c = send(bot.MessageDraft{Project: "webapp", From: bot.Actor{ID: mint}, To: []string{poon}, Subject: "Which bank holidays do we skip?", Text: "I need the list before I can finish the payout dates.", RemindDays: 1})
+	if _, err := srv.bot.Messages().Update(c.ID, func(c *messages.Conversation) error {
+		c.SetReminder(mint, messages.Reminder{At: time.Now().UTC(), Sent: true})
+		c.SetRead(mint, false)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := srv.bot.QueueInbox(mint, inbox.KindMessage, "Nobody has answered: "+c.Subject, "", "/messages/"+c.ID, "", c.Project); err != nil {
+		t.Fatal(err)
+	}
 	send(bot.MessageDraft{Project: "webapp", From: bot.Actor{ID: poon}, To: []string{mint}, CaseKey: "WEBAPP-24", HandOver: true,
 		Text: "I am away from tomorrow. The cause is known, and the fix needs a test on Safari 17.\n\n**Next:** set `Secure` and `SameSite=None` on the return cookie only."})
 }

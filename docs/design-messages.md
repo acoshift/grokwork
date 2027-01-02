@@ -2,8 +2,8 @@
 
 | Field | Value |
 |---|---|
-| **Status** | Steps 1 to 3 are built. Step 4 is for later |
-| **Date** | 2027-01-01 |
+| **Status** | Steps 1 to 4 are built. Screens in the iOS app are not planned, because that app is deprecated |
+| **Date** | 2027-01-01, step 4 on 2027-01-02 |
 | **Decided** | The suggestions in the table at the end |
 
 ## Goal
@@ -42,6 +42,12 @@ Not in scope: real email, live chat (typing signs, "seen by"), groups with a nam
 - a case: the same two
 - a pull request and an issue: "Send to someone…"
 
+**Files** can go with a new message, a hand-over, and a reply: picked, pasted, or dropped, at most 10 in a message, 25 MB each and 50 MB together. A message may have files and no text. They open in the quick view. "Give this to the session" passes the files of that message on too.
+
+**Search** is a field above the list. It looks in Inbox, Sent, and Archived together, at subjects, texts, and the names of people and files. Case does not matter, and every word has to be somewhere in the conversation. A result shows the text around the match and opens at that message. The Search page does not look in messages.
+
+**Remind me if nobody answers** is a choice on everything that a person writes: Off, Tomorrow, In 3 days, or In a week. It is Off at first, and Tomorrow for a hand-over, since that is work that waits. Whoever wrote the last message can set, change, and turn it off later in the conversation. Only that person sees it, and nothing is ever sent to the others by itself.
+
 Text is Markdown, shown with the same safe renderer as elsewhere. A message cannot be changed or taken back after it is sent. Archiving hides a conversation for that person only, and a new reply brings it back.
 
 ## Handing over
@@ -70,6 +76,8 @@ A case or session has one open offer at a time. Today's hand-off without a quest
 **Every message from an agent says so:** "Alice, written by her project agent". The name comes from the server, so an agent cannot leave it out or write as somebody else. The sender is the person whose message started that turn.
 
 An agent can also offer a hand-over. It cannot accept or decline one.
+
+The project agent and a person's own agents can set a reminder with what they send ("ask Bob, and remind me in two days if he does not answer"), and can search. The reminder belongs to the person. Agents see the names and sizes of files, and cannot attach or read one.
 
 **Why a session agent cannot read messages:** everyone in the project can open a session, so what the agent reads there is no longer private. For the same reason, a text that a session agent sends can be seen in that session, and the tool tells the agent so.
 
@@ -102,14 +110,22 @@ What remains: an agent that was fooled can still send a bad message to a colleag
 
 A new message writes an ordinary inbox notice (`message.new`), so live updates, the badge, and push to the iOS app work without new code. The Notices tab leaves these out, and opening the conversation marks them read. The notice names the sender and the subject and never holds the text.
 
-Two limits that exist today:
+Devices on which a person turned notices on get it too, and there can be a Discord direct message ("Alice sent you a message", and a link, without the subject).
 
-- The web app on a phone's Home Screen cannot send notifications. It only shows the badge when it is open.
-- Somebody without the iOS app learns of a message when they open Grok Work. A Discord direct message can help here ("Alice sent you a message", and a link, without the subject).
+### A reminder
+
+- "Tomorrow" is 24 hours from now, "In 3 days" is 72 hours, and so on. That is the same in every time zone.
+- It ends without a notice when anybody else in the conversation writes, also when their agent does, when the offer is answered or taken back, and when the offer is out of date. With several people, one answer is enough.
+- Another message of the same person is no answer. A reminder that still waits stays as it was, unless they choose a new time with that message. One that was told already is over, because they did something about it.
+- When it is due, the person gets one inbox notice, "Nobody has answered" and the subject. The conversation comes back to their inbox as unread and says it too, with a way to write again or to be reminded again. There is no Discord message for it.
+- It is saved as told before the notice goes out, so a restart never repeats it. What fell due while the server was down is told once after the start. Role and project access are checked again at that moment: without them nothing is sent and the reminder ends.
 
 ## How it is built
 
 - `internal/messages`: one JSON file for each conversation in `data/messages/`, written with `atomicfile`, and an index in memory. A file holds the project, people, subject, link, messages, offer, and for each person what is read and archived. Files are `0600`. A file that cannot be read is an error that is shown, never an empty conversation.
+- Files are in a folder beside that file, `data/messages/<conversation>/`, under an id that the server made. The name that the person gave is only data in the conversation. They are stored before the message, outside the store's lock, and removed again when the message could not be stored. What a crash leaves is removed at a later start, when it is a day old and no message names it; the files of a conversation that cannot be read stay. `GET /messages/{id}/files/{file}` asks `Conversation` each time.
+- Search goes over what `Conversations` gives to that person, in memory. What was searched for is in no log.
+- A reminder is in the person's own part of the conversation (`Mine.Remind`). `Conversation.Add` ends it, so a new way to answer cannot forget to. A timer looks through the index once a minute and reads no files.
 - A message is stored before anyone is told, and sending takes a key from the client, so a retry on a bad connection does not send twice. The agent tools go in `idempotentTools` for the same reason.
 - User MCP tools, which the web API shares: `people_list`, `messages_list`, `message_get`, `message_send` (new, or a reply with `conversationId`), `message_update` (read, archive), and `handover_offer`. Answering an offer is only in the web API, because no agent may take over or refuse work for a person.
 - `projectAgentTools` gets the first four and `handover_offer`, each with a mark that a report turn does not have. People who only ask questions (`AsksOnly`) may send too: asking a colleague is what they need.
@@ -126,7 +142,7 @@ Each step is useful alone and can go live alone.
 1. **Messages between people.** Store, people list, the two tabs, New message, reply, archive, badge, and "Send to someone…" on sessions, cases, pull requests, and issues.
 2. **Hand over.** Offer, Accept, Decline, take back, and the filled-in note.
 3. **Agents.** The tools for the project agent, session agents, and the user MCP, with the limits above, and "Give this to the session".
-4. **Later, if wanted.** Screens in the iOS app (until then its notice opens the web page), attached files, search in messages, "remind me if there is no answer".
+4. **Files, search, and reminders.**
 
 ## Tests that matter
 
@@ -137,6 +153,8 @@ Each step is useful alone and can go live alone.
 - An agent cannot name another sender, send outside its project, or pass the limits.
 - No subject or text in the audit log, the server log, or a push.
 - A crash between storing and telling loses no message.
+- A file and a search result reach only the people in the conversation, and a failed or repeated send leaves no file behind.
+- A reminder is told once, also over a restart, and not after an answer or without access.
 
 ## Decided
 

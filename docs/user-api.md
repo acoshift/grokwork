@@ -169,17 +169,18 @@ Mail inside Grok Work, for people who share a project. It needs the web role mem
 | Route | What it does |
 |---|---|
 | `GET /projects/{project}/people` | `people` (`id`, `name`, `canAnswer`), `me`, and `canWrite` |
-| `GET /messages` | `conversations`, newest first, `matched`, and `unread`, which counts the whole inbox. `box` is `inbox` (default), `sent`, or `archived`; `project` narrows it. `waitsForYou` means that someone offers the caller work |
-| `GET /messages/{id}` | One conversation with its `messages`, and `link`, what it is about (`kind`, `ref`, `title`, `url`). It marks nothing as read |
+| `GET /messages` | `conversations`, newest first, `matched`, and `unread`, which counts the whole inbox. `box` is `inbox` (default), `sent`, or `archived`; `project` narrows it. `waitsForYou` means that someone offers the caller work. `reminder` (`at`, `sent`) is the caller's own. With `query` it searches all three boxes: every word must be in the subject, a text, or the name of a person or file. At most 50 come back, `matched` counts all, and `match` has the message (`messageId`, `name`, `text` around the match, or the name of a `file`) |
+| `GET /messages/{id}` | One conversation with its `messages`, and `link`, what it is about (`kind`, `ref`, `title`, `url`). `canRemind` says that the caller wrote last. It marks nothing as read |
+| `GET /messages/{id}/files/{file}` | A file of a message. `files` on a message has its `id`, `name`, `size`, and `contentType` |
 | `POST /projects/{project}/messages` | Starts one: `to` (ids), `subject`, `text` (Markdown), and at most one of `sessionId`, `caseKey`, `pr`, and `issue` (`owner/repo#12`) |
 | `POST /messages/{id}/reply` | `text`, to everyone in it |
-| `POST /messages/{id}/update` | `read` and `archived`, for the caller only |
+| `POST /messages/{id}/update` | `read`, `archived`, and `remindAfterDays` (0 turns the reminder off), for the caller only |
 | `GET /sessions/{sessionId}/handover` | `note`, a text to start from, and `open`, an offer that waits already |
 | `POST /sessions/{sessionId}/handover` | Offers the session, or the case it is, to one person: `to` and `text`. It moves when they accept |
 | `POST /messages/{id}/answer` | `messageId` of the offer, `answer` (`accept`, `decline`, or for whoever offered it `withdraw`), and an optional `text` |
 | `POST /account/settings/message-discord` | `on`: a direct message on Discord for each new message. `GET /account/settings` has it in `messages` |
 
-Sending takes an `idempotencyKey`: the same request with the same key is sent once. A message has `via` (`project agent`, `session agent`, or `agent`) when an agent wrote it in that person's name, and `event` when it is the answer to an offer. A new message is also an inbox item of kind `message.new`. The live stream names a change `messages`.
+Sending takes an `idempotencyKey`: the same request with the same key is sent once. It also takes `attachments` (`[{name, content}]`, base64, at most 10, 25 MB each and 50 MB together), and then `text` may be empty, and `remindAfterDays` (1 to 30): the caller gets an inbox item when nobody has answered by then. A message has `via` (`project agent`, `session agent`, or `agent`) when an agent wrote it in that person's name, and `event` when it is the answer to an offer. A new message is also an inbox item of kind `message.new`. The live stream names a change `messages`.
 
 Rows that show a pull request have `facts`, in their `prs` or beside it: `state` (`open`, `draft`, `merged`, `closed`), `status` (the words of the ship board), `ready`, `checks` (`passed`, `failed`, `running`, `none`) with `checksPassed`, `checksFailed`, and `checksRunning`, `review` (`approved`, `changes`, `waiting`, `none`), `teamReview`, `conflicts`, `mergeState`, `merging`, `old`, `findings`, and `need`. What is not known is left out, so do not read a missing one as "no".
 

@@ -1,35 +1,52 @@
 <script lang="ts">
 	import { page } from '$app/state';
-	import { path, post } from '#lib/api.ts';
-	import { ago, exact } from '#lib/format.ts';
+	import { getBlob, path, post } from '#lib/api.ts';
+	import { ago, exact, plural } from '#lib/format.ts';
 	import { me } from '#lib/me.svelte.ts';
-	import { open } from '#lib/nav.ts';
+	import { open, param } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
 	import type { Conversation, PersonMessage } from '#lib/types.ts';
 	import { Avatar, Btn, Composer, Field, FormSheet, Markdown, Menu, Page, Row, Section, State, Status } from '#lib/ui/index.ts';
+	import { base64, type Attachment } from '#lib/ui/files.ts';
 	import { shell } from '#lib/ui/shell.svelte.ts';
-	import { byline, eventText, others, sendKey } from '#lib/views/messages.ts';
+	import FileList from '#lib/views/FileList.svelte';
+	import { byline, eventText, others, REMIND, remind, sender } from '#lib/views/messages.ts';
+	import RemindPick from '#lib/views/RemindPick.svelte';
 
 	const id = $derived(page.params.id ?? '');
 	const one = new Resource<Conversation>(() => path('messages', id), { live: ['messages', 'cases', 'history'] });
 	const c = $derived(one.data);
-	const key = sendKey();
+	const send = sender();
 
 	const update = async (body: Record<string, unknown>) => {
 		await post(path('messages', id, 'update'), body);
 		await shell.messages?.reload();
 	};
-	// Once for each new message, so that Mark unread stays.
+	// Once for each new message or reminder, so that Mark unread stays.
 	let seen = '';
 	$effect(() => {
-		const at = c && `${c.id} ${c.count}`;
+		const at = c && `${c.id} ${c.count} ${c.reminder?.sent}`;
 		if (!at || seen === at) return;
 		seen = at;
 		if (c.unread) void update({ read: true }).catch(() => (seen = ''));
 	});
 
-	const reply = async (text: string) => {
-		await post(path('messages', id, 'reply'), { text, idempotencyKey: key(id + text) });
+	let days = $state('');
+	let composer = $state<Composer>();
+	const reply = async (text: string, attachments: Attachment[]) => {
+		await send(path('messages', id, 'reply'), { text, ...remind(days), ...(attachments.length ? { attachments } : {}) });
+		days = '';
+		await one.reload();
+	};
+
+	let reminding = $state(false);
+	let later = $state('');
+	function askReminder() {
+		later = '1';
+		reminding = true;
+	}
+	const setReminder = async (days: string) => {
+		await update({ remindAfterDays: +days });
 		await one.reload();
 	};
 
@@ -42,11 +59,15 @@
 
 	let giving = $state(false);
 	let prompt = $state('');
+	let along = $state.raw<NonNullable<PersonMessage['files']>>([]);
+	const fileAt = (file: string) => path('messages', id, 'files', file);
 	function give(m: PersonMessage) {
-		prompt = `${m.name} wrote:\n\n${(m.text ?? '').replace(/^/gm, '> ')}\n\n`;
+		prompt = m.text ? `${m.name} wrote:\n\n${m.text.replace(/^/gm, '> ')}\n\n` : `${m.name} sent ${plural(m.files?.length, 'file')}.\n\n`;
+		along = m.files ?? [];
 		giving = true;
 	}
-	// A long conversation opens at its newest message.
+	// It opens at the message that a search found, or else at the end.
+	const wanted = $derived(c?.messages.find((m) => m.id === param('at'))?.id ?? (c?.reminder ? 'reminder' : c && c.count > 1 ? c.messages.at(-1)?.id : undefined));
 	let shown = '';
 	function newest(el: HTMLElement) {
 		if (shown === id) return;
@@ -65,13 +86,14 @@
 				label="Conversation actions"
 				items={[
 					{ label: 'Mark as unread', icon: 'bell', onclick: async () => (await update({ read: false }), await open('/inbox', { tab: 'messages' })) },
+					...(c.canRemind ? [{ label: 'Remind me if nobody answers…', icon: 'clock' as const, onclick: askReminder }] : []),
 					c.archived ? { label: 'Move to inbox', icon: 'inbox', onclick: () => update({ archived: false }).then(() => one.reload()), done: 'Moved to the inbox.' } : { label: 'Archive', icon: 'folder', onclick: async () => (await update({ archived: true }), await open('/inbox', { tab: 'messages' })), done: 'Archived. A new message brings it back.' }
 				]}
 			/>
 		{/if}
 	{/snippet}
 	{#snippet bottom()}
-		{#if c?.canWrite}{#key id}<Composer label="Reply to {others(c, me.id)}…" draft="message:{id}" project={c.project} people send={reply} />{/key}{/if}
+		{#if c?.canWrite}{#key id}<Composer bind:this={composer} label="Reply to {others(c, me.id)}…" draft="message:{id}" project={c.project} people attach send={reply}>{#snippet below()}<RemindPick bind:value={days} />{/snippet}</Composer>{/key}{/if}
 	{/snippet}
 	<State of={one}>
 		{#snippet children(c)}
@@ -86,13 +108,14 @@
 						{:else}<Row sub="This was about a session that is gone." />{/if}
 					</Section>
 				{/if}
-				{#each c.messages as m, n (m.id)}
+				{#each c.messages as m (m.id)}
 					{#if m.event}
-						<div class="event small"><span>{eventText({ name: m.mine ? 'You' : m.name, event: m.event })}, <span title={exact(m.at)}>{ago(m.at, true)}</span></span>{#if m.text}<Markdown text={m.text} project={c.project} />{/if}</div>
+						<div class="event small" {@attach m.id === wanted ? newest : undefined}><span>{eventText({ name: m.mine ? 'You' : m.name, event: m.event })}, <span title={exact(m.at)}>{ago(m.at, true)}</span></span>{#if m.text}<Markdown text={m.text} project={c.project} />{/if}</div>
 					{:else}
-						<article class={{ mine: m.mine }} {@attach n && n === c.messages.length - 1 ? newest : undefined}>
+						<article class={{ mine: m.mine }} {@attach m.id === wanted ? newest : undefined}>
 							{#if !m.mine}<div class="from"><Avatar id={m.from} name={m.name} size={32} /><p><strong>{m.name}</strong> <span title={exact(m.at)}>{ago(m.at, true)}</span>{#if m.via}, {byline(m)}{/if}</p></div>{/if}
-							<div class={{ bubble: m.mine }}><Markdown text={m.text ?? ''} project={c.project} /></div>
+							{#if m.text}<div class={{ bubble: m.mine }}><Markdown text={m.text} project={c.project} /></div>{/if}
+							{#if m.files}<div class="files"><FileList id={c.id} files={m.files.map((f) => ({ ...f, at: fileAt(f.id) }))} /></div>{/if}
 							{#if m.mine}<p class="by small">You{#if m.via}, {byline(m)}{/if}, <span title={exact(m.at)}>{ago(m.at, true)}</span></p>{/if}
 							{#if m.offer}
 								{const o = $derived(m.offer)}
@@ -113,6 +136,24 @@
 						</article>
 					{/if}
 				{/each}
+				{#if c.reminder?.sent}
+					<div class="event" {@attach wanted === 'reminder' ? newest : undefined}>
+						<Status text="Nobody has answered" as="warning" />
+						<span class="small">Only you see this.</span>
+						<div class="answer">
+							{#if c.canWrite}<Btn onclick={() => composer?.focus()}>Write again</Btn>{/if}
+							{#if c.canRemind}<Btn onclick={askReminder}>Remind me again…</Btn>{/if}
+						</div>
+					</div>
+				{:else if c.reminder}
+					<div class="event small" {@attach wanted === 'reminder' ? newest : undefined}>
+						<span>If nobody answers, you get a reminder <span title={exact(c.reminder.at)}>{ago(c.reminder.at)}</span>.</span>
+						<div class="answer">
+							{#if c.canRemind}<Btn onclick={askReminder}>Change…</Btn>{/if}
+							<Btn onclick={() => setReminder('0')}>Turn off</Btn>
+						</div>
+					</div>
+				{/if}
 				{#if !c.canWrite}<p class="sec small">Your role can read messages, but not write them.</p>{/if}
 			</div>
 		{/snippet}
@@ -123,6 +164,10 @@
 	<Field label="Reason (optional)" rows={3} bind:value={reason} autofocus />
 </FormSheet>
 
+<FormSheet title="Remind me if nobody answers" ok="Set reminder" bind:open={reminding} submit={() => setReminder(later)}>
+	<Field label="When" options={REMIND.slice(1)} bind:value={later} help="Only you get it. It ends when somebody answers." />
+</FormSheet>
+
 <FormSheet
 	title="Give this to the session"
 	note="The agent goes on with this, as a message from you. Everyone on the project can read it there."
@@ -130,11 +175,13 @@
 	disabled={!prompt.trim()}
 	bind:open={giving}
 	submit={async () => {
-		await post(path('sessions', c!.link!.sessionId!, 'continue'), { prompt: prompt.trim() });
+		const attachments = await Promise.all(along.map(async (f) => ({ name: f.name, content: await base64(await getBlob(fileAt(f.id))) })));
+		await post(path('sessions', c!.link!.sessionId!, 'continue'), { prompt: prompt.trim(), ...(attachments.length ? { attachments } : {}) });
 		await open(path('projects', c!.project, 'sessions', c!.link!.sessionId!));
 	}}
 >
 	<Field label="Message to the agent" project={c?.project} rows={9} bind:value={prompt} />
+	{#if along.length}<p class="sec small names">{plural(along.length, 'file')} {along.length === 1 ? 'goes' : 'go'} with it: {along.map((f) => f.name).join(', ')}</p>{/if}
 </FormSheet>
 
 <style>
@@ -179,6 +226,16 @@
 		padding: 16px;
 		border: 1px solid var(--line);
 		border-radius: 22px;
+	}
+	.mine .files {
+		align-self: flex-end;
+		max-width: 100%;
+	}
+	.mine .files :global(ul) {
+		justify-content: flex-end;
+	}
+	.names {
+		overflow-wrap: anywhere;
 	}
 	.what {
 		font-weight: 600;

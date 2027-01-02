@@ -80,7 +80,7 @@ Order is suggested priority, not a commitment. **Code on `main` wins** if this f
 - [x] **Audit reader UI** (`/audit`, web admins only) — newest first, with filters by person, project, kind of action, result, and dates; bounded reads that say when a search stopped early
 - [x] **Spending limits** (`projects.<name>.spendLimit`) — a monthly limit in dollars for each project: only warn, or stop new agent work. Notices at 80% and 100%, and once a month when a model has no price
 - [x] **Messages between people** (`docs/design-messages.md`) — write to colleagues from the inbox, or from a session, case, pull request, or issue; hand work over with an offer they accept or decline; agents send when asked, always marked as an agent
-- [ ] Messages, later: attached files, search, a reminder when nobody answers
+- [x] **Messages: attached files, search, and a reminder when nobody answers** (2027-01-02)
 - [x] **Add and remove models in Settings** (`models`) — one list that web admins control, the models that Grok Work comes with too. New ones come from what the Grok or Gemini program offers, or are typed, and each effort is tested before it is added
   - [ ] A run's cost is known only at its end, so runs that are going on can take a project over its limit
 - **The iOS app is deprecated** (2027-01-02): push needs a paid Apple Developer account. The phone design of the web app takes its place, and nothing new goes into `ios/`
