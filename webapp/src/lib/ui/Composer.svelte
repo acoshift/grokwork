@@ -16,15 +16,17 @@
 		attach?: boolean;
 		/** Its pull requests, issues, cases, and sessions can be picked while typing. */
 		project?: string;
-		/** Off where a person reads the message: skills (/) are for agents. */
-		skills?: boolean;
+		/** The session it is for, whose own files can be picked too. */
+		session?: string;
+		/** People read the message and not an agent, so no skills (/) and no files (@). */
+		people?: boolean;
 		/** Messages that the agent suggests. One that is picked can still be changed. */
 		next?: string[];
 		/** What this person sent here before, the newest last. The up arrow brings it back. */
 		sent?: string[];
 		send: (text: string, attachments: Attachment[]) => Promise<unknown>;
 	}
-	let { label, draft, attach, project, skills = true, next, sent = [], send }: Props = $props();
+	let { label, draft, attach, project, session, people, next, sent = [], send }: Props = $props();
 
 	const slot = $derived('draft:' + draft);
 	// svelte-ignore state_referenced_locally
@@ -133,12 +135,14 @@
 
 {#snippet mention()}
 	{#if project}
-		<!-- It must not take the focus, or the phone's keyboard goes. -->
-		<button type="button" class="attach hash" title="Mention a pull request, issue, case, or session (# or ⌃Space)" aria-label="Mention" onpointerdown={(ev) => ev.preventDefault()} onmousedown={(ev) => ev.preventDefault()} onclick={() => complete?.start('#')}>#{#if device.mac}<span>Mention</span>{/if}</button>
+		{#snippet sign(what: '#' | '/' | '@', name: string, title: string)}
+			<!-- It must not take the focus, or the phone's keyboard goes. -->
+			<button type="button" class="attach hash" {title} aria-label={name} onpointerdown={(ev) => ev.preventDefault()} onmousedown={(ev) => ev.preventDefault()} onclick={() => complete?.start(what)}>{what}{#if device.mac}<span>{name}</span>{/if}</button>
+		{/snippet}
 		<!-- On a phone only in an empty box, where a skill goes, to leave room for the text. -->
-		{#if skills && (device.mac || !text)}
-			<button type="button" class="attach hash" title="Use a skill (/)" aria-label="Skill" onpointerdown={(ev) => ev.preventDefault()} onmousedown={(ev) => ev.preventDefault()} onclick={() => complete?.start('/')}>/{#if device.mac}<span>Skill</span>{/if}</button>
-		{/if}
+		{#if !people && (device.mac || !text)}{@render sign('/', 'Skill', 'Use a skill (/)')}{/if}
+		{#if !people}{@render sign('@', 'File', 'Name a file (@)')}{/if}
+		{@render sign('#', 'Mention', 'Mention a pull request, issue, case, or session (# or ⌃Space)')}
 	{/if}
 {/snippet}
 
@@ -190,7 +194,7 @@
 			<Btn primary type="submit" disabled={!ready} busy={sending}>Send</Btn>
 		</div>
 	{/if}
-	{#if project}<Complete bind:this={complete} {box} {project} {skills} />{/if}
+	{#if project}<Complete bind:this={complete} {box} {project} {session} {people} />{/if}
 </form>
 
 <style>
@@ -252,6 +256,7 @@
 	}
 	.hash {
 		flex: none;
+		width: 34px;
 		padding: 0;
 		border: 0;
 		background: none;

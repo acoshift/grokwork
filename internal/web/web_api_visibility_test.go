@@ -26,6 +26,7 @@ var hiddenReads = map[string]string{
 	"/projects/{project}/models":                   "/projects/secret/models",
 	"/projects/{project}/mentions":                 "/projects/secret/mentions",
 	"/projects/{project}/skills":                   "/projects/secret/skills",
+	"/projects/{project}/mention-files":            "/projects/secret/mention-files",
 	"/projects/{project}/today":                    "/projects/secret/today",
 	"/projects/{project}/spend":                    "/projects/secret/spend",
 	"/projects/{project}/sessions":                 "/projects/secret/sessions",

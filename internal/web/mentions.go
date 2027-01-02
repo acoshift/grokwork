@@ -22,7 +22,7 @@ const (
 )
 
 type mentionRow struct {
-	Kind string `json:"kind"` // pr, case, session, skill
+	Kind string `json:"kind"` // pr, case, session, skill, file
 	// Insert is what goes into the message, in a form that becomes a link there.
 	Insert string `json:"insert"`
 	// Ref is what the row shows as its id, and is searched with the title.

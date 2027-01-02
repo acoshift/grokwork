@@ -202,7 +202,7 @@ Values that tests need, such as the address of a test database.
 - [x] **Help while writing a message** (2027-01-01): `#` and Control-Space list pull requests, issues, cases, and sessions, and the agent suggests what to send next. The iOS app does not have it
 - [x] **Queued and earlier messages** (2027-01-02): a message that waits can be changed by its author, and the up arrow, or a button on a phone, brings back what was sent before
 - [x] **Skills with `/`** (2027-01-02): a list of the skills of the project and the server, and each works with Grok, Claude, and Gemini. The iOS app and Discord do not have the list
-- [ ] `@` for files of the project
+- [x] **Files with `@`** (2027-01-02): found by name or path, in every repository of the project and in its project files. The iOS app does not have the list
 
 ### On hold until someone needs them
 

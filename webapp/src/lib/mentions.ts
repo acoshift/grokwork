@@ -1,5 +1,5 @@
-// What a message can name: pull requests, issues, cases, sessions, and skills of a project. Read
-// once and searched here, so that the list keeps up with typing.
+// What a message can name: pull requests, issues, cases, sessions, skills, and files of a project. All
+// but the files are read once and searched here, so that the list keeps up with typing.
 import { get, path, post } from './api';
 import type { Tone } from './format';
 import type { RefInfo } from './refs.svelte';
@@ -53,19 +53,26 @@ export async function lookUp(project: string, ref: string): Promise<MentionRow |
 	if (i && !i.missing) return { kind: i.kind, insert: ref, ref, title: i.title ?? '', status: i.status, tone: i.tone };
 }
 
+/** Files by their name or path, and without a query the ones that were changed last. */
+export const findFiles = (project: string, q: string, session?: string) =>
+	get<{ rows: MentionRow[] }>(`${path('projects', project, 'mention-files')}?${new URLSearchParams({ q, ...(session ? { session } : {}) })}`).then((a) => a.rows);
+
 export interface Wanted {
 	/** Where the text to replace starts. It ends at the caret. */
 	from: number;
 	/** What to search for, and for a number the repository before it. */
 	q: string;
 	repo: string;
-	/** What it was typed with: only what has a number fits #, and only skills fit /. */
-	by: '#' | '/' | '';
+	/** What it was typed with: only what has a number fits #, only skills fit /, and only
+	 * files fit @. */
+	by: '#' | '/' | '@' | '';
 }
 
 const HASH = /(?<![\w/&#.-])((?:[\w.-]+\/)?[A-Za-z][\w.-]*)?#([^\s#]*)$/;
 // Not in and/or, and not after another part of an address or a folder.
 const SLASH = /(?<![^\s(])\/([\w:.-]*)$/;
+// Not in an email address.
+const AT = /(?<![^\s(])@([^\s@`]*)$/;
 
 /** What somebody is typing. forced is for the keys that ask for the list. */
 export function wanted(before: string, forced: boolean): Wanted | undefined {
@@ -73,6 +80,8 @@ export function wanted(before: string, forced: boolean): Wanted | undefined {
 	if (m) return { from: m.index, repo: m[1] ?? '', q: m[2], by: '#' };
 	const s = SLASH.exec(before);
 	if (s) return { from: s.index, repo: '', q: s[1], by: '/' };
+	const f = AT.exec(before);
+	if (f) return { from: f.index, repo: '', q: f[1], by: '@' };
 	if (!forced) return;
 	const word = /[^\s([{"']*$/.exec(before)!;
 	return { from: word.index, repo: '', q: word[0], by: '' };
@@ -83,6 +92,8 @@ const EACH = 5;
 
 export function search(rows: MentionRow[], w: Wanted): MentionRow[] {
 	const q = w.q.toLowerCase();
+	// The server has ranked them. This drops what an older answer has and no longer fits.
+	if (w.by === '@') return rows.filter((r) => r.insert.toLowerCase().includes(q));
 	if (w.by === '/') {
 		// By name only: what starts with a slash is often an address, and Return in such a
 		// sentence must not pick a skill that has the word in its description.

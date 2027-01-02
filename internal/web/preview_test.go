@@ -64,6 +64,13 @@ func TestPreviewServer(t *testing.T) {
 		}
 		return p
 	}
+	// Real files, for the code page and for @ in a message.
+	webapp := mkProj("webapp")
+	commitFiles(t, webapp, map[string]string{
+		"README.md": "# Webapp\n", "go.mod": "module example.com/webapp\n",
+		"internal/payment/refund.go": "package payment\n", "internal/payment/refund_test.go": "package payment\n",
+		"internal/queue/retry.go": "package queue\n", "web/cart.ts": "export const cart = [];\n", "web/order/refund.svelte": "<p>Refund</p>\n",
+	})
 	// A folder that is no repository, so its project has project files.
 	specs := filepath.Join(dir, "specs")
 	if err := os.MkdirAll(filepath.Join(specs, "design"), 0o755); err != nil {
@@ -85,7 +92,7 @@ func TestPreviewServer(t *testing.T) {
 			// unmapped direct member on the default fallback, and an inert
 			// capability map (no membership at all).
 			"webapp": {
-				Path:              mkProj("webapp"),
+				Path:              webapp,
 				AllowedUserIDs:    []string{"111111111111111111", "222222222222222222"},
 				SafeTeamMode:      new(true),
 				CherryPickTargets: []string{"staging", "production"},

@@ -8,6 +8,8 @@
 	interface Props {
 		items?: QueueItem[];
 		project?: string;
+		/** Empty for a project agent's chat. */
+		session?: string;
 		/** Where a message is changed and removed. */
 		edit: string;
 		remove: string;
@@ -17,7 +19,7 @@
 		own?: boolean;
 		changed: () => Promise<unknown>;
 	}
-	let { items = [], project, edit, remove, controls, own, changed }: Props = $props();
+	let { items = [], project, session, edit, remove, controls, own, changed }: Props = $props();
 	// Kept apart from the item, which goes away when its run starts.
 	let taskId = $state('');
 	let open = $state(false);
@@ -50,7 +52,7 @@
 		}
 	}}
 >
-	<Field label="Message" rows={7} {project} bind:value={text} autofocus />
+	<Field label="Message" rows={7} {project} {session} bind:value={text} autofocus />
 </FormSheet>
 
 <style>

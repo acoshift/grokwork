@@ -170,7 +170,7 @@
 	{/snippet}
 	{#snippet bottom()}
 		{#if s && canWrite && !closedCase}
-			{#key id}<Composer bind:this={composer} label={running ? 'Queue a follow-up…' : 'Follow up…'} draft={id} attach project={s.project} next={running ? undefined : next} {sent} send={(text, files) => send(text, files)} />{/key}
+			{#key id}<Composer bind:this={composer} label={running ? 'Queue a follow-up…' : 'Follow up…'} draft={id} attach project={s.project} session={id} next={running ? undefined : next} {sent} send={(text, files) => send(text, files)} />{/key}
 		{/if}
 	{/snippet}
 
@@ -242,7 +242,7 @@
 				{#if live.data?.running}
 					<LiveTurn run={live.data} files={s.runFiles} {id} project={s.project} onstop={controls ? run('cancel') : undefined} stop={cancelRun} />
 				{/if}
-				<Queued items={s.queue} project={s.project} {controls} edit={at('queue', 'edit')} remove={at('dequeue')} {changed} />
+				<Queued items={s.queue} project={s.project} session={id} {controls} edit={at('queue', 'edit')} remove={at('dequeue')} {changed} />
 				{#each questions as q (q.id)}
 					<section class="question">
 						<div class="who"><Icon name="ask" size={17} /><strong>The agent needs a decision</strong></div>
@@ -277,7 +277,7 @@
 	bind:open={fixing}
 	submit={() => send(fix.trim(), [], 'fix')}
 >
-	<Field label="What to fix" rows={5} bind:value={fix} project={s?.project} autofocus />
+	<Field label="What to fix" rows={5} bind:value={fix} project={s?.project} session={id} autofocus />
 </FormSheet>
 
 <Sheet title="Edit goal" bind:open={editing}>
