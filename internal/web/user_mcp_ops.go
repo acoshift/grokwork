@@ -496,7 +496,7 @@ func (s *Server) userMCPDeployGet(p userMCPPrincipal, args map[string]any) (map[
 	out["canDeploy"] = s.userMCPCanDeploy(p, run.Project, run.Env)
 	lanes, err := s.deployLanesOf(run.Project)
 	if err != nil {
-		return nil, err
+		lanes.clipped = true // the run is there, only what is live is not known
 	}
 	if st := lanes.lanes[run.Lane()]; st.HasCurrent {
 		out["live"] = s.deployLiveJSON(st.Current)

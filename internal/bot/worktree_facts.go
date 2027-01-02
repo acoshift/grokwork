@@ -15,6 +15,13 @@ import (
 // worktreeFactsFor is how long a measurement of a worktree that nobody works in counts.
 const worktreeFactsFor = 10 * time.Minute
 
+// worktreeSizeFor is how long a size counts. Reading one goes through every file, and
+// it is only a figure on a page, so an open page must not make the disk busy.
+const worktreeSizeFor = time.Hour
+
+// worktreeRevEvery is how often a measurement that goes on refreshes open pages.
+const worktreeRevEvery = 5 * time.Second
+
 // worktreeMeter measures worktrees in the background: reading the size of one goes
 // through all its files, which a page must not wait for. One goroutine does it, one
 // worktree at a time, and only after somebody looked at the list.
@@ -29,8 +36,9 @@ type worktreeFacts struct {
 	path string
 	last time.Time
 	at   time.Time
-	// size is in bytes. Nil means that it is not known.
-	size *int64
+	// size is in bytes, as of sizeAt. Nil means that it is not known.
+	size   *int64
+	sizeAt time.Time
 	// unsaved: removing the worktree would lose work. Nil means that it is not known.
 	unsaved *bool
 }
@@ -39,7 +47,7 @@ func (f worktreeFacts) fresh(c idleCandidate, now time.Time) bool {
 	return f.path == c.path && f.last.Equal(c.last) && now.Sub(f.at) < worktreeFactsFor
 }
 
-// WorktreeFactsRev moves when a measurement has ended.
+// WorktreeFactsRev moves when there are new measurements.
 func (b *Bot) WorktreeFactsRev() uint64 {
 	if b == nil {
 		return 0
@@ -63,9 +71,13 @@ func (b *Bot) MeasureWorktrees() {
 
 func (b *Bot) measureWorktrees(ctx context.Context) {
 	m := &b.worktreeMeter
+	changed, told := false, time.Now()
 	defer func() {
 		m.mu.Lock()
 		m.running = false
+		if changed {
+			m.rev++
+		}
 		m.mu.Unlock()
 	}()
 	all := b.collectAllWorktrees()
@@ -84,14 +96,16 @@ func (b *Bot) measureWorktrees(ctx context.Context) {
 			return
 		}
 		m.mu.Lock()
-		fresh := m.facts[c.threadID].fresh(c, time.Now())
+		old := m.facts[c.threadID]
 		m.mu.Unlock()
-		if fresh {
+		if old.fresh(c, time.Now()) {
 			continue
 		}
 		f := worktreeFacts{path: c.path, last: c.last}
-		if c.onDisk {
-			f.size = dirSize(ctx, c.path)
+		if old.path == c.path && old.size != nil && time.Since(old.sizeAt) < worktreeSizeFor {
+			f.size, f.sizeAt = old.size, old.sizeAt
+		} else if c.onDisk {
+			f.size, f.sizeAt = dirSize(ctx, c.path), time.Now()
 		}
 		// Work in progress is always unsaved, and asking git could get in its way.
 		if !b.isThreadBusy(c.threadID) {
@@ -103,7 +117,11 @@ func (b *Bot) measureWorktrees(ctx context.Context) {
 		f.at = time.Now()
 		m.mu.Lock()
 		m.facts[c.threadID] = f
-		m.rev++
+		changed = true
+		if time.Since(told) >= worktreeRevEvery {
+			m.rev++
+			changed, told = false, time.Now()
+		}
 		m.mu.Unlock()
 	}
 }
