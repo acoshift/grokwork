@@ -248,6 +248,8 @@ type ModelRateItem struct {
 	// it — a custom or self-hosted model id, which is not offered as a choice
 	// anywhere else.
 	Curated bool
+	// Uses are the settings that name this model, as "Tasks".
+	Uses []string
 }
 
 // ModelRateItems lists the curated models first (so the common table can be
@@ -291,9 +293,22 @@ func (c *Config) modelRateItemsLocked() []ModelRateItem {
 			CacheWrite: formatRate(r.CacheWritePerMTok),
 			Configured: !r.IsEmpty(),
 			Curated:    m.curated,
+			Uses:       c.rateModelUsesLocked(m.key),
 		})
 	}
 	return out
+}
+
+// rateModelUsesLocked is modelUsesLocked for a row of the rate table, whose name can
+// be spelled in another way than the setting.
+func (c *Config) rateModelUsesLocked(key string) []string {
+	var uses []string
+	for _, s := range c.modelSettingsLocked() {
+		if slices.ContainsFunc(s.models, func(m string) bool { return strings.TrimSpace(m) != "" && ModelRateKey(m) == key }) {
+			uses = append(uses, s.label)
+		}
+	}
+	return uses
 }
 
 // formatRate renders a rate for a form input. Unset stays empty — the whole point

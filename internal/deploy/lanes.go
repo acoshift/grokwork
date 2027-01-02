@@ -39,6 +39,10 @@ type LaneState struct {
 	// it is Current; when it is not, something has happened since the live
 	// commit shipped — a deploy in flight, or a failed attempt on top of it.
 	Latest Run
+
+	// Active are the runs that have not ended, newest first: several can wait
+	// behind the one that runs.
+	Active []Run
 }
 
 // LaneStates folds recent run records into one summary per lane, ordered by
@@ -115,6 +119,9 @@ func (s *Store) LaneStates(maxScan int) (states []LaneState, truncated bool, err
 		} else if newerRun(r, st.Latest) {
 			st.Latest = r
 		}
+		if !r.Status.Terminal() {
+			st.Active = append(st.Active, r)
+		}
 		// SupersededBy is consulted rather than re-derived. "Newest success" is
 		// a different rule that usually agrees and sometimes does not: two runs
 		// can queue on one lane and finish in the other order, leaving the
@@ -131,6 +138,9 @@ func (s *Store) LaneStates(maxScan int) (states []LaneState, truncated bool, err
 
 	states = make([]LaneState, 0, len(byLane))
 	for _, st := range byLane {
+		slices.SortFunc(st.Active, func(a, b Run) int {
+			return cmp.Or(strings.Compare(b.QueuedAt, a.QueuedAt), strings.Compare(b.ID, a.ID))
+		})
 		states = append(states, *st)
 	}
 	slices.SortFunc(states, func(a, b LaneState) int {

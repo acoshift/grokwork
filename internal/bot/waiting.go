@@ -20,10 +20,11 @@ const (
 	WaitingReasonReview   WaitingReason = "review"
 )
 
+// The kinds of rows.
 const (
 	waitingKindSession = "session"
 	waitingKindCase    = "case"
-	waitingKindReview  = "review"
+	WaitingKindReview  = "review"
 )
 
 // waitingCap is how many rows Today may return. Matched is the pre-cap total.
@@ -60,6 +61,8 @@ type WaitingRow struct {
 	DecisionText string
 	PRNumber     int
 	PRURL        string
+	GHOwner      string
+	GHRepo       string
 	Owner        string
 }
 
@@ -258,7 +261,8 @@ func (b *Bot) waitingRowFromEntry(threadID string, e sessionstore.Entry, now tim
 		Owner:        cmp.Or(strings.TrimSpace(e.OwnerName), e.OwnerID),
 	}
 	if failPR.Number > 0 || failPR.URL != "" {
-		row.PRNumber = failPR.Number
+		failPR.FillOwnerRepoFromURL()
+		row.PRNumber, row.GHOwner, row.GHRepo = failPR.Number, failPR.Owner, failPR.Repo
 		row.PRURL = cmp.Or(strings.TrimSpace(failPR.URL), inboxPRPath(failPR.Owner, failPR.Repo, failPR.Number, e.Project))
 	}
 	return row, true
@@ -280,7 +284,7 @@ func (b *Bot) waitingRowFromReview(req reviewstore.Request) WaitingRow {
 	}
 	prURL := inboxPRPath(req.Owner, req.Repo, req.Number, req.Project)
 	return WaitingRow{
-		Kind:      waitingKindReview,
+		Kind:      WaitingKindReview,
 		ThreadID:  req.ThreadID,
 		Project:   req.Project,
 		Title:     title,
@@ -290,6 +294,8 @@ func (b *Bot) waitingRowFromReview(req reviewstore.Request) WaitingRow {
 		UpdatedAt: updated,
 		PRNumber:  req.Number,
 		PRURL:     prURL,
+		GHOwner:   req.Owner,
+		GHRepo:    req.Repo,
 		Owner:     cmp.Or(strings.TrimSpace(req.ReviewerName), req.ReviewerID),
 	}
 }

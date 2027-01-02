@@ -437,7 +437,7 @@ func (b *Bot) notifyDeepReview(session string) {
 			text += fmt.Sprintf(" (%d high)", n)
 		}
 	}
-	subject := fmt.Sprintf("Deep review: %s · %s/%s#%d", text, pr.Owner, pr.Repo, pr.Number)
+	subject := fmt.Sprintf("Deep review: %s, %s/%s#%d", text, pr.Owner, pr.Repo, pr.Number)
 	_, title, _ := strings.Cut(e.Goal, ": ")
 	link := inboxPRPath(pr.Owner, pr.Repo, pr.Number, pr.Project)
 	if err := b.QueueInbox(d.ByID, inbox.KindDeepReview, subject, truncateRunes(title, 200), link, "", pr.Project); err != nil {

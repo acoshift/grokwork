@@ -255,10 +255,7 @@ func (s *Server) userMCPProjectsList(p userMCPPrincipal) map[string]any {
 			cards[i].running++
 			cards[i].queued += r.QueueLen
 		}
-		runs = userMCPActiveRunsJSON(visible)
-		for i, r := range visible {
-			s.userMCPDescribeRun(runs[i], r)
-		}
+		runs = s.describedRunsJSON(visible, s.prFactsFor(p, ""))
 		for _, r := range s.bot.ListShipBoard("", "all").Rows {
 			i, ok := idx[r.Project]
 			if !ok {
@@ -316,6 +313,17 @@ func userMCPActiveRunsJSON(runs []bot.ActiveRun) []map[string]any {
 			"queueLen":  r.QueueLen,
 			"activity":  r.Activity,
 		})
+	}
+	return out
+}
+
+// describedRunsJSON is the runs with what names each of them. The caller has checked
+// visibility.
+func (s *Server) describedRunsJSON(runs []bot.ActiveRun, facts *prFacts) []map[string]any {
+	out := userMCPActiveRunsJSON(runs)
+	for i, r := range runs {
+		s.userMCPDescribeRun(out[i], r)
+		out[i]["prs"] = facts.ofSession(r.ThreadID)
 	}
 	return out
 }
@@ -405,6 +413,7 @@ func (s *Server) userMCPSessionsList(p userMCPPrincipal, args map[string]any) (m
 		sortThreadsByUpdated(threads)
 		threads = threads[:min(limit, total)]
 	}
+	facts := s.prFactsFor(p, project)
 	rows := make([]map[string]any, 0, len(threads))
 	for _, t := range threads {
 		watchers := []string{}
@@ -433,8 +442,8 @@ func (s *Server) userMCPSessionsList(p userMCPPrincipal, args map[string]any) (m
 			"turnCount":  t.TurnCount,
 			"lastUser":   t.LastUser,
 			"lastPrompt": t.LastPrompt,
-			"prs":        userMCPSessionListPRs(t.PRs),
 		}
+		facts.describe(row, t)
 		userMCPSessionStateJSON(row, t)
 		rows = append(rows, row)
 	}
@@ -698,8 +707,13 @@ func (s *Server) userMCPSessionJSON(id, project string, ent sessionstore.Entry) 
 		rt = s.bot.SessionRuntime(id)
 	}
 	var prs []map[string]any
+	facts := &prFacts{}
+	if len(ent.PRs) > 0 {
+		facts = s.prFactsAmong([]string{project})
+	}
 	for _, pr := range ent.PRs {
-		prs = append(prs, map[string]any{
+		pr.FillOwnerRepoFromURL()
+		row := map[string]any{
 			"number":  pr.Number,
 			"url":     pr.URL,
 			"state":   pr.State,
@@ -708,7 +722,9 @@ func (s *Server) userMCPSessionJSON(id, project string, ent sessionstore.Entry) 
 			"owner":   pr.Owner,
 			"repo":    pr.Repo,
 			"failing": ghpr.ChecksFailing(pr.Checks) && !ghpr.IsTerminal(pr.State),
-		})
+		}
+		facts.add(row, project, pr.Owner, pr.Repo, pr.Number)
+		prs = append(prs, row)
 	}
 	if prs == nil {
 		prs = []map[string]any{}

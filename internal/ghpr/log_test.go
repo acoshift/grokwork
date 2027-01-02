@@ -268,3 +268,34 @@ func TestShowCommitEmptySHA(t *testing.T) {
 		t.Fatal("expected error")
 	}
 }
+
+func TestCompareCommits(t *testing.T) {
+	dir := t.TempDir()
+	git := func(args ...string) string {
+		t.Helper()
+		out, err := defaultRunner(t.Context(), dir, "git", append([]string{"-c", "user.name=t", "-c", "user.email=t@example.com"}, args...)...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	git("init", "-b", "main")
+	var shas []string
+	for _, subject := range []string{"one", "two", "three", "four"} {
+		git("commit", "--allow-empty", "-m", subject)
+		shas = append(shas, git("rev-parse", "HEAD"))
+	}
+	got, err := CompareCommits(t.Context(), nil, dir, shas[0], shas[3], 2)
+	if err != nil || got.Ahead != 3 || got.Behind != 0 || len(got.Commits) != 2 || got.Commits[0].Subject != "four" {
+		t.Fatalf("newer: %+v %v", got, err)
+	}
+	got, err = CompareCommits(t.Context(), nil, dir, shas[3], shas[1], 10)
+	if err != nil || got.Ahead != 0 || got.Behind != 2 || len(got.Commits) != 0 {
+		t.Fatalf("older: %+v %v", got, err)
+	}
+	for _, bad := range []string{"", "main", "--output=x", "0123456789012345678901234567890123456789"} {
+		if _, err := CompareCommits(t.Context(), nil, dir, bad, shas[0], 5); err == nil {
+			t.Errorf("%q was taken", bad)
+		}
+	}
+}

@@ -202,7 +202,7 @@ func (b *Bot) noteSecretsInCommits(s *discordgo.Session, present bool, threadID,
 		if id == "" {
 			continue
 		}
-		if err := b.QueueInbox(id, inbox.KindSecretFound, "A secret is in a commit · "+truncateRunes(strings.TrimSpace(e.Goal), 120), text, "/sessions/"+threadID, threadID, project); err != nil {
+		if err := b.QueueInbox(id, inbox.KindSecretFound, "A secret is in a commit: "+truncateRunes(strings.TrimSpace(e.Goal), 120), text, "/sessions/"+threadID, threadID, project); err != nil {
 			log.Printf("warn: inbox secret found actor=%s: %v", id, err)
 		}
 	}

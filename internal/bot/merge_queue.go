@@ -311,7 +311,7 @@ func (b *Bot) notifyMergeFailed(job MergeJob) {
 		return
 	}
 	if err := b.QueueInbox(job.ActorID, inbox.KindMergeFailed,
-		fmt.Sprintf("Merge failed · %s/%s#%d", job.Owner, job.Repo, job.Number),
+		fmt.Sprintf("Merge failed: %s/%s#%d", job.Owner, job.Repo, job.Number),
 		truncateRunes(job.Error, 200),
 		inboxPRPath(job.Owner, job.Repo, job.Number, job.Project), "", job.Project); err != nil {
 		log.Printf("warn: inbox merge failed actor=%s: %v", job.ActorID, err)

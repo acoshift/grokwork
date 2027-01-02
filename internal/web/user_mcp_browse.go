@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"slices"
 	"strconv"
@@ -142,7 +143,8 @@ func (s *Server) userMCPProjectGet(p userMCPPrincipal, project string) (map[stri
 	if s.bot != nil {
 		status = statusForProject(s.dropPrivateRuns(s.bot.StatusSnapshot(), p.ActorID), project)
 	}
-	runs := userMCPActiveRunsJSON(status.ActiveRuns)
+	facts := s.prFactsFor(p, project)
+	runs := s.describedRunsJSON(status.ActiveRuns, facts)
 	ship := bot.ShipBoard{}
 	cases := bot.CaseBoard{}
 	if s.bot != nil {
@@ -168,8 +170,8 @@ func (s *Server) userMCPProjectGet(p userMCPPrincipal, project string) (map[stri
 			"turnCount":  t.TurnCount,
 			"lastUser":   t.LastUser,
 			"lastPrompt": t.LastPrompt,
-			"prs":        userMCPSessionListPRs(t.PRs),
 		}
+		facts.describe(row, t)
 		userMCPSessionStateJSON(row, t)
 		recent = append(recent, row)
 	}
@@ -204,6 +206,7 @@ func (s *Server) userMCPProjectGet(p userMCPPrincipal, project string) (map[stri
 		"storageEnabled": s.cfg.EffectiveStorage(project) != nil,
 		"folderEnabled":  hasFolder,
 	}
+	maps.Copy(out, s.overviewCounts(project))
 	if s.cfg.FeatureProjectAgent() {
 		if id := s.bot.FindProjectAgent(project, p.ActorID); id != "" {
 			out["agentSessionId"] = id
@@ -317,7 +320,7 @@ func (s *Server) userMCPSearch(p userMCPPrincipal, q, project string) (map[strin
 		}
 	}
 	res := s.userMCPRunSearch(q, project, allowed, p)
-	return userMCPSearchJSON(res), nil
+	return userMCPSearchJSON(res, s.prFactsFor(p, project)), nil
 }
 
 // userMCPRunSearch is runSearch with actor visibility instead of a cookie session.
@@ -351,9 +354,11 @@ func (s *Server) userMCPRunSearch(q, project string, allowed map[string]struct{}
 			}
 			if e.IsCase() {
 				if h, ok := caseSearchHit(listed.ThreadID, e, needle, back); ok {
+					h.prs = summaryPRs(e.PRs)
 					cases = append(cases, h)
 				}
 			} else if h, ok := sessionSearchHit(listed.ThreadID, e, needle, back); ok {
+				h.prs = summaryPRs(e.PRs)
 				sessions = append(sessions, h)
 			}
 			prs = append(prs, prSearchHits(e, needle)...)
@@ -449,7 +454,7 @@ func (s *Server) userMCPSearchCommits(project, needle string, allowed map[string
 		out = append(out, searchHit{
 			Kind:    searchKindCommit,
 			Title:   c.Subject,
-			Detail:  strings.Join(detail, " · "),
+			Detail:  strings.Join(detail, ", "),
 			Mono:    c.ShortSHA,
 			Project: project,
 			Badge:   "commit",
@@ -462,12 +467,12 @@ func (s *Server) userMCPSearchCommits(project, needle string, allowed map[string
 	return out
 }
 
-func userMCPSearchJSON(res searchResults) map[string]any {
+func userMCPSearchJSON(res searchResults, facts *prFacts) map[string]any {
 	groups := make([]map[string]any, 0, len(res.Groups))
 	for _, g := range res.Groups {
 		hits := make([]map[string]any, 0, len(g.Hits))
 		for _, h := range g.Hits {
-			hits = append(hits, map[string]any{
+			hit := map[string]any{
 				"kind":     h.Kind,
 				"title":    h.Title,
 				"detail":   h.Detail,
@@ -476,7 +481,14 @@ func userMCPSearchJSON(res searchResults) map[string]any {
 				"badge":    h.Badge,
 				"href":     h.Href,
 				"external": h.External,
-			})
+			}
+			if len(h.prs) > 0 {
+				hit["prs"] = facts.list(h.Project, h.prs)
+			}
+			if h.when != "" {
+				hit["at"] = h.when
+			}
+			hits = append(hits, hit)
 		}
 		groups = append(groups, map[string]any{
 			"kind":   g.Kind,
@@ -1448,13 +1460,14 @@ func (s *Server) userMCPTodayList(p userMCPPrincipal, project string) (map[strin
 		}
 		ready = s.bot.ListReadyToMerge(project, among)
 	}
+	facts := s.prFactsFor(p, project)
 	waitRows := make([]map[string]any, 0, len(waiting.Rows))
 	for _, r := range waiting.Rows {
 		reasons := make([]string, 0, len(r.Reasons))
 		for _, reason := range r.Reasons {
 			reasons = append(reasons, string(reason))
 		}
-		waitRows = append(waitRows, map[string]any{
+		row := map[string]any{
 			"kind":         r.Kind,
 			"sessionId":    r.ThreadID,
 			"project":      r.Project,
@@ -1466,7 +1479,21 @@ func (s *Server) userMCPTodayList(p userMCPPrincipal, project string) (map[strin
 			"decisionText": r.DecisionText,
 			"prNumber":     r.PRNumber,
 			"prUrl":        r.PRURL,
-		})
+			"ownerName":    r.Owner,
+		}
+		if r.PRNumber > 0 {
+			if known, ok := facts.row(r.Project, r.GHOwner, r.GHRepo, r.PRNumber); ok {
+				row["facts"], row["prTitle"] = s.prFactsJSON(known), known.Title
+				if r.Kind == bot.WaitingKindReview {
+					// The one who waits is the viewer, so name whose work it is.
+					row["ownerName"] = known.OwnerName
+					if r.Title == fmt.Sprintf("%s/%s#%d", r.GHOwner, r.GHRepo, r.PRNumber) && known.Title != "" {
+						row["title"] = known.Title
+					}
+				}
+			}
+		}
+		waitRows = append(waitRows, row)
 	}
 	sessions, matched := s.userMCPTodaySessions(p, waiting.Project)
 	sessRows := make([]map[string]any, 0, len(sessions))
@@ -1483,8 +1510,8 @@ func (s *Server) userMCPTodayList(p userMCPPrincipal, project string) (map[strin
 			"turnCount":  t.TurnCount,
 			"lastUser":   t.LastUser,
 			"lastPrompt": t.LastPrompt,
-			"prs":        userMCPSessionListPRs(t.PRs),
 		}
+		facts.describe(row, t)
 		userMCPSessionStateJSON(row, t)
 		sessRows = append(sessRows, row)
 	}
@@ -1565,6 +1592,7 @@ func (s *Server) userMCPShipRowsJSON(board []bot.ShipPRRow) []map[string]any {
 	rows := make([]map[string]any, 0, len(board))
 	for _, r := range board {
 		row := userMCPShipRowJSON(r)
+		row["facts"] = s.prFactsJSON(r)
 		if r.MergeJob.Active() {
 			job := s.userMCPMergeJobJSON(r.MergeJob)
 			// The merge may have been asked for in another project that tracks the
@@ -1647,6 +1675,7 @@ func (s *Server) userMCPReviewsList(p userMCPPrincipal, project, status string) 
 	pending := 0
 	store := s.reviewsStore()
 	if store != nil && p.ActorID != "" {
+		facts := s.prFactsFor(p, project)
 		reqs := store.ListForReviewerAny(s.reviewerLookupIDs(p.ActorID), project, status)
 		for _, req := range reqs {
 			if !s.userMCPReviewVisible(p, req.Project) {
@@ -1654,7 +1683,7 @@ func (s *Server) userMCPReviewsList(p userMCPPrincipal, project, status string) 
 			}
 			bucket := store.ListForPR(req.Owner, req.Repo, req.Number)
 			head := bucket.LastHeadSHA
-			rows = append(rows, map[string]any{
+			row := map[string]any{
 				"id":            req.ID,
 				"owner":         req.Owner,
 				"repo":          req.Repo,
@@ -1672,13 +1701,13 @@ func (s *Server) userMCPReviewsList(p userMCPPrincipal, project, status string) 
 				"stale":         req.HeadSHA != "" && head != "" && !strings.EqualFold(req.HeadSHA, head),
 				"createdAt":     userMCPTimeJSON(req.CreatedAt),
 				"prUrl":         fmt.Sprintf("https://github.com/%s/%s/pull/%d", req.Owner, req.Repo, req.Number),
-			})
-		}
-		for _, req := range store.ListForReviewerAny(s.reviewerLookupIDs(p.ActorID), project, reviewstore.StatusPending) {
-			if s.userMCPReviewVisible(p, req.Project) {
-				pending++
 			}
+			if r, ok := facts.row(req.Project, req.Owner, req.Repo, req.Number); ok {
+				row["title"], row["facts"] = r.Title, s.prFactsJSON(r)
+			}
+			rows = append(rows, row)
 		}
+		pending = s.pendingReviewCount(p, store, project)
 	}
 	return map[string]any{
 		"project": project,
@@ -1706,6 +1735,7 @@ func (s *Server) userMCPWorktreesList(p userMCPPrincipal, project string) (map[s
 	var list []bot.WorktreeInfo
 	if s.bot != nil {
 		list = s.bot.ListWorktrees()
+		s.bot.MeasureWorktrees()
 	}
 	if !config.RoleAtLeast(p.Role, config.WebRoleAdmin) {
 		allowed := make(map[string]struct{})
@@ -1725,7 +1755,7 @@ func (s *Server) userMCPWorktreesList(p userMCPPrincipal, project string) (map[s
 	}
 	rows := make([]map[string]any, 0, len(list))
 	for _, w := range list {
-		rows = append(rows, map[string]any{
+		row := map[string]any{
 			"threadId":     w.ThreadID,
 			"project":      w.Project,
 			"branch":       w.Branch,
@@ -1735,7 +1765,18 @@ func (s *Server) userMCPWorktreesList(p userMCPPrincipal, project string) (map[s
 			"onDisk":       w.OnDisk,
 			"hasSession":   w.HasSession,
 			"idlePastTTL":  w.IdlePastTTL,
-		})
+		}
+		if w.SizeBytes != nil {
+			row["sizeBytes"] = *w.SizeBytes
+		}
+		if w.Unsaved != nil {
+			row["unsaved"] = *w.Unsaved
+		}
+		if e, ok := s.sessions.Get(w.ThreadID); ok && e.ReadableBy(p.ActorID) {
+			row["title"] = cmp.Or(strings.TrimSpace(e.Goal), strings.TrimSpace(e.CustomerTitle))
+			row["ownerName"] = e.OwnerName
+		}
+		rows = append(rows, row)
 	}
 	return map[string]any{"worktrees": rows, "idleTTLDays": s.cfg.WorktreeIdleTTLDaysValue()}, nil
 }

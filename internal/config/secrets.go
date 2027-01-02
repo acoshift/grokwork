@@ -35,12 +35,15 @@ type ProjectSecrets struct {
 type ProjectSecret struct {
 	Value     string    `json:"value"`
 	ChangedAt time.Time `json:"changedAt,omitzero"`
+	// ChangedBy is a name to show. It decides nothing.
+	ChangedBy string `json:"changedBy,omitempty"`
 }
 
 // SecretItem is what may be shown of one.
 type SecretItem struct {
 	Name      string
 	ChangedAt time.Time
+	ChangedBy string
 }
 
 func (s *ProjectSecrets) clone() *ProjectSecrets {
@@ -79,7 +82,7 @@ func (s *ProjectSecrets) Env() []string {
 func (s *ProjectSecrets) list() []SecretItem {
 	var out []SecretItem
 	for _, name := range s.Names() {
-		out = append(out, SecretItem{Name: name, ChangedAt: s.Items[name].ChangedAt})
+		out = append(out, SecretItem{Name: name, ChangedAt: s.Items[name].ChangedAt, ChangedBy: s.Items[name].ChangedBy})
 	}
 	return out
 }
@@ -132,9 +135,14 @@ func (c *Config) ProjectSecrets(project string) *ProjectSecrets {
 	return c.Projects[project].Secrets.clone()
 }
 
-// SetProjectSecret adds or replaces one. The line break that a paste or an editor leaves
-// at the end of a value with one line is taken off.
+// SetProjectSecret is SetProjectSecretBy without a name.
 func (c *Config) SetProjectSecret(project, name, value string) error {
+	return c.SetProjectSecretBy(project, name, value, "")
+}
+
+// SetProjectSecretBy adds or replaces one, in the name of by. The line break that a paste or an editor leaves
+// at the end of a value with one line is taken off.
+func (c *Config) SetProjectSecretBy(project, name, value, by string) error {
 	name = strings.TrimSpace(name)
 	if err := ValidateSecretName(name); err != nil {
 		return err
@@ -155,7 +163,7 @@ func (c *Config) SetProjectSecret(project, name, value string) error {
 		if s.Items == nil {
 			s.Items = map[string]ProjectSecret{}
 		}
-		s.Items[name] = ProjectSecret{Value: value, ChangedAt: time.Now().UTC().Truncate(time.Second)}
+		s.Items[name] = ProjectSecret{Value: value, ChangedAt: time.Now().UTC().Truncate(time.Second), ChangedBy: strings.TrimSpace(by)}
 		return nil
 	})
 }

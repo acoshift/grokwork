@@ -70,7 +70,7 @@ func (b *Bot) deliverInbox(actorIDs []string, unitID string, outcome runOutcome,
 	if b == nil || b.inbox == nil || len(actorIDs) == 0 {
 		return
 	}
-	subject := "Run " + outcomeLabel(outcome) + " · " + formatElapsed(elapsed)
+	subject := "Run " + outcomeLabel(outcome) + ", " + formatElapsed(elapsed)
 	project, goal := "", ""
 	if b.sessions != nil {
 		if e, ok := b.sessions.Get(unitID); ok {
@@ -79,7 +79,7 @@ func (b *Bot) deliverInbox(actorIDs []string, unitID string, outcome runOutcome,
 		}
 	}
 	if project != "" {
-		subject += " · " + project
+		subject += ", " + project
 	}
 	item := inbox.Item{
 		Kind:    inbox.KindRunDone,
