@@ -1,10 +1,19 @@
 <script lang="ts">
+	import { tick } from 'svelte';
 	let { label, checked = $bindable(false), help, onchange }: { label: string; checked?: boolean; help?: string; onchange?: () => void } = $props();
+	// The switch shows the real state, also when the page asks first or refuses the change.
+	async function change(ev: Event & { currentTarget: HTMLInputElement }) {
+		const input = ev.currentTarget;
+		checked = input.checked;
+		onchange?.();
+		await tick();
+		input.checked = checked;
+	}
 </script>
 
 <label class="toggle">
 	<span class="text"><span>{label}</span>{#if help}<span class="help">{help}</span>{/if}</span>
-	<input type="checkbox" role="switch" bind:checked {onchange} />
+	<input type="checkbox" role="switch" {checked} onchange={change} />
 </label>
 
 <style>

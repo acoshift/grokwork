@@ -82,7 +82,7 @@
 {#snippet main()}
 	<Btn
 		primary
-		disabled={!chosen.length || !ref || (gated && !p)}
+		disabled={!chosen.length || !ref || (!p && (gated || !preview.error))}
 		onclick={deploy}>{chosen.length ? `Deploy ${what} to ${env}` : 'Pick a service'}</Btn
 	>
 {/snippet}

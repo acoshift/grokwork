@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { path, post, withQuery } from '#lib/api.ts';
+	import { post, withQuery } from '#lib/api.ts';
 	import { device } from '#lib/device.svelte.ts';
 	import { ago, plural } from '#lib/format.ts';
 	import { me } from '#lib/me.svelte.ts';
