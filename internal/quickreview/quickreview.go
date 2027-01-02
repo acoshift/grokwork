@@ -227,8 +227,11 @@ func Parse(answer string, files []string) (Review, error) {
 		if one.Title == "" {
 			continue
 		}
-		if rank(one.Severity) == 0 {
+		switch rank(one.Severity) {
+		case 0:
 			one.Severity = Medium
+		case rank(Critical):
+			one.Severity = High // the worst it was offered
 		}
 		if !slices.Contains(files, one.File) {
 			one.File, one.Line = "", 0
@@ -242,6 +245,8 @@ func Parse(answer string, files []string) (Review, error) {
 
 func rank(severity string) int {
 	switch severity {
+	case Critical:
+		return 4
 	case High:
 		return 3
 	case Medium:

@@ -160,6 +160,9 @@ func (b *Bot) notifyRecipients(threadID, authorID string, outcome runOutcome, el
 		mode = b.cfg.NotifyOnDoneValue()
 		longMs = b.cfg.NotifyOnDoneLongMsValue()
 	}
+	if _, _, running := b.runningDeepReview(threadID); running {
+		return nil // settleDeepReview tells who started it
+	}
 	if b.awaitsErrorReport(threadID) {
 		mode = config.NotifyOnDoneNever // its owner gets the cause instead
 	}

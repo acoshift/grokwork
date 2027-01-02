@@ -70,11 +70,12 @@ func (s *Server) filterStatusVisible(snap bot.StatusSnapshot, userID string, rol
 }
 
 // dropPrivateRuns removes other people's private units from a snapshot. A run
-// row carries live activity and links to a page only the owner may open.
+// row carries live activity and links to a page only the owner may open. Deep reviews
+// go too: their pull request shows them.
 func (s *Server) dropPrivateRuns(snap bot.StatusSnapshot, userID string) bot.StatusSnapshot {
 	runs := make([]bot.ActiveRun, 0, len(snap.ActiveRuns))
 	for _, r := range snap.ActiveRuns {
-		if s.threadReadableBy(r.ThreadID, userID) {
+		if s.threadReadableBy(r.ThreadID, userID) && !s.isDeepReview(r.ThreadID) {
 			runs = append(runs, r)
 			continue
 		}

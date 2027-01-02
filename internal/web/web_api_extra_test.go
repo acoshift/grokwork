@@ -54,9 +54,9 @@ func TestWebAPIExtraInstructions(t *testing.T) {
 func TestWebAPIExtraInstructionsOnPRs(t *testing.T) {
 	t.Parallel()
 	srv, _, c := prServer(t)
-	for _, path := range []string{"/address-ci", "/address-review", "/agent-review"} {
+	for path, rule := range map[string]string{"/address-ci": "merge", "/address-review": "merge", "/agent-review": "do not run its code"} {
 		id, e := wantWebUnit(t, srv, c.post(t, apiPR+path, map[string]any{"project": "proj", "forceNew": true, "extra": extraNote}))
-		assertTurnHasExtra(t, waitTurnPrompt(t, srv, id), []string{"merge"})
+		assertTurnHasExtra(t, waitTurnPrompt(t, srv, id), []string{rule})
 		if strings.Contains(e.Goal, extraNote) {
 			t.Fatalf("%s: goal=%q", path, e.Goal)
 		}

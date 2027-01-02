@@ -317,18 +317,23 @@ func (s *Server) userSpendReport(p userMCPPrincipal, project, actor string) (spe
 		return spend.Report{}, err
 	}
 	s.hidePrivateSpendLabels(rep.BySession, p.ActorID)
+	s.labelDeepReviewSpend(rep.BySession)
 	return rep, nil
 }
 
 func spendReportJSON(rep spend.Report) map[string]any {
 	row := func(r spend.Row) map[string]any {
-		return map[string]any{
+		out := map[string]any{
 			"key": r.Key, "label": r.Label, "project": r.Project, "turns": r.Turns,
 			"tokens": r.Tokens.Total(), "input": r.Tokens.Input, "cacheRead": r.Tokens.CacheRead,
 			"cacheCreation": r.Tokens.CacheCreation, "output": r.Tokens.Output,
 			"dollars": r.Dollars, "priced": r.Priced, "unpriced": r.Unpriced,
 			"models": r.Models, "lastAt": r.LastAt,
 		}
+		if r.URL != "" {
+			out["url"] = r.URL
+		}
+		return out
 	}
 	rows := func(in []spend.Row) []map[string]any {
 		out := make([]map[string]any, 0, len(in))

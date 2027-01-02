@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/acoshift/grokwork/internal/config"
+	"github.com/acoshift/grokwork/internal/quickreview"
 	"github.com/acoshift/grokwork/internal/sessionstore"
 )
 
@@ -144,6 +145,13 @@ func (b *Bot) startAgentReports(chatIDs []string, taskID string, outcome runOutc
 		word = "failed"
 	}
 	line := fmt.Sprintf("Session %s %s: %q", taskID, word, agentTaskTitle(taskID, e))
+	if pr, d, ok := b.DeepReviewOf(taskID); ok {
+		line = fmt.Sprintf("The deep review of pull request %s/%s#%d %s", pr.Owner, pr.Repo, pr.Number, word)
+		if d.State == quickreview.DeepDone {
+			line += " with " + deepCount(d)
+		}
+		line += ". Read deepReview in pr_get"
+	}
 	for _, chatID := range chatIDs {
 		if err := b.startAgentReport(chatID, line); err != nil {
 			log.Printf("warn: chat report thread=%s task=%s: %v", chatID, taskID, err)
@@ -218,7 +226,11 @@ func (b *Bot) sendAgentNotice(chatIDs []string, taskID string, outcome runOutcom
 	}
 	for _, chatID := range chatIDs {
 		if b.isProjectAgentUnit(chatID) {
-			b.appendChatNotice(chatID, agentTaskNotice(taskID, e, outcome))
+			notice := agentTaskNotice(taskID, e, outcome)
+			if pr, d, ok := b.DeepReviewOf(taskID); ok {
+				notice = deepReviewNotice(pr, d)
+			}
+			b.appendChatNotice(chatID, notice)
 		}
 	}
 }
@@ -265,6 +277,10 @@ func (b *Bot) agentTaskState(chatID string) string {
 			}
 		} else {
 			sb.WriteString("not running, last run " + cmp.Or(last[t.ThreadID], "unknown"))
+		}
+		if pr, _, ok := b.DeepReviewOf(t.ThreadID); ok {
+			fmt.Fprintf(&sb, ", the deep review of PR %s/%s#%d, whose result is in pr_get\n", pr.Owner, pr.Repo, pr.Number)
+			continue
 		}
 		sb.WriteString(", label " + t.EffectiveLabel())
 		for _, pr := range agentTaskPRs(t.Entry) {

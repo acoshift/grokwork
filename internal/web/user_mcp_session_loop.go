@@ -232,6 +232,7 @@ func (s *Server) userMCPWaitResult(p userMCPPrincipal, id string, rt bot.Session
 	}
 	out := s.userMCPLiveStatusJSON(id, ent, rt)
 	setUserMCPLastRun(out, th.Turns)
+	s.addSessionDeepReview(out, id, ent)
 	if !ready {
 		out["idle"] = false
 	}

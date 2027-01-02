@@ -39,13 +39,13 @@ func (f sessionFilters) Filtered() bool {
 	return f.State != "all" || f.Query != "" || f.Project != "" || f.Owner != ""
 }
 
-// dropOwnerOnlyRows removes private units (in-page PR asks) from session/history
+// dropOwnerOnlyRows removes private units and deep reviews from session/history
 // lists. They still exist in the store (and fpHistory) so the page that owns
 // them can stream them.
 func dropOwnerOnlyRows(threads []history.Summary) []history.Summary {
 	out := make([]history.Summary, 0, len(threads))
 	for _, t := range threads {
-		if sessionstore.OwnerOnlyKind(t.SessionKind) {
+		if sessionstore.UnlistedKind(t.SessionKind) {
 			continue
 		}
 		out = append(out, t)

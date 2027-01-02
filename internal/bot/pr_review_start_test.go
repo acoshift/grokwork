@@ -42,39 +42,27 @@ func TestBuildPRReviewPromptContract(t *testing.T) {
 		"abcdef0123456789abcdef0123456789abcdef01",
 		"+40 −7 across 3 files",
 		"https://github.com/acme/app/pull/9",
-		// The deliverable: one PR comment, posted by the agent itself.
-		"gh pr comment 9 --repo acme/app --body-file",
 		"gh pr diff 9 --repo acme/app",
 		"git fetch origin pull/9/head",
 		"multi-agent",
 		"verifier",
 		"fan out",
-		"even when the PR looks clean",
+		"do not run its code",
 	} {
 		if !strings.Contains(p, want) {
 			t.Fatalf("missing %q in\n%s", want, p)
 		}
 	}
-	// The whole point of this dispatch (vs commit review): comment, never issues,
-	// and never a code change.
-	for _, banned := range []string{"gh issue create"} {
+	// Grok Work posts the result, so the agent is never told to write to GitHub.
+	for _, banned := range []string{"gh issue create", "gh pr comment"} {
 		if strings.Contains(p, banned) {
 			t.Fatalf("PR review prompt must not tell the agent to %q", banned)
 		}
 	}
-	for _, want := range []string{
-		"Do **not** open GitHub issues",
-		"Do not edit files, do not commit, do not push",
-		"never merge",
-	} {
-		if !strings.Contains(p, want) {
-			t.Fatalf("missing prohibition %q in\n%s", want, p)
-		}
-	}
 }
 
-// A PR review is web-only: it streams onto the page that dispatched it and ends in
-// a PR comment, so it must never open a Discord thread even with the gateway up.
+// A PR review is web-only, so it must never open a Discord thread even with the
+// gateway up.
 func TestStartPRReviewNeverOpensDiscordThread(t *testing.T) {
 	b, _ := testFixBot(t)
 	t.Cleanup(func() { WaitIdleForTest(b, 5*time.Second) })
@@ -128,9 +116,9 @@ func TestStartPRReviewAlwaysCreatesNew(t *testing.T) {
 	}
 }
 
-// The review unit binds the PR for the detail Sessions list, but is stamped
-// SessionKindPRReview so FindByPR (Address reuse) never offers it.
-func TestStartPRReviewBindsPRExcludedFromReuse(t *testing.T) {
+// A review does not track the PR, so the end of one never ends the other, and no list of
+// the PR's sessions has it. An open PR that nothing tracked is tracked from then on.
+func TestStartPRReviewTracksThePRApart(t *testing.T) {
 	b, _ := testFixBot(t)
 	t.Cleanup(func() { WaitIdleForTest(b, 5*time.Second) })
 	res, err := b.StartPRReview(prReviewOpts())
@@ -142,19 +130,15 @@ func TestStartPRReviewBindsPRExcludedFromReuse(t *testing.T) {
 	if !e.IsPRReview() {
 		t.Fatalf("want SessionKindPRReview, got kind=%q", e.SessionKind)
 	}
-	if len(e.PRs) != 1 || e.PRs[0].Number != 9 {
-		t.Fatalf("review unit must bind the PR, got %+v", e.PRs)
+	if len(e.PRs) != 0 {
+		t.Fatalf("review unit must not bind the PR, got %+v", e.PRs)
 	}
-	if hits := b.FindByPR("app", "acme", "app", 9, true); len(hits) != 0 {
-		t.Fatalf("review unit must not appear in the Address reuse picker, got %+v", hits)
-	}
-	// Detail Sessions list includes the review unit.
 	listed := b.FindPRSessions("app", "acme", "app", 9)
-	if len(listed) != 1 || listed[0].ThreadID != res.ThreadID {
+	if len(listed) != 1 || listed[0].SessionKind != sessionstore.SessionKindImportedPR {
 		t.Fatalf("FindPRSessions: %+v", listed)
 	}
-	if listed[0].SessionKind != sessionstore.SessionKindPRReview {
-		t.Fatalf("hit SessionKind=%q", listed[0].SessionKind)
+	if rows := b.ListShipBoard("app", "open").Rows; len(rows) != 1 || !rows[0].Imported {
+		t.Fatalf("ship board: %+v", rows)
 	}
 }
 

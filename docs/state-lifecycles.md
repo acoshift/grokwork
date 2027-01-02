@@ -364,7 +364,7 @@ Different “reviews” on a PR. Do not collapse them.
 | Route | What it is | Counts for branch protection? |
 |---|---|---|
 | `POST …/reviews` | grokwork team verdict (`reviewstore`) | **no** |
-| `POST …/agent-review` | deep review: an agent that a person starts posts one `gh pr comment` | no |
+| `POST …/agent-review` | deep review: an agent that a person starts reads the change; the result is on the PR page, and grokwork posts it as one comment when the person may write to GitHub | no |
 | `POST …/quick-review` | a small model reads the changes; the result stays in grokwork. Also runs by itself in a project with `quickReview` on | no |
 | `POST …/github-reviews` | `gh pr review` as the gh user | **yes** |
 

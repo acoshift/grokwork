@@ -968,8 +968,51 @@ export interface QuickReview {
 	unread?: string[];
 }
 
+/** One run of a deep review. */
+export interface DeepReviewRun {
+	sessionId: string;
+	state: 'running' | 'done' | 'failed' | 'stopped';
+	headSha?: string;
+	/** It is about a commit before the one shown. */
+	old?: boolean;
+	by?: string;
+	byId?: string;
+	model?: string;
+	startedAt?: string;
+	endedAt?: string;
+	activity?: string;
+	elapsed?: string;
+	error?: string;
+	stoppedBy?: string;
+}
+
+export interface DeepReviewResult extends DeepReviewRun {
+	summary?: string;
+	findings?: { severity: string; file?: string; line?: number; title: string; detail?: string }[];
+	/** How many findings are critical or high. */
+	high?: number;
+	notCovered?: string;
+	commentUrl?: string;
+	commentError?: string;
+	/** The session that was asked to fix the findings. */
+	fixSession?: string;
+}
+
+export interface PRDeepReview {
+	/** The newest one, whatever became of it. */
+	run?: DeepReviewRun;
+	/** The newest one that finished. */
+	result?: DeepReviewResult;
+	defaultModel?: string;
+	/** Why none can start now. */
+	blocked?: string;
+	/** Why the quick review suggests one. */
+	suggested?: string;
+}
+
 export interface ShipRow {
 	quickReview?: { running?: boolean; summary?: string; findings?: number; high?: number; deep?: boolean; need?: string; reason?: string };
+	deepReview?: { running?: boolean };
 	ready?: boolean;
 	old?: boolean;
 	mergeJob?: MergeJob;
@@ -1079,6 +1122,7 @@ export interface PRDetail {
 	/** Set when this server runs the project's checks. */
 	serverChecks?: PRServerChecks;
 	quickReview?: QuickReview;
+	deepReview?: PRDeepReview;
 	/** New errors that came after a deploy with this pull request. */
 	errorsAfterDeploy?: ErrorAfterDeploy[];
 	project?: string;
@@ -1380,6 +1424,8 @@ export interface SpendLimit {
 
 export interface SpendReportRow {
 	key?: string;
+	/** Where the row leads, when that is not its session. */
+	url?: string;
 	label?: string;
 	project?: string;
 	turns?: number;

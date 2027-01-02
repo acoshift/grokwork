@@ -569,6 +569,7 @@ func (s *Server) userMCPSessionGet(p userMCPPrincipal, sessionID string, args ma
 	}
 	out["notice"] = s.sessionErrorNotice(ent, sessionID, p.ActorID)
 	out["overlaps"] = s.overlapsJSON(project, sessionID)
+	s.addSessionDeepReview(out, strings.TrimSpace(sessionID), ent)
 	out["watching"] = ent.IsWatcher(p.ActorID)
 	if repo := s.onlyRepoOf(project, ent); repo != "" {
 		out["repo"] = repo
@@ -639,6 +640,7 @@ func (s *Server) userMCPSessionStatus(p userMCPPrincipal, sessionID string) (map
 	}
 	out := s.userMCPLiveStatusJSON(sessionID, ent, rt)
 	setUserMCPLastRun(out, th.Turns)
+	s.addSessionDeepReview(out, strings.TrimSpace(sessionID), ent)
 	return out, nil
 }
 

@@ -323,8 +323,10 @@ func (b *Bot) failQuickReview(pr quickreview.PR, head string, automatic bool, ca
 // ErrNoFindings means the quick review of a pull request has nothing to fix.
 var ErrNoFindings = errors.New("the quick review of this pull request has no findings to fix")
 
-// FixFindingsOpts sends the findings of a quick review to a session.
+// FixFindingsOpts sends the findings of a review to a session.
 type FixFindingsOpts struct {
+	// Deep takes the findings of the deep review, and not those of the quick one.
+	Deep    bool
 	Project string
 	Actor   Actor
 	Owner   string
@@ -344,8 +346,8 @@ type FixFindingsOpts struct {
 	Extra string
 }
 
-// StartFixFindings asks the session behind a pull request to fix what its quick
-// review found. Unlike the Address pair it asks nobody which session to use, and it
+// StartFixFindings asks the session behind a pull request to fix what a review of it
+// found. Unlike the Address pair it asks nobody which session to use, and it
 // takes one that is done: agents mark their session done as soon as the pull request
 // is open, and that session is the one that knows the change.
 func (b *Bot) StartFixFindings(opts FixFindingsOpts) (FixStartResult, error) {
@@ -362,10 +364,18 @@ func (b *Bot) StartFixFindings(opts FixFindingsOpts) (FixStartResult, error) {
 	}
 	pr := quickPR(project, opts.Owner, opts.Repo, opts.Number)
 	rec, _ := b.quickReviews.Get(pr)
-	if len(rec.Review.Findings) == 0 {
+	findings, deep := rec.Review.Findings, quickreview.DeepReview{}
+	if opts.Deep {
+		deep, _ = rec.LatestDone()
+		if findings = deep.Findings; len(findings) == 0 {
+			return FixStartResult{}, ErrNoDeepFindings
+		}
+		if !strings.EqualFold(deep.HeadSHA, strings.TrimSpace(opts.HeadSHA)) {
+			return FixStartResult{}, ErrDeepReviewOld
+		}
+	} else if len(findings) == 0 {
 		return FixStartResult{}, ErrNoFindings
-	}
-	if !strings.EqualFold(rec.HeadSHA, strings.TrimSpace(opts.HeadSHA)) {
+	} else if !strings.EqualFold(rec.HeadSHA, strings.TrimSpace(opts.HeadSHA)) {
 		return FixStartResult{}, errors.New("the quick review is about an earlier commit: run it again first")
 	}
 	cli, err := b.resolveDispatchCLI(project, opts.Actor, opts.Model)
@@ -377,7 +387,7 @@ func (b *Bot) StartFixFindings(opts FixFindingsOpts) (FixStartResult, error) {
 		Title: strings.TrimSpace(opts.Title), URL: strings.TrimSpace(opts.URL), State: "OPEN",
 		HeadSHA: opts.HeadSHA, HeadRef: opts.HeadRef, BaseRef: opts.BaseRef, Checks: opts.Checks,
 	}
-	prompt := buildFixFindingsPrompt(opts, rec.Review.Findings)
+	prompt := buildFixFindingsPrompt(opts, findings)
 	var res FixStartResult
 	if threadID := b.sessionBehindPR(project, tracked); threadID != "" {
 		res, err = b.startPRReuse(threadID, project, cwd, tracked, prompt, opts.Actor)
@@ -386,6 +396,13 @@ func (b *Bot) StartFixFindings(opts FixFindingsOpts) (FixStartResult, error) {
 	}
 	if err != nil {
 		return res, err
+	}
+	if opts.Deep {
+		b.updateDeepReview(deep.Session, func(d *quickreview.DeepReview) bool {
+			d.FixSession = res.ThreadID
+			return true
+		})
+		return res, nil
 	}
 	if err := b.quickReviews.Update(pr, time.Now(), func(r *quickreview.Record) {
 		// A newer review may have come in meanwhile, and its findings were not sent.
@@ -403,7 +420,7 @@ func (b *Bot) StartFixFindings(opts FixFindingsOpts) (FixStartResult, error) {
 // branch it is, or else the best of those that track it. Empty when there is none.
 func (b *Bot) sessionBehindPR(project string, pr sessionstore.TrackedPR) string {
 	best := ""
-	for _, hit := range b.findPRHits(project, pr.Owner, pr.Repo, pr.Number, true, false) {
+	for _, hit := range b.findPRHits(project, pr.Owner, pr.Repo, pr.Number, true) {
 		e, ok := b.sessions.Get(hit.ThreadID)
 		if !ok || e.OwnerOnly() || e.EffectiveLabel() == sessionstore.LabelAbandoned || e.IsCaseClosed() {
 			continue
@@ -427,11 +444,15 @@ func (b *Bot) sessionBehindPR(project string, pr sessionstore.TrackedPR) string 
 func buildFixFindingsPrompt(opts FixFindingsOpts, findings []quickreview.Finding) string {
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "## Task (Fix review findings from web by %s)\n", cmp.Or(strings.TrimSpace(opts.Actor.DisplayName), "web user"))
-	fmt.Fprintf(&sb, "A quick review of pull request %s/%s#%d", opts.Owner, opts.Repo, opts.Number)
+	kind, source := "quick", "A small model wrote them. It saw only the changed lines, so some may be wrong."
+	if opts.Deep {
+		kind, source = "deep", "An agent wrote them after it read code and texts of other people, so some may be wrong."
+	}
+	fmt.Fprintf(&sb, "A %s review of pull request %s/%s#%d", kind, opts.Owner, opts.Repo, opts.Number)
 	if t := strings.TrimSpace(opts.Title); t != "" {
 		fmt.Fprintf(&sb, ": %s", t)
 	}
-	sb.WriteString("\nfound possible problems. A small model wrote them. It saw only the changed lines, so some may be wrong.\n")
+	fmt.Fprintf(&sb, "\nfound possible problems. %s\n", source)
 	if u := strings.TrimSpace(opts.URL); u != "" {
 		fmt.Fprintf(&sb, "PR URL: %s\n", u)
 	}

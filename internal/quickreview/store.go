@@ -36,7 +36,8 @@ func (p PR) key() string {
 	return strings.ToLower(fmt.Sprintf("%s\x00%s/%s#%d", p.Project, p.Owner, p.Repo, p.Number))
 }
 
-// Record is the last look at a pull request. A failed one keeps the result before it.
+// Record is the last look at a pull request, and its deep reviews. A failed look keeps
+// the result before it.
 type Record struct {
 	PR PR `json:"pr"`
 
@@ -65,6 +66,9 @@ type Record struct {
 	Tries int `json:"tries,omitzero"`
 	// Automatic counts the looks nobody asked for.
 	Automatic int `json:"automatic,omitzero"`
+
+	// Deeps are the deep reviews, the newest last.
+	Deeps []DeepReview `json:"deeps,omitempty"`
 }
 
 // High is the number of findings with high severity.
@@ -88,14 +92,24 @@ func (r Record) clone() Record {
 	r.Sensitive = slices.Clone(r.Sensitive)
 	r.Rules = r.Rules.clone()
 	r.Passed = slices.Clone(r.Passed)
+	r.Deeps = slices.Clone(r.Deeps)
+	for i := range r.Deeps {
+		r.Deeps[i].Findings = slices.Clone(r.Deeps[i].Findings)
+	}
 	return r
 }
 
 func (r Record) last() time.Time {
-	if r.FailedAt.After(r.At) {
-		return r.FailedAt
+	at := r.At
+	if r.FailedAt.After(at) {
+		at = r.FailedAt
 	}
-	return r.At
+	for _, d := range r.Deeps {
+		if d.last().After(at) {
+			at = d.last()
+		}
+	}
+	return at
 }
 
 // Store keeps the records, and what the looks used, under data/quick-reviews.
@@ -174,11 +188,21 @@ func (s *Store) NoteChecks(owner, repo string, number int, head string, now time
 
 // Update changes the record of a pull request, a new one if there is none, and saves.
 func (s *Store) Update(pr PR, now time.Time, fn func(*Record)) error {
+	return s.update(pr, now, func(r *Record) bool {
+		fn(r)
+		return true
+	})
+}
+
+// update saves only when fn reports a change.
+func (s *Store) update(pr PR, now time.Time, fn func(*Record) bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	r := s.records[pr.key()].clone()
 	r.PR = pr
-	fn(&r)
+	if !fn(&r) {
+		return nil
+	}
 	s.records[pr.key()] = r
 	list := make([]Record, 0, len(s.records))
 	for k, r := range s.records {

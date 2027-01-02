@@ -16,7 +16,11 @@ import (
 // RecoverActiveRuns rehydrates durable journals after process start.
 // Must run while ready=false (gate enabled). May use Discord() for announce.
 func (b *Bot) RecoverActiveRuns(ctx context.Context) error {
-	if b == nil || b.runs == nil {
+	if b == nil {
+		return nil
+	}
+	defer b.settleDeepReviews()
+	if b.runs == nil {
 		return nil
 	}
 	if !b.resumeEnabled() {
@@ -168,11 +172,18 @@ func (b *Bot) recoverOne(ctx context.Context, j runjournal.Journal) {
 		if len(j.Queue) == 0 {
 			_ = b.runs.Delete(threadID)
 			log.Printf("resume: dropped cancelling active=%s thread=%s (empty queue)", dropped, threadID)
+			b.settleDeepReview(threadID, outcomeCancelled)
 			b.wakeGrokBuild(threadID, outcomeCancelled)
 			return
 		}
 		j.Active = nil
 		log.Printf("resume: dropped cancelling active=%s thread=%s; draining queue=%d", dropped, threadID, len(j.Queue))
+	}
+
+	if j.Active != nil && len(j.Queue) == 0 && strings.HasPrefix(j.Active.Prompt, deepReviewTask) && b.deepReviewOver(threadID) {
+		_ = b.runs.Delete(threadID)
+		log.Printf("resume: dropped ended review thread=%s", threadID)
+		return
 	}
 
 	if j.Active != nil && j.Active.Attempt >= maxResumeAttempts {

@@ -298,6 +298,7 @@ type Bot struct {
 	quickRunning  map[quickreview.PR]bool
 	quickRev      atomic.Uint64
 	quickSlots    chan struct{}
+	deepMu        sync.Mutex // one start of a deep review at a time (deep_review.go)
 	hostShell     hostShellCache
 	quickAnswer   quickAnswerFunc // nil is grokrun.AnswerOnce
 	readyNotifyMu sync.Mutex
@@ -1331,6 +1332,7 @@ func (b *Bot) cancelCurrentRun(threadID, who string) (msg string, ok bool) {
 	n := b.queueLen(threadID)
 	log.Printf("cancel: thread=%s project=%s elapsed=%s queued=%d user=%s",
 		threadID, job.project, formatElapsed(time.Since(job.start)), n, who)
+	b.noteDeepStop(threadID, who)
 	b.patchJournal(threadID, func(j *runjournal.Journal) {
 		if j.Active != nil {
 			j.Active.Status = runjournal.StatusCancelling
@@ -2452,6 +2454,7 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 	// re-drive resolved the config default and could re-pin a /claude thread to grok.
 	agentCLI := b.threadCLI(threadID)
 	b.ensureSessionCLI(threadID, agentCLI)
+	b.adoptDeepReview(item)
 	// Resolve run policy (bot-enforced gates). Prefer snapshot from enqueue (K19).
 	pol := b.resolveRunPolicy(threadID, proj.Name, item, shipMode, actor, agentCLI.Agent)
 	// Live closed-case check: queue drain after /close and web StartTask (not enqueue-only).
@@ -2747,6 +2750,8 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 	var prefix string
 	// What the reply is to end with, and only grokwork reads.
 	blocks := &blockFilter{}
+	reviewPR, review, reviewing := b.runningDeepReview(threadID)
+	reviewing = reviewing && pol.PrefixKind == "review"
 	switch pol.PrefixKind {
 	case "investigate":
 		prefix = investigatePromptPrefix(wtBranch, pol.InvestigateShell)
@@ -2760,6 +2765,13 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 		prefix = planPromptPrefix(wtBranch)
 	case "operate":
 		prefix = operatePromptPrefix(wtBranch)
+	case "review":
+		var running *quickreview.DeepReview
+		if reviewing {
+			blocks.fences = append(blocks.fences, quickreview.DeepFence)
+			running = &review
+		}
+		prefix = reviewPromptPrefix(reviewPR, running)
 	case "chat":
 		blocks.fences = append(blocks.fences, nextPromptsFence)
 		prefix = projectAgentPromptPrefix(agentCLI.Agent, proj.Name, actor, b.cfg.ResolveCapabilities(proj.Name, actor.ID)) + b.projectAgentLimits(proj.Name, actor) + "\n" + nextPromptsPrompt + b.memoryPromptBlock(proj.Name, pol) +
@@ -2834,7 +2846,7 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 	}
 	secrets := b.secretsForRun(ctx, proj, threadID, pol)
 	prefix += secrets.prompt()
-	if !chat && b.suggestsNext(threadID, pol) {
+	if !chat && !reviewing && b.suggestsNext(threadID, pol) {
 		blocks.fences = append(blocks.fences, nextPromptsFence)
 		prefix = strings.TrimRight(prefix, "\n") + "\n\n" + nextPromptsPrompt
 	}
@@ -2967,6 +2979,10 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 	}
 	if slices.Contains(blocks.fences, caseSummaryFence) {
 		result.Text, caseSummary = takeCaseSummary(result.Text)
+	}
+	var reviewErr error
+	if reviewing {
+		result.Text, review, reviewErr = b.deepResult(context.WithoutCancel(ctx), reviewPR, review.HeadSHA, result.Text)
 	}
 	streamer.Flush()
 	b.patchJournal(threadID, func(j *runjournal.Journal) {
@@ -3309,6 +3325,10 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 		}
 	}
 
+	if reviewing {
+		b.finishDeepReview(reviewPR, threadID, review, reviewErr, result)
+	}
+
 	msgTag := ""
 	if m != nil {
 		msgTag = m.ID
@@ -3322,7 +3342,7 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 	// is false for those, which is why it is not the only gate. (A *degraded* Discord
 	// thread, where the status message failed to post, still skips: the thread exists
 	// but Discord was refusing writes.)
-	skipNotify := false
+	skipNotify := reviewing // finishDeepReview tells who started it
 	if b.sessions != nil {
 		if e, ok := b.sessions.Get(threadID); ok && e.OwnerOnly() {
 			skipNotify = true
@@ -3330,6 +3350,9 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 	}
 	if !skipNotify && s != nil && (present || !b.hasDiscordSurface(threadID)) {
 		b.notifyRunDone(s, threadID, b.taskAuthorID(item, m), result, elapsed)
+	}
+	if reviewErr != nil && !result.Cancelled {
+		return outcomeError // whoever follows it waits for a result, and there is none
 	}
 	return classifyRunOutcome(result)
 }
@@ -3423,7 +3446,7 @@ func (b *Bot) recordTurnActorPolicy(threadID string, actor Actor, m *discordgo.M
 func (b *Bot) resolveRunPolicy(threadID, project string, item taskItem, shipMode string, actor Actor, agent grokrun.Agent) RunPolicy {
 	sessionMode := ""
 	sessionPhase := item.snapPhase
-	isAsk, filesOnly := false, false
+	isAsk, isReview, filesOnly := false, false, false
 	if b != nil && b.sessions != nil {
 		if e, ok := b.sessions.Get(threadID); ok {
 			if e.IsProjectAgent() {
@@ -3440,7 +3463,7 @@ func (b *Bot) resolveRunPolicy(threadID, project string, item taskItem, shipMode
 			if shipMode == "" {
 				shipMode = e.ShipMode
 			}
-			isAsk = e.IsPRAsk()
+			isAsk, isReview = e.IsPRAsk(), e.IsPRReview()
 			filesOnly = e.FilesOnly
 		}
 	}
@@ -3522,6 +3545,9 @@ func (b *Bot) resolveRunPolicy(threadID, project string, item taskItem, shipMode
 	}
 	// When snap fields present, prefer them for allow flags after build (tighten only).
 	applyAsk := func(p RunPolicy) RunPolicy {
+		if isReview {
+			return reviewRunPolicy(p)
+		}
 		if !isAsk {
 			return p
 		}

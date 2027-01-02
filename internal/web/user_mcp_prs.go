@@ -17,6 +17,7 @@ import (
 	"github.com/acoshift/grokwork/internal/ghpr"
 	"github.com/acoshift/grokwork/internal/gitworktree"
 	"github.com/acoshift/grokwork/internal/reviewstore"
+	"github.com/acoshift/grokwork/internal/sessionstore"
 	"github.com/acoshift/grokwork/internal/usermcp"
 )
 
@@ -211,6 +212,7 @@ func (s *Server) userMCPPRGet(p userMCPPrincipal, args map[string]any) (map[stri
 			reviewNeedJSON(quick, s.bot.ReviewNeedFor(ref.Project, ref.Owner, ref.Repo, ref.Number, detail.HeadSHA, detail.Checks, asked))
 		}
 		out["quickReview"] = quick
+		out["deepReview"] = s.prDeepReviewJSON(ref, detail.HeadSHA)
 		if s.cfg.ProjectChecks(ref.Project) {
 			out["serverChecks"] = s.prChecksJSON(checks.PR{Project: ref.Project, Owner: ref.Owner, Repo: ref.Repo, Number: ref.Number}, detail.HeadSHA)
 		}
@@ -697,11 +699,17 @@ func (s *Server) userMCPPRAgentReview(p userMCPPrincipal, args map[string]any) (
 	detailMap["status"] = string(res.Status)
 	detailMap["queuePos"] = res.QueuePos
 	detailMap["created"] = res.Created
+	if res.AlreadyRunning {
+		detailMap["alreadyRunning"] = true
+	}
 	s.userMCPAuditPR(p, audit.ActionPRReviewStart, startErr, detailMap)
 	if startErr != nil {
 		return nil, startErr
 	}
-	return s.userMCPFixStartJSON(res), nil
+	out := s.userMCPFixStartJSON(res.FixStartResult)
+	out["alreadyRunning"] = res.AlreadyRunning
+	s.addSessionDeepReview(out, res.ThreadID, sessionstore.Entry{SessionKind: sessionstore.SessionKindPRReview})
+	return out, nil
 }
 
 func (s *Server) userMCPPRQuickReview(p userMCPPrincipal, args map[string]any) (map[string]any, error) {
@@ -724,12 +732,20 @@ func (s *Server) userMCPPRQuickReview(p userMCPPrincipal, args map[string]any) (
 	return out, nil
 }
 
-// userMCPPRFixFindings sends the findings of the quick review to the session behind
-// the pull request.
+// userMCPPRFixFindings sends the findings of a review to the session behind the pull
+// request.
 func (s *Server) userMCPPRFixFindings(p userMCPPrincipal, args map[string]any) (map[string]any, error) {
 	ref, err := s.userMCPResolvePR(p, args)
 	if err != nil {
 		return nil, err
+	}
+	deep := false
+	switch review := strings.TrimSpace(argString(args, "review")); review {
+	case "", "quick":
+	case "deep":
+		deep = true
+	default:
+		return nil, fmt.Errorf("review must be quick or deep, not %q", review)
 	}
 	model := strings.TrimSpace(argString(args, "model"))
 	res, err := func() (bot.FixStartResult, error) {
@@ -744,6 +760,7 @@ func (s *Server) userMCPPRFixFindings(p userMCPPrincipal, args map[string]any) (
 			return bot.FixStartResult{}, fmt.Errorf("pull request is %s", strings.ToLower(detail.State))
 		}
 		return s.bot.StartFixFindings(bot.FixFindingsOpts{
+			Deep:    deep,
 			Project: ref.Project, Actor: userMCPPRActor(p),
 			Owner: ref.Owner, Repo: ref.Repo, Number: ref.Number,
 			Title: detail.Title, URL: cmp.Or(detail.URL, s.userMCPPRSelector(ref)),

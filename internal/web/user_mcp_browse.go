@@ -346,7 +346,7 @@ func (s *Server) userMCPRunSearch(q, project string, allowed map[string]struct{}
 				continue
 			}
 			e.NormalizePRs()
-			if e.OwnerOnly() {
+			if e.Unlisted() {
 				continue
 			}
 			if e.IsCase() {
@@ -1585,6 +1585,9 @@ func (s *Server) userMCPShipRowsJSON(board []bot.ShipPRRow) []map[string]any {
 				}
 			}
 			row["quickReview"] = quick
+		}
+		if s.bot.DeepReviewRunning(r.Project, r.GHOwner, r.GHRepo, r.Number) {
+			row["deepReview"] = map[string]any{"running": true}
 		}
 		rows = append(rows, row)
 	}

@@ -131,7 +131,7 @@ func TestUserAPIFixHitsOmitTerminalAndPRReview(t *testing.T) {
 		t.Fatal(err)
 	}
 	prHistory := f.srv.bot.FindPRSessions("proj", "acme", "app", 9)
-	if len(prHistory) != 3 {
+	if len(prHistory) != 2 {
 		t.Fatalf("pr history=%v", prHistory)
 	}
 	prFix := f.srv.userMCPBoundSessionsJSON(f.srv.bot.FindByPR("proj", "acme", "app", 9, false))

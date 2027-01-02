@@ -180,7 +180,7 @@ func waitingProjectOK(project, filter string, allowed map[string]struct{}) bool 
 }
 
 func skipWaitingEntry(e sessionstore.Entry) bool {
-	if e.OwnerOnly() {
+	if e.Unlisted() {
 		return true
 	}
 	if e.IsCase() {

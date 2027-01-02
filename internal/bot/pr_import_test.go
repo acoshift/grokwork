@@ -281,7 +281,7 @@ func TestDropShadowImportedPRsFromMultiRepoSession(t *testing.T) {
 	// The page hides the untouched shell as soon as the creator is bound,
 	// before the poller deletes it.
 	hits := b.FindPRSessions("app", "acme", "web", 8)
-	if len(hits) != 3 {
+	if len(hits) != 2 {
 		t.Fatalf("FindPRSessions before drop: %+v", hits)
 	}
 	for _, h := range hits {

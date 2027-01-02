@@ -42,7 +42,7 @@
 	const cols: Col<ShipRow>[] = $derived([
 		{ label: 'Pull request', width: 34, text: (r) => r.title || r.goal || `#${r.number}` },
 		{ label: 'Number', width: 9, mono: true, text: (r) => `#${r.number}`, sort: (r) => r.number ?? 0 },
-		{ label: 'State', width: 10, status: true, text: (r) => (r.mergeJob ? 'merging' : r.running ? 'running' : r.isDraft && r.state === 'OPEN' ? 'draft' : r.state) },
+		{ label: 'State', width: 10, status: true, text: (r) => (r.mergeJob ? 'merging' : r.running ? 'running' : r.deepReview?.running ? 'deep review' : r.isDraft && r.state === 'OPEN' ? 'draft' : r.state) },
 		{ label: 'Checks', width: 12, status: true, tone: (r) => (r.checksFailing ? 'bad' : undefined), text: (r) => r.checks },
 		{ label: 'Review', width: 15, status: true, text: (r) => r.review },
 		...(b?.rows.some((r) => r.quickReview?.need) ? [{ label: 'Human review', width: 17, status: true, tone: (r: ShipRow) => needWords(r.quickReview?.need)?.tone, text: (r: ShipRow) => needWords(r.quickReview?.need)?.short }] : []),

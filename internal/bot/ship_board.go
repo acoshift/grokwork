@@ -151,6 +151,7 @@ func (b *Bot) ListShipBoardAmong(projectFilter, stateFilter string, among []stri
 
 	list := b.sessions.List()
 	creators := creatorPRIndex(list)
+	tracked := trackedPRIndex(list)
 	all := make([]ShipPRRow, 0)
 	for _, listed := range list {
 		e := listed.Entry
@@ -179,6 +180,15 @@ func (b *Bot) ListShipBoardAmong(projectFilter, stateFilter string, among []stri
 				continue
 			}
 			row := shipRowFrom(listed.ThreadID, e, pr, goal, running, qlen)
+			if e.IsPRReview() {
+				// Reviews of earlier versions track the PR. It must not disappear
+				// when nothing else does, but the row is not about the review.
+				if _, ok := tracked[prIndexKey(e.Project, pr)]; ok {
+					continue
+				}
+				row.Imported, row.Running, row.Queue = true, false, 0
+				row.OwnerID, row.OwnerName, row.Goal = "", "", row.Title
+			}
 			b.enrichTeamReview(&row)
 			all = append(all, row)
 		}

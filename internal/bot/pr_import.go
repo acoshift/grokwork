@@ -205,26 +205,39 @@ func strictPRID(pr sessionstore.TrackedPR) string {
 // that PR. Built once per board so an imported shell is not matched by
 // scanning every session, and re-parsing every PR URL, for each shell.
 func creatorPRIndex(list []sessionstore.Listed) map[string]struct{} {
+	return prIndex(list, sessionCreatesPR)
+}
+
+// trackedPRIndex is the pull requests that something other than a review tracks.
+func trackedPRIndex(list []sessionstore.Listed) map[string]struct{} {
+	return prIndex(list, func(e sessionstore.Entry) bool { return !e.IsPRReview() && !e.OwnerOnly() })
+}
+
+func prIndex(list []sessionstore.Listed, want func(sessionstore.Entry) bool) map[string]struct{} {
 	idx := make(map[string]struct{})
 	for _, listed := range list {
-		if !sessionCreatesPR(listed.Entry) {
-			continue
-		}
-		project := strings.ToLower(strings.TrimSpace(listed.Project))
-		if project == "" {
-			continue
-		}
 		e := listed.Entry
+		if !want(e) {
+			continue
+		}
 		e.NormalizePRs()
 		for _, pr := range e.PRs {
-			id := strictPRID(pr)
-			if id == "" {
-				continue
+			if key := prIndexKey(e.Project, pr); key != "" {
+				idx[key] = struct{}{}
 			}
-			idx[project+"\x00"+id] = struct{}{}
 		}
 	}
 	return idx
+}
+
+// prIndexKey names a pull request of a project. Empty when its repository is not known.
+func prIndexKey(project string, pr sessionstore.TrackedPR) string {
+	project = strings.ToLower(strings.TrimSpace(project))
+	id := strictPRID(pr)
+	if project == "" || id == "" {
+		return ""
+	}
+	return project + "\x00" + id
 }
 
 // importedShadowedBy reports whether pr on an imported shell is already
@@ -234,12 +247,7 @@ func importedShadowedBy(idx map[string]struct{}, shell sessionstore.Listed, pr s
 	if !shell.IsImportedPR() || len(idx) == 0 {
 		return false
 	}
-	project := strings.ToLower(strings.TrimSpace(shell.Project))
-	id := strictPRID(pr)
-	if project == "" || id == "" {
-		return false
-	}
-	_, ok := idx[project+"\x00"+id]
+	_, ok := idx[prIndexKey(shell.Project, pr)]
 	return ok
 }
 

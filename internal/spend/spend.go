@@ -62,8 +62,10 @@ type Row struct {
 	Label string
 	// Project is the owning project, for rows that link somewhere project-scoped.
 	Project string
-	Turns   int
-	Tokens  config.TokenCounts
+	// URL is where the row leads when that is not its session. Build leaves it empty.
+	URL    string
+	Turns  int
+	Tokens config.TokenCounts
 	// Dollars is the cost of the priced turns only. Read it together with
 	// Unpriced: a figure with unpriced turns behind it is a floor, not a total.
 	Dollars  float64

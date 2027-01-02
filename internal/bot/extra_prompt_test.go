@@ -45,7 +45,7 @@ func TestExtraInstructionsOnPromptBuilders(t *testing.T) {
 					Title: "CI PR", Extra: extra,
 				})
 			},
-			canned: []string{"never merge", "gh pr comment", "Do not open GitHub issues"},
+			canned: []string{"do not run its code", "gh pr diff", "Report only **confirmed** findings"},
 		},
 		{
 			name: "address ci",

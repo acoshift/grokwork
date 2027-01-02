@@ -8,24 +8,23 @@ import (
 
 // FindByPR returns candidate units for project + GitHub PR (bound PRs[] only).
 // Terminal labels excluded unless includeTerminal. Order matches FindByIssue.
-// Agentic PR-review units (SessionKindPRReview) are always excluded — they bind
-// the PR for the detail Sessions list only, never for Address reuse.
+// Review units (SessionKindPRReview) are never among them. Ones of earlier versions
+// bind the PR, but a review is part of the PR's page and not a session to work in.
 // Imported shells (SessionKindImportedPR) are included so Address reuses the
 // tracker instead of minting a second unit, unless a work session already
 // tracks the PR. That shell is the importer's duplicate of the session that
 // opened it (multi-repo feature branches are not grokwork/<thread>).
 func (b *Bot) FindByPR(project, owner, repo string, number int, includeTerminal bool) []IssueSessionHit {
-	return b.findPRHits(project, owner, repo, number, includeTerminal, false)
+	return b.findPRHits(project, owner, repo, number, includeTerminal)
 }
 
-// FindPRSessions returns every unit that binds the PR, including agent-review
-// units and terminal labels. Used by the PR detail Sessions section and the
+// FindPRSessions is FindByPR with terminal labels. Used by the PR detail Sessions section and the
 // "Go to session" head link.
 func (b *Bot) FindPRSessions(project, owner, repo string, number int) []IssueSessionHit {
-	return b.findPRHits(project, owner, repo, number, true, true)
+	return b.findPRHits(project, owner, repo, number, true)
 }
 
-func (b *Bot) findPRHits(project, owner, repo string, number int, includeTerminal, includeReview bool) []IssueSessionHit {
+func (b *Bot) findPRHits(project, owner, repo string, number int, includeTerminal bool) []IssueSessionHit {
 	if b == nil || b.sessions == nil || number <= 0 {
 		return nil
 	}
@@ -77,7 +76,7 @@ func (b *Bot) findPRHits(project, owner, repo string, number int, includeTermina
 		if hasCreator && listed.IsImportedPR() {
 			continue
 		}
-		if !includeReview && listed.IsPRReview() {
+		if listed.IsPRReview() {
 			continue
 		}
 		if !includeTerminal && sessionstore.IsTerminalLabel(listed.EffectiveLabel()) {

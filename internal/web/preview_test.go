@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
@@ -613,6 +614,13 @@ func TestPreviewServer(t *testing.T) {
 	srv.ghRunner = previewGitRunner()
 	// Never the real push services.
 	srv.webPush.client = webpush.NewClient(previewPush{})
+	// Nothing that the bot does here may reach GitHub.
+	srv.bot.SetGHRunner(func(_ context.Context, _, _ string, args ...string) ([]byte, error) {
+		if strings.Contains(strings.Join(args, " "), "comment") {
+			return []byte("https://github.com/acme/webapp/pull/128#issuecomment-9\n"), nil
+		}
+		return nil, errors.New("no GitHub in the preview")
+	})
 	// The chat and a session are at work, with messages that wait.
 	for _, q := range [][4]string{
 		{"w_preview_agent", "q1", "111111111111111111", "When that is done, merge #140 and tell me what is left for this week."},
@@ -914,6 +922,20 @@ func seedPreviewReady(t *testing.T, srv *Server) {
 			q.PR, q.HeadSHA, q.At, q.Model, q.Files = pr, "head", now.Add(-5*time.Minute), "claude-haiku-5-5-high", 9
 			if n == 128 {
 				q.HeadSHA = previewHeadSHA
+			}
+			deep := quickreview.DeepReview{Session: fmt.Sprintf("w_deep%d", n), State: quickreview.DeepDone, HeadSHA: previewHeadSHA, ByID: "222222222222222222", By: "poon", Model: "claude-opus-5-6-medium", StartedAt: now.Add(-40 * time.Minute), EndedAt: now.Add(-31 * time.Minute)}
+			switch n {
+			case 151:
+				deep.Summary = "The cart is merged once, and a second sign-in changes nothing."
+				q.Deeps = []quickreview.DeepReview{deep}
+			case 152:
+				deep.HeadSHA, deep.Summary = strings.Repeat("b8", 20), "The text can be changed, but each change refunds the order again."
+				deep.Findings = []quickreview.Finding{{Severity: quickreview.Critical, File: "internal/payment/refund_reason_service.go", Line: 48, Title: "A second save refunds the order again", Detail: "Nothing marks the refund as made."}}
+				deep.Comment, deep.CommentURL = quickreview.CommentPosted, "https://github.com/acme/webapp/pull/152#issuecomment-3"
+				failed := deep
+				failed.Session, failed.State, failed.HeadSHA, failed.Summary, failed.Findings, failed.Comment, failed.CommentURL = "w_deep152b", quickreview.DeepFailed, previewHeadSHA, "", nil, "", ""
+				failed.Error, failed.StartedAt, failed.EndedAt = "the model did not answer: usage limit reached", now.Add(-12*time.Minute), now.Add(-9*time.Minute)
+				q.Deeps = []quickreview.DeepReview{deep, failed}
 			}
 		}); err != nil {
 			t.Fatal(err)
@@ -1294,12 +1316,18 @@ func previewGitRunner() func(ctx context.Context, dir, name string, args ...stri
 func writePreviewClaude(t *testing.T, dir string) string {
 	t.Helper()
 	path := filepath.Join(dir, "preview-claude")
-	script := `#!/bin/sh
-cat >/dev/null
+	script := strings.ReplaceAll(`#!/bin/sh
+prompt=$(cat)
+case "$prompt" in *'~~~review-findings'*)
+printf '%s\n' '{"type":"system","subtype":"init","session_id":"sess-review"}'
+sleep 8
+printf '%s\n' '{"type":"result","subtype":"success","session_id":"sess-review","result":"I read all files.\n\n~~~review-findings\n{\"summary\":\"The new delay works for one server. After a restart it can charge a customer twice.\",\"findings\":[{\"severity\":\"high\",\"file\":\"internal/queue/retry.go\",\"line\":91,\"title\":\"An order can be settled twice after a restart\",\"detail\":\"The mark that says settled is kept in memory only. When the server restarts between the payment and the save, the next webhook settles the same order again.\"},{\"severity\":\"medium\",\"title\":\"The last webhooks are lost on shutdown\",\"detail\":\"Close drops the waiting batch.\"}],\"notCovered\":\"The browser tests were read, but not run.\"}\n~~~","num_turns":1,"usage":{"input_tokens":3,"output_tokens":3}}'
+exit ;;
+esac
 delta() { printf '{"type":"stream_event","session_id":"sess-preview","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"%s "}}}\n' "$1"; }
 for w in Looking at the open pull requests now. Two of them need work, and one is ready to merge.; do delta "$w"; sleep 0.4; done
 printf '%s\n' '{"type":"result","subtype":"success","session_id":"sess-preview","result":"Looking at the open pull requests now. Two of them need work, and one is ready to merge.","num_turns":1,"usage":{"input_tokens":3,"output_tokens":3}}'
-`
+`, "~~~", "```")
 	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}

@@ -589,6 +589,8 @@ func phaseLaneFor(prefixKind string, direct bool) phaseLane {
 		return phaseLane{kind: laneExplain, labels: []string{"draft"}}
 	case "plan":
 		return phaseLane{kind: lanePlan, labels: []string{"read", "draft", "file"}}
+	case "review":
+		return phaseLane{kind: laneInvestigate, labels: []string{"read", "dig", "report"}}
 	case "operate":
 		return phaseLane{kind: laneOperate, labels: []string{"read", "check", "run"}}
 	case "none", "chat":

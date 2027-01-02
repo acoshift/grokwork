@@ -354,10 +354,14 @@ func mcpBaseCaps(agent grokrun.Agent, pol RunPolicy, always bool) (agentauth.Cap
 	if pol.PrefixKind == "chat" {
 		return agentauth.Caps{ProjectAgent: true, ProjectAgentReadOnly: pol.RunKind == RunKindReport}, true
 	}
-	if pol.Mode == ModeOperate || pol.PrefixKind == "operate" {
+	review := pol.PrefixKind == "review"
+	if (pol.Mode == ModeOperate || pol.PrefixKind == "operate") && !review {
 		caps := agentauth.DefaultInvestigateCaps()
 		caps.Operate = true
 		return caps, true
+	}
+	if review && pol.Tools == nil {
+		return agentauth.DefaultInvestigateCaps(), true
 	}
 	if pol.Tools == nil {
 		return agentauth.DefaultShipCaps(), true
@@ -405,8 +409,8 @@ func (b *Bot) prepareAgentMCP(threadID, project, actorID string, agent grokrun.A
 	if !b.projectMemoryOn(project) {
 		caps.MemoryRead, caps.MemoryWrite = false, false
 	}
-	// A review runs with the ship tools but reads what other people wrote, so a
-	// pull request could otherwise put a note in front of every later session.
+	// A review reads what other people wrote, so a pull request could otherwise put a
+	// note in front of every later session. mcpBaseCaps says so too, by the policy.
 	if e, ok := b.sessions.Get(threadID); ok && e.SessionKind == sessionstore.SessionKindPRReview {
 		caps.MemoryWrite = false
 		caps.RepoOpen = false

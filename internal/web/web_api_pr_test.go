@@ -67,7 +67,8 @@ func TestWebAPIPRDispatchStartsAWebUnit(t *testing.T) {
 			threads := &bot.FakeThreadAPI{NextTh: "no-thread"}
 			bot.SetThreadAPIForTest(b, threads)
 			id, e := wantWebUnit(t, srv, c.post(t, apiPR+tc.path, map[string]any{"project": "proj"}))
-			if len(e.PRs) != 1 || e.PRs[0].Number != 9 || !strings.Contains(e.Goal, tc.goal) || e.IsPRReview() != tc.review {
+			// A review does not track the pull request.
+			if tracks := len(e.PRs) == 1 && e.PRs[0].Number == 9; tracks == tc.review || !strings.Contains(e.Goal, tc.goal) || e.IsPRReview() != tc.review {
 				t.Fatalf("entry=%+v", e)
 			}
 			if threads.StartCount() != 0 {
@@ -82,8 +83,8 @@ func TestWebAPIPRDispatchStartsAWebUnit(t *testing.T) {
 			// A session of its own must not take over a later Address.
 			if !tc.reuses {
 				if tc.review {
-					if hits := b.FindByPR("proj", "acme", "app", 9, true); len(hits) != 0 {
-						t.Fatalf("a review is offered for reuse: %+v", hits)
+					if hits := b.FindByPR("proj", "acme", "app", 9, true); len(hits) != 1 || hits[0].SessionKind != sessionstore.SessionKindImportedPR {
+						t.Fatalf("offered for reuse: %+v", hits)
 					}
 				}
 				seedPRSession(t, srv, "bound-1")
@@ -388,18 +389,15 @@ func TestWebAPIPRSessionLists(t *testing.T) {
 	review, _ := wantWebUnit(t, srv, c.post(t, apiPR+"/agent-review", map[string]any{"project": "proj"}))
 	ask := c.post(t, apiPR+"/ask", map[string]any{"project": "proj", "prompt": "why?"}).want(t, http.StatusOK).str("sessionId")
 	got := c.get(t, apiPR+"?project=proj").want(t, http.StatusOK)
-	want := []string{review, "work-pr-9"}
-	slices.Sort(want)
+	want := []string{"work-pr-9"}
 	if ids := jsonStrings(got.rows("sessions"), "sessionId"); !slices.Equal(ids, want) {
 		t.Fatalf("sessions=%v want %v (ask %s)", ids, want, ask)
 	}
 	if ids := jsonStrings(got.rows("fixHits"), "sessionId"); !slices.Equal(ids, []string{"work-pr-9"}) {
 		t.Fatalf("fixHits=%v", ids)
 	}
-	for _, r := range got.rows("sessions") {
-		if r["sessionId"] == review && r["sessionKind"] != sessionstore.SessionKindPRReview {
-			t.Fatalf("review row=%v", r)
-		}
+	if run := got.body["deepReview"].(map[string]any)["run"].(map[string]any); run["sessionId"] != review {
+		t.Fatalf("deepReview run=%v", run)
 	}
 }
 

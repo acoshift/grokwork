@@ -4,7 +4,7 @@
 	import type { BoundSession } from '#lib/types.ts';
 	import { Row, Section, Status } from '#lib/ui/index.ts';
 	let { sessions }: { sessions?: BoundSession[] } = $props();
-	const kinds: Record<string, string> = { pr_review: 'review', imported_pr: 'imported' };
+	const kinds: Record<string, string> = { imported_pr: 'imported' };
 </script>
 
 {#if sessions?.length}

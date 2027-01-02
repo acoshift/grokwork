@@ -42,7 +42,7 @@ func (s *Server) userAPIMentions(w http.ResponseWriter, r *http.Request, p userM
 	rows := s.mentionPRs(project, catalog)
 	var cases, sessions []mentionRow
 	for _, l := range s.sessions.List() { // newest first
-		if l.Project != project || l.OwnerOnly() || l.IsImportedPR() || !s.userMCPCanSee(p, l.Entry, project) {
+		if l.Project != project || l.Unlisted() || l.IsImportedPR() || !s.userMCPCanSee(p, l.Entry, project) {
 			continue
 		}
 		title := mentionTitle(cmp.Or(l.CustomerTitle, l.Goal))

@@ -20,7 +20,7 @@ func (s *Server) overlapsJSON(project, sessionID string) []map[string]any {
 	}
 	for _, o := range s.bot.Overlaps(sessionID) {
 		e, ok := s.sessions.Get(o.ThreadID)
-		if !ok || !strings.EqualFold(e.Project, project) || e.OwnerOnly() {
+		if !ok || !strings.EqualFold(e.Project, project) || e.Unlisted() {
 			continue
 		}
 		if len(out) == overlapsShown {

@@ -69,7 +69,8 @@
 									{#if need}<Status text={need.short} as={need.tone} />{/if}
 									{#if r.quickReview?.running}<Status text="Quick review running" />
 									{:else if r.quickReview}<Status text={r.quickReview.findings ? plural(r.quickReview.findings, 'finding') : 'No findings'} as={r.quickReview.high ? 'bad' : r.quickReview.findings ? 'warning' : 'good'} />{/if}
-									{#if r.quickReview?.deep && !need}<Status text="Deep review suggested" as="warning" />{/if}
+									{#if r.deepReview?.running}<Status text="Deep review running" />
+									{:else if r.quickReview?.deep && !need}<Status text="Deep review suggested" as="warning" />{/if}
 									{#if r.mergeState === 'BEHIND'}<Status text="behind" />{/if}
 									{#if !project && r.project && r.project !== r.ghRepo}<span>{r.project}</span>{/if}
 									<span>{r.ownerName || r.ownerId ? person(r.ownerName, r.ownerId) : ''}</span>

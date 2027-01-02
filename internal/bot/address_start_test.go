@@ -68,7 +68,7 @@ func TestFindByPR(t *testing.T) {
 	if err := store.Set("pr-done", done); err != nil {
 		t.Fatal(err)
 	}
-	// Agent review binds the PR but is never an Address continue target.
+	// A review of an earlier version binds the PR but is not one of its sessions.
 	review := sessionstore.Entry{
 		Project: "app", SessionKind: sessionstore.SessionKindPRReview, Goal: "Review acme/app#9",
 	}
@@ -84,8 +84,8 @@ func TestFindByPR(t *testing.T) {
 		t.Fatal("include terminal (still excludes review)")
 	}
 	all := b.FindPRSessions("app", "acme", "app", 9)
-	if len(all) != 3 {
-		t.Fatalf("FindPRSessions want 3 (work+done+review), got %+v", all)
+	if len(all) != 2 {
+		t.Fatalf("FindPRSessions want 2 (work+done), got %+v", all)
 	}
 }
 

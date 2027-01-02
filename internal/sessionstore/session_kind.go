@@ -4,9 +4,9 @@ import "strings"
 
 // SessionKind values on Entry. Empty is ordinary work (Address/Fix reuse).
 const (
-	// SessionKindPRReview is an agentic PR review started from the PR detail
-	// page. It binds the PR so the detail Sessions list can show it, but is
-	// excluded from FindByPR (Address CI / Address review reuse).
+	// SessionKindPRReview is the run of a deep review. People see its result on the
+	// pull request, so no list shows the unit, and it does not track the pull
+	// request. Whoever can see the project can open it by id.
 	SessionKindPRReview = "pr_review"
 
 	// SessionKindImportedPR is a web-native shell created by the background
@@ -37,6 +37,17 @@ func OwnerOnlyKind(kind string) bool {
 // OwnerOnly reports whether e is one person's private conversation.
 func (e Entry) OwnerOnly() bool {
 	return OwnerOnlyKind(e.SessionKind)
+}
+
+// UnlistedKind reports whether lists, search, and boards leave out units of this
+// kind: private ones, and deep reviews, which are part of their pull request.
+func UnlistedKind(kind string) bool {
+	return OwnerOnlyKind(kind) || kind == SessionKindPRReview
+}
+
+// Unlisted reports whether lists leave e out.
+func (e Entry) Unlisted() bool {
+	return UnlistedKind(e.SessionKind)
 }
 
 // ReadableBy reports whether actorID may open e, given that they may already

@@ -1,15 +1,20 @@
 package bot
 
 import (
+	"cmp"
+	"errors"
 	"fmt"
+	"log"
+	"regexp"
 	"strings"
+	"time"
 
+	"github.com/acoshift/grokwork/internal/ghpr"
+	"github.com/acoshift/grokwork/internal/quickreview"
 	"github.com/acoshift/grokwork/internal/sessionstore"
 )
 
-// PRReviewOpts starts a new work unit from the web PR Review action.
-// Always creates a new web-native session; never reuses one, never opens a Discord
-// thread. Findings land in one PR comment — this path never files GitHub issues.
+// PRReviewOpts starts a deep review of a pull request.
 type PRReviewOpts struct {
 	Project string
 	Actor   Actor
@@ -38,101 +43,120 @@ type PRReviewOpts struct {
 	Extra string
 }
 
-// StartPRReview creates a workflow unit and enqueues an agentic PR-review task.
-// The agent reads the PR with full tools and posts its verdict as a single PR
-// comment via gh; the bot neither comments nor merges on its behalf.
-func (b *Bot) StartPRReview(opts PRReviewOpts) (FixStartResult, error) {
-	if b == nil {
-		return FixStartResult{}, fmt.Errorf("bot is nil")
+// ErrReviewHeadUnknown means GitHub did not say which commit the pull request is at. A
+// result that belongs to no commit would say nothing.
+var ErrReviewHeadUnknown = errors.New("could not read the commit of this pull request from GitHub: try again")
+
+// deepReviewTask starts the prompt of every deep review.
+const deepReviewTask = "## Task (Review PR from web by "
+
+// PRReviewStart is the answer to a request for a deep review.
+type PRReviewStart struct {
+	FixStartResult
+	// AlreadyRunning is set when one was running already. It is that one, and the
+	// model and instructions of this request are not used.
+	AlreadyRunning bool
+}
+
+// StartPRReview starts a deep review, or returns the one that runs. Its session always is
+// a new one, because one that has read an older version of the change is the wrong place.
+// It does not track the pull request: what it finds is in the record on the pull request
+// (deep_review.go).
+func (b *Bot) StartPRReview(opts PRReviewOpts) (PRReviewStart, error) {
+	if b == nil || b.quickReviews == nil || b.sessions == nil {
+		return PRReviewStart{}, errors.New("deep reviews are unavailable")
 	}
 	project := strings.TrimSpace(opts.Project)
 	if project == "" {
-		return FixStartResult{}, ErrProjectRequired
+		return PRReviewStart{}, ErrProjectRequired
 	}
 	cwd, ok := b.cfg.ProjectPath(project)
 	if !ok || strings.TrimSpace(cwd) == "" {
-		return FixStartResult{}, fmt.Errorf("unknown project %q", project)
+		return PRReviewStart{}, fmt.Errorf("unknown project %q", project)
 	}
 	if opts.Number <= 0 || strings.TrimSpace(opts.Owner) == "" || strings.TrimSpace(opts.Repo) == "" {
-		return FixStartResult{}, ErrInvalidPR
+		return PRReviewStart{}, ErrInvalidPR
 	}
 
-	// Same gate and resolution order as the other dispatch cards: authorize a named
-	// model first, then resolve it (or the configured review default), so a forged
-	// form value fails the request instead of silently downgrading.
+	// Until the run is claimed, so that of two people who press at once the second gets
+	// the review of the first.
+	b.deepMu.Lock()
+	defer b.deepMu.Unlock()
+	pr := quickPR(project, opts.Owner, opts.Repo, opts.Number)
+	rec, _ := b.quickReviews.Get(pr)
+	if d, ok := rec.Latest(); ok && d.State == quickreview.DeepRunning && b.threadBusy(d.Session) {
+		return PRReviewStart{FixStartResult: FixStartResult{Status: FixStatusStarted, ThreadID: d.Session}, AlreadyRunning: true}, nil
+	}
+
+	// Authorize a named model first, then resolve it or the configured default, so a
+	// forged value fails the request instead of silently getting another model.
 	cli, err := b.resolveDispatchCLI(project, opts.Actor, opts.Model)
 	if err != nil {
-		return FixStartResult{}, err
+		return PRReviewStart{}, err
 	}
+	head := strings.ToLower(strings.TrimSpace(opts.HeadSHA))
+	if !fullSHA.MatchString(head) {
+		return PRReviewStart{}, ErrReviewHeadUnknown
+	}
+	b.trackReviewedPR(project, opts)
 
-	// Always a web-native unit. Binds the PR so the detail page Sessions list can
-	// show it, but stamps SessionKindPRReview so FindByPR (Address reuse) skips it
-	// — a read-only review must not become the "continue" target for CI/review fixes.
-	goal := prReviewGoal(opts)
-	tracked := prReviewTrackedPR(opts)
-	return b.startWebNativeUnit(project, cwd, BuildPRReviewPrompt(opts), KindTask, opts.Actor, nil,
+	bound := ""
+	res, err := b.startWebNativeUnit(project, cwd, BuildPRReviewPrompt(opts), KindTask, opts.Actor, nil,
 		func(unitID string) error {
-			if err := b.bindWebStartedSession(unitID, project, goal, opts.Actor, "", true); err != nil {
+			bound = unitID
+			if err := b.bindWebStartedSession(unitID, project, prReviewGoal(opts), opts.Actor, "", true); err != nil {
 				return err
 			}
-			if err := b.bindPRReviewUnit(unitID, project, tracked, opts.Actor); err != nil {
+			if _, _, err := b.sessions.Patch(unitID, func(ent *sessionstore.Entry) {
+				ent.SessionKind = sessionstore.SessionKindPRReview
+				if opts.Actor.ID != "" {
+					ensureSessionOwner(ent, opts.Actor.ID, opts.Actor.String())
+				}
+			}); err != nil {
 				return err
 			}
-			return b.stampNewSessionCLI(unitID, cli)
+			if err := b.stampNewSessionCLI(unitID, cli); err != nil {
+				return err
+			}
+			// Before the run is claimed, because that can end at once.
+			return b.addDeepReview(pr, quickreview.DeepReview{
+				Session: unitID, HeadSHA: head, Model: cli.Model, StartedAt: time.Now().UTC(),
+				ByID: opts.Actor.ID, By: opts.Actor.String(),
+			})
 		})
-}
-
-// bindPRReviewUnit binds the PR and stamps SessionKindPRReview on a unit that
-// already has project/owner/goal from bindWebStartedSession.
-func (b *Bot) bindPRReviewUnit(unitID, project string, tracked sessionstore.TrackedPR, actor Actor) error {
-	if b.sessions == nil {
-		return fmt.Errorf("sessions store nil")
-	}
-	_, ok, err := b.sessions.Patch(unitID, func(ent *sessionstore.Entry) {
-		if ent.Project == "" {
-			ent.Project = project
-		}
-		ent.SessionKind = sessionstore.SessionKindPRReview
-		if actor.ID != "" {
-			ensureSessionOwner(ent, actor.ID, actor.String())
-		}
-		ent.UpsertPR(tracked)
-	})
 	if err != nil {
-		return err
+		if bound != "" {
+			// Nobody would ever find the empty session.
+			b.dropDeepReview(pr, bound)
+			if err := b.sessions.Delete(bound); err != nil {
+				log.Printf("warn: deep review: remove session %s: %v", bound, err)
+			}
+		}
+		return PRReviewStart{}, err
 	}
-	if ok {
-		return nil
-	}
-	// bindWebStartedSession should have created the entry; if not, seed one.
-	e := sessionstore.Entry{
-		Project:     project,
-		Origin:      SourceWeb,
-		SessionKind: sessionstore.SessionKindPRReview,
-	}
-	if actor.ID != "" {
-		ensureSessionOwner(&e, actor.ID, actor.String())
-	}
-	e.UpsertPR(tracked)
-	return b.sessions.Set(unitID, e)
+	return PRReviewStart{FixStartResult: res}, nil
 }
 
-func prReviewTrackedPR(opts PRReviewOpts) sessionstore.TrackedPR {
-	pr := sessionstore.TrackedPR{
-		Owner:   strings.TrimSpace(opts.Owner),
-		Repo:    strings.TrimSpace(opts.Repo),
-		Number:  opts.Number,
-		Title:   strings.TrimSpace(opts.Title),
-		URL:     strings.TrimSpace(opts.URL),
-		State:   strings.TrimSpace(opts.State),
-		HeadSHA: strings.TrimSpace(opts.HeadSHA),
-		HeadRef: strings.TrimSpace(opts.HeadRef),
+var fullSHA = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
+
+// trackReviewedPR keeps an open pull request on the ship board when no session tracks it.
+// The importer does the same, but not for branches that grokwork made.
+func (b *Bot) trackReviewedPR(project string, opts PRReviewOpts) {
+	if !strings.EqualFold(cmp.Or(strings.TrimSpace(opts.State), "OPEN"), "OPEN") {
+		return
 	}
-	if pr.State == "" {
-		pr.State = "OPEN"
+	item := ghpr.PRListItem{
+		Number: opts.Number, Title: strings.TrimSpace(opts.Title), URL: strings.TrimSpace(opts.URL), State: "OPEN",
+		Owner: strings.TrimSpace(opts.Owner), Repo: strings.TrimSpace(opts.Repo), Author: opts.Author,
+		HeadSHA: opts.HeadSHA, HeadRef: opts.HeadRef,
 	}
-	pr.FillOwnerRepoFromURL()
-	return pr
+	id, created, err := b.importTrackedPR(project, item)
+	if created || err != nil {
+		b.auditPRImport(id, project, item.Owner, item.Repo, item.Number, err)
+	}
+	if err != nil {
+		log.Printf("warn: deep review: track %s/%s#%d: %v", item.Owner, item.Repo, item.Number, err)
+	}
 }
 
 func prReviewGoal(opts PRReviewOpts) string {
@@ -144,9 +168,8 @@ func prReviewGoal(opts PRReviewOpts) string {
 	return clampGoal(goal)
 }
 
-// BuildPRReviewPrompt is the web-started agentic PR-review task body.
-// Callers still prepend remoteWorkPromptPrefix at execute time.
-// The single deliverable is one PR comment: no issues, no code changes, no merge.
+// BuildPRReviewPrompt is the task of a deep review. What it may do and the form of its
+// result are in reviewPromptPrefix, which comes before it when the run starts.
 func BuildPRReviewPrompt(opts PRReviewOpts) string {
 	actorDisplay := strings.TrimSpace(opts.Actor.DisplayName)
 	if actorDisplay == "" {
@@ -163,10 +186,8 @@ func BuildPRReviewPrompt(opts PRReviewOpts) string {
 	body := truncateRunes(strings.TrimSpace(opts.Body), fixPromptBodyMaxRunes)
 
 	var b strings.Builder
-	fmt.Fprintf(&b, "## Task (Review PR from web by %s)\n", actorDisplay)
-	fmt.Fprintf(&b, "Review pull request %s#%d and post your findings as **one comment on that pull request**.\n", slug, num)
-	b.WriteString("You own the comment end-to-end (agentic): compose it and post it yourself with `gh`.\n")
-	b.WriteString("Do **not** open GitHub issues for findings — the PR comment is the only deliverable.\n\n")
+	fmt.Fprintf(&b, deepReviewTask+"%s)\n", actorDisplay)
+	fmt.Fprintf(&b, "Review pull request %s#%d.\n\n", slug, num)
 
 	b.WriteString("### Pull request\n")
 	fmt.Fprintf(&b, "- Repo: %s\n", slug)
@@ -204,13 +225,15 @@ func BuildPRReviewPrompt(opts PRReviewOpts) string {
 
 	numStr := fmt.Sprint(num)
 	prRef := numStr + " --repo " + slug
+	at := cmp.Or(strings.TrimSpace(opts.HeadSHA), "FETCH_HEAD")
 	b.WriteString(`
 ### How to review (multi-agent)
 You are the orchestrator. Use subagents for depth and independent verification — do not do all review work alone when the change is large.
 
-1. Read the change first: ` + "`gh pr diff " + prRef + "`" + ` for the patch and ` + "`gh pr view " + prRef + " --json files`" + ` (or ` + "`gh pr diff " + prRef + " --name-only`" + `) for the file list.
-   The worktree is on the project's default branch, not the PR head. When you need full-file context rather than just hunks, fetch the head first:
-   ` + "`git fetch origin pull/" + numStr + "/head`" + ` then read files at ` + "`FETCH_HEAD`" + ` (e.g. ` + "`git show FETCH_HEAD:<path>`" + `). Never push anything.
+1. Read the change first: ` + "`gh pr diff " + prRef + "`" + ` for the patch and ` + "`gh pr diff " + prRef + " --name-only`" + ` for the file list, or the tools pr_diff and pr_get when you have no shell.
+   Your folder is on the project's default branch, not on the pull request. To read whole files of it, fetch it first:
+   ` + "`git fetch origin pull/" + numStr + "/head`" + `, then ` + "`git show " + at + ":<path>`" + `. Do not check it out, and do not run its code.
+   If the pull request has moved on, the diff is of a newer commit. Then compare with git instead, and say so under notCovered if you cannot.
 2. **Large change → fan out reviewers.** Treat as large if roughly any of:
    - ~15+ files changed, or
    - ~400+ lines added+deleted, or
@@ -224,21 +247,7 @@ You are the orchestrator. Use subagents for depth and independent verification �
    - For large reviews with many candidates, you may spawn **multiple verifiers** in parallel (split by finding groups); still keep verification independent of the original reviewer.
 5. Report only **confirmed** findings (or clearly real findings after you yourself re-check if a verifier is unavailable). Drop rejects; apply downgrades to severity.
 
-### Posting the comment (agentic)
-Post exactly one comment on the PR when the review is done:
-- Write the markdown to a temp file, then ` + "`gh pr comment " + prRef + " --body-file <file>`" + ` — a body file survives backticks, ` + "`#`" + `, and newlines that inline ` + "`--body`" + ` would mangle.
-- Structure it:
-  - A one-line verdict (e.g. "No blocking issues found" / "2 blocking, 3 minor").
-  - Findings ordered by severity, each as a bullet: **severity** — what is wrong, why it matters, suggested fix, and ` + "`file:line`" + ` when known.
-  - Use ` + "`critical` / `high` / `medium` / `low` / `info`" + ` for severity.
-  - A short closing note on what you did not cover (skipped areas, tests not run).
-- Post the comment **even when the PR looks clean** — say so explicitly, so the requester sees the review ran.
-- Prefer the highest-severity findings; skip nitpicks. Keep the comment readable (roughly ~15 findings max).
-
-Rules:
-- **Review only.** Do not edit files, do not commit, do not push, do not open a PR, and never merge. The PR comment is your only write.
-- Do not open GitHub issues, and do not submit a GitHub approval/request-changes review — a plain comment only.
-- In your final reply: note how many review/verifier agents you used, link the comment you posted, and give a short overall assessment.
+Your reply ends with the result in the form that was asked for above. Before it, give a short account of how you worked: what you read, and how many review and verifier agents you used.
 `)
 	return appendExtraInstructions(b.String(), opts.Extra)
 }

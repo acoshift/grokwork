@@ -18,7 +18,6 @@
 	const tones: Record<string, Tone> = { high: 'bad', medium: 'warning', low: 'neutral' };
 	const need = $derived(needWords(q.need));
 	const partly = $derived(q.unread?.length ?? 0);
-	const deep = $derived(q.sensitive?.length ? `It changes ${q.sensitive.slice(0, 3).join(', ')}${q.sensitive.length > 3 ? ` and ${q.sensitive.length - 3} more` : ''}.` : q.deepReason);
 </script>
 
 {#if q.running || q.headSha || q.error || (canRun && q.canRun)}
@@ -58,7 +57,6 @@
 					<span title={exact(q.at)}>{ago(q.at)}</span>
 				{/snippet}
 			</Row>
-			{#if q.deep && !need}<Row icon="warn" title="Consider a deep review" sub={deep} />{/if}
 			{#each q.findings ?? [] as f, i (i)}
 				<Row title={f.title} sub={f.detail}>
 					{#snippet meta()}

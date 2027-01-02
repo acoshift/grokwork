@@ -70,7 +70,7 @@
 				{#if rows?.length}
 					<section>
 						<h2>{heading}</h2>
-						<Board label={heading} {rows} cols={c as Col<SpendReportRow>[]} key={(x) => x.key ?? ''} href={heading === 'By session' ? (x) => sessionPath(x.key ?? '') : heading === 'By project' ? (x) => path('projects', x.key ?? '', 'spend') : undefined} />
+						<Board label={heading} {rows} cols={c as Col<SpendReportRow>[]} key={(x) => x.key ?? ''} href={heading === 'By session' ? (x) => x.url ?? sessionPath(x.key ?? '') : heading === 'By project' ? (x) => path('projects', x.key ?? '', 'spend') : undefined} />
 					</section>
 				{/if}
 			{/each}

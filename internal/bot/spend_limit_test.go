@@ -308,7 +308,8 @@ func TestSpendLimitCoversEveryStart(t *testing.T) {
 			return one(b.StartResolveConflicts(ResolveConflictsOpts{Project: "app", Actor: ann, Owner: "acme", Repo: "app", Number: 9, State: "OPEN"}))
 		}},
 		{"deep review", nil, func(b *Bot) error {
-			return one(b.StartPRReview(PRReviewOpts{Project: "app", Actor: ann, Owner: "acme", Repo: "app", Number: 9, State: "OPEN"}))
+			res, err := b.StartPRReview(PRReviewOpts{Project: "app", Actor: ann, Owner: "acme", Repo: "app", Number: 9, State: "OPEN", HeadSHA: strings.Repeat("a", 40)})
+			return one(res.FixStartResult, err)
 		}},
 		{"commit review", nil, func(b *Bot) error {
 			return one(b.StartCommitReview(CommitReviewOpts{Project: "app", Actor: ann, Owner: "acme", Repo: "app", SHA: "abcdef0123"}))

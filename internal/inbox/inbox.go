@@ -32,6 +32,7 @@ const (
 	KindSLABreached     = "sla.breached"
 	KindPRReady         = "pr.ready"
 	KindMergeFailed     = "pr.merge.failed"
+	KindDeepReview      = "pr.deep_review"
 	// KindShipBlocked says that a session without a pull request did not ship.
 	KindShipBlocked     = "ship.blocked"
 	KindScheduleStopped = "schedule.stopped"

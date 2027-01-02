@@ -45,7 +45,7 @@ type RunPolicy struct {
 	NoPlan               bool
 	NoMemory             bool // never on claude: see grokrun.Options.NoMemory
 	IncludeGHToken       bool
-	PrefixKind           string // "remote" | "investigate" | "explain" | "plan" | "operate" | "none"
+	PrefixKind           string // "remote" | "investigate" | "explain" | "plan" | "operate" | "review" | "chat" | "none"
 	RefreshPR            bool
 	PostCompletion       string // "eng" | "dossier" | "none"
 	RefreshBrief         bool
@@ -61,6 +61,21 @@ type RunPolicy struct {
 	Unattended bool
 	// FilesOnly runs also never get the tool servers of the operator's own settings.
 	FilesOnly bool
+}
+
+// reviewRunPolicy is p for a session that reviews a pull request. It keeps the tools that
+// the person's role has, and nothing that changes something: the run reads what other
+// people wrote.
+func reviewRunPolicy(p RunPolicy) RunPolicy {
+	if p.PrefixKind == "none" {
+		return p
+	}
+	p.PrefixKind = "review"
+	p.AllowPR, p.AllowDirectShip, p.AllowDirectIntegrate, p.RefreshPR = false, false, false, false
+	p.IncludeGHToken = false
+	p.PostCompletion, p.RefreshBrief, p.AllowUpload = "none", false, false
+	p.Coerced = false
+	return p
 }
 
 // PolicyInput is the pure decision input for BuildRunPolicy.

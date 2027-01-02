@@ -11,6 +11,7 @@
 	import BoundSessions from './BoundSessions.svelte';
 	import Comments from './Comments.svelte';
 	import CopyLink from './CopyLink.svelte';
+	import DeepReview from './DeepReview.svelte';
 	import Dispatch from './Dispatch.svelte';
 	import MessageForm from './MessageForm.svelte';
 	import QuickReview from './QuickReview.svelte';
@@ -111,6 +112,16 @@
 				<div class="record-grid">
 					<div class="stack">
 						{#if pr.quickReview}<QuickReview review={pr.quickReview} canRun={me.canStart(pr.project)} onrun={() => send(['quick-review'])} onfix={isOpen ? () => start(at('fix-findings'), { project: pr.project }) : undefined} />{/if}
+						{#if pr.deepReview && pr.project}
+							<DeepReview
+								review={pr.deepReview}
+								project={pr.project}
+								onrun={(body) => send(['agent-review'], body)}
+								onstop={async (id) => (await post(path('sessions', id, 'cancel'), {}), one.reload())}
+								onfix={isOpen ? () => start(at('fix-findings'), { project: pr.project, review: 'deep' }) : undefined}
+								onend={() => one.reload()}
+							/>
+						{/if}
 						{#if pr.serverChecks}
 							<ServerChecks checks={pr.serverChecks} project={pr.project ?? ''} canRun={isOpen && me.canStart(pr.project)} onrun={() => send(['checks'])} onstop={async (id) => (await post(path('projects', pr.project ?? '', 'checks', id, 'stop'), {}), one.reload())} />
 						{/if}
@@ -138,8 +149,7 @@
 												{ label: 'Address review', icon: 'pencil', path: at('address-review') }
 											] as const)
 										: []),
-									...(isOpen && conflict ? ([{ label: 'Resolve conflicts', icon: 'worktrees', path: at('resolve-conflicts'), fresh: true }] as const) : []),
-									{ label: 'Deep review', icon: 'reviews', path: at('agent-review'), fresh: true }
+									...(isOpen && conflict ? ([{ label: 'Resolve conflicts', icon: 'worktrees', path: at('resolve-conflicts'), fresh: true }] as const) : [])
 								]}
 							/>
 						{/if}
