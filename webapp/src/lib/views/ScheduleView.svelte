@@ -69,7 +69,7 @@
 									{#snippet meta()}
 										<Status text={status(r)} as={status(r) === 'open' ? 'neutral' : undefined} />
 										<span>{r.error || r.skipped}</span>
-										{#if pr}<span>{prName(pr)} {trackedWork(pr).text.toLowerCase()}</span>{/if}
+										{#if pr}<span>{prName(pr)}: {trackedWork(pr).text.toLowerCase()}</span>{/if}
 										{#if r.by}<span>started by {person(r.by)}</span>{/if}
 									{/snippet}
 								</Row>
