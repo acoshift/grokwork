@@ -11,14 +11,14 @@ Module: `github.com/acoshift/grokwork`. Binary: `grokwork`. Env: `GROK_WORK_*` o
 ## Commands
 
 ```bash
-go build -o grokwork .                # binary
+./build.sh                            # web app, then the binary that embeds it (-o PATH for another place)
 go build ./...                        # packages
 go vet ./...                          # vet
 go test ./...                         # full test suite (stdlib testing only, no external deps)
 go test ./internal/bot -run TestName  # single test
 go run .                              # run (needs config.json, see below)
 
-# Web app (webapp/, served at /). Build it before go build: without it the binary has no web UI.
+# Web app (webapp/, served at /). go build alone embeds whatever build is on disk, so a binary to run comes from build.sh.
 cd webapp && bun install --frozen-lockfile && bun run check && bun run build
 
 # Visual review of web UI changes: real server on :18787 with seeded demo data.
