@@ -24,7 +24,7 @@
 				{#if r.error}<Row title="The file cannot be used" sub={r.error} />
 				{:else}
 					{#each r.checks as c (c.name)}
-						<Row title={c.name} sub={c.run.trim().split('\n').join(' · ')}>{#snippet meta()}<span>{c.paths?.length ? `when ${c.paths.join(', ')} changes` : 'always'}</span>{/snippet}</Row>
+						<Row title={c.name} sub={c.run.trim().split('\n').join(', then ')}>{#snippet meta()}<span>{c.paths?.length ? `When ${c.paths.join(', ')} changes` : 'Always'}</span>{/snippet}</Row>
 					{:else}<Row sub="This repository has no {d.file} yet, so nothing is checked." />{/each}
 				{/if}
 			</Section>

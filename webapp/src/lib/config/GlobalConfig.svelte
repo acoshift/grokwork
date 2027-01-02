@@ -1,28 +1,21 @@
 <script lang="ts">
 	import { post } from '#lib/api.ts';
-	import { device } from '#lib/device.svelte.ts';
-	import { ago, exact, plural } from '#lib/format.ts';
-	import { open, to } from '#lib/nav.ts';
+	import { ago, plural } from '#lib/format.ts';
+	import { open, param, setParam, to } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
 	import { shell } from '#lib/ui/shell.svelte.ts';
-	import { Btn, Empty, KV, Row, Section, State, Status, Toggle } from '#lib/ui/index.ts';
-	import { act } from '#lib/ui/dialogs.svelte.ts';
+	import { Act, Btn, Empty, KV, Menu, Row, Section, State, Status } from '#lib/ui/index.ts';
 	import GitHubApp from './GitHubApp.svelte';
 	import ItemSheet from './ItemSheet.svelte';
 	import NewProject from './NewProject.svelte';
 	import Remove from './Remove.svelte';
-	import ModelAdd from './ModelAdd.svelte';
+	import ModelGrid from './ModelGrid.svelte';
+	import ModelsPane from './ModelsPane.svelte';
+	import { AGENTS, modelName, modelsOf, offModels } from './models';
+	import Prices from './Prices.svelte';
 	import { GLOBAL, type Conf } from './schema';
 	import SettingsFrame from './SettingsFrame.svelte';
 
-	interface Rate {
-		Model: string;
-		Agent: string;
-		Input: string;
-		Output: string;
-		CacheRead: string;
-		CacheWrite: string;
-	}
 	interface Token {
 		id: string;
 		label?: string;
@@ -33,163 +26,90 @@
 		createdAt?: string;
 		lastUsedAt?: string;
 	}
+	interface Skill {
+		name: string;
+		description?: string;
+		source?: string;
+	}
 	const conf = new Resource<Conf>(() => '/config', { live: ['config'] });
 	const tokens = new Resource<{ apiEnabled?: boolean; tokens?: Token[] }>(() => (conf.data?.webAuthEnabled ? '/config/api-tokens' : null));
-	const skills = new Resource<{ skills?: { name: string; description?: string; source?: string }[] }>(() => '/config/skills');
+	const skills = new Resource<{ skills?: Skill[] }>(() => '/config/skills');
 	const reload = () => conf.reload();
 
-	const rates = (c: Conf) => (c.modelRateItems as Rate[] | null) ?? [];
 	const projects = (c: Conf) => (c.projects as { name: string; path?: string; disabled?: boolean; memberIds?: string[] }[] | null) ?? [];
 	const channels = (c: Conf) => (c.channels as { channelId: string; project: string }[] | null) ?? [];
-	const off = (c: Conf) => (c.disabledModels as string[] | null) ?? [];
-	const names = $derived((conf.data?.modelOptions as { value: string; label: string; agent: string; priced?: boolean }[] | undefined) ?? []);
-	// All of them, or a program whose models are all removed could not get a new one.
-	const agents = ['Grok', 'Claude', 'Gemini'];
-	const removed = (them = false) => `People can’t choose ${them ? 'them' : 'it'} for new sessions. You can add ${them ? 'them' : 'it'} again later. The next time model prices are saved, the price goes too, and past work on a model without a price doesn’t count in spend. To keep the price, leave ${them ? 'them' : 'it'} turned off.`;
 	// Disabled models can't be chosen, so they are not offered.
-	const models = $derived(agents.map((agent) => ({ group: agent, options: names.filter((m) => m.agent === agent && !off(conf.data ?? {}).includes(m.value)) })));
-
-	interface Quota {
-		account: string;
-		agent: string;
-		projects: string[];
-		windows: { name: string; usedPercent: number; resetsAt?: string }[];
-		observedAt?: string;
-		blocked: boolean;
-		blockedUntil?: string;
-		signedOut?: boolean;
-		down?: boolean;
+	const models = $derived.by(() => {
+		const c = conf.data ?? {};
+		return AGENTS.map((agent) => ({ group: agent, options: modelsOf(c).filter((m) => m.agent === agent && !offModels(c).includes(m.value)).map((m) => ({ value: m.value, label: modelName(m.value) })) }));
+	});
+	const bySource = (all: Skill[]) => {
+		const out = new Map<string, Skill[]>();
+		for (const s of all) out.set(s.source ?? '', [...(out.get(s.source ?? '') ?? []), s]);
+		return [...out];
+	};
+	function sourceName(s: string) {
+		const [kind, name] = s.split(':');
+		const user = /^user \((.+)\)$/.exec(s);
+		if (kind === 'project') return `From ${name}`;
+		if (kind === 'plugin') return `From the plugin ${name}`;
+		if (user) return `From ${user[1].charAt(0).toUpperCase() + user[1].slice(1)} on this server`;
+		return s.startsWith('bundled') ? 'Come with Grok' : s || 'Other';
 	}
-	const LIMITS: Record<string, string> = { five_hour: '5 hours', seven_day: '7 days', weekly: 'Week', monthly: 'Month' };
-	const quotas = (c: Conf) => (c.quotas as Quota[] | null) ?? [];
-	const limits = (q: Quota) => [
-		...(q.signedOut ? ['Run “agy login” on the server, as the user that runs Grok Work. After a sign-in over SSH, see “Gemini models” in the README.'] : []),
-		...(q.windows.length ? q.windows.map((w) => `${LIMITS[w.name] ?? w.name}: ${w.usedPercent}% used${w.resetsAt ? `, resets ${exact(w.resetsAt)}` : ''}`) : ['Use not known yet']),
-		// A full window says when it resets. A refusal without one has only this.
-		...(q.blockedUntil && !q.windows.some((w) => w.resetsAt === q.blockedUntil) ? [`Refused until ${exact(q.blockedUntil)}`] : []),
-		...(q.observedAt ? [`Read ${ago(q.observedAt)}`] : [])
-	];
+	const sums = $derived(skills.data ? { skills: `${skills.data.skills?.length ?? 0} found` } : undefined);
 
-	const RATE = [
-		['Input', 'inputPerMTok', 'Input'],
-		['Output', 'outputPerMTok', 'Output'],
-		['CacheRead', 'cacheReadPerMTok', 'Cache read'],
-		['CacheWrite', 'cacheWritePerMTok', 'Cache write']
-	] as const;
-	let edits = $state<Record<string, string>>({});
-	let busy = $state(false);
-	const cell = (r: Rate, k: (typeof RATE)[number][0]) => edits[`${r.Model}|${k}`] ?? r[k];
-	async function savePrices(c: Conf) {
-		busy = true;
-		const ok = await act(async () => {
-			const out: Record<string, Record<string, number>> = {};
-			for (const r of rates(c)) {
-				const row: Record<string, number> = {};
-				for (const [k, key, label] of RATE) {
-					const v = cell(r, k).trim();
-					if (!v) continue;
-					if (!(Number(v) >= 0)) throw new Error(`${label} for ${r.Model} must be a number.`);
-					row[key] = Number(v);
-				}
-				if (Object.keys(row).length) out[r.Model] = row;
-			}
-			await post('/config/model-rates', { rates: out });
-			await reload();
-		}, 'Prices saved.');
-		if (ok) edits = {};
-		busy = false;
-	}
 	let secret = $state('');
+	let adding = $state(false);
+	let removing = $state(false);
+	const programOf = (at: string) => AGENTS.find((a) => a.toLowerCase() === at);
+
 	// A new project has no members or channels, so the next thing is its settings.
 	async function added(r: Conf) {
 		await shell.projects?.reload();
 		await open(`/projects/${encodeURIComponent(String(r.project))}/settings`);
 	}
+	async function fetchPrices() {
+		const r = await post<{ errors?: string[] }>('/config/model-rates/official');
+		await reload();
+		if (r.errors?.length) throw new Error(`Some prices were not updated. ${r.errors.join('. ')}`);
+	}
 	const owners = (c: Conf) => [...new Set(((c.projects ?? []) as { githubRepos?: { owner?: string }[] }[]).flatMap((p) => p.githubRepos ?? []).map((r) => r.owner ?? '').filter(Boolean))];
 	const inherits = (c: Conf) => Number(c.storageInheritCount ?? 0);
+	const settings = (name: string) => to(`/projects/${encodeURIComponent(name)}/settings`);
 </script>
 
-<SettingsFrame title="Config" base="/config" back="/more" panes={GLOBAL} of={conf} {models}>
-	{#snippet extra(pane, c)}
-		{#if pane === 'models'}
-			<Section title="Plan limits" foot="Claude reports its limits as it runs. Grok is asked every 5 minutes while a model setting uses it, and Gemini while its CLI is installed and one of its models is on. Gemini has no limits to show when it is paid by use.">
-				{#each quotas(c) as q (q.account)}
-					<Row title={q.projects.length ? `${q.agent} account of ${q.projects.join(', ')}` : q.agent}>
-						{#each limits(q) as line (line)}<span class="limit">{line}</span>{/each}
-						{#snippet end()}{#if q.signedOut}<Status text="not signed in" as="bad" />{:else if q.blocked}<Status text="limit reached" as="bad" />{:else if q.down}<Status text="not reachable" as="bad" />{/if}{/snippet}
-					</Row>
-				{/each}
-			</Section>
-			{#each agents as agent (agent)}
-				{const mine = $derived(names.filter((m) => m.agent === agent))}
-				{const offHere = $derived(mine.filter((m) => off(c).includes(m.value)).map((m) => m.value))}
-				<Section title="{agent} models" foot="People can choose the models that are on. A model setting above that names one that is off counts as not set. Sessions keep a model that is removed." padded>
-					{#snippet actions()}<ModelAdd {agent} saved={reload} />{/snippet}
-					{#each mine as m (m.value)}
-						<div class="model">
-							<Toggle
-								label={m.label}
-								help={m.priced ? undefined : 'No price'}
-								bind:checked={
-									() => !off(c).includes(m.value),
-									(on) => void act(async () => (await post('/config/models', { disabled: on ? off(c).filter((x) => x !== m.value) : [...off(c), m.value] }), reload())).then((ok) => void (ok || reload()))
-								}
-							/>
-							<Remove what={m.label} action="model-remove" body={{ model: m.value }} message={removed()} saved={reload} />
-						</div>
-					{:else}<Empty title="No models" />{/each}
-					{#if mine.length}
-						<div class="hrow wrap">
-							<Btn disabled={!offHere.length} onclick={async () => (await post('/config/models', { disabled: off(c).filter((x) => !offHere.includes(x)) }), reload())}>Turn all on</Btn>
-							<Btn disabled={offHere.length === mine.length} onclick={async () => (await post('/config/models', { disabled: [...new Set([...off(c), ...mine.map((m) => m.value)])] }), reload())}>Turn all off</Btn>
-							{#if offHere.length}
-								<Btn
-									danger
-									confirm={{ title: `Remove ${plural(offHere.length, `${agent} model`)} that ${offHere.length === 1 ? 'is' : 'are'} off?`, message: removed(offHere.length > 1), ok: 'Remove', danger: true }}
-									onclick={async () => {
-										const r = await post<{ removed: string[]; kept: string[] }>('/config/model-remove', { models: offHere });
-										await reload();
-										if (r.kept.length) throw new Error(`${plural(r.removed.length, 'model')} removed. ${r.kept.join('. ')}.`);
-									}}>Remove all that are off…</Btn
-								>
-							{/if}
-						</div>
-					{/if}
-				</Section>
-			{/each}
+<SettingsFrame title="Settings" subtitle="For all projects" base="/config" back="/more" panes={GLOBAL} of={conf} {models} {sums}>
+	{#snippet actions(pane, c, at)}
+		{#if pane === 'models' && programOf(at)}
+			<Act icon="trash" label="Remove models" onclick={() => (removing = true)} />
+			<Act icon="plus" label="Add a model" onclick={() => (adding = true)} />
 		{:else if pane === 'prices'}
-			<Section title="Dollars per million tokens" foot="An empty price is unknown, not free. Turns on that model are left out of the total.">
-				{#snippet actions()}
-					<Btn
-						confirm={{ title: 'Fetch published prices?', message: 'Replaces the prices of every model that the providers’ price pages list.', ok: 'Fetch prices' }}
-						done="Prices updated."
-						onclick={async () => {
-							const r = await post<{ errors?: string[] }>('/config/model-rates/official');
-							edits = {};
-							await reload();
-							if (r.errors?.length) throw new Error(`Some prices were not updated. ${r.errors.join('. ')}`);
-						}}>Fetch published prices…</Btn
-					>
-				{/snippet}
-				<div class="scroll">
-					<table>
-						<thead><tr><th scope="col">Model</th>{#each RATE as [k, , label] (k)}<th scope="col">{label}</th>{/each}</tr></thead>
-						<tbody>
-							{#each rates(c) as r (r.Model)}
-								<tr>
-									<th scope="row">{r.Model}</th>
-									{#each RATE as [k, , label] (k)}
-										<td><input inputmode="decimal" placeholder={device.phone ? label : undefined} aria-label="{label} for {r.Model}" bind:value={() => cell(r, k), (v) => (edits[`${r.Model}|${k}`] = v)} /></td>
-									{/each}
-								</tr>
-							{/each}
-						</tbody>
-					</table>
-				</div>
-			</Section>
-			{#if Object.keys(edits).length}
-				<div class="hrow end"><Btn onclick={() => (edits = {})}>Undo changes</Btn><Btn primary {busy} onclick={() => savePrices(c)}>Save prices</Btn></div>
-			{/if}
+			<Menu
+				icon="filter"
+				label="Prices"
+				items={[
+					{ label: 'All models', checked: !param('without'), onclick: () => setParam('without', undefined) },
+					{ label: 'Only those without a price', checked: !!param('without'), onclick: () => setParam('without', '1') },
+					{ label: 'Fetch published prices…', gap: true, confirm: { title: 'Fetch published prices?', message: 'Replaces the prices of every model that the providers’ price pages list.', ok: 'Fetch prices' }, done: 'Prices updated.', onclick: fetchPrices }
+				]}
+			/>
+		{/if}
+	{/snippet}
+	{#snippet below(c)}
+		<Section title="Projects" count={projects(c).length}>
+			{#snippet actions()}<Btn href={to('/config', { pane: 'projects' })}>Add or remove</Btn>{/snippet}
+			{#each projects(c) as p (p.name)}<Row title={p.name} sub={p.memberIds?.length ? plural(p.memberIds.length, 'person', 'people') : 'Nobody but admins'} href={settings(p.name)} />{/each}
+		</Section>
+	{/snippet}
+	{#snippet extra(pane, c, at)}
+		{#if pane === 'models'}
+			{const agent = $derived(programOf(at))}
+			{#if agent}
+				<ModelGrid {agent} conf={c} {reload} bare bind:adding bind:removing />
+				<p class="sec small">The cost of a model without a price is missing from Spend. Sessions keep a model that is turned off or removed.</p>
+			{:else if !at}<ModelsPane conf={c} {reload} />{/if}
+		{:else if pane === 'prices'}
+			<Prices conf={c} {reload} />
 		{:else if pane === 'discord'}
 			<Section title="Channels">
 				{#snippet actions()}
@@ -212,8 +132,7 @@
 		{:else if pane === 'access'}
 			<Section title="API tokens" foot="For scripts and remote agents. Add a token’s account ID to a team that has a role in each project it uses: a direct member gets nothing from it.">
 				{#snippet actions()}
-					{#if c.webAuthEnabled}
-					<ItemSheet
+					{#if c.webAuthEnabled}<ItemSheet
 						label="New token"
 						title="New API token"
 						ok="Create"
@@ -223,8 +142,7 @@
 							secret = String(r.secret ?? r.token ?? '');
 							await tokens.reload();
 						}}
-					/>
-					{/if}
+					/>{/if}
 				{/snippet}
 				{#if !c.webAuthEnabled}<Row sub="Tokens need web sign-in, which is off on this server." />{:else if tokens.data && !tokens.data.apiEnabled}<Row sub="The API is off, so tokens don’t work yet. Set api.enabled in config.json." />{/if}
 				{#if tokens.error}<Row sub={tokens.error} />{/if}
@@ -232,14 +150,16 @@
 					<Row title={secret} mono sub="Copy it now. It is not shown again.">{#snippet end()}{#if navigator.clipboard}<Btn icon="copy" done="Token copied." onclick={() => navigator.clipboard.writeText(secret)}>Copy</Btn>{/if}{/snippet}</Row>
 				{/if}
 				{#each tokens.data?.tokens ?? [] as t (t.id)}
-					<Row title={t.label || t.id} sub={[t.actorId, t.projects?.length ? t.projects.join(', ') : 'no projects', t.capabilities?.githubWrites && 'can write to GitHub', t.createdAt && `made ${ago(t.createdAt)}`, t.lastUsedAt ? `used ${ago(t.lastUsedAt)}` : ''].filter(Boolean).join(', ')}>
+					<Row title={t.label || t.id} sub={[t.actorId, t.projects?.length ? t.projects.join(', ') : 'no projects', t.capabilities?.githubWrites && 'can write to GitHub', t.createdAt && `made ${ago(t.createdAt, true)}`, t.lastUsedAt ? `used ${ago(t.lastUsedAt, true)}` : ''].filter(Boolean).join(', ')}>
 						{#snippet end()}
-							{#if t.revokedAt}<Status text="revoked" as="neutral" />
+							{#if t.revokedAt}<Status text="Revoked" as="neutral" />
 							{:else}<Remove what="token {t.label || t.id}" action="api-tokens/revoke" body={{ id: t.id }} message="Scripts that use it stop working." saved={() => tokens.reload()} />{/if}
 						{/snippet}
 					</Row>
 				{:else}{#if c.webAuthEnabled && !tokens.error}<Empty title="No tokens" />{/if}{/each}
 			</Section>
+		{:else if pane === 'deploys'}
+			{#if c.maxConcurrentDeploys}<Section title="At once"><KV label="Deploys at once" value={String(c.maxConcurrentDeploys)} /><Row sub="Others wait for their turn. Change it with maxConcurrentDeploys in config.json." /></Section>{/if}
 		{:else if pane === 'ci'}
 			<GitHubApp app={(c.githubApp ?? {}) as Record<string, never>} owners={owners(c)} {reload} />
 		{:else if pane === 'storage'}
@@ -248,12 +168,12 @@
 					<div>
 						<Btn
 							danger
-							confirm={{ title: 'Remove the global storage?', message: `${plural(inherits(c), 'project')} that ${inherits(c) === 1 ? 'uses' : 'use'} it will have no files page. The files themselves stay where they are.`, ok: 'Remove', danger: true }}
+							confirm={{ title: 'Remove the storage of all projects?', message: `${plural(inherits(c), 'project')} that ${inherits(c) === 1 ? 'uses' : 'use'} it will have no files page. The files themselves stay where they are.`, ok: 'Remove', danger: true }}
 							done="Removed."
 							onclick={async () => {
 								await post('/config/storage', { backend: '', gcsBucket: '', prefix: '', driveFolderId: '', credentialsFile: '' });
 								await reload();
-							}}>Remove the global storage…</Btn
+							}}>Remove this storage…</Btn
 						>
 					</div>
 				</Section>
@@ -261,16 +181,18 @@
 		{:else if pane === 'skills'}
 			<State of={skills}>
 				{#snippet children(d)}
-					<Section title="Installed on the server">
-						{#each d.skills ?? [] as s, i (i)}<Row title={s.name} sub={s.description && s.description.length > 2 ? s.description : ''} trail={s.source} />{:else}<Empty title="No skills" />{/each}
-					</Section>
+					{#each bySource(d.skills ?? []) as [source, all] (source)}
+						<Section title={sourceName(source)}>
+							{#each all as s, i (i)}<Row title={s.name} sub={s.description && s.description.length > 2 ? s.description : ''} />{/each}
+						</Section>
+					{:else}<Empty title="No skills" text="Put them in the skills folder of Grok or Claude on the server, or in a project." />{/each}
 				{/snippet}
 			</State>
 		{:else if pane === 'projects'}
 			<Section title="Projects">
 				{#snippet actions()}
-					<NewProject />
 					<ItemSheet label="Add folder…" title="Add a folder on the server" action="project-add" asks={[{ key: 'name', label: 'Name' }, { key: 'path', label: 'Folder on the server', mono: true }]} saved={added} />
+					<NewProject />
 				{/snippet}
 				{#each projects(c) as p (p.name)}
 					<Row title={p.name} sub={[p.path, p.memberIds?.length ? plural(p.memberIds.length, 'member') : 'no members', plural(channels(c).filter((x) => x.project === p.name).length, 'channel'), p.disabled ? 'background work off' : ''].filter(Boolean).join(', ')} href={to(`/projects/${encodeURIComponent(p.name)}/settings`)}>
@@ -292,92 +214,3 @@
 		{/if}
 	{/snippet}
 </SettingsFrame>
-
-<style>
-	.model {
-		display: flex;
-		align-items: center;
-		gap: 10px;
-	}
-	.model :global(.toggle) {
-		flex: 1;
-		min-width: 0;
-		overflow-wrap: anywhere;
-	}
-	.wrap {
-		flex-wrap: wrap;
-	}
-	.limit {
-		display: block;
-		color: var(--sec);
-		font-size: 13px;
-	}
-	:global([data-ui='mac']) .limit {
-		font-size: 12px;
-	}
-	.scroll {
-		overflow-x: auto;
-	}
-	table {
-		width: 100%;
-		border-collapse: collapse;
-		font-size: 13px;
-	}
-	th {
-		padding: 6px 10px;
-		text-align: left;
-		font-weight: 500;
-	}
-	thead th {
-		color: var(--sec);
-		font-size: 12px;
-	}
-	tbody tr {
-		border-top: 0.5px solid var(--line);
-	}
-	td {
-		padding: 4px;
-	}
-	input {
-		width: 100%;
-		min-width: 68px;
-		min-height: 34px;
-		padding: 4px 8px;
-		border: 0;
-		border-radius: 8px;
-		background: var(--fill);
-		font-size: 16px;
-		text-align: right;
-	}
-	:global([data-ui='mac']) tbody th {
-		white-space: nowrap;
-	}
-	:global([data-ui='phone']) {
-		thead {
-			display: none;
-		}
-		tbody tr {
-			display: grid;
-			grid-template-columns: repeat(4, 1fr);
-			padding: 6px 10px 10px;
-		}
-		tbody th {
-			grid-column: 1 / -1;
-		}
-		input {
-			min-width: 0;
-		}
-		input::placeholder {
-			font-size: 11px;
-		}
-	}
-	.end {
-		justify-content: flex-end;
-	}
-	:global([data-ui='mac']) input {
-		min-height: 24px;
-		min-width: 56px;
-		border-radius: 5px;
-		font-size: 12px;
-	}
-</style>

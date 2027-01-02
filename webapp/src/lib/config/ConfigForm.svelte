@@ -1,147 +1,168 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
-	import { post } from '#lib/api.ts';
-	import { Btn, Field, Section, Toggle } from '#lib/ui/index.ts';
+	import { Btn, Field, Section, Segmented, Toggle } from '#lib/ui/index.ts';
 	import { act, dialogs } from '#lib/ui/dialogs.svelte.ts';
-	import type { Conf, FieldSpec, FormSpec } from './schema';
+	import type { Editor } from './editor.svelte';
+	import ModelOrder from './ModelOrder.svelte';
+	import { modelName, notUsed, strings, autoOf, type Groups } from './models';
+	import type { FieldSpec, FormSpec } from './schema';
 
-	interface Props {
-		form: FormSpec;
-		conf: Conf;
-		project?: string;
-		models?: { group: string; options: { value: string; label: string }[] }[];
-		saved: () => Promise<unknown>;
-	}
-	let { form, conf, project, models = [], saved }: Props = $props();
+	// The fields of one form. The page has the button that saves it.
+	let { form, editor, models = [] }: { form: FormSpec; editor: Editor; models?: Groups } = $props();
 
-	type Values = Record<string, string | boolean>;
-	const stored = $derived.by(() => {
-		const out: Values = {};
+	const conf = $derived(editor.conf);
+	const now = $derived(editor.now(form));
+	const stored = $derived(editor.stored(form));
+	const text = (f: FieldSpec) => now[f.key] as string;
+	const help = (f: FieldSpec) => f.hint?.(conf) ?? f.help;
+
+	const parts = $derived.by(() => {
+		const out: { title?: string; fields: FieldSpec[] }[] = [];
 		for (const f of form.fields) {
-			const raw = f.from ? f.from(conf) : conf[f.key];
-			if (f.type === 'toggle') out[f.key] = !!raw;
-			else if (f.type === 'secret') out[f.key] = '';
-			else if (Array.isArray(raw)) out[f.key] = raw.join('\n');
-			else if (f.minutes) out[f.key] = raw ? String(Number(raw) / 60_000) : '';
-			else out[f.key] = raw === undefined || raw === null ? '' : String(raw);
+			if (f.when && !f.when(now)) continue;
+			if (f.head || !out.length) out.push({ title: f.head ?? form.title, fields: [] });
+			out.at(-1)!.fields.push(f);
 		}
 		return out;
 	});
-	// Only what was changed here is kept, so a save from somewhere else still
-	// shows up in the other fields.
-	let edits = $state<Values>({});
-	const now = $derived<Values>({ ...stored, ...edits });
-	const dirty = $derived(form.fields.some((f) => now[f.key] !== stored[f.key]));
-	const single = $derived(form.fields.length === 1 && form.fields[0].type === 'toggle');
-	let busy = $state(false);
 
-	function read(f: FieldSpec): unknown {
-		const v = now[f.key];
-		if (typeof v === 'boolean') return v;
-		if (f.type === 'number') {
-			if (!v.trim()) {
-				if (f.empty !== undefined) return f.empty;
-				if (f.when && !f.when(now)) return undefined;
-				throw new Error(`${f.label} can’t be empty.`);
-			}
-			const n = Number(v);
-			if (!Number.isFinite(n) || n < 0) throw new Error(`${f.label} must be a number, 0 or more.`);
-			return f.decimals ? Math.round(n * 100) / 100 : Math.round(f.minutes ? n * 60_000 : n);
-		}
-		if (f.type === 'secret') return v.trim() || undefined;
-		if (f.type === 'models') return v.split('\n').filter(Boolean);
-		if (f.type === 'lines') {
-			const lines = v.split('\n').map((x) => x.trim()).filter(Boolean);
-			if (f.key !== 'repos') return lines;
-			return lines.map((line) => {
-				const [owner, repo, more] = line.split('/');
-				if (!owner || !repo || more !== undefined) throw new Error(`“${line}” should be written as owner/name.`);
-				return { owner, repo };
-			});
-		}
-		return v.trim();
-	}
-	async function save(extra: Conf = {}) {
-		if (busy) return;
-		busy = true;
-		const ok = await act(async () => {
-			const body: Conf = { ...form.extra, ...(project ? { project } : {}) };
-			for (const f of form.fields) {
-				const v = read(f);
-				if (v !== undefined) body[f.key] = v;
-			}
-			await post('/config/' + form.action, { ...(form.body?.(body) ?? body), ...extra });
-			await saved();
-		}, 'Saved.');
-		// A switch that did not go through returns to what is stored.
-		if (ok || untrack(() => single)) edits = {};
-		busy = false;
-	}
 	// A stored value that is no longer offered stays in the list. Without it the
 	// field would look empty, and the next save would change it.
-	function choices(f: FieldSpec, v = stored[f.key] as string, unset = f.unset ?? 'Default') {
-		const list: ({ value: string; label: string } | (typeof models)[number])[] | undefined = f.type?.startsWith('model') ? [{ value: '', label: unset }, ...(f.auto ? [{ value: 'auto', label: 'Auto' }] : []), ...models] : (f.choices?.(conf) ?? f.options);
-		if (!list || !v || list.some((o) => ('group' in o ? o.options.some((x) => x.value === v) : o.value === v))) return list;
-		return [...list, { value: v, label: `${v} (${!f.type?.startsWith('model') ? 'unknown' : ((conf.disabledModels as string[] | null) ?? []).includes(v) ? 'turned off, so not used' : 'not in the list'})` }];
+	function choices(f: FieldSpec) {
+		const model = f.type === 'model' || f.type === 'task';
+		const v = stored[f.key] as string;
+		const list = model ? [...(f.type === 'task' ? [{ value: '', label: 'Choose a model' }] : [{ value: '', label: f.unset ?? 'Default' }]), ...models] : (f.choices?.(conf) ?? f.options);
+		if (!list || !v || v === 'auto' || list.some((o) => ('group' in o ? o.options.some((x) => x.value === v) : o.value === v))) return list;
+		return [...list, { value: v, label: model ? `${modelName(v)} (${notUsed(conf, v) || 'not offered'})` : `${v} (unknown)` }];
 	}
-	// An ordered list of models is one menu per model and an empty one to add more.
-	function setLine(f: FieldSpec, i: number, v: string) {
-		const lines = (now[f.key] as string).split('\n').filter(Boolean);
-		lines[i] = v;
-		edits[f.key] = [...new Set(lines.filter(Boolean))].join('\n');
+	function auto(on: string) {
+		const was = stored.model as string;
+		editor.set(form, 'model', on === 'auto' ? 'auto' : was !== 'auto' ? was : (strings(autoOf(conf).standard)[0] ?? ''));
 	}
 	async function clear(f: FieldSpec) {
-		if (await dialogs.confirm({ title: `Remove the stored ${f.label.toLowerCase()}?`, ok: 'Remove', danger: true })) await save({ [f.clear!]: true });
+		if (await dialogs.confirm({ title: `Remove the stored ${f.label.replace(/^(?!API)./, (x) => x.toLowerCase())}?`, ok: 'Remove', danger: true })) await act(() => editor.clear(form, f), 'Removed.');
 	}
 </script>
 
 <form
 	onsubmit={(ev) => {
 		ev.preventDefault();
-		void save();
+		if (editor.dirty) void act(editor.save, 'Saved.');
 	}}
 >
-	<Section title={form.title} foot={form.foot} padded>
-		{#each form.fields as f (f.key)}
-			{#if !f.when || f.when(now)}
+	{#each parts as part, n (part.title ?? n)}
+		<Section title={part.title} foot={n === parts.length - 1 ? form.foot : undefined} padded>
+			{#each part.fields as f (f.key)}
 				{#if f.type === 'toggle'}
-					<Toggle label={f.label} help={f.hint?.(conf) ?? f.help} bind:checked={() => now[f.key] as boolean, (v) => (edits[f.key] = v)} onchange={() => single && void save()} />
+					<Toggle label={f.label} help={help(f)} bind:checked={() => now[f.key] as boolean, (v) => editor.set(form, f.key, v)} />
+				{:else if f.type === 'segment'}
+					<div class="group">
+						{#if f.label !== part.title}<strong>{f.label}</strong>{/if}
+						<Segmented label={f.label} options={f.options ?? []} value={text(f)} onpick={(v) => editor.set(form, f.key, v)} />
+						{#if help(f)}<p>{help(f)}</p>{/if}
+					</div>
+				{:else if f.type === 'task'}
+					<Segmented label="How the model is chosen" options={[{ value: 'auto', label: 'Auto' }, { value: 'one', label: 'One model' }]} value={text(f) === 'auto' ? 'auto' : 'one'} onpick={auto} />
+					{#if text(f) === 'auto'}<p>A small model judges each new task, and the first model for that kind of task whose plan has room is used.</p>
+					{:else}<Field label={f.label} bind:value={() => text(f), (v) => editor.set(form, f.key, v)} options={choices(f)} help="Required. Without one, no session can start." />{/if}
 				{:else if f.type === 'models'}
-					{const lines = $derived([...(now[f.key] as string).split('\n').filter(Boolean), ''])}
-					{#each lines as line, i (i)}
-						<Field
-							label={i ? `${f.label}, choice ${i + 1}` : f.label}
-							bind:value={() => line, (v) => setLine(f, i, v)}
-							options={choices(f, line, line ? 'Remove' : i ? 'Add another model…' : 'None')}
-							help={i === lines.length - 1 ? f.help : undefined}
-						/>
-					{/each}
+					<div class="group">
+						<ModelOrder label={f.label} value={text(f).split('\n').filter(Boolean)} {conf} {models} unset={f.unset} auto={form.id === 'tasks'} onchange={(v) => editor.set(form, f.key, v.join('\n'))} />
+						{#if help(f)}<p>{help(f)}</p>{/if}
+					</div>
+				{:else if f.type === 'percent'}
+					<label class="group">
+						<span class="line"><strong>{f.label}</strong><span>{text(f)}% full</span></span>
+						<input type="range" min="1" max="100" value={text(f)} style:--at="{text(f)}%" oninput={(ev) => editor.set(form, f.key, ev.currentTarget.value)} />
+						{#if help(f)}<p>{help(f)}</p>{/if}
+					</label>
 				{:else}
 					<Field
 						label={f.label}
-						bind:value={() => now[f.key] as string, (v) => (edits[f.key] = v)}
+						bind:value={() => text(f), (v) => editor.set(form, f.key, v)}
 						type={f.type === 'secret' ? 'password' : f.type === 'number' ? 'number' : 'text'}
-						rows={f.type === 'area' || f.type === 'lines' ? 5 : 0}
+						rows={f.type === 'area' || f.type === 'lines' ? 4 : 0}
 						options={choices(f)}
 						placeholder={f.type === 'secret' && f.isSet?.(conf) ? 'Stored. Type to replace it.' : f.placeholder}
-						help={f.hint?.(conf) ?? f.help}
+						help={help(f)}
 						mono={f.mono}
 					/>
-					{#if f.clear && f.isSet?.(conf)}<div><Btn danger onclick={() => clear(f)}>Remove stored {f.label}…</Btn></div>{/if}
+					{#if f.clear && f.isSet?.(conf)}<div><Btn danger onclick={() => clear(f)}>Remove the stored one…</Btn></div>{/if}
 				{/if}
-			{/if}
-		{/each}
-		{#if !single && dirty}
-			<div class="hrow end">
-				<Btn onclick={() => (edits = {})}>Undo changes</Btn>
-				<Btn primary type="submit" {busy}>Save</Btn>
-			</div>
-		{/if}
-	</Section>
+			{/each}
+		</Section>
+	{/each}
+	<!-- Return in a field saves, as long as the form has a button for it. -->
+	<button type="submit" hidden>Save</button>
 </form>
 
 <style>
-	.end {
-		justify-content: flex-end;
+	form {
+		display: flex;
+		flex-direction: column;
+		gap: 26px;
+		min-width: 0;
+	}
+	.group {
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+		min-width: 0;
+	}
+	strong {
+		font-size: 15px;
+		line-height: 20px;
+		font-weight: 600;
+	}
+	p {
+		font-size: 13px;
+		line-height: 18px;
+		color: var(--sec);
+	}
+	.line {
+		display: flex;
+		align-items: baseline;
+		justify-content: space-between;
+		gap: 12px;
+	}
+	input {
+		appearance: none;
+		width: 100%;
+		height: 30px;
+		margin: 0;
+		background: none;
+		cursor: pointer;
+	}
+	input::-webkit-slider-runnable-track {
+		height: 6px;
+		border-radius: 3px;
+		background: linear-gradient(to right, var(--ink) var(--at), var(--off) var(--at));
+	}
+	input::-moz-range-track {
+		height: 6px;
+		border-radius: 3px;
+		background: linear-gradient(to right, var(--ink) var(--at), var(--off) var(--at));
+	}
+	input::-webkit-slider-thumb {
+		appearance: none;
+		width: 24px;
+		height: 24px;
+		margin-top: -9px;
+		border-radius: 50%;
+		background: var(--ink);
+		box-shadow: 0 0 0 3px var(--bg);
+	}
+	input::-moz-range-thumb {
+		width: 24px;
+		height: 24px;
+		border: 0;
+		border-radius: 50%;
+		background: var(--ink);
+	}
+	:global([data-ui='mac']) strong {
+		font-size: 14px;
+	}
+	:global([data-ui='mac']) p {
+		font-size: 12px;
+		line-height: 17px;
 	}
 </style>
