@@ -172,7 +172,7 @@ var projectAgentStarts = map[string]bool{
 func (n projectAgentNeed) errFor(cred agentauth.Cred, caps config.Capabilities) error {
 	switch {
 	case cred.Caps.ProjectAgentReadOnly && n != readsOnly:
-		return errors.New("this turn only reports on sessions that ended, so it can read but not change anything: suggest the next step instead")
+		return errors.New("this turn only reports on sessions that ended, so it can read but not change anything: suggest what to do instead")
 	case caps.AsksOnly() && n != readsOnly && n != opensCase && n != writesPeople:
 		return errors.New("your role on this project is for questions: here it can read, open a case, and write to colleagues, but not start or change anything else")
 	case n == needsMerge && !caps.Merge:
@@ -223,7 +223,7 @@ func (s *Server) ProjectAgentTools(cred agentauth.Cred) ([]agentmcp.ToolDef, err
 			InputSchema: withoutProjectArg(d.InputSchema),
 		})
 	}
-	return out, nil
+	return append(out, nextStepTools(cred, caps, out)...), nil
 }
 
 // withoutProjectArg drops the project argument: a chat has exactly one. It also
@@ -244,7 +244,14 @@ func withoutProjectArg(schema map[string]any) map[string]any {
 
 // ProjectAgentCall runs one tool as the person in the chat, on the chat's project.
 func (s *Server) ProjectAgentCall(ctx context.Context, cred agentauth.Cred, name string, args map[string]any) (any, error) {
+	return s.projectAgentCall(ctx, cred, "", name, args)
+}
+
+// projectAgentCall is ProjectAgentCall for a turn of the chat, or with via for a step
+// that was written down before (next_steps.go).
+func (s *Server) projectAgentCall(ctx context.Context, cred agentauth.Cred, via, name string, args map[string]any) (any, error) {
 	p, err := s.projectAgentPrincipal(cred)
+	p.via = via
 	deny := func(reason string, err error) (any, error) {
 		s.auditUserP(p, audit.ActionAccessDeny, err, map[string]any{
 			"tool": name, "project": cred.Project, "reason": reason,
@@ -255,6 +262,9 @@ func (s *Server) ProjectAgentCall(ctx context.Context, cred agentauth.Cred, name
 		return deny("forbidden", err)
 	}
 	need, ok := projectAgentTools[name]
+	if isNextStepTool(name) && via == "" {
+		return s.nextStepCall(p, cred, name, args)
+	}
 	if !ok {
 		return deny("not_offered", fmt.Errorf("the project agent has no tool %q", name))
 	}

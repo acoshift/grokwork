@@ -11,6 +11,7 @@
 	import { Act, Btn, Composer, Empty, Icon, Markdown, Menu, Page, Section, Sheet, State, WorkRow } from '#lib/ui/index.ts';
 	import { shell } from '#lib/ui/shell.svelte.ts';
 	import LiveTurn from './LiveTurn.svelte';
+	import NextSteps from './NextSteps.svelte';
 	import Queued from './Queued.svelte';
 	import { stick } from './stick.svelte';
 	import WorkCard from './WorkCard.svelte';
@@ -98,6 +99,7 @@
 		/>
 	{/snippet}
 	{#snippet bottom()}
+		<NextSteps steps={c?.steps} at={at + '/steps'} {project} changed={chat.reload} />
 		{#if c && !c.off}
 			<Composer
 				bind:this={composer}

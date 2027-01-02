@@ -172,6 +172,7 @@ func (b *Bot) tellPREvents() {
 	if b == nil || b.sessions == nil || b.stopping.Load() {
 		return
 	}
+	b.KickNextSteps()
 	var out []sessionNews
 	b.prEventsMu.Lock()
 	for _, l := range b.sessions.List() {

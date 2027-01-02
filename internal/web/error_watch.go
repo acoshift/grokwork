@@ -91,6 +91,7 @@ func (s *Server) listErrors(ctx context.Context, project, src string, q errsrc.L
 
 func (s *Server) deployFinished(run deploy.Run) {
 	s.tellDeployAsker(run)
+	s.bot.KickNextSteps()
 	s.noteDeploy(run)
 }
 

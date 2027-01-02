@@ -39,7 +39,8 @@ const ViaMCP = "mcp"
 const ViaMergeQueue = "merge queue"
 
 // asked reports whether a person asked for this run now. The others act for somebody
-// too, but on their own: schedules, the error watch, the merge queue, and CI fixes.
+// too, but on their own: schedules, next steps, the error watch, the merge
+// queue, and CI fixes.
 func (a Actor) asked() bool {
 	return a.ID != "" && a.ID != "0" && (a.Via == "" || a.Via == ViaMCP)
 }

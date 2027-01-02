@@ -19,6 +19,7 @@ const TONES = new Map<string, Tone>([
 	['ship.blocked', 'bad'],
 	['schedule.stopped', 'bad'],
 	['secret.found', 'bad'],
+	['next_step.stopped', 'warning'],
 	['pr.ready', 'good'],
 	['review.requested', 'warning'],
 	['spend.limit', 'warning'],

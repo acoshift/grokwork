@@ -24,6 +24,7 @@ import (
 	"github.com/acoshift/grokwork/internal/grokrun"
 	"github.com/acoshift/grokwork/internal/history"
 	"github.com/acoshift/grokwork/internal/linear"
+	"github.com/acoshift/grokwork/internal/nextstep"
 	"github.com/acoshift/grokwork/internal/projmemory"
 	"github.com/acoshift/grokwork/internal/sessionstore"
 )
@@ -67,6 +68,9 @@ var userAPIUncoveredRoutes = []struct {
 	{http.MethodPost, "/projects/proj/agent/queue/edit", `{"taskId":"TASK","prompt":"other words"}`, "member", userAPICoverOK},
 	{http.MethodPost, "/projects/proj/agent/queue/remove", `{"taskId":"TASK"}`, "member", userAPICoverOK},
 	{http.MethodPost, "/projects/proj/agent/read", `{"turn":1}`, "member", userAPICoverOK},
+	{http.MethodPost, "/projects/proj/agent/steps/STEPRUN/start", `{}`, "member", userAPICoverOK},
+	{http.MethodPost, "/projects/proj/agent/steps/STEPGONE/cancel", `{}`, "member", userAPICoverOK},
+	{http.MethodPost, "/projects/proj/agent/steps/clear", `{}`, "member", userAPICoverOK},
 	{http.MethodPost, "/projects/proj/agent/cancel", `{}`, "member", userAPICoverOK},
 	{http.MethodGet, "/projects/proj/issues", "", "member", userAPICoverOK},
 	{http.MethodGet, "/projects/proj/issues/1", "", "member", userAPICoverOK},
@@ -158,8 +162,8 @@ var userAPIUncoveredRoutes = []struct {
 }
 
 func TestUserAPIUncoveredRoutesAnswerBearer(t *testing.T) {
-	if len(userAPIUncoveredRoutes) != 116 {
-		t.Fatalf("route table has %d entries, want 116", len(userAPIUncoveredRoutes))
+	if len(userAPIUncoveredRoutes) != 119 {
+		t.Fatalf("route table has %d entries, want 119", len(userAPIUncoveredRoutes))
 	}
 	fx := setupUserAPICoverFixture(t)
 	member := mintMemberLoginToken(t, fx.srv)
@@ -178,6 +182,7 @@ func TestUserAPIUncoveredRoutesAnswerBearer(t *testing.T) {
 		"DEPLOG": fx.deployLogID, "DEPCANCEL": fx.deployCancelID, "DEPRE": fx.deployRedeployID,
 		"SGKEEP": fx.suggestKeep, "SGREJECT": fx.suggestReject,
 		"TASK": fx.agentTaskID, "FID": fx.folderChangeID,
+		"STEPRUN": fx.addStep(t), "STEPGONE": fx.addStep(t),
 	}
 	seen := map[string]bool{}
 	job := ""
@@ -523,6 +528,18 @@ func (fx *userAPICoverFixture) startAgentChat(t *testing.T, member string) {
 		t.Fatalf("agent queue=%s err=%v", got.Body.String(), err)
 	}
 	fx.agentTaskID = body.Queue[0].TaskID
+}
+
+// addStep writes down a next step in the member's chat.
+func (fx *userAPICoverFixture) addStep(t *testing.T) string {
+	t.Helper()
+	step, err := fx.srv.bot.NextSteps().Add(nextstep.Step{
+		Project: "proj", OwnerID: "member-1", After: nextstep.After{Session: "w_cover"}, Do: nextstep.Do{Tool: nextstep.StartSession, Prompt: "go on"},
+	}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return step.ID
 }
 
 func (fx *userAPICoverFixture) enqueueMerge(t *testing.T, member string) {

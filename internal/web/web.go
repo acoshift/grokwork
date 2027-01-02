@@ -198,6 +198,7 @@ func New(cfg *config.Config, sessions *sessionstore.Store, hist *history.Store, 
 	s := &Server{cfg: cfg, sessions: sessions, history: hist, bot: b, webSessions: webSess, webUsers: webUsers, avatars: newAvatarStore(cfg.DataDir), audit: auditLog, deploys: deployEngine, identity: b.Identity(), apiTokens: tokens, loginTokens: loginTokens, iosDevices: iosDevices, webPush: newWebPush(cfg.DataDir), mcpStarts: newStartKeys(cfg.DataDir), repoJobs: newRepoJobs()}
 	sweepIncoming(cfg.ReposRoot())
 	b.SetProjectAgentHost(s)
+	b.SetNextStepHost(s)
 	b.SetPersonNames(s.personName)
 	s.wireDeployNotifier()
 	s.startIOSPush()

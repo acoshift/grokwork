@@ -18,6 +18,7 @@ import (
 	"github.com/acoshift/grokwork/internal/bot"
 	"github.com/acoshift/grokwork/internal/iosdevice"
 	"github.com/acoshift/grokwork/internal/logintoken"
+	"github.com/acoshift/grokwork/internal/nextstep"
 	"github.com/acoshift/grokwork/internal/projmemory"
 	"github.com/acoshift/grokwork/internal/schedule"
 	"github.com/acoshift/grokwork/internal/usermcp"
@@ -210,6 +211,9 @@ func (s *Server) registerUserAPIRoutes(h func(string, userAPIHandler)) {
 	h("POST /projects/{project}/agent/read", s.userAPIProjectAgentRead)
 	h("POST /projects/{project}/agent/queue/remove", s.userAPIProjectAgentQueueRemove)
 	h("POST /projects/{project}/agent/queue/edit", s.userAPIProjectAgentQueueEdit)
+	h("POST /projects/{project}/agent/steps/clear", s.userAPINextStepsClear)
+	h("POST /projects/{project}/agent/steps/{step}/start", s.userAPINextStepStart)
+	h("POST /projects/{project}/agent/steps/{step}/cancel", s.userAPINextStepCancel)
 	h("GET /projects/{project}/github-images", s.userAPIGitHubImage)
 
 	h("GET /projects/{project}/issues", s.userAPIIssues)
@@ -494,7 +498,7 @@ func (s *Server) writeUserAPIResult(w http.ResponseWriter, err error, out any) {
 	switch {
 	case bot.IsSpendLimit(err):
 		writeUserAPIError(w, http.StatusConflict, "spend_limit", err.Error())
-	case errors.Is(err, errUserMCPNotFound), errors.Is(err, projmemory.ErrNoNote), errors.Is(err, projmemory.ErrNoSuggestion), errors.Is(err, schedule.ErrNotFound), errors.Is(err, checks.ErrNoRun):
+	case errors.Is(err, errUserMCPNotFound), errors.Is(err, projmemory.ErrNoNote), errors.Is(err, projmemory.ErrNoSuggestion), errors.Is(err, schedule.ErrNotFound), errors.Is(err, nextstep.ErrNotFound), errors.Is(err, checks.ErrNoRun):
 		writeUserAPIError(w, http.StatusNotFound, "not_found", "not found")
 	case errors.Is(err, errUserMCPForbidden), errors.Is(err, errControlForbidden):
 		writeUserAPIError(w, http.StatusForbidden, "forbidden", "forbidden")

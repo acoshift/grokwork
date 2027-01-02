@@ -77,6 +77,7 @@ func (b *Bot) sessionIdle(threadID string, outcome runOutcome) {
 	b.wakeGrokBuild(threadID, outcome)
 	b.sendSessionWebhook(threadID, outcome)
 	b.dropReviewWorktree(threadID)
+	b.KickNextSteps()
 }
 
 // wakeGrokBuild tells the Grok Build agent following a session that it is idle.

@@ -115,6 +115,10 @@ var labels = map[string]string{
 	ActionAgentChecksRun:      "Agent ran checks",
 	ActionProjectAgentMessage: "Write to the project agent",
 	ActionProjectAgentReset:   "Start a new project agent chat",
+	ActionNextStepAdd:         "Write down a next step",
+	ActionNextStepRun:         "Run a next step",
+	ActionNextStepCancel:      "Cancel a next step",
+	ActionNextStepStop:        "Next step stopped",
 	"inbox.read":              "Mark the inbox as read",
 
 	ActionCaseEscalate:       "Escalate a case",

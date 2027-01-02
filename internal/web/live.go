@@ -144,6 +144,7 @@ type liveRevCache struct {
 	jobRev     uint64
 	quickRev   uint64
 	overlapRev uint64
+	stepRev    uint64
 	wtRev      uint64
 	busyKey    string
 	wtBucket   int64
@@ -170,6 +171,7 @@ func (s *Server) computeLiveRevs() liveRevs {
 	}
 	wtBucket := now.Unix() / 60
 	overlapRev := s.bot.OverlapRev()
+	stepRev := s.bot.NextSteps().Rev()
 	wtRev := s.bot.WorktreeFactsRev()
 
 	s.liveMu.Lock()
@@ -191,6 +193,7 @@ func (s *Server) computeLiveRevs() liveRevs {
 		s.liveCache.jobRev == jobRev &&
 		s.liveCache.quickRev == quickRev &&
 		s.liveCache.overlapRev == overlapRev &&
+		s.liveCache.stepRev == stepRev &&
 		s.liveCache.wtRev == wtRev &&
 		s.liveCache.busyKey == busyKey &&
 		s.liveCache.wtBucket == wtBucket &&
@@ -205,7 +208,7 @@ func (s *Server) computeLiveRevs() liveRevs {
 	cases, casesUntil := s.fpCases()
 	revs.Ship = s.fpShip()
 	revs.Cases = cases
-	revs.History = hashFingerprint(s.fpHistory(), strconv.FormatUint(overlapRev, 10))
+	revs.History = hashFingerprint(s.fpHistory(), strconv.FormatUint(overlapRev, 10), strconv.FormatUint(stepRev, 10))
 	revs.Worktrees = s.fpWorktrees()
 	s.liveCache = liveRevCache{
 		have:       true,
@@ -216,6 +219,7 @@ func (s *Server) computeLiveRevs() liveRevs {
 		jobRev:     jobRev,
 		quickRev:   quickRev,
 		overlapRev: overlapRev,
+		stepRev:    stepRev,
 		wtRev:      wtRev,
 		busyKey:    busyKey,
 		wtBucket:   wtBucket,

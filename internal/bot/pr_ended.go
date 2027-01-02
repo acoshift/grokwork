@@ -85,5 +85,6 @@ func (b *Bot) NotePREnded(owner, repo string, number int, state string) {
 			}
 			b.tryCleanupTerminalPR(t.threadID)
 		}
+		b.KickNextSteps()
 	})
 }

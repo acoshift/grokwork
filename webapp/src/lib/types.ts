@@ -2038,6 +2038,28 @@ export interface ProjectAgentChat {
 	turns?: ProjectAgentTurn[];
 	tasks?: ProjectAgentTask[];
 	queue?: QueueItem[];
+	steps?: NextStep[];
+}
+
+/** What the project's agent does by itself once something else is done. */
+export interface NextStep {
+	id: string;
+	state: 'waiting' | 'held' | 'started' | 'failed' | 'cancelled' | 'cut_off';
+	do: 'session_start' | 'session_continue' | 'pr_merge' | 'deploy_trigger';
+	/** Such as: Start "Logout page", and: Waits for the merge of "Login fix". */
+	what: string;
+	waits?: string;
+	/** What keeps it waiting, or why it was stopped. */
+	why?: string;
+	message?: string;
+	mode?: string;
+	model?: string;
+	/** The page of the pull request that it merges. */
+	pr?: string;
+	/** For a held step: the commit that the person has to accept. */
+	commit?: string;
+	createdAt?: string;
+	endedAt?: string;
 }
 
 /** The viewer's chat with one project's agent, with the last thing said in it. */

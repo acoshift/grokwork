@@ -10,6 +10,7 @@ Tell an agent what you need. It works in its own copy of your code, runs the che
 
 **Tell an agent what to do**
 - Each project has an agent that you chat with. It answers questions about the code, starts and continues sessions, and can merge and deploy when you ask and your role allows it.
+- Say what comes next, such as "when that is merged, start the next one", and it happens without you.
 - Start a session yourself, or from a GitHub issue, a Linear or ClickUp ticket, a customer case, an error, or a review.
 - Each session has its own git worktree and branch, so many can run at once.
 - Schedules start work every hour, day, week, or month.

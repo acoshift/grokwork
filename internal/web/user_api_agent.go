@@ -108,6 +108,7 @@ func (s *Server) userAPIProjectAgentJSON(project string, p userMCPPrincipal, all
 		"turns":   []map[string]any{},
 		"tasks":   []map[string]any{},
 		"queue":   []map[string]any{},
+		"steps":   []bot.NextStepView{},
 		"busy":    false,
 	}
 	if s.bot == nil {
@@ -173,6 +174,7 @@ func (s *Server) userAPIProjectAgentJSON(project string, p userMCPPrincipal, all
 		trows = append(trows, row)
 	}
 	out["tasks"] = trows
+	out["steps"] = s.bot.ListNextSteps(project, p.ActorID)
 	return out
 }
 

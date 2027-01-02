@@ -36,6 +36,9 @@ const (
 	// KindShipBlocked says that a session without a pull request did not ship.
 	KindShipBlocked     = "ship.blocked"
 	KindScheduleStopped = "schedule.stopped"
+	// KindNextStep says that a next step of a project-agent chat was stopped or held, or
+	// cannot go on.
+	KindNextStep = "next_step.stopped"
 	// KindError is what the error watch has to say: the cause of a new error, or why
 	// it cannot do its work.
 	KindError = "error.watch"

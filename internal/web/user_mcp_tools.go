@@ -1112,7 +1112,7 @@ func (s *Server) userMCPSessionContinue(p userMCPPrincipal, args map[string]any)
 	attach := append(append([]string{}, files.paths...), paths...)
 	res, startErr := s.bot.StartContinue(bot.ContinueOpts{
 		ThreadID: sessionID, Project: project, Prompt: prompt,
-		Actor: bot.Actor{ID: p.ActorID, DisplayName: p.DisplayName},
+		Actor: bot.Actor{ID: p.ActorID, DisplayName: p.DisplayName, Via: p.via},
 		Kind:  kind, AttachmentPaths: attach,
 	})
 	files.finish(startErr)

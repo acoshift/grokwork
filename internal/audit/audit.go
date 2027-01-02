@@ -124,6 +124,12 @@ const (
 	ActionSessionShip           = "session.ship"           // a held back direct ship, started by a person
 	ActionVerifyRun             = "verify.run"             // project verify commands (shell, no model)
 	ActionAccessDeny            = "access.deny"            // refused before any command ran
+	// Next steps of a project-agent chat. Stop is what Grok Work ends by itself, and
+	// its error is the reason.
+	ActionNextStepAdd    = "project_agent.step.add"
+	ActionNextStepRun    = "project_agent.step.run"
+	ActionNextStepCancel = "project_agent.step.cancel"
+	ActionNextStepStop   = "project_agent.step.stop"
 	// Identity linking (internal/identity). A link changes which grants, threads
 	// and spend a login resolves to, so both the grant and every refusal are
 	// events — a refused link is exactly what a "someone tried to attach a login

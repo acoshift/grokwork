@@ -35,6 +35,7 @@ import (
 	"github.com/acoshift/grokwork/internal/identity"
 	"github.com/acoshift/grokwork/internal/inbox"
 	"github.com/acoshift/grokwork/internal/messages"
+	"github.com/acoshift/grokwork/internal/nextstep"
 	"github.com/acoshift/grokwork/internal/projfiles"
 	"github.com/acoshift/grokwork/internal/projmemory"
 	"github.com/acoshift/grokwork/internal/quickreview"
@@ -326,6 +327,13 @@ type Bot struct {
 	schedules     *schedule.Store
 	scheduleMu    sync.Mutex
 	schedulesOnce sync.Once
+	// nextSteps is nil when its file could not be read (next_steps.go).
+	nextSteps     *nextstep.Store
+	nextStepHost  NextStepHost
+	nextStepsOnce sync.Once
+	nextStepKick  chan struct{}
+	stepsInFlight sync.Map
+	stepStarting  atomic.Bool
 	// errorWatch is nil when its file could not be read (error_watch.go).
 	errorWatch     *errwatch.Store
 	errorWatchOnce sync.Once
@@ -421,6 +429,12 @@ func New(cfg *config.Config, sessions *sessionstore.Store, hist *history.Store) 
 		} else {
 			b.schedules = sch
 		}
+		if ns, err := nextstep.New(cfg.DataDir); err != nil {
+			log.Printf("error: next steps are unavailable: %v", err)
+		} else {
+			b.nextSteps = ns
+		}
+		b.nextStepKick = make(chan struct{}, 1)
 		if ew, err := errwatch.New(cfg.DataDir); err != nil {
 			log.Printf("error: the error watch is unavailable: %v", err)
 		} else {
@@ -481,6 +495,7 @@ func New(cfg *config.Config, sessions *sessionstore.Store, hist *history.Store) 
 		b.startLogTrim()
 		b.startSLAInboxSweep()
 		b.startSchedules()
+		b.startNextSteps()
 		b.startOverlapScan()
 		b.startQuotaPoll()
 		b.startSpendCheck()
@@ -947,14 +962,16 @@ func (b *Bot) countActiveRuns() int {
 	return n
 }
 
+var errRunCap = errors.New("concurrent run limit reached")
+
 // runCapError is why a new run of actorID would be over a concurrency cap, or nil.
 // Do not hold a thread's lock: it takes every other one's.
 func (b *Bot) runCapError(actorID string) error {
 	if max := b.cfg.MaxConcurrentRunsValue(); max > 0 && b.countActiveRuns() >= max {
-		return fmt.Errorf("host concurrent run limit reached (%d)", max)
+		return fmt.Errorf("host %w (%d)", errRunCap, max)
 	}
 	if max := b.cfg.MaxConcurrentRunsUserValue(); max > 0 && actorID != "" && b.countActiveRunsByUser(actorID) >= max {
-		return fmt.Errorf("per-user concurrent run limit reached (%d)", max)
+		return fmt.Errorf("per-user %w (%d)", errRunCap, max)
 	}
 	return nil
 }
@@ -2784,7 +2801,7 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 	case "chat":
 		blocks.fences = append(blocks.fences, nextPromptsFence)
 		prefix = projectAgentPromptPrefix(agentCLI.Agent, proj.Name, actor, b.cfg.ResolveCapabilities(proj.Name, actor.ID)) + b.projectAgentLimits(proj.Name, actor) + "\n" + nextPromptsPrompt + b.memoryPromptBlock(proj.Name, pol) +
-			b.projectAgentRecord(threadID) + b.agentTaskState(threadID)
+			b.projectAgentRecord(threadID) + b.agentTaskState(threadID) + b.nextStepState(threadID)
 		if parsed.Kind == KindAgentReport {
 			prefix += agentReportPromptPrefix(actor)
 		} else {

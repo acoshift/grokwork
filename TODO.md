@@ -168,7 +168,7 @@ In place of GitHub Actions for projects with many checks, and of self-hosted run
 ### N7. Agents wake up on events — **shipped 2026-12-29**
 
 - [x] The project agent, Grok Build agents, and webhooks hear when a pull request passes or fails checks, is reviewed, conflicts, merges, or is deployed, and the project agent also how its own merges and deploys end. `pr_wait` is for agents that nobody can wake
-- [ ] Let a person give the project agent a next step in advance ("when it is merged, start the next one"). Its report turns only read now, because they read text that others wrote
+- [x] Next steps, 2027-01-02: a person tells the project agent what comes after something else ("when it is merged, start the next one"), and grokwork carries it out without a model. Its report turns still only read, because they read text that others wrote (`docs/design-project-agent-next-steps.md`)
 
 ### N8. Questions to the project agent — **shipped 2026-12-30**
 

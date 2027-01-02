@@ -101,6 +101,10 @@ With an error source on (Google Cloud Error Reporting, Sentry, or deploys.app), 
 
 After a session that it started, its chat gets a line and a short report when the pull request passes or fails its checks, is reviewed, conflicts, merges, or is deployed by grokwork, and when a merge or deploy that it started ends. Such a turn can only read, so it tells you and suggests a next step, and you decide. Agents outside get the same news through the [user MCP](user-mcp.md).
 
+## Next steps for the project agent
+
+You can also tell the project agent what comes next: "When the login fix is merged, start the logout page. When that is merged too, deploy api to staging." It writes each step down, and grokwork carries it out later without asking a model again. A step can wait for the merge or the end of a session, for a pull request, a deploy, or another step, and it can start or continue a session, merge, or deploy. The steps are listed over the message box of the chat, where you can read, start, or cancel each one. Your access is checked again when a step runs. A step that can no longer happen is cancelled with all that wait for it, and you get a notice. A pull request that got new commits since you asked is not merged until you say so, and an environment with a gate cannot be used in a step. At most 10 steps can wait in a project, for 30 days each.
+
 ## Project memory
 
 Agents keep short notes about a project, and every later session starts with the list. To fill it for a project that has history, press **Suggest notes** on its Memory page: a model reads past sessions and suggests notes, and you choose which ones to keep. Agents see only what you kept.

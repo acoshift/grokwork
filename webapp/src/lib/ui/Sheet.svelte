@@ -108,6 +108,7 @@
 	}
 	footer {
 		display: flex;
+		flex-wrap: wrap;
 		gap: 10px;
 		padding: 8px 16px 16px;
 	}

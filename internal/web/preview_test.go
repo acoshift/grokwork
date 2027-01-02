@@ -37,6 +37,7 @@ import (
 	"github.com/acoshift/grokwork/internal/inbox"
 	"github.com/acoshift/grokwork/internal/logintoken"
 	"github.com/acoshift/grokwork/internal/messages"
+	"github.com/acoshift/grokwork/internal/nextstep"
 	"github.com/acoshift/grokwork/internal/projmemory"
 	"github.com/acoshift/grokwork/internal/quickreview"
 	"github.com/acoshift/grokwork/internal/quota"
@@ -612,6 +613,7 @@ func TestPreviewServer(t *testing.T) {
 		seedPreviewMessages(t, srv)
 	}
 	seedPreviewSchedules(t, srv)
+	seedPreviewNextSteps(t, srv)
 	seedPreviewErrors(t, srv)
 	seedPreviewChecks(t, srv)
 	seedPreviewAudit(t, srv)
@@ -787,6 +789,38 @@ func seedPreviewErrors(t *testing.T, srv *Server) {
 	}
 	if err := srv.bot.QueueInbox("111111111111111111", inbox.KindError, "New error · assignment to entry in nil map", "The checkout writes to the cart's map before anything makes it, when a guest has no cart yet.",
 		bot.ErrorPath("webapp", "deploys", "iss_cart", "gke-1", "api"), "1390000000000000001", "webapp"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// seedPreviewNextSteps leaves a chain in webapp's chat, with a step that is held, one that
+// waits for something that may never come, and one that was cancelled.
+func seedPreviewNextSteps(t *testing.T, srv *Server) {
+	t.Helper()
+	store, now := srv.bot.NextSteps(), time.Now()
+	add := func(after nextstep.After, do nextstep.Do, edit func(*nextstep.Step)) string {
+		t.Helper()
+		s, err := store.Add(nextstep.Step{Project: "webapp", OwnerID: "111111111111111111", OwnerName: "mint", After: after, Do: do}, now.Add(-2*time.Hour))
+		if err == nil && edit != nil {
+			_, err = store.Update(s.ID, []nextstep.State{nextstep.Waiting}, edit)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s.ID
+	}
+	cookies := nextstep.After{Session: "1390000000000000003", Until: nextstep.UntilMerged}
+	logout := add(cookies, nextstep.Do{Tool: nextstep.StartSession, Title: "Logout page", Mode: "fix", Prompt: "Build the **logout page** at `/logout`.\n\n- End the session on the server, not only the cookie.\n- Show a link back to the sign-in page.\n\nThe cookie change is in #131, which is merged when you start."}, nil)
+	settings := add(nextstep.After{Step: logout, Until: nextstep.UntilMerged}, nextstep.Do{Tool: nextstep.StartSession, Title: "Settings page", Prompt: "Build the settings page."}, nil)
+	add(nextstep.After{Step: settings, Until: nextstep.UntilMerged}, nextstep.Do{Tool: nextstep.Deploy, Services: []string{"api"}, Env: "staging"}, nil)
+	add(cookies, nextstep.Do{Tool: nextstep.Merge, PR: &nextstep.PR{Owner: "acme", Repo: "webapp", Number: 128, SHA: "4f2c9ae"}}, func(s *nextstep.Step) {
+		s.State, s.SeenSHA, s.Why = nextstep.Held, "b7d21c3f00", "The pull request has commits that were not there when you asked for this."
+	})
+	add(nextstep.After{Session: "1390000000000000001", Until: nextstep.UntilMerged}, nextstep.Do{Tool: nextstep.ContinueSession, Session: "1390000000000000001", Prompt: "Remove the old queue."}, func(s *nextstep.Step) {
+		s.Why = "The session ended without anything to merge."
+	})
+	gone := add(nextstep.After{PR: &nextstep.PR{Owner: "acme", Repo: "webapp", Number: 131}}, nextstep.Do{Tool: nextstep.StartSession, Title: "Remove the cookie flag after the migration has been live for a while", Prompt: "Remove it."}, nil)
+	if _, err := store.Stop(gone, []nextstep.State{nextstep.Waiting}, nextstep.Cancelled, "Pull request #131 was closed without a merge.", now); err != nil {
 		t.Fatal(err)
 	}
 }

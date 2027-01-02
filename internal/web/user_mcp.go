@@ -34,6 +34,9 @@ type userMCPPrincipal struct {
 	// ReadOnly is a call with a read-only token. Its Role is viewer, so every check
 	// of the role holds: read the role again only through userMCPRole.
 	ReadOnly bool
+	// via is bot.Actor.Via for what starts in p's name without p asking now. Empty is
+	// a person's own call.
+	via string
 }
 
 // userMCPRole is the web role that p has now. A read-only token never has more than
@@ -66,6 +69,9 @@ func (p userMCPPrincipal) isAgent() bool {
 // actorVia is bot.Actor.Via. The web app, the JSON API, and the project agent keep
 // the default.
 func (p userMCPPrincipal) actorVia() string {
+	if p.via != "" {
+		return p.via
+	}
 	if p.isUserMCP() {
 		return bot.ViaMCP
 	}
@@ -244,6 +250,9 @@ func (s *Server) auditUserP(p userMCPPrincipal, action string, err error, detail
 	detail["source"] = p.auditSource()
 	if p.ReadOnly {
 		detail["readOnly"] = true
+	}
+	if p.via != "" {
+		detail["via"] = p.via
 	}
 	if detail["origin"] == "user-mcp" {
 		// Handlers shared with the user API and the project agent name the MCP.
