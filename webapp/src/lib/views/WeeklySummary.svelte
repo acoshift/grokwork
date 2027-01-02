@@ -8,14 +8,15 @@
 	import type { ShipBoard, WeeklyMerge, WeeklyNumbers, WeeklyRow, WeeklySummary, WeeklyWait } from '#lib/types.ts';
 	import { Board, Btn, Empty, Menu, Page, Pop, Row, Section, State, Toggle, WorkRow, type Col, type MenuItem } from '#lib/ui/index.ts';
 	import { act } from '#lib/ui/dialogs.svelte.ts';
-	import type { Work } from '#lib/slashes.ts';
+	import { merging, type Work } from '#lib/slashes.ts';
 	import ProjectPick from './ProjectPick.svelte';
 	import ShipRows from './ShipRows.svelte';
 	import { usd } from './spend.ts';
 
 	const project = $derived(param('project'));
 	const summary = new Resource<WeeklySummary>(() => withQuery('/weekly', { week: param('week'), project }), { live: ['history', 'ship', 'config'] });
-	// The summary only counts what waits. The ship board knows which ones they are.
+	// The summary only counts what waits. The ship board knows which ones they are, and has the
+	// ones too that somebody asked to merge already.
 	const waiting = new Resource<ShipBoard>(() => (summary.data?.readyNow ? withQuery('/ship', { project, state: 'ready' }) : null), { live: ['ship'] });
 
 	// Weeks are Monday to Sunday in UTC, like the months of the spend page.
@@ -174,7 +175,7 @@
 					<p class="foot">Weeks run from Monday to Sunday in UTC.{#if s.current}{' '}Last week is counted up to the same moment.{/if} “Or more” means that a part is not known. A wait is the middle one of all waits. Private chats and deleted sessions count only in the spend.</p>
 				</div>
 				{#if s.readyNow}
-					{const rows = $derived((waiting.data?.rows ?? []).slice(0, WAITING))}
+					{const rows = $derived((waiting.data?.rows ?? []).filter((r) => !merging(r.mergeJob)).slice(0, WAITING))}
 					<Section title="Waiting for a merge now" count={s.readyNow}>
 						<ShipRows {rows} />
 						{#if rows.length < s.readyNow}<Row title={rows.length ? `Show all ${s.readyNow}` : 'Show them'} href={to('/ship', { state: 'ready', project })} />{/if}

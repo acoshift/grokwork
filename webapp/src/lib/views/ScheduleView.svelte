@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { path, post } from '#lib/api.ts';
-	import { ago, exact, label, person } from '#lib/format.ts';
+	import { label, person } from '#lib/format.ts';
 	import { sessionPath, to } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
 	import type { Schedule } from '#lib/types.ts';
@@ -33,7 +33,7 @@
 			}
 		}
 	];
-	const date = new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric' });
+	const date = new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 	const status = (r: Schedule['runs'][number]) => (r.error ? 'failed' : r.skipped ? 'skipped' : r.running ? 'running' : r.label);
 </script>
 
@@ -62,12 +62,11 @@
 						<Section title="Task"><p class="prompt">{s.prompt}</p></Section>
 						<Section title="Last runs">
 							{#each s.runs as r (r.at)}
-								<Row href={r.sessionId ? to(sessionPath(r.sessionId, project)) : undefined} title={date.format(new Date(r.at))} trail={ago(r.at, true)}>
+								<Row href={r.sessionId ? to(sessionPath(r.sessionId, project)) : undefined} title={date.format(new Date(r.at))}>
 									{#snippet meta()}
-										<Status text={status(r)} />
+										<Status text={status(r)} as={status(r) === 'open' ? 'neutral' : undefined} />
 										<span>{r.error || r.skipped}</span>
 										{#if r.by}<span>started by {person(r.by)}</span>{/if}
-										<span>{exact(r.at)}</span>
 									{/snippet}
 								</Row>
 							{:else}
@@ -100,6 +99,7 @@
 <style>
 	.prompt {
 		max-width: 720px;
+		padding-right: var(--bleed);
 		white-space: pre-wrap;
 		overflow-wrap: anywhere;
 	}

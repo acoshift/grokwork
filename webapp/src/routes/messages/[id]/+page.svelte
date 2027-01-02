@@ -78,7 +78,7 @@
 			<div class="talk">
 				<header>
 					<h2 class="record-title">{c.subject}</h2>
-					<p class="sec">{c.people.map((p) => (p.id === me.id ? 'You' : p.name)).join(', ')}, in {c.project}</p>
+					<p class="sec">{[...c.people.filter((p) => p.id !== me.id).map((p) => p.name), 'you'].join(c.people.length > 2 ? ', ' : ' and ')}, in {c.project}</p>
 				</header>
 				{#if c.link}
 					<Section>
