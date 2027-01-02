@@ -18,6 +18,7 @@ func TestConfigGetQuotas(t *testing.T) {
 	if err := f.cfg.SetProjectClaudeToken("proj", "sk-ant-oat01-SECRET", false); err != nil {
 		t.Fatal(err)
 	}
+	f.cfg.ClaudeBin = writeWebFakeClaude(t) // opening the settings asks that account
 	reset := time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC)
 	bot.RecordQuotaForTest(f.srv.bot, "grok", "", quota.Update{Windows: []quota.Window{{Name: "weekly", UsedPercent: 100, ResetsAt: reset}}})
 
@@ -49,6 +50,11 @@ func TestConfigGetQuotas(t *testing.T) {
 	}
 	if p := q[3]; p.Agent != "Claude" || p.Blocked || len(p.Projects) != 1 || p.Projects[0] != "proj" {
 		t.Errorf("project account=%+v", p)
+	}
+	for end := time.Now().Add(10 * time.Second); f.srv.bot.ProjectQuotaRev() == 0; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("the project's account was not asked")
+		}
 	}
 }
 

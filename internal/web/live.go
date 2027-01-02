@@ -442,6 +442,9 @@ func (s *Server) fpConfig() string {
 	// Who sees whose picture depends on the members below, so both are one event.
 	fmt.Fprintf(&b, "pictures=%d\n", s.avatars.rev.Load())
 	fmt.Fprintf(&b, "deployPath=%q\n", s.cfg.DeployPathValue())
+	if s.bot != nil {
+		fmt.Fprintf(&b, "quotas=%d\n", s.bot.ProjectQuotaRev())
+	}
 	fmt.Fprintf(&b, "models=%q off=%q\n", s.cfg.ModelNames(), s.cfg.DisabledModelNames())
 	fmt.Fprintf(&b, "risky=%s\n", snap.RiskyPathGlobsText)
 	fmt.Fprintf(&b, "invite=%s|%s\n", snap.ClientID, snap.InviteURL)

@@ -224,6 +224,10 @@ type Bot struct {
 
 	// quotas is how much of each agent account's plan is used.
 	quotas quota.Store
+	// quotaTried is when each project's own account was last asked for its use.
+	quotaTriedMu sync.Mutex
+	quotaTried   map[string]time.Time
+	quotaRev     atomic.Int64
 
 	// lastPRImportUnix is the last time importOpenGitHubPRs ran (Unix nano).
 	// The 90s PR poller reuses it so listing every GitHub repo is not on that cadence.

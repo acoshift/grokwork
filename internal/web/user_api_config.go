@@ -29,6 +29,9 @@ func (s *Server) userAPIConfigGet(w http.ResponseWriter, r *http.Request, p user
 	out["projectAgentRuns"] = snap.ProjectAgentRuns
 	out["storageInheritCount"] = s.cfg.CountInheritingStorageProjects()
 	out["quotas"] = s.quotasJSON()
+	if strings.TrimSpace(argString(args, "project")) == "" {
+		s.bot.RefreshProjectQuotas()
+	}
 	out["githubApp"] = s.globalGitHubAppJSON()
 	out["discordConnected"] = s.bot.DiscordConnected()
 	if used, err := s.bot.ModelsUsed(time.Now()); err == nil {

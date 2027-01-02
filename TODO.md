@@ -60,7 +60,7 @@ Order is suggested priority, not a commitment. **Code on `main` wins** if this f
 - [x] Role docs (`docs/roles/`); support case guide (`docs/support-case-guide.md`)
 - [x] Real-project smoke of support + eng paths (ops)
 - [x] **Case SLA** — per-project, per-severity `firstResponseMinutes` / `resolutionMinutes`; breach computed at render time (never stored), board badge + `?sla=breached` filter, `answered` pauses only the resolution clock, reopen restarts the round
-- [ ] **SLA notifications** — nothing pings when a case breaches; the badge only appears to whoever is looking at the board
+- [x] **SLA notifications** (`docs/design-sla-inbox-notifications.md`) — one notice for each deadline that a case misses, to its owner, co-owners, engineer, and watchers
 
 ### Web UI (selected)
 
