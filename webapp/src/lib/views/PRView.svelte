@@ -10,6 +10,7 @@
 	import { Btn, Field, FormSheet, Icon, KV, Markdown, Row, Section, State, Status, Toggle } from '#lib/ui/index.ts';
 	import BoundSessions from './BoundSessions.svelte';
 	import Comments from './Comments.svelte';
+	import CopyLink from './CopyLink.svelte';
 	import Dispatch from './Dispatch.svelte';
 	import MessageForm from './MessageForm.svelte';
 	import QuickReview from './QuickReview.svelte';
@@ -90,6 +91,7 @@
 					</Btn>
 					{#if me.canStart(pr.project)}<Btn icon="ask" href={to(at('ask'), { project })}>Ask</Btn>{/if}
 					{#if me.canWrite && pr.project}<Btn onclick={() => (writing = true)}>Send to someone…</Btn><MessageForm bind:open={writing} project={pr.project} subject={pr.title} about={{ pr: `${owner}/${repo}#${n}` }} />{/if}
+					<CopyLink to={at()} />
 				</RecordHead>
 				{#if moved}
 					<div class="note">

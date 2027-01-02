@@ -9,6 +9,8 @@ export interface WhoAmI {
 	csrf: string;
 	/** False when the server runs without logins. */
 	authEnabled: boolean;
+	/** Where the server is reached from outside, when that is set. */
+	publicBaseURL?: string;
 	avatarUrl?: string;
 	projects: string[];
 	features: Features;

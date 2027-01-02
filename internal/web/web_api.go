@@ -91,11 +91,13 @@ func (s *Server) requireWebAPISession(next http.Handler) http.Handler {
 }
 
 // webAPIWhoami is the native whoami plus what only a browser needs: the CSRF
-// token for writes, the avatar, and whether there is a login to sign out of.
+// token for writes, the avatar, whether there is a login to sign out of, and the
+// public address for links that people copy.
 func (s *Server) webAPIWhoami(w http.ResponseWriter, r *http.Request, p userMCPPrincipal) {
 	out := s.userMCPWhoami(p)
 	out["csrf"] = webAPIOpenCSRF
 	out["authEnabled"] = s.cfg.WebAuthEnabled()
+	out["publicBaseURL"] = s.cfg.WebPublicBaseURLValue()
 	if sess := sessionFromContext(r.Context()); sess != nil {
 		out["csrf"] = sess.CSRF
 		out["avatarUrl"] = sess.AvatarURL

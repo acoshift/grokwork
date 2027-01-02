@@ -82,6 +82,14 @@ func TestPreviewServer(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// Agents work this repo in parallel worktrees, so a hardcoded port means the
+	// second preview to boot dies on "address already in use" — or, worse, the
+	// operator kills someone else's server to free it. GROKWORK_WEB_PREVIEW_PORT
+	// gives each worktree its own.
+	addr := "127.0.0.1:18787"
+	if p := strings.TrimSpace(os.Getenv("GROKWORK_WEB_PREVIEW_PORT")); p != "" {
+		addr = "127.0.0.1:" + p
+	}
 	cfg := &config.Config{
 		Model:            "grok-4.5",
 		QuickReviewModel: "claude-haiku-5-5-high",
@@ -153,7 +161,7 @@ func TestPreviewServer(t *testing.T) {
 		},
 		MaxTurns:   40,
 		TimeoutMs:  1800000,
-		HTTPListen: "127.0.0.1:18787",
+		HTTPListen: addr,
 		ConfigPath: filepath.Join(dir, "config.json"),
 		DataDir:    filepath.Join(dir, "data"),
 	}
@@ -163,7 +171,7 @@ func TestPreviewServer(t *testing.T) {
 	previewAuth := os.Getenv("GROKWORK_WEB_PREVIEW_AUTH") == "1"
 	if previewAuth {
 		cfg.DiscordClientSecret = "preview-secret"
-		cfg.WebPublicBaseURL = "http://127.0.0.1:18787"
+		cfg.WebPublicBaseURL = "http://" + addr
 		cfg.WebAuth = &config.WebAuthConfig{
 			Enabled:         true,
 			SessionSecret:   "preview-secret",
@@ -610,14 +618,6 @@ func TestPreviewServer(t *testing.T) {
 		if err := bot.SeedQueuedFollowupForTest(b, q[0], "webapp", q[1], q[2], map[string]string{"111111111111111111": "mint", "222222222222222222": "poon"}[q[2]], q[3]); err != nil {
 			t.Fatal(err)
 		}
-	}
-	// Agents work this repo in parallel worktrees, so a hardcoded port means the
-	// second preview to boot dies on "address already in use" — or, worse, the
-	// operator kills someone else's server to free it. GROKWORK_WEB_PREVIEW_PORT
-	// gives each worktree its own.
-	addr := "127.0.0.1:18787"
-	if p := strings.TrimSpace(os.Getenv("GROKWORK_WEB_PREVIEW_PORT")); p != "" {
-		addr = "127.0.0.1:" + p
 	}
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {

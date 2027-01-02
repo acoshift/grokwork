@@ -12,6 +12,7 @@
 	import CaseEvents from './CaseEvents.svelte';
 	import CaseSteps from './CaseSteps.svelte';
 	import Clamp from './Clamp.svelte';
+	import CopyLink from './CopyLink.svelte';
 	import IssueRows from './IssueRows.svelte';
 	import MessageForm from './MessageForm.svelte';
 	import PullRows from './PullRows.svelte';
@@ -91,6 +92,7 @@
 						{#if me.canDraft(c.project) && !engineering}<Btn onclick={() => show('answer')}>Mark answered…</Btn>{/if}
 						{#if me.canDraft(c.project)}<Btn onclick={() => show('customer-update', c.customerUpdate)}>Customer update…</Btn>{/if}
 					{/if}
+					<CopyLink to={c.caseKey ? path('c', c.caseKey) : path('cases', c.sessionId)} />
 					{#if more(c, closed, owns).length}<Menu items={more(c, closed, owns)} label="More" />{/if}
 				</RecordHead>
 				{#if !closed}<CaseSteps {c} />{/if}

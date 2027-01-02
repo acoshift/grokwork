@@ -142,6 +142,10 @@ func TestAuthOnOAuthCallback(t *testing.T) {
 	if who.Code != http.StatusOK || !strings.Contains(who.Body.String(), "Admin User") || !strings.Contains(who.Body.String(), sess.CSRF) {
 		t.Fatalf("whoami status=%d body=%s", who.Code, who.Body)
 	}
+	// Copied links start with it.
+	if want := `"publicBaseURL":"` + srv.cfg.WebPublicBaseURLValue() + `"`; srv.cfg.WebPublicBaseURLValue() == "" || !strings.Contains(who.Body.String(), want) {
+		t.Errorf("whoami has no %s: %s", want, who.Body)
+	}
 }
 
 func TestDiscordAvatarURL(t *testing.T) {
