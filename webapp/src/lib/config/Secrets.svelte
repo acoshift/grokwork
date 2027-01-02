@@ -18,32 +18,18 @@
 		);
 		return () => (gone = true);
 	});
-	const value = { key: 'value', label: 'Value', secret: true, rows: 3 };
 </script>
 
-<p class="sec small">Agents and checks in this project can read these. Use test accounts and test databases only, never production. Deploys have their own secrets.</p>
-<Section title="Secrets" foot="Each one is an environment variable in sessions that change code and in the project’s checks. Questions, investigations, reviews, and pull requests from forks don’t get them. A value is hidden in replies, logs, and history, and nobody can see it here again.">
-	{#snippet actions()}
-		<ItemSheet
-			label="Add secret"
-			title="Add a secret"
-			action="project-secret"
-			extra={{ project }}
-			asks={[
-				{ key: 'key', label: 'Name', mono: true, placeholder: 'TEST_DB_URL' },
-				{ ...value, help: 'At least 8 characters. Paste a key with several lines as it is.' }
-			]}
-			saved={reload}
-		/>
-	{/snippet}
+<p class="sec">Agents that change code can read these. Use values for tests only, never for production.</p>
+<Section foot="Each one is an environment variable in sessions that change code and in the project’s checks. Questions, investigations, reviews, and pull requests from forks don’t get them. A value is hidden in replies, logs, and history, and nobody can see it here again. Deploys have their own secrets.">
 	{#each list as s (s.name)}
 		<Row title={s.name} mono sub={host.includes(s.name) ? 'On Grok, the value in this server’s shell settings is used and not this one. Remove it there, for example from ~/.zshrc.' : undefined}>
 			{#snippet meta()}
 				{#if host.includes(s.name)}<Status text="Also set on the server" as="warning" />{/if}
-				{#if s.changedAt}<span title={exact(s.changedAt)}>Changed {ago(s.changedAt)}</span>{/if}
+				{#if s.changedAt}<span title={exact(s.changedAt)}>Changed {ago(s.changedAt, true)}</span>{/if}
 			{/snippet}
 			{#snippet end()}
-				<ItemSheet icon="pencil" label="Replace {s.name}" title="Replace {s.name}" ok="Save" action="project-secret" extra={{ project, key: s.name }} asks={[{ ...value, label: 'New value' }]} saved={reload} />
+				<ItemSheet label="Replace" title="Replace {s.name}" ok="Save" action="project-secret" extra={{ project, key: s.name }} asks={[{ key: 'value', label: 'New value', secret: true, rows: 3 }]} saved={reload} />
 				<Remove what={s.name} action="project-secret-remove" body={{ project, key: s.name }} message="Tests that need it will fail or be skipped." saved={reload} />
 			{/snippet}
 		</Row>

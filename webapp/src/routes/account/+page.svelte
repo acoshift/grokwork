@@ -4,8 +4,8 @@
 	import { me } from '#lib/me.svelte.ts';
 	import { param, setParam } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
-	import type { AccountPage, AccountSettings } from '#lib/types.ts';
-	import { Btn, Field, FormSheet, KV, Page, Row, Section, State, Status, Toggle } from '#lib/ui/index.ts';
+	import type { AccountPage, AccountSettings, WeeklySummary } from '#lib/types.ts';
+	import { Btn, Field, FormSheet, KV, Page, Row, Section, State, Toggle } from '#lib/ui/index.ts';
 	import { act } from '#lib/ui/dialogs.svelte.ts';
 	import PushSettings from '#lib/views/PushSettings.svelte';
 	import LoginTokens from '#lib/views/LoginTokens.svelte';
@@ -13,6 +13,7 @@
 
 	const account = new Resource<AccountPage>(() => '/account');
 	const settings = new Resource<AccountSettings>(() => '/account/settings');
+	const weekly = new Resource<WeeklySummary>(() => (me.who?.authEnabled ? '/weekly' : null));
 	let sheet = $state(false);
 	let key = $state('');
 
@@ -38,7 +39,7 @@
 	const result = $derived(param('err') || param('ok'));
 </script>
 
-<Page title="Account" subtitle={me.who?.displayName} back={device.phone ? '/more' : undefined}>
+<Page title={me.who?.displayName || 'Account'} subtitle={me.who?.displayName ? account.data?.role : undefined} back={device.phone ? '/more' : undefined}>
 	<div class="col">
 		{#if result}
 			<div class={['result', { bad: param('err') }]} role="status">
@@ -48,61 +49,61 @@
 		{/if}
 		<State of={account}>
 			{#snippet children(a)}
-				<Section title="You">
-					<KV label="Name" value={a.displayName} />
-					<KV label="Role" value={a.role} />
-					<KV label="Account ID" value={a.actorId} mono />
-				</Section>
-				<Section title="Logins" foot="GitHub is how commits and pull requests get your name.">
+				<Section title="Logins">
 					{#each a.logins ?? [] as l (l.actorId)}
-						<Row title={l.label || l.provider} sub={[l.name, l.subject, l.canonical ? 'this account' : l.linkedAt ? `linked ${l.linkedAt}` : ''].filter(Boolean).join(', ')}>
+						<Row title={l.label || l.provider} sub={[l.name, l.subject, l.canonical ? 'this account' : l.linkedAt ? `linked ${l.linkedAt}` : ''].filter(Boolean).join(', ')} status={l.handleUnverified ? 'Sign in with GitHub again to confirm the name' : undefined} tone="warning">
 							{#snippet end()}
-								{#if l.handleUnverified}<Status text="sign in with GitHub again to confirm the name" as="warning" />{/if}
 								{#if !l.canonical && a.linkingAvailable}
 									<Btn
-										plain
-										icon="trash"
 										label={`Unlink ${l.label || l.provider}`}
 										confirm={{ title: `Unlink your ${l.label || l.provider} login?`, message: 'You are signed out everywhere and sign in again. Access that moved to this account when you linked it stays here.', ok: 'Unlink', danger: true }}
-										onclick={() => submit('/account/unlink', 'alias', l.actorId ?? '')}
-									/>
+										onclick={() => submit('/account/unlink', 'alias', l.actorId ?? '')}>Unlink</Btn
+									>
 								{/if}
 							{/snippet}
 						</Row>
 					{/each}
 					{#each a.linkOptions ?? [] as o (o.key)}
-						<Row title={`Link ${o.label}`}>
+						<Row title={o.label} sub={o.key === 'github' ? 'Not linked. Commits do not get your name yet' : 'Not linked'}>
 							{#snippet end()}
 								<Btn
+									label={`Link ${o.label}`}
 									confirm={{ title: `Link your ${o.label} login?`, message: `You sign in at ${o.label} to prove it is yours. Its project access, teams, sessions, and cases move to this account and don’t move back.`, ok: 'Continue' }}
-									onclick={() => submit('/account/link', 'provider', o.key)}>Link…</Btn
+									onclick={() => submit('/account/link', 'provider', o.key)}>Link</Btn
 								>
 							{/snippet}
 						</Row>
 					{/each}
+					<KV label="Account ID" value={a.actorId} mono />
 				</Section>
 			{/snippet}
 		</State>
-		{#if me.who?.authEnabled}<PushSettings /><LoginTokens />{/if}
-		{#if settings.data?.messages && me.who?.authEnabled}
-			{const discord = $derived(settings.data.messages)}
-			<Section title="Messages" foot={discord.canDiscord ? 'It names the sender and has a link, and never the subject or text.' : 'Your account has no Discord login, so there is nowhere to send it.'} padded>
-				<Toggle label="Tell me on Discord about new messages" bind:checked={() => discord.discord && discord.canDiscord, (on) => void act(async () => (settings.data = await post('/account/settings/message-discord', { on })))} />
-			</Section>
+		{#if me.who?.authEnabled}
+			<PushSettings>
+				{const discord = $derived(settings.data?.messages)}
+				{#if discord?.canDiscord}
+					<div class="switch"><Toggle label="New messages on Discord" help="Only who wrote, never the subject or text" bind:checked={() => discord.discord, (on) => void act(async () => (settings.data = await post('/account/settings/message-discord', { on })))} /></div>
+				{:else if discord}<Row title="New messages on Discord" sub="Your account has no Discord login, so there is nowhere to send them" />{/if}
+				<Row title="Ready to merge" sub="Choose projects on the Ship page" href="/ship" />
+				{#if weekly.data?.notice?.available}
+					<div class="switch"><Toggle label="Weekly summary" help="Once a week, in your inbox" bind:checked={() => !!weekly.data?.notice?.on, (on) => void act(async () => { await post('/weekly/notice', { on }); await weekly.reload(); })} /></div>
+				{/if}
+			</PushSettings>
+			<LoginTokens />
 		{/if}
 		{#if settings.data?.available}
-			<Section title="Grok Build" foot={settings.data.wakeOn ? 'Used to tell your Grok Build agent that a session it waits for has finished.' : 'Not used: messages to Grok Build agents are turned off on this server, in grokBuildHook in config.json.'}>
-				<Row title="Cursor API key" sub={settings.data.cursorKeySet ? `Stored ${ago(settings.data.cursorKeySavedAt)}` : 'Not set. Add one to get these messages.'}>
+			<Section title="Cursor" foot={settings.data.wakeOn ? undefined : 'Not used: messages to Grok Build agents are turned off on this server, in grokBuildHook in config.json.'}>
+				<Row title="API key" sub={settings.data.cursorKeySet ? `Stored ${ago(settings.data.cursorKeySavedAt, true)}. Tells your Grok Build agent when a session is done` : 'Not set. Tells your Grok Build agent when a session is done'}>
 					{#snippet end()}
-						<Btn onclick={() => ((key = ''), (sheet = true))}>{settings.data?.cursorKeySet ? 'Replace…' : 'Add…'}</Btn>
+						<Btn onclick={() => ((key = ''), (sheet = true))}>{settings.data?.cursorKeySet ? 'Replace' : 'Add'}</Btn>
 						{#if settings.data?.cursorKeySet}
-							<Btn plain icon="trash" label="Remove the key" confirm={{ title: 'Remove your Cursor API key?', message: 'Your Grok Build agents get no more messages from grokwork until you add another.', ok: 'Remove', danger: true }} onclick={async () => { await post('/account/settings/cursor-key/clear'); await settings.reload(); }} />
+							<Btn label="Remove the key" confirm={{ title: 'Remove your Cursor API key?', message: 'Your Grok Build agents get no more messages from Grok Work until you add another.', ok: 'Remove', danger: true }} onclick={async () => { await post('/account/settings/cursor-key/clear'); await settings.reload(); }}>Remove</Btn>
 						{/if}
 					{/snippet}
 				</Row>
 			</Section>
 		{:else if settings.data && me.who?.authEnabled}
-			<Section title="Grok Build"><Row sub="These settings are not available: the saved ones could not be read. The server’s log has the reason." /></Section>
+			<Section title="Cursor"><Row sub="These settings are not available: the saved ones could not be read. The server’s log has the reason." /></Section>
 		{/if}
 		{#if me.who?.authEnabled}<form method="POST" action="/logout" data-sveltekit-reload><Btn type="submit">Sign out</Btn></form>{/if}
 	</div>
@@ -116,9 +117,13 @@
 	.col {
 		display: flex;
 		flex-direction: column;
-		gap: 24px;
+		gap: 26px;
 		width: 100%;
 		max-width: 640px;
+	}
+	.switch {
+		padding-right: var(--bleed);
+		border-top: 1px solid var(--line);
 	}
 	.result {
 		display: flex;
@@ -131,6 +136,6 @@
 		overflow-wrap: anywhere;
 	}
 	.bad {
-		color: var(--red);
+		color: var(--stop);
 	}
 </style>

@@ -1,8 +1,13 @@
 <script lang="ts">
+	import type { Snippet } from 'svelte';
 	import { ago } from '#lib/format.ts';
 	import { push } from '#lib/push.svelte.ts';
 	import type { PushDevice } from '#lib/types.ts';
-	import { Btn, Row, Section, Status } from '#lib/ui/index.ts';
+	import { Btn, Row, Section, Status, Toggle } from '#lib/ui/index.ts';
+	import { act, dialogs } from '#lib/ui/dialogs.svelte.ts';
+
+	/** More choices about notices. */
+	let { children }: { children?: Snippet } = $props();
 
 	void push.load();
 	let result = $state<{ text: string; bad: boolean }>();
@@ -15,20 +20,24 @@
 		else if (!res.ok) result = { bad: true, text: `Not sent: ${res.problem}.` };
 		else result = { bad: false, text: `${res.service} took the test and should show it on ${where} within a minute. If nothing comes, check that ${where} allows notifications for Grok Work and that no Focus is on, then turn notifications off and on again there.` };
 	}
+	async function change(on: boolean) {
+		if (on) return void act(push.turnOn, 'Notifications are on.');
+		if (await dialogs.confirm({ title: `Turn off notifications on ${push.here}?`, ok: 'Turn off' })) await act(() => push.remove(push.id));
+	}
 	const status = (d: PushDevice) =>
-		[d.id === push.id ? 'This device' : `App opened ${ago(d.seen)}`, d.problem ? `last one not sent: ${d.problem}` : d.sent ? `last sent ${ago(d.sent)}` : ''].filter(Boolean).join(', ');
+		[d.id === push.id ? 'This device' : `Opened ${ago(d.seen, true)}`, d.problem ? `last one not sent: ${d.problem}` : d.sent ? `last sent ${ago(d.sent, true)}` : ''].filter(Boolean).join(', ');
 </script>
 
 <section id="notifications">
-<Section title="Notifications" foot={push.info?.available ? 'Each device you turn on gets the same notices as your inbox, with the title and a short text. Signing out on a device turns it off there.' : undefined}>
-	{#if push.state === 'on'}
-		<Row title={`On for ${push.here}`}>
-			{#snippet end()}<Btn confirm={{ title: `Turn off notifications on ${push.here}?`, ok: 'Turn off' }} onclick={() => push.remove(push.id)}>Turn off</Btn>{/snippet}
-		</Row>
-	{:else if push.state === 'off'}
-		<Row title={`Off for ${push.here}`} sub={push.stopped ? 'They were on here before. They end when you sign out, remove the device, or the browser drops them.' : undefined}>
-			{#snippet end()}<Btn primary done="Notifications are on." onclick={push.turnOn}>Turn on</Btn>{/snippet}
-		</Row>
+<Section title="Notifications" foot={push.info?.available ? 'Signing out on a device turns it off there.' : undefined}>
+	{#if push.state === 'on' || push.state === 'off'}
+		<div class="switch">
+			<Toggle
+				label="On this device"
+				help={push.stopped && push.state === 'off' ? 'They were on here before. They end when you sign out, remove the device, or the browser drops them.' : 'The same notices as your inbox'}
+				bind:checked={() => push.state === 'on', (on) => void change(on)}
+			/>
+		</div>
 	{:else if push.state === 'blocked'}
 		<Row title={`Blocked on ${push.here}`} sub={push.ios ? 'Open Settings, then Notifications, then Grok Work, and turn on Allow Notifications. Then come back here.' : 'Allow notifications for this site in your browser’s settings, and for the browser in the system’s settings. Then come back here.'}>
 			{#snippet end()}<Btn onclick={push.load}>Check again</Btn>{/snippet}
@@ -48,32 +57,31 @@
 	{#each push.info?.devices ?? [] as d (d.id)}
 		<Row title={d.name} sub={status(d)}>
 			{#snippet end()}
-				{#if d.problem}<Status text="not sent" as="warning" />{/if}
+				{#if d.problem}<Status text="Not sent" as="warning" />{/if}
 				<Btn onclick={() => test(d)}>Send a test</Btn>
 				{#if d.id !== push.id}<Btn plain icon="trash" label={`Remove ${d.name}`} confirm={{ title: `Remove ${d.name}?`, message: 'It gets no more notifications until you turn them on there again.', ok: 'Remove', danger: true }} onclick={() => push.remove(d.id)} />{/if}
 			{/snippet}
 		</Row>
 	{/each}
 	{#if result}<div class={['result', { bad: result.bad }]} role="status">{result.text}</div>{/if}
+	{@render children?.()}
 </Section>
 </section>
 
 <svelte:document onvisibilitychange={() => document.visibilityState === 'visible' && void push.load()} />
 
 <style>
+	.switch {
+		padding-right: var(--bleed);
+	}
 	.result {
-		padding: 11px 16px;
-		border-top: 0.5px solid var(--line);
-		font-size: 15px;
+		padding: 10px var(--bleed) 10px 0;
+		border-top: 1px solid var(--line);
+		font-size: var(--sub);
 		line-height: 20px;
 		color: var(--sec);
 	}
 	.bad {
-		color: var(--red);
-	}
-	:global([data-ui='mac']) .result {
-		padding: 7px 0;
-		font-size: 12px;
-		line-height: 16px;
+		color: var(--stop);
 	}
 </style>
