@@ -3,6 +3,7 @@ package web
 import (
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/acoshift/grokwork/internal/bot"
 	"github.com/acoshift/grokwork/internal/ghpr"
@@ -97,6 +98,14 @@ func applySessionOverlay(row *history.Summary, se sessionstore.Listed) {
 	row.Phase = e.CasePhase()
 	row.Resolution = strings.TrimSpace(e.Resolution)
 	row.AllPRsTerminal = e.AllPRsTerminal()
+	row.PRsEndedAt = time.Time{}
+	if row.AllPRsTerminal {
+		for _, p := range e.PRs {
+			if p.EndedAt.After(row.PRsEndedAt) {
+				row.PRsEndedAt = p.EndedAt
+			}
+		}
+	}
 	row.OwnerID = e.OwnerID
 	row.CoOwnerIDs = slices.Clone(e.CoOwnerIDs)
 	row.PRs = summaryPRs(e.PRs)

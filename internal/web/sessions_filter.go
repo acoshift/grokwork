@@ -14,7 +14,7 @@ import (
 const sessionOwnerMine = "mine"
 
 // activeRecency keeps freshly finished work on the default Active view:
-// settled rows still match "active" for this long after their last update,
+// settled rows still match "active" for this long after their last update or merge,
 // then drop off. Settled = terminal label, closed case, non-case units with
 // all tracked PRs terminal, or history-only (no session overlay).
 const activeRecency = 24 * time.Hour
@@ -122,7 +122,7 @@ func sessionStateMatches(t history.Summary, state string, now time.Time) bool {
 			label == sessionstore.LabelDone ||
 			label == sessionstore.LabelAbandoned ||
 			shipped
-		return !settled || updatedWithin(t.UpdatedAt, now, activeRecency)
+		return !settled || changedWithin(t, now, activeRecency)
 	}
 	if state == "running" {
 		// Live agent job only — not the lifecycle label "in_progress", which
@@ -133,6 +133,13 @@ func sessionStateMatches(t history.Summary, state string, now time.Time) bool {
 		return false
 	}
 	return label == state
+}
+
+// changedWithin reports whether someone worked in the session, or the last of its
+// pull requests was merged or closed, inside the last d. A merge is no activity
+// of the session, so UpdatedAt alone would drop it in the moment of the merge.
+func changedWithin(t history.Summary, now time.Time, d time.Duration) bool {
+	return updatedWithin(t.UpdatedAt, now, d) || (!t.PRsEndedAt.IsZero() && now.Sub(t.PRsEndedAt) <= d)
 }
 
 // updatedWithin reports whether an RFC3339 timestamp falls inside the last d.

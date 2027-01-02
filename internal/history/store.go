@@ -164,6 +164,9 @@ type Summary struct {
 	// Used by the sessions Active filter: shipped units drop off after recency
 	// even when the lifecycle label is still needs_review / in_progress.
 	AllPRsTerminal bool
+	// PRsEndedAt is when the last of them was merged or closed. Zero when one is open
+	// or the time is not known.
+	PRsEndedAt time.Time
 	// Running is true when the bot has an active agent job on this thread
 	// (web overlay from StatusSnapshot; not stored in history JSON).
 	Running bool
