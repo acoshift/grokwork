@@ -39,7 +39,11 @@ func (s *Service) MemoryRead(token, name string) (projmemory.Note, error) {
 	if err != nil {
 		return projmemory.Note{}, err
 	}
-	return s.Memory.Get(cred.Project, name)
+	n, err := s.Memory.Get(cred.Project, name)
+	if err == nil {
+		s.Memory.NoteRead(cred.Project, n)
+	}
+	return n, err
 }
 
 // MemoryWrite creates a note (revision 0) or replaces the one at revision.

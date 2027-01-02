@@ -146,3 +146,25 @@ func (x both) Walk(fn func(history.Thread) error) error {
 	}
 	return x.b.Walk(fn)
 }
+
+func TestMonthsNamesTheModelsInUse(t *testing.T) {
+	hist, err := history.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	for _, turn := range []history.Turn{
+		{Model: "claude-opus-5", At: now.Add(-time.Second).Format(time.RFC3339)},
+		{Model: "claude-opus-5", At: now.Format(time.RFC3339)},
+		{Model: "grok-4.5", At: now.AddDate(0, -2, 0).Format(time.RFC3339)},
+		{At: now.Format(time.RFC3339)},
+	} {
+		if err := hist.Append("a", turn); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := NewMonths(hist, nil).Models(now)
+	if err != nil || len(got) != 1 || !got["claude-opus-5"].Equal(now.Truncate(time.Second)) {
+		t.Fatalf("models = %v %v", got, err)
+	}
+}

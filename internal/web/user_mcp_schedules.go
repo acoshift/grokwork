@@ -62,9 +62,10 @@ func (s *Server) userMCPSchedulesList(p userMCPPrincipal, args map[string]any) (
 	if err != nil {
 		return nil, err
 	}
+	facts := s.prFactsFor(p, project)
 	rows := []map[string]any{}
 	for _, x := range store.List(project) {
-		rows = append(rows, s.scheduleJSON(p, x))
+		rows = append(rows, s.scheduleJSON(p, x, facts))
 	}
 	return map[string]any{
 		"project": project, "schedules": rows,
@@ -150,7 +151,7 @@ func (s *Server) scheduleChanged(p userMCPPrincipal, action, project, id string,
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"ok": true, "id": id, "project": project, "schedule": s.scheduleJSON(p, x)}, nil
+	return map[string]any{"ok": true, "id": id, "project": project, "schedule": s.scheduleJSON(p, x, s.prFactsFor(p, project))}, nil
 }
 
 // managedSchedule returns a schedule that p may change.
@@ -207,7 +208,7 @@ func (s *Server) saveSchedule(p userMCPPrincipal, store *schedule.Store, project
 	return store.Save(project, id, d, p.ActorID, cmp.Or(p.DisplayName, p.ActorID), time.Now())
 }
 
-func (s *Server) scheduleJSON(p userMCPPrincipal, x schedule.Schedule) map[string]any {
+func (s *Server) scheduleJSON(p userMCPPrincipal, x schedule.Schedule, facts *prFacts) map[string]any {
 	runs := []map[string]any{}
 	for i := len(x.Runs) - 1; i >= 0 && len(runs) < shownScheduleRuns; i-- {
 		r := x.Runs[i]
@@ -219,7 +220,15 @@ func (s *Server) scheduleJSON(p userMCPPrincipal, x schedule.Schedule) map[strin
 			row["sessionId"] = r.SessionID
 			row["running"] = s.bot.ThreadRunning(r.SessionID)
 			if e, ok := s.sessions.Get(r.SessionID); ok {
-				row["label"] = e.EffectiveLabel()
+				row["label"], row["goal"] = e.EffectiveLabel(), e.Goal
+			}
+			row["prs"] = facts.ofSession(r.SessionID)
+			usd, unpriced, known := s.bot.SessionCost(r.SessionID)
+			if known {
+				row["costUsd"] = usd
+			}
+			if len(unpriced) > 0 {
+				row["unpriced"] = unpriced
 			}
 		}
 		runs = append(runs, row)
@@ -234,9 +243,8 @@ func (s *Server) scheduleJSON(p userMCPPrincipal, x schedule.Schedule) map[strin
 	if !x.Paused {
 		out["nextAt"] = x.NextAt
 	}
-	if x.LimitUSD > 0 {
-		out["spentUsd"], out["unpriced"] = s.bot.ScheduleSpend(x, time.Now())
-	}
+	// This is a minimum while unpriced names a model.
+	out["spentUsd"], out["unpriced"] = s.bot.ScheduleSpend(x, time.Now())
 	return out
 }
 

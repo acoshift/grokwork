@@ -156,9 +156,12 @@ func (s *Server) userAPIProjectAgentJSON(project string, p userMCPPrincipal, all
 		}
 	}
 	tasks := s.bot.ProjectAgentTasks(chatID)
+	facts := s.prFactsFor(p, project)
 	trows := make([]map[string]any, 0, min(len(tasks), agentTasksShown))
 	for _, listed := range tasks[:min(len(tasks), agentTasksShown)] {
-		trows = append(trows, userAPIProjectAgentTaskJSON(listed))
+		row := userAPIProjectAgentTaskJSON(listed)
+		row["prs"] = facts.ofSession(listed.ThreadID)
+		trows = append(trows, row)
 	}
 	out["tasks"] = trows
 	return out

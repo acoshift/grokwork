@@ -152,6 +152,14 @@ func (b *Bot) SpendLimit(project string) (st SpendLimitStatus, ok bool, err erro
 	}, true, nil
 }
 
+// ModelsUsed says when each model last ran in this UTC month.
+func (b *Bot) ModelsUsed(now time.Time) (map[string]time.Time, error) {
+	if b == nil || b.spendMonths == nil {
+		return nil, errors.New("no usage is recorded")
+	}
+	return b.spendMonths.Models(now)
+}
+
 // requireSpend refuses new agent work in a project that is at its limit, if the limit
 // stops work. It reads logs that changed, so do not hold a thread's lock.
 func (b *Bot) requireSpend(project string) error {

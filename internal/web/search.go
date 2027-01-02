@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/acoshift/grokwork/internal/ghpr"
+	"github.com/acoshift/grokwork/internal/history"
 	"github.com/acoshift/grokwork/internal/sessionstore"
 )
 
@@ -92,6 +93,9 @@ type searchHit struct {
 	// External is true when Href leaves the app — a tracked PR whose owner and
 	// repo were never learned has only its github.com URL to offer.
 	External bool
+
+	// prs are the pull requests of the row, for what it shows of their state.
+	prs []history.SummaryPR
 
 	score int
 	when  string // recency tiebreak (RFC3339); empty sorts last
@@ -402,6 +406,7 @@ func prSearchHits(e sessionstore.Entry, needle string) []searchHit {
 			score:   score,
 			when:    e.UpdatedAt,
 			id:      pr.PRKey(),
+			prs:     summaryPRs([]sessionstore.TrackedPR{pr}),
 		}
 		switch {
 		case pr.Owner != "" && pr.Repo != "" && pr.Number > 0:

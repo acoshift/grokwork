@@ -398,11 +398,7 @@ func (s *Server) userMCPAttachDeployPipeline(p userMCPPrincipal, project string,
 		result["owner"] = o
 		result["repo"] = r
 	}
-	if mins := s.cfg.ProjectRepoFetchIntervalMinutes(project); mins > 0 {
-		g := s.cfg.ProjectGrokOriginSettings(project)
-		opts := gitworktree.FetchOpts{PreferGrokOrigin: g.Prefer, GrokOriginRepo: g.Repo}
-		_, _ = gitworktree.MaybeFetchOpts(userMCPCtx(), repoPath, time.Duration(mins)*time.Minute, opts)
-	}
+	s.fetchDeployRepo(userMCPCtx(), project, repoPath)
 	pref := s.cfg.ProjectPrimaryBranch(project)
 	ref := gitworktree.PrimaryStartRef(userMCPCtx(), repoPath, pref)
 	result["ref"] = ref
@@ -434,6 +430,10 @@ func (s *Server) userMCPAttachDeployPipeline(p userMCPPrincipal, project string,
 		result["gated"] = gated
 		result["environmentGates"] = envRows
 	}
+	lanes, lanesErr := s.deployLanesOf(project)
+	if lanesErr != nil {
+		lanes.clipped = true // not known, which is not "nothing is live"
+	}
 	rows := make([]map[string]any, 0, len(m.Services))
 	for _, name := range m.ServiceNames() {
 		cells := make([]map[string]any, 0, len(m.Environments))
@@ -455,11 +455,20 @@ func (s *Server) userMCPAttachDeployPipeline(p userMCPPrincipal, project string,
 				}
 				cell["planned"] = planned
 			}
+			lanes.add(cell, deploy.LaneKey(project, slug, name, env))
 			cells = append(cells, cell)
 		}
 		rows = append(rows, map[string]any{"service": name, "dir": m.Dir(name), "cells": cells})
 	}
 	result["rows"] = rows
+}
+
+// fetchDeployRepo fetches, unless that was done a short time ago.
+func (s *Server) fetchDeployRepo(ctx context.Context, project, dir string) {
+	if mins := s.cfg.ProjectRepoFetchIntervalMinutes(project); mins > 0 {
+		g := s.cfg.ProjectGrokOriginSettings(project)
+		_, _ = gitworktree.MaybeFetchOpts(ctx, dir, time.Duration(mins)*time.Minute, gitworktree.FetchOpts{PreferGrokOrigin: g.Prefer, GrokOriginRepo: g.Repo})
+	}
 }
 
 // userMCPDeployManifestPath is the repo-relative pipeline file the web Deploys
@@ -485,6 +494,15 @@ func (s *Server) userMCPDeployGet(p userMCPPrincipal, args map[string]any) (map[
 	s.fillDeployRunDisplay(p, &run)
 	out := userMCPDeployRunJSON(run)
 	out["canDeploy"] = s.userMCPCanDeploy(p, run.Project, run.Env)
+	lanes, err := s.deployLanesOf(run.Project)
+	if err != nil {
+		return nil, err
+	}
+	if st := lanes.lanes[run.Lane()]; st.HasCurrent {
+		out["live"] = s.deployLiveJSON(st.Current)
+	} else if lanes.clipped {
+		out["liveUnknown"] = true
+	}
 	return out, nil
 }
 
@@ -835,8 +853,12 @@ func (s *Server) userMCPActionsRun(p userMCPPrincipal, args map[string]any) (map
 		"workflowName": detail.WorkflowName, "branch": detail.Branch, "headSha": detail.HeadSHA,
 		"event": detail.Event, "status": detail.Status, "conclusion": detail.Conclusion,
 		"url": detail.URL, "createdAt": detail.CreatedAt, "updatedAt": detail.UpdatedAt,
-		"jobs": jobs,
+		"jobs":   jobs,
+		"canFix": runFailed(detail) && slices.Contains(ownCodeEvents, detail.Event),
+		"canRerun": detail.Status == "completed" && s.cfg.FeatureGitHubWrites() && config.RoleAtLeast(p.Role, config.WebRoleMember) &&
+			s.cfg.ResolveCapabilities(strings.TrimSpace(project), p.ActorID).GithubWrites,
 	}
+	s.addActionsRunPR(out, strings.TrimSpace(project), active.Owner, active.Repo, detail)
 	if jobID, ok := opsArgInt64(args, "jobId"); ok && jobID > 0 {
 		logText, logErr := ghpr.JobLogWith(userMCPCtx(), s.ghRun(), cwd, runID, jobID, actionsJobLogMaxRunes)
 		if logErr != nil {
@@ -863,10 +885,20 @@ func userMCPActionJobsJSON(jobs []ghpr.RunJob) []map[string]any {
 				"name": st.Name, "status": st.Status, "conclusion": st.Conclusion, "number": st.Number,
 			})
 		}
-		out = append(out, map[string]any{
+		row := map[string]any{
 			"id": j.ID, "name": j.Name, "status": j.Status, "conclusion": j.Conclusion, "url": j.URL,
 			"steps": steps,
-		})
+		}
+		if !j.StartedAt.IsZero() {
+			row["startedAt"] = userMCPTimeJSON(j.StartedAt)
+			if !j.CompletedAt.IsZero() {
+				row["completedAt"] = userMCPTimeJSON(j.CompletedAt)
+			}
+		}
+		if st, ok := failedStep(j); ok {
+			row["failedStep"] = map[string]any{"number": st.Number, "name": st.Name}
+		}
+		out = append(out, row)
 	}
 	return out
 }
@@ -1630,6 +1662,7 @@ func (s *Server) userMCPConfigGet(p userMCPPrincipal, args map[string]any) (map[
 		"autoFixCI":              snap.AutoFixCI,
 		"autoFixCIMax":           snap.AutoFixCIMax,
 		"checks":                 s.checksSettingsJSON(),
+		"maxConcurrentDeploys":   s.cfg.MaxConcurrentDeploysValue(),
 		"deployPath":             userMCPStringList(s.cfg.DeployPathValue()),
 		"boardStaleDays":         snap.BoardStaleDays,
 		"boardDigestChannel":     snap.BoardDigestChannel,
@@ -2317,12 +2350,12 @@ func (s *Server) userMCPWorktreesPruneIdle(p userMCPPrincipal) (map[string]any, 
 	if s.bot == nil {
 		return nil, errors.New("bot unavailable")
 	}
-	n, err := s.bot.PruneIdleNow()
-	s.auditUserP(p, audit.ActionWorktreePruneIdle, err, map[string]any{"count": n})
+	n, kept, err := s.bot.PruneIdleNow()
+	s.auditUserP(p, audit.ActionWorktreePruneIdle, err, map[string]any{"count": n, "kept": kept})
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"ok": true, "count": n}, nil
+	return map[string]any{"ok": true, "count": n, "kept": kept}, nil
 }
 
 func userMCPAPITokenJSON(rec apitoken.Record) map[string]any {

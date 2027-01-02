@@ -70,6 +70,11 @@ export interface ActiveRun {
 	startedAt?: string;
 	sessionKind?: string;
 	askPrKey?: string;
+	prs?: TrackedPR[];
+	ownerName?: string;
+	openQuestionCount?: number;
+	/** It went to the main branch without a pull request. */
+	shippedAt?: string;
 }
 
 export interface ProjectOverview {
@@ -146,6 +151,9 @@ export interface SessionRow {
 	phase?: string;
 	resolution?: string;
 	sessionKind?: string;
+	openQuestionCount?: number;
+	/** It went to the main branch without a pull request. */
+	shippedAt?: string;
 }
 
 export interface SessionList {
@@ -253,6 +261,31 @@ export interface SessionDetail {
 	repo?: string;
 }
 
+/** How far a pull request is, for a row in a list. What is not known is left out, and is not a "no". */
+export interface PRFacts {
+	state: 'open' | 'draft' | 'merged' | 'closed';
+	/** The words of the ship board. */
+	status?: string;
+	ready: boolean;
+	/** GitHub's checks and those of this server together. */
+	checks?: 'passed' | 'failed' | 'running' | 'none';
+	checksPassed?: number;
+	checksFailed?: number;
+	checksRunning?: number;
+	/** What GitHub counts, and a request for changes by the team. */
+	review?: 'approved' | 'changes' | 'waiting' | 'none';
+	/** The verdict of the team in grokwork, which GitHub does not count. */
+	teamReview?: string;
+	conflicts?: boolean;
+	/** Somebody asked for the merge. */
+	merging?: boolean;
+	old?: boolean;
+	/** Findings of the quick review of this commit. */
+	findings?: number;
+	/** How closely a person has to read it. */
+	need?: string;
+}
+
 export interface TrackedPR {
 	number?: number;
 	url?: string;
@@ -262,6 +295,7 @@ export interface TrackedPR {
 	failing?: boolean;
 	isDraft?: boolean;
 	title?: string;
+	facts?: PRFacts;
 }
 
 export interface BoundIssue {
@@ -443,6 +477,7 @@ export interface TodayItem {
 	decisionText?: string;
 	prNumber?: number;
 	prUrl?: string;
+	facts?: PRFacts;
 }
 
 export interface SearchResponse {
@@ -481,6 +516,8 @@ export interface SearchHit {
 	project?: string;
 	badge?: string;
 	href?: string;
+	at?: string;
+	prs?: TrackedPR[];
 }
 
 export interface CaseList {
@@ -526,6 +563,7 @@ export interface CaseRow {
 	customerUpdate?: string;
 	dossierSummary?: string;
 	resolution?: string;
+	prs?: TrackedPR[];
 }
 
 export interface CaseDetail {
@@ -708,6 +746,9 @@ export interface Note {
 	updatedBy: NoteBy;
 	deletedAt?: string;
 	deletedBy?: NoteBy;
+	/** How often agents opened it. Left out while nothing was counted in this project. */
+	reads?: number;
+	lastReadAt?: string;
 }
 
 /** A note that a model wrote from past sessions, waiting for a person. */
@@ -732,6 +773,8 @@ export interface NoteList {
 	notes: Note[];
 	enabled: boolean;
 	limit: number;
+	/** When counting reads began. */
+	readsSince?: string;
 }
 
 export interface LinearIssue {
@@ -792,7 +835,7 @@ export interface ErrorFound {
 	note?: string;
 	cause?: string;
 	running?: boolean;
-	deploy?: { runId: string; service?: string; env?: string; shortSha?: string; endedAt: string; prs: { owner: string; repo: string; number: number }[] };
+	deploy?: { runId: string; service?: string; env?: string; shortSha?: string; endedAt: string; prs: { owner: string; repo: string; number: number; title?: string; facts?: PRFacts }[] };
 }
 
 export interface ErrorAfterDeploy {
@@ -911,6 +954,22 @@ export interface WeeklyMerge {
 	at: string;
 }
 
+export interface ScheduleRun {
+	at: string;
+	sessionId?: string;
+	running?: boolean;
+	label?: string;
+	goal?: string;
+	by?: string;
+	skipped?: string;
+	error?: string;
+	prs?: TrackedPR[];
+	/** What the session has cost so far. Left out when nothing is known. */
+	costUsd?: number;
+	/** Models whose cost is not known: costUsd is then a minimum. */
+	unpriced?: string[];
+}
+
 /** A task that a project runs at set times. */
 export interface Schedule {
 	id: string;
@@ -937,7 +996,7 @@ export interface Schedule {
 	/** Why the server paused it. */
 	stopped?: string;
 	nextAt?: string;
-	runs: { at: string; sessionId?: string; running?: boolean; label?: string; by?: string; skipped?: string; error?: string }[];
+	runs: ScheduleRun[];
 }
 
 /** A small model's first look at a pull request. */
@@ -1043,6 +1102,7 @@ export interface ShipRow {
 	caseTitle?: string;
 	casePhase?: string;
 	labelManual?: boolean;
+	facts?: PRFacts;
 }
 
 /** One check of a pull request that ran on this server. */
@@ -1095,6 +1155,10 @@ export interface ChecksRun {
 	ownFile?: boolean;
 	/** Why GitHub was not told. */
 	reportError?: string;
+	/** The project tells GitHub of results. Left out for the checks of a session. */
+	reports?: boolean;
+	/** GitHub was told something about this run. */
+	told?: boolean;
 }
 
 export interface ChecksList {
@@ -1212,6 +1276,8 @@ export interface ReviewRow {
 	headSha?: string;
 	headNow?: string;
 	state?: string;
+	title?: string;
+	facts?: PRFacts;
 }
 
 /** A file of a project folder that is in none of its repositories. */
@@ -1450,6 +1516,72 @@ export interface DeployBoard {
 	scanLimit?: number;
 }
 
+export interface DeployLive {
+	runId: string;
+	sha: string;
+	shortSha: string;
+	subject?: string;
+	ref?: string;
+	endedAt?: string;
+	actorName?: string;
+}
+
+/** How far a deploy is, for a row without its steps. */
+export interface DeployProgress {
+	runId: string;
+	project: string;
+	service: string;
+	env: string;
+	status: string;
+	shortSha?: string;
+	actorName?: string;
+	queuedAt?: string;
+	startedAt?: string;
+	endedAt?: string;
+	stepCount?: number;
+	/** Counted from 1. */
+	step?: number;
+	stepName?: string;
+}
+
+/** GET /projects/{project}/deploys/preview?env=&ref=&owner=&repo= */
+export interface DeployPreview {
+	project: string;
+	env: string;
+	ref: string;
+	sha: string;
+	shortSha: string;
+	subject?: string;
+	services: DeployPreviewService[];
+	/** The changes that would go out, newest first, with the services that do not have them yet. */
+	commits: (CommitRow & { services: string[] })[];
+	/** There are more commits than in the list. */
+	clipped: boolean;
+	canDeploy: boolean;
+}
+
+export interface DeployPreviewService {
+	service: string;
+	deployable: boolean;
+	/** Why it is not. */
+	reason?: string;
+	live?: DeployLive;
+	liveUnknown?: boolean;
+	latest?: DeployProgress;
+	/** Commits that are not live yet. Left out when nothing is live, or its commit is gone. */
+	ahead?: number;
+	/** Commits that are live and would go away. */
+	behind?: number;
+}
+
+/** GET /running */
+export interface RunningList {
+	runs: ActiveRun[];
+	checks: ChecksRun[];
+	deploys: DeployProgress[];
+	at: string;
+}
+
 export interface DeployLane {
 	project: string;
 	repo?: string;
@@ -1465,6 +1597,7 @@ export interface DeployLane {
 	subject?: string;
 	actor?: string;
 	age?: string;
+	latest?: DeployProgress;
 }
 
 export interface CherryPickJob {
@@ -1519,6 +1652,11 @@ export interface DeployPipelineCell {
 	reason?: string;
 	steps?: number;
 	planned?: DeployPlannedStep[];
+	/** What is live there. */
+	live?: DeployLive;
+	/** Older deploys were not read, so nobody knows whether something is live. */
+	liveUnknown?: boolean;
+	latest?: DeployProgress;
 }
 
 export interface DeployPlannedStep {
@@ -1547,6 +1685,10 @@ export interface DeployRun {
 	queuedAt?: string;
 	supersededBy?: string;
 	canDeploy?: boolean;
+	/** What is live there. */
+	live?: DeployLive;
+	/** Older deploys were not read, so nobody knows whether something is live. */
+	liveUnknown?: boolean;
 }
 
 export interface DeployStep {
@@ -1616,6 +1758,9 @@ export interface ActionJob {
 	conclusion?: string;
 	url?: string;
 	steps?: ActionJobStep[];
+	startedAt?: string;
+	completedAt?: string;
+	failedStep?: { number: number; name: string };
 }
 
 export interface ActionRunDetail {
@@ -1630,6 +1775,11 @@ export interface ActionRunDetail {
 	attempt?: number;
 	url?: string;
 	jobs?: ActionJob[];
+	/** An agent can look for the cause here. A run of a pull request is fixed from its page. */
+	canFix?: boolean;
+	canRerun?: boolean;
+	/** The open pull request of its branch. */
+	pr?: { owner: string; repo: string; number: number; title?: string; facts?: PRFacts };
 }
 
 export interface AccountPage {
@@ -1742,6 +1892,14 @@ export interface StorageFile {
 	cannotDownload?: boolean;
 }
 
+/** POST /worktrees/prune-idle */
+export interface PruneIdleResult {
+	ok: boolean;
+	count: number;
+	/** Idle ones that stay, because their work is nowhere else. */
+	kept: number;
+}
+
 export interface WorktreeList {
 	worktrees?: WorktreeRow[];
 	items?: WorktreeRow[];
@@ -1758,6 +1916,12 @@ export interface WorktreeRow {
 	idlePastTTL?: boolean;
 	lastActiveAt?: string;
 	hasSession?: boolean;
+	title?: string;
+	ownerName?: string;
+	/** Measured in the background. Left out until then. */
+	sizeBytes?: number;
+	/** Removing it would lose work. Left out while nobody knows. */
+	unsaved?: boolean;
 }
 
 export interface HistoryList {

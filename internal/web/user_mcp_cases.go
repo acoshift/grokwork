@@ -180,10 +180,13 @@ func (s *Server) userMCPCasesList(p userMCPPrincipal, args map[string]any) (map[
 	if s.bot != nil {
 		board = s.bot.ListCaseBoardQuery(q)
 	}
+	facts := s.prFactsFor(p, q.Project)
 	rows := []map[string]any{}
 	for _, g := range board.Groups {
 		for _, r := range g.Rows {
-			rows = append(rows, userMCPCaseRowJSON(r, s.sessionPublicURL(r.ThreadID)))
+			row := userMCPCaseRowJSON(r, s.sessionPublicURL(r.ThreadID))
+			row["prs"] = facts.ofSession(r.ThreadID)
+			rows = append(rows, row)
 		}
 	}
 	return map[string]any{
@@ -1368,11 +1371,12 @@ func (s *Server) userMCPErrorsList(p userMCPPrincipal, args map[string]any) (map
 	}
 	groups := res.Groups[:min(len(res.Groups), errorListCap)]
 	watched := s.bot.ErrorWatch().Get(project)
+	facts := s.prFactsFor(p, project)
 	rows := make([]map[string]any, 0, len(groups))
 	for _, g := range groups {
 		row := userMCPErrorGroupJSON(g)
 		if f := watched.Find(errwatch.Tracked(g)); f != nil {
-			row["watch"] = s.errorFoundJSON(*f)
+			row["watch"] = s.errorFoundJSON(*f, project, facts)
 		}
 		rows = append(rows, row)
 	}
@@ -1440,7 +1444,8 @@ func (s *Server) userMCPErrorGet(p userMCPPrincipal, args map[string]any) (map[s
 	// Only sessions that can take the work come back, so these are the same list.
 	out["fixHits"] = out["sessions"]
 	if f := s.bot.ErrorWatch().Get(project).Find(errwatch.Tracked(got.Group)); f != nil {
-		out["watch"] = s.errorFoundJSON(*f)
+		facts := s.prFactsFor(p, project)
+		out["watch"] = s.errorFoundJSON(*f, project, facts)
 	}
 	if s.grokInvestigateLacksMCP(project, p.ActorID, "") {
 		out["investigateNote"] = errorGrokBannerCopy(s.cfg.ResolveCapabilities(project, p.ActorID).CanShip())

@@ -95,6 +95,27 @@ func (m *Months) Project(project string, p Pricer, now time.Time) (Month, error)
 	return out, nil
 }
 
+// Models says when each model last ran in the UTC month of now, by its name in the
+// price table.
+func (m *Months) Models(now time.Time) (map[string]time.Time, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err := m.refresh(now.UTC()); err != nil {
+		return nil, err
+	}
+	out := map[string]time.Time{}
+	err := m.Walk(func(th history.Thread) error {
+		for _, t := range th.Turns {
+			at, err := time.Parse(time.RFC3339Nano, strings.TrimSpace(t.At))
+			if name := config.ModelRateKey(t.Model); err == nil && name != "" && at.After(out[name]) {
+				out[name] = at.UTC()
+			}
+		}
+		return nil
+	})
+	return out, err
+}
+
 // Walk makes the turns that are kept a ThreadSource. The caller holds m.mu.
 func (m *Months) Walk(fn func(history.Thread) error) error {
 	for th := range maps.Values(m.threads) {

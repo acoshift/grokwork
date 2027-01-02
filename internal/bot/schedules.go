@@ -15,7 +15,6 @@ import (
 	"github.com/acoshift/grokwork/internal/inbox"
 	"github.com/acoshift/grokwork/internal/schedule"
 	"github.com/acoshift/grokwork/internal/sessionstore"
-	"github.com/acoshift/grokwork/internal/spend"
 )
 
 // Scheduled sessions. A schedule (internal/schedule) starts an ordinary web session
@@ -240,26 +239,26 @@ func (b *Bot) scheduleSkip(s schedule.Schedule, now time.Time) string {
 // spend report), and the models whose runs have no known cost: they have no price, or
 // their CLI did not say what they used.
 func (b *Bot) ScheduleSpend(s schedule.Schedule, now time.Time) (usd float64, unpriced []string) {
-	month := now.UTC().Format("2006-01")
+	now = now.UTC()
+	month, start := now.Format("2006-01"), time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
 	seen := map[string]bool{}
 	for _, r := range s.Runs {
 		if r.SessionID == "" || seen[r.SessionID] {
 			continue
 		}
 		seen[r.SessionID] = true
-		th, err := b.history.Get(r.SessionID)
-		if err != nil {
-			continue // it has not finished its first run
+		// Nobody wrote to this log since the month began, so it has nothing of it.
+		if stamp, ok := b.history.Stamp(r.SessionID); !ok || stamp.ModTime.Before(start) {
+			continue
 		}
-		for _, turn := range th.Turns {
-			if at, err := time.Parse(time.RFC3339, turn.At); err != nil || at.UTC().Format("2006-01") != month {
-				continue
-			}
-			row := spend.ForThread(history.Thread{Turns: []history.Turn{turn}}, b.cfg)
-			usd += row.Dollars
-			// A run that worked and reported no tokens cost something all the same.
-			unknown := row.Unpriced > 0 || (turn.Usage == nil || turn.Usage.BilledTokens() == 0) && turn.Status == "done" && turn.RunKind != RunKindNotice
-			if name := cmp.Or(turn.Model, "unknown"); unknown && !slices.Contains(unpriced, name) {
+		turns := slices.DeleteFunc(slices.Clone(b.bareTurns(r.SessionID)), func(t history.Turn) bool {
+			at, err := time.Parse(time.RFC3339, t.At)
+			return err != nil || at.UTC().Format("2006-01") != month
+		})
+		cost, unknown, _ := b.turnsCost(turns)
+		usd += cost
+		for _, name := range unknown {
+			if !slices.Contains(unpriced, name) {
 				unpriced = append(unpriced, name)
 			}
 		}
