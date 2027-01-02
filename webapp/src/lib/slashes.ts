@@ -1,8 +1,9 @@
 // The four slashes of a piece of work: Code, Checks, Review, Merge. This is the one
 // place that works them out, for lists and for the track on a record's page.
-// What is not known is '' (not started), and never counts as passed.
+// What is not known is '' (not started), and never counts as passed. The server says it in
+// `facts`; rows of an older server have none, and then their own fields are read.
 import { label, plural, type Tone } from './format';
-import type { ActiveRun, CaseDetail, MergeJob, PRDetail, SessionRow, ShipRow, TodayItem, TrackedPR } from './types';
+import type { ActiveRun, CaseDetail, MergeJob, PRDetail, PRFacts, ScheduleRun, SearchHit, SessionRow, ShipRow, TodayItem, TrackedPR } from './types';
 import { needWords } from './views/need';
 
 /** '' not started or not known, done, run under way, ok ready to go, wait needs somebody,
@@ -34,86 +35,151 @@ export const say = (steps: Step[], names = WORK_STEPS) => steps.map((s, i) => `$
 const TONES: Record<Step, Tone> = { '': 'neutral', done: 'neutral', run: 'active', ok: 'good', wait: 'warning', stop: 'bad' };
 export const stepTone = (s: Step) => TONES[s];
 
-/** GitHub's checks as the server writes them: "✓ 3 · ✗ 1 · … 2", "none", or nothing when
- * they have not been read. */
+const upper = (s: string | undefined) => (s ?? '').toUpperCase();
+const conflicts = (state: string | undefined) => /^(DIRTY|CONFLICTING)$/.test(upper(state));
+
+/** Whether a merge that was asked for is still under way. */
+export const merging = (job: MergeJob | undefined) => !!job && job.active !== false && !/^(merged|merge failed)$/i.test(job.phase ?? '');
+
+/** The server's summary of GitHub's checks in numbers. Only for rows without facts, and
+ * never for showing: the summary itself is written in signs. */
 export function checkCounts(raw: string | undefined) {
 	const n = (sign: string) => Number(new RegExp(sign + '\\s*(\\d+)').exec(raw ?? '')?.[1] ?? 0);
 	return { passed: n('✓'), failed: n('✗'), running: n('…'), none: raw?.trim().toLowerCase() === 'none' };
 }
 
-function checksStep(raw: string | undefined, failing = false): { state: Step; note: string } {
-	const c = checkCounts(raw);
-	if (c.failed || failing) return { state: 'stop', note: c.failed ? `${c.failed} of ${c.passed + c.failed + c.running} failed` : 'Failed' };
-	if (c.running) return { state: 'run', note: c.passed ? `${c.passed} of ${c.passed + c.running} done` : 'Running' };
-	if (c.passed) return { state: 'done', note: `${c.passed} passed` };
-	return { state: '', note: c.none ? 'None' : 'Not known yet' };
+/** The checks on GitHub of a pull request's page, in numbers. */
+export function prCounts(d: Pick<PRDetail, 'checks' | 'checkRuns'>) {
+	if (!d.checkRuns?.length) return checkCounts(d.checks);
+	const n = (...results: string[]) => d.checkRuns!.filter((c) => results.includes(c.result)).length;
+	return { passed: n('pass'), failed: n('fail'), running: n('pending'), none: false };
 }
 
-const upper = (s: string | undefined) => (s ?? '').toUpperCase();
-const conflicts = (state: string | undefined) => /^(DIRTY|CONFLICTING)$/.test(upper(state));
-
-function ended(state: string | undefined): Work | undefined {
-	if (upper(state) === 'MERGED') return { steps: ['done', 'done', 'done', 'done'], text: 'Merged', tone: 'neutral' };
-	if (upper(state) === 'CLOSED') return { steps: ['done', '', '', ''], text: 'Closed', tone: 'neutral' };
+type Counts = Omit<ReturnType<typeof checkCounts>, 'none'>;
+const countFacts = (c: Counts) => ({ checksPassed: c.passed, checksFailed: c.failed, checksRunning: c.running });
+function countState(c: ReturnType<typeof checkCounts>, failing = false): PRFacts['checks'] {
+	return c.failed || failing ? 'failed' : c.running ? 'running' : c.passed ? 'passed' : c.none ? 'none' : undefined;
 }
 
-/** Whether a merge that was asked for is still under way. */
-export const merging = (job: MergeJob | undefined) => !!job && job.active !== false && !/^(merged|merge failed)$/i.test(job.phase ?? '');
+type Known = Partial<PRFacts>;
+
+/** What an older answer of the server says, in the words of facts. */
+function rowFacts(r: ShipRow): Known {
+	const counts = checkCounts(r.checks);
+	const review = upper(r.review);
+	return {
+		state: (r.isDraft ? 'draft' : (r.state ?? 'open').toLowerCase()) as PRFacts['state'],
+		ready: r.ready,
+		checks: countState(counts, r.checksFailing),
+		...countFacts(counts),
+		review: review === 'CHANGES_REQUESTED' ? 'changes' : review === 'REVIEW_REQUIRED' ? 'waiting' : review === 'APPROVED' ? 'approved' : undefined,
+		teamReview: r.teamRollup,
+		conflicts: conflicts(r.mergeState),
+		merging: merging(r.mergeJob),
+		findings: r.quickReview?.findings,
+		need: r.quickReview?.need
+	};
+}
+
+function prFacts(pr: TrackedPR): Known {
+	if (pr.facts) return pr.facts;
+	return { state: (pr.isDraft && !/^(merged|closed)$/i.test(pr.state ?? '') ? 'draft' : (pr.state || 'open').toLowerCase()) as PRFacts['state'], checks: pr.failing ? 'failed' : undefined };
+}
+
+function checksStep(f: Known): { state: Step; note: string } {
+	const { checksPassed: ok = 0, checksFailed: bad = 0, checksRunning: busy = 0 } = f;
+	switch (f.checks) {
+		case 'failed':
+			return { state: 'stop', note: bad ? `${bad} of ${ok + bad + busy} failed` : 'Failed' };
+		case 'running':
+			return { state: 'run', note: ok && busy ? `${ok} of ${ok + busy} done` : 'Running' };
+		case 'passed':
+			return { state: 'done', note: ok ? `${ok} passed` : 'Passed' };
+		case 'none':
+			return { state: '', note: 'None' };
+	}
+	return { state: '', note: 'Not known yet' };
+}
+
+function reviewStep(f: Known): Step {
+	if (f.review === 'changes' || f.teamReview === 'changes_requested') return 'stop';
+	if (f.review === 'waiting' || f.need === 'review' || f.need === 'look') return 'wait';
+	if (f.review === 'approved' || f.teamReview === 'approved') return 'done';
+	return '';
+}
+
+const failedText = (f: Known) => (f.checksFailed ? plural(f.checksFailed, 'check') + ' failed' : 'Checks failed');
+
+/** An open or ended pull request by its facts. Every list goes through this. */
+export function factsWork(f: Known): Work {
+	if (f.state === 'merged') return { steps: ['done', 'done', 'done', 'done'], text: 'Merged', tone: 'neutral' };
+	if (f.state === 'closed') return { steps: ['done', '', '', ''], text: 'Closed', tone: 'neutral' };
+	const checks = checksStep(f).state;
+	const review = reviewStep(f);
+	const at = (merge: Step): Steps => ['done', checks, review, merge];
+	if (f.merging) return { steps: at('run'), text: 'Merging', tone: 'active' };
+	if (f.conflicts) return { steps: at('stop'), text: 'Conflicts', tone: 'bad' };
+	if (checks === 'stop') return { steps: at(''), text: failedText(f), tone: 'bad' };
+	if (review === 'stop') return { steps: at(''), text: 'Changes asked', tone: 'bad' };
+	if (f.state === 'draft') return { steps: at(''), text: 'Draft', tone: 'neutral' };
+	if (checks === 'run') return { steps: at(''), text: 'Checks are running', tone: 'active' };
+	if (f.ready) {
+		const found = f.findings ? plural(f.findings, 'finding') : '';
+		const read = f.need === 'review' ? 'Read it first' : f.need === 'look' ? needWords('look')!.short : '';
+		if (read) return { steps: at('ok'), text: [read, found].filter(Boolean).join(', '), tone: 'warning' };
+		return { steps: at('ok'), text: found ? `Ready, ${found}` : 'Ready', tone: 'good' };
+	}
+	if (review === 'wait') return { steps: at(''), text: 'Needs a review', tone: 'warning' };
+	return { steps: at(''), text: 'Open', tone: 'neutral' };
+}
+
+const over = (f: Known) => f.state === 'merged' || f.state === 'closed';
+
+/** The slashes while an agent works on it: what was checked and read is what it was. */
+function busySteps(f: Known | undefined): Steps {
+	if (!f || over(f)) return ['run', '', '', ''];
+	const [, checks, review] = factsWork(f).steps;
+	return ['run', checks === 'run' ? '' : checks, review, ''];
+}
 
 /** A row of the ship board or of Today. */
 export function shipWork(r: ShipRow): Work {
-	const over = ended(r.state);
-	if (over) return over;
-	const checks = checksStep(r.checks, r.checksFailing);
-	const review = upper(r.review);
-	const need = needWords(r.quickReview?.need);
-	let third: Step = '';
-	if (review === 'CHANGES_REQUESTED' || r.teamRollup === 'changes_requested') third = 'stop';
-	else if (review === 'REVIEW_REQUIRED' || r.quickReview?.need === 'review' || r.quickReview?.need === 'look') third = 'wait';
-	else if (review === 'APPROVED' || r.teamRollup === 'approved') third = 'done';
-	const steps: Steps = ['done', checks.state, third, ''];
-
-	if (merging(r.mergeJob)) return { steps: [...steps.slice(0, 3), 'run'] as Steps, text: label(r.mergeJob!.phase || 'Merging'), tone: 'active' };
-	if (r.running || r.queue) return { steps: ['run', checks.state === 'run' ? '' : checks.state, third, ''], text: 'Agent is working', tone: 'active' };
-	if (conflicts(r.mergeState)) return { steps: [...steps.slice(0, 3), 'stop'] as Steps, text: 'Conflicts', tone: 'bad' };
-	if (checks.state === 'stop') return { steps, text: /failed$/.test(checks.note) && checks.note !== 'Failed' ? plural(checkCounts(r.checks).failed, 'check') + ' failed' : 'Checks failed', tone: 'bad' };
-	if (third === 'stop') return { steps, text: 'Changes asked', tone: 'bad' };
-	if (r.isDraft || upper(r.state) === 'DRAFT') return { steps, text: 'Draft', tone: 'neutral' };
-	if (checks.state === 'run') return { steps, text: 'Checks are running', tone: 'active' };
-	const found = r.quickReview?.findings ? plural(r.quickReview.findings, 'finding') : '';
-	if (r.ready) {
-		const go: Steps = [steps[0], steps[1], third, 'ok'];
-		if (third === 'wait' && need) return { steps: go, text: [r.quickReview?.need === 'review' ? 'Read it first' : need.short, found].filter(Boolean).join(', '), tone: 'warning' };
-		return { steps: go, text: found ? `Ready, ${found}` : 'Ready', tone: 'good' };
-	}
-	if (third === 'wait') return { steps, text: 'Needs a review', tone: 'warning' };
-	return { steps, text: 'Open', tone: 'neutral' };
+	const f = r.facts ?? rowFacts(r);
+	const work = factsWork(f);
+	if (over(f)) return work;
+	// The job says which part of the merge it is at.
+	if (f.merging) return { ...work, text: label(r.mergeJob?.phase || 'Merging') };
+	if (r.running || r.queue) return { steps: busySteps(f), text: 'Agent is working', tone: 'active' };
+	return work;
 }
 
-/** A pull request on a session or a case, which has less to say than one on the board. */
-export function trackedWork(pr: TrackedPR): Work {
-	const over = ended(pr.state);
-	if (over) return over;
-	if (pr.failing) return { steps: ['done', 'stop', '', ''], text: 'Checks failed', tone: 'bad' };
-	return { steps: ['done', '', '', ''], text: pr.isDraft ? 'Draft' : 'Open', tone: 'neutral' };
-}
+/** A pull request on a session, a case, or anything else that only names it. */
+export const trackedWork = (pr: TrackedPR): Work => factsWork(prFacts(pr));
 
 /** The pull request that says most about a session: one that is open before one that ended. */
-export const leadPR = (prs: TrackedPR[] | undefined) => prs?.find((p) => !/^(merged|closed)$/i.test(p.state ?? '')) ?? prs?.at(-1);
+export const leadPR = (prs: TrackedPR[] | undefined) => prs?.find((p) => !over(prFacts(p))) ?? prs?.at(-1);
 
 /** A session. activity is what its run does now, where that is known. */
-export function sessionWork(s: Pick<SessionRow, 'running' | 'label' | 'prs'>, activity?: string): Work {
+export function sessionWork(s: Pick<SessionRow, 'running' | 'label' | 'prs' | 'openQuestionCount' | 'shippedAt'>, activity?: string): Work {
 	const pr = leadPR(s.prs);
-	if (s.running) return { steps: pr && !ended(pr.state) ? ['run', ...trackedWork(pr).steps.slice(1)] as Steps : ['run', '', '', ''], text: activity || 'Running', tone: 'active' };
-	if (pr) {
-		const w = trackedWork(pr);
+	const f = pr && prFacts(pr);
+	if (s.running) return { steps: busySteps(f), text: activity || 'Running', tone: 'active' };
+	if (pr && f) {
+		const work = factsWork(f);
+		if (over(f)) return work;
+		if (s.label === 'blocked') return { ...work, ...labelWork(s.label) };
+		if (s.openQuestionCount) return { ...work, ...asks };
 		// The session's own label says more than that the pull request is open.
-		if (w.text === 'Open' && s.label) return { ...w, ...labelWork(s.label) };
-		return w;
+		if (work.text === 'Open' && s.label && (!pr.facts || LABELS.has(s.label))) return { ...work, ...labelWork(s.label) };
+		return work;
 	}
+	// It went to the main branch by itself. Nothing here says that it was checked or read.
+	if (s.shippedAt) return { steps: ['done', '', '', 'done'], text: 'Shipped', tone: 'neutral' };
+	if (s.openQuestionCount && s.label !== 'blocked') return { steps: ['', '', '', ''], ...asks };
 	return { steps: ['', '', '', ''], ...labelWork(s.label) };
 }
 
+const asks = { text: 'Needs an answer', tone: 'warning' as Tone };
 const LABELS = new Map<string, { text: string; tone: Tone }>([
 	['needs_review', { text: 'Needs review', tone: 'warning' }],
 	['blocked', { text: 'Blocked', tone: 'bad' }]
@@ -122,14 +188,29 @@ function labelWork(raw: string | undefined): { text: string; tone: Tone } {
 	return LABELS.get(raw ?? '') ?? { text: label(raw), tone: 'neutral' };
 }
 
-export const runWork = (r: ActiveRun): Work => ({ steps: ['run', '', '', ''], text: r.activity || 'Running', tone: 'active' });
+export const runWork = (r: ActiveRun): Work => {
+	const pr = leadPR(r.prs);
+	return { steps: busySteps(pr && prFacts(pr)), text: r.activity || 'Running', tone: 'active' };
+};
 
-/** Something that waits for the viewer. Only the reason is known about it. */
+/** One time that a schedule ran, by the session that it started. */
+export function scheduleWork(r: ScheduleRun): Work {
+	if (r.error) return { steps: ['', '', '', ''], text: 'Did not start', tone: 'bad' };
+	if (r.skipped) return { steps: ['', '', '', ''], text: 'Skipped', tone: 'neutral' };
+	return sessionWork(r);
+}
+
+/** A search hit with a pull request. The others have no slashes. */
+export function hitWork(h: SearchHit): Work | undefined {
+	const pr = leadPR(h.prs);
+	return pr && trackedWork(pr);
+}
+
+/** Something that waits for the viewer: why it does, and how far its pull request is. */
 export function todayWork(i: TodayItem): Work {
 	const why = i.reasons ?? [];
-	const pr = !!i.prNumber;
-	const steps: Steps = [pr ? 'done' : '', why.includes('ci') ? 'stop' : '', why.includes('review') ? 'wait' : '', ''];
-	if (why.includes('ci')) return { steps, text: 'Checks failed', tone: 'bad' };
+	const steps: Steps = i.facts ? factsWork(i.facts).steps : [i.prNumber ? 'done' : '', why.includes('ci') ? 'stop' : '', why.includes('review') ? 'wait' : '', ''];
+	if (why.includes('ci')) return { steps, text: failedText(i.facts ?? {}), tone: 'bad' };
 	if (why.includes('sla')) return { steps, text: 'Answer is late', tone: 'bad' };
 	if (why.includes('review')) return { steps, text: 'Your review is asked for', tone: 'warning' };
 	if (why.includes('decision')) return { steps, text: 'Waits for your answer', tone: 'warning' };
@@ -141,7 +222,8 @@ export function prTrack(d: PRDetail): TrackStep[] {
 	const files = d.changedFiles ? plural(d.changedFiles, 'file') : '';
 	const state = upper(d.state);
 	if (state === 'MERGED') return WORK_STEPS.map((name, i) => ({ name, state: 'done', note: ['' + files, '', '', 'Merged'][i] }));
-	const gh = checksStep(d.checks);
+	const counts = prCounts(d);
+	const gh = checksStep({ checks: countState(counts), ...countFacts(counts) });
 	const mine = d.serverChecks?.old ? '' : upper(d.serverChecks?.run?.status);
 	// The checks on this server count too. GitHub may not have heard of them.
 	const checks: { state: Step; note: string } =
@@ -158,7 +240,7 @@ export function prTrack(d: PRDetail): TrackStep[] {
 		: d.quickReview?.need === 'look' && !d.quickReview.old ? { state: 'wait', note: 'Take a look' }
 		: review === 'APPROVED' || d.teamRollup === 'approved' ? { state: 'done', note: review === 'APPROVED' ? 'Approved' : 'Team approved' }
 		: { state: '', note: 'Not yet' };
-	const ready = state === 'OPEN' && !d.isDraft && /^(CLEAN|BEHIND|MERGEABLE)$/.test(upper(d.mergeStateStatus)) && checks.state !== 'stop' && checks.state !== 'run' && (checks.state === 'done' || checkCounts(d.checks).none) && third.state !== 'stop' && review !== 'REVIEW_REQUIRED';
+	const ready = state === 'OPEN' && !d.isDraft && /^(CLEAN|BEHIND|MERGEABLE)$/.test(upper(d.mergeStateStatus)) && checks.state !== 'stop' && checks.state !== 'run' && (checks.state === 'done' || counts.none) && third.state !== 'stop' && review !== 'REVIEW_REQUIRED';
 	const last: { state: Step; note: string } =
 		state === 'CLOSED' ? { state: '', note: 'Closed' }
 		: merging(d.mergeJob) ? { state: 'run', note: label(d.mergeJob!.phase || 'Merging') }
