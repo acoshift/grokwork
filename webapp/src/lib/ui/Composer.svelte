@@ -15,6 +15,8 @@
 		/** Keeps an unsent message under this name until it is sent. */
 		draft: string;
 		attach?: boolean;
+		/** What is attached, for a page that has to keep it while the box goes away. */
+		files?: File[];
 		/** Its pull requests, issues, cases, and sessions can be picked while typing. */
 		project?: string;
 		/** The session it is for, whose own files can be picked too. */
@@ -35,11 +37,10 @@
 		/** In a sheet, which is the box already: no frame, and the buttons under the text. */
 		sheet?: boolean;
 	}
-	let { label, draft, attach, project, session, people, next, sent = [], send, below, beside, onsent, sheet }: Props = $props();
+	let { label, draft, attach, files = $bindable([]), project, session, people, next, sent = [], send, below, beside, onsent, sheet }: Props = $props();
 
 	// svelte-ignore state_referenced_locally
 	let text = $state(readDraft(draft));
-	let files = $state.raw<File[]>([]);
 	let sending = $state(false);
 	let over = $state(false);
 	let box = $state<HTMLTextAreaElement>()!;

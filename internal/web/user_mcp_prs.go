@@ -846,6 +846,9 @@ func (s *Server) userMCPPRAsk(p userMCPPrincipal, args map[string]any) (map[stri
 		return nil, err
 	}
 	question := strings.TrimSpace(argString(args, "prompt"))
+	if files, _ := args["attachments"].([]any); question == "" && len(files) > 0 {
+		question = "Look at the attached files."
+	}
 	if question == "" {
 		return nil, errors.New("prompt is required")
 	}
@@ -865,6 +868,11 @@ func (s *Server) userMCPPRAsk(p userMCPPrincipal, args map[string]any) (map[stri
 		diff = truncateRunes(string(patch), prAskPatchCap)
 	}
 	model := strings.TrimSpace(argString(args, "model"))
+	paths, cleanup, err := s.userMCPStageAttachments(args)
+	if err != nil {
+		s.userMCPAuditPR(p, audit.ActionPRAskStart, errFilesRefused, userMCPPRDetailMap(ref.Owner, ref.Repo, ref.Number, ref.Project))
+		return nil, err
+	}
 	res, startErr := s.bot.StartPRAsk(bot.PRAskOpts{
 		Project: ref.Project, Actor: userMCPPRActor(p),
 		Owner: ref.Owner, Repo: ref.Repo, Number: ref.Number,
@@ -872,16 +880,18 @@ func (s *Server) userMCPPRAsk(p userMCPPrincipal, args map[string]any) (map[stri
 		HeadSHA: detail.HeadSHA, HeadRef: detail.HeadRef, BaseRef: detail.BaseRef,
 		Body: detail.Body, Author: detail.Author,
 		Additions: detail.Additions, Deletions: detail.Deletions, ChangedFiles: detail.ChangedFiles,
-		Diff: diff, Question: question, Model: model,
+		Diff: diff, Question: question, Model: model, AttachmentPaths: paths,
 	})
 	detailMap := userMCPPRDetailMap(ref.Owner, ref.Repo, ref.Number, ref.Project)
 	detailMap["model"] = model
+	detailMap["attachments"] = len(paths)
 	detailMap["threadId"] = res.ThreadID
 	detailMap["status"] = string(res.Status)
 	detailMap["queuePos"] = res.QueuePos
 	detailMap["created"] = res.Created
 	s.userMCPAuditPR(p, audit.ActionPRAskStart, startErr, detailMap)
 	if startErr != nil {
+		cleanup()
 		return nil, startErr
 	}
 	out := s.userMCPFixStartJSON(res)

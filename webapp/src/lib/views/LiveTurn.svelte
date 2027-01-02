@@ -6,18 +6,22 @@
 	interface Props {
 		run: LiveRun;
 		id?: string;
+		/** As in SessionFiles. */
+		base?: string;
 		files?: SessionFile[];
+		/** How many turns there were before it. */
+		after?: number;
 		project?: string;
 		onstop?: () => unknown;
 		stop?: ConfirmOptions;
 	}
-	let { run, id, files, project, onstop, stop }: Props = $props();
+	let { run, id, base, files, after, project, onstop, stop }: Props = $props();
 </script>
 
 <article>
 	{#if run.prompt}<div class="bubble"><Markdown text={run.prompt} {project} /></div>{/if}
+	{#if id}<SessionFiles {id} {base} {files} from="run" run={after} sent />{/if}
 	{#if run.liveText}<Markdown text={run.liveText} {project} plain />{/if}
-	{#if id}<SessionFiles {id} {files} from="run" />{/if}
 	<div class="now">
 		<!-- The server marks the current step in bold, as in Discord. -->
 		{#if run.phases}<p>{#each run.phases.split('**') as part, i (i)}{#if i % 2}<strong>{part}</strong>{:else}{part.replaceAll('·', ',')}{/if}{/each}</p>{/if}

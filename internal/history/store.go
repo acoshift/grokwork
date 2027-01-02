@@ -70,6 +70,10 @@ type Attachment struct {
 	Size        int64  `json:"size,omitzero"`
 	// Rel is a worktree-relative label for display (never a host-absolute path).
 	Rel string `json:"rel,omitempty"`
+	// ID names a file that somebody sent to a project agent, in the words of its tools.
+	ID string `json:"id,omitempty"`
+	// Gone means that the bytes were removed to make room (LimitFiles).
+	Gone bool `json:"gone,omitzero"`
 }
 
 // File is a source to copy into a turn's durable files dir or the session
@@ -80,6 +84,7 @@ type File struct {
 	ContentType string
 	Rel         string
 	Bytes       []byte
+	ID          string
 }
 
 // Usage is what one turn's run cost in tokens, plus how full the context window

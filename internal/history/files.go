@@ -2,10 +2,12 @@ package history
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -37,7 +39,7 @@ func (s *Store) OpenFile(threadID string, turnN int, name string) (*os.File, Att
 		return nil, Attachment{}, fmt.Errorf("not found")
 	}
 	att, ok := lookupAttachment(th.Turns[turnN-1].Attachments, name)
-	if !ok {
+	if !ok || att.Gone {
 		return nil, Attachment{}, fmt.Errorf("not found")
 	}
 
@@ -51,6 +53,53 @@ func (s *Store) OpenFile(threadID string, turnN int, name string) (*os.File, Att
 		return nil, Attachment{}, err
 	}
 	return f, att, nil
+}
+
+// LimitFiles removes the attachment bytes of the oldest turns until the rest are at most
+// limit together. The turns keep the names of what is gone. The newest turn with files
+// always keeps its own.
+func (s *Store) LimitFiles(threadID string, limit int64) error {
+	if !validThreadID(threadID) {
+		return fmt.Errorf("invalid thread id")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	th, err := s.loadLocked(threadID)
+	if err != nil {
+		return err
+	}
+	var total int64
+	var drop []int
+	for i, t := range slices.Backward(th.Turns) {
+		if len(t.Attachments) == 0 || t.Attachments[0].Gone {
+			continue // a turn loses all of its files or none
+		}
+		had := total > 0
+		for _, a := range t.Attachments {
+			total += a.Size
+		}
+		if had && total > limit {
+			drop = append(drop, i)
+		}
+	}
+	if len(drop) == 0 {
+		return nil
+	}
+	for _, i := range drop {
+		for j := range th.Turns[i].Attachments {
+			th.Turns[i].Attachments[j].Gone = true
+		}
+	}
+	// Marked first: a crash in between leaves bytes that nothing serves, not a dead link.
+	if err := s.saveLocked(th); err != nil {
+		return err
+	}
+	s.invalidateListLocked()
+	var errs []error
+	for _, i := range drop {
+		errs = append(errs, os.RemoveAll(s.filesDir(threadID, i+1)))
+	}
+	return errors.Join(errs...)
 }
 
 func (s *Store) filesRoot(threadID string) string {
@@ -315,6 +364,7 @@ func copyTurnFiles(dir string, files []File) []Attachment {
 			Name:        name,
 			ContentType: strings.TrimSpace(f.ContentType),
 			Size:        n,
+			ID:          f.ID,
 		})
 	}
 	if len(out) == 0 {

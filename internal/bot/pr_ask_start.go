@@ -36,6 +36,8 @@ type PRAskOpts struct {
 	Question string
 	// Model overrides the configured ask model on first create only.
 	Model string
+	// AttachmentPaths are staged web files, which StartTask takes over.
+	AttachmentPaths []string
 }
 
 // StartPRAsk creates or reuses a SessionKindPRAsk unit for this viewer+PR and
@@ -72,11 +74,11 @@ func (b *Bot) StartPRAsk(opts PRAskOpts) (FixStartResult, error) {
 	prompt := BuildPRAskPrompt(opts)
 
 	if existing := b.FindPRAsk(project, askKey, opts.Actor.ID); existing != "" {
-		return b.startWebTask(existing, project, cwd, prompt, KindStartInvestigate, opts.Actor, "", nil, false)
+		return b.startWebTask(existing, project, cwd, prompt, KindStartInvestigate, opts.Actor, "", opts.AttachmentPaths, false)
 	}
 
 	goal := prAskGoal(opts)
-	return b.startWebNativeUnit(project, cwd, prompt, KindStartInvestigate, opts.Actor, nil,
+	return b.startWebNativeUnit(project, cwd, prompt, KindStartInvestigate, opts.Actor, opts.AttachmentPaths,
 		func(unitID string) error {
 			if err := b.bindWebStartedSession(unitID, project, goal, opts.Actor, "", true); err != nil {
 				return err

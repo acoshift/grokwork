@@ -91,7 +91,7 @@ func (s *Server) requireWebAPISession(next http.Handler) http.Handler {
 				writeUserAPIError(w, http.StatusForbidden, "bad_csrf", "invalid csrf token")
 				return
 			}
-			r.Body = http.MaxBytesReader(w, r.Body, userAPIBodyLimit(r))
+			limitUserAPIBody(w, r)
 		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), userMCPPrincipalKey, p)))
 	})

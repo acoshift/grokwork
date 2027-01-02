@@ -3,6 +3,7 @@
 	import { path, post } from '#lib/api.ts';
 	import { here, open as goTo } from '#lib/nav.ts';
 	import { Composer, Icon, Pop, Sheet } from '#lib/ui/index.ts';
+	import type { Attachment } from '#lib/ui/files.ts';
 	import { moveDraft, readDraft } from '#lib/ui/drafts.ts';
 
 	// A message to the agent of any project, from the phone's first page.
@@ -18,8 +19,11 @@
 	// Nothing tells when the draft changes, but it does so only in the sheet and by sending.
 	const waiting = $derived.by(() => {
 		void [open, went];
-		return readDraft(draft(project)).trim();
+		const n = kept[project]?.length;
+		return readDraft(draft(project)).trim() || (n ? (n === 1 ? '1 file' : `${n} files`) : '');
 	});
+	// By project, as the drafts are.
+	let kept = $state.raw<Record<string, File[]>>({});
 
 	function write() {
 		// The message on its way is still in the box, and could go out twice.
@@ -33,14 +37,15 @@
 	/** Here the text is on the screen, so it goes along to the other project. */
 	async function readdress(to: string) {
 		moveDraft(draft(project), draft(to));
+		if (to !== project) kept = { ...kept, [project]: [], [to]: [...(kept[to] ?? []), ...(kept[project] ?? [])] };
 		picked = to;
 		await tick();
 		composer?.focus();
 	}
-	async function send(prompt: string) {
+	async function send(prompt: string, attachments: Attachment[]) {
 		sending = true;
 		try {
-			await post(path('projects', project, 'agent'), { prompt });
+			await post(path('projects', project, 'agent'), { prompt, ...(attachments.length ? { attachments } : {}) });
 		} finally {
 			sending = false;
 		}
@@ -66,7 +71,7 @@
 		</Pop>
 	{/snippet}
 	{#key project}
-		<Composer bind:this={composer} label="Ask or tell the agent" draft={draft(project)} {project} {send} onsent={sent} sheet />
+		<Composer bind:this={composer} label="Ask or tell the agent" draft={draft(project)} attach bind:files={() => kept[project] ?? [], (v) => (kept = { ...kept, [project]: v })} {project} {send} onsent={sent} sheet />
 	{/key}
 </Sheet>
 

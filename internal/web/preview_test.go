@@ -476,6 +476,15 @@ func TestPreviewServer(t *testing.T) {
 	if err := os.WriteFile(logPath, []byte("2026-08-28T09:12:04Z charge.updated order=9313 evt=evt_1\n2026-08-28T09:12:04Z charge.updated order=9313 evt=evt_2\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	// A photo that somebody sent to the agent.
+	if err := hist.AppendFiles("w_preview_agent", history.Turn{
+		At: previewStamp(-2 * time.Minute), User: "mint#0", Prompt: "A customer sent this. Please file a case for it.",
+		Response: "I filed [WEBAPP-22](/c/WEBAPP-22) and put the screenshot on it. The payment page shows a timeout after **30 seconds**.",
+		Next:     []string{"Start a fix for it", "What else is open?"},
+		Status:   "done", Project: "webapp", Agent: "claude", Model: "claude-opus-5",
+	}, []history.File{{Path: shotPath, Name: "Photo 1.png", ContentType: "image/png", ID: "f_preview001"}}); err != nil {
+		t.Fatal(err)
+	}
 	for i := 1; i <= 14; i++ {
 		turn := history.Turn{
 			User: "mint#0",

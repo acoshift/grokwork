@@ -274,6 +274,17 @@ type userMCPFiles struct {
 // large file again.
 func (s *Server) claimUserMCPUploads(p userMCPPrincipal, args map[string]any) (userMCPFiles, error) {
 	none := userMCPFiles{finish: func(error) {}, cleanup: func() {}}
+	if len(p.chatFiles) > 0 {
+		paths, cleanup, err := s.bot.StageChatFiles(p.chatID, p.chatFiles)
+		if err != nil {
+			return none, err
+		}
+		return userMCPFiles{paths: paths, cleanup: cleanup, finish: func(startErr error) {
+			if startErr != nil {
+				cleanup()
+			}
+		}}, nil
+	}
 	raw, ok := args["uploads"]
 	if !ok || raw == nil {
 		return none, nil

@@ -420,6 +420,8 @@ func serveUserAPIFile(w http.ResponseWriter, r *http.Request, f *os.File, name, 
 	}
 	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
+	// Another run can have another file of the same name, at the same address.
+	w.Header().Set("Cache-Control", "private, no-cache")
 	http.ServeContent(w, r, name, fi.ModTime(), f)
 }
 

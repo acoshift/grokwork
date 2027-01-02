@@ -5,6 +5,7 @@
 		name: string;
 		size?: number;
 		contentType?: string;
+		gone?: boolean;
 	}
 	// The lists of files on the page, so that the quick view of one file leads on to those
 	// of the other turns or messages.
@@ -16,9 +17,16 @@
 	import { bytes } from '#lib/format.ts';
 	import { Icon } from '#lib/ui/index.ts';
 	import { quick, servedFile, type QuickFile } from '#lib/ui/quicklook.svelte.ts';
-	let { id, files }: { /** The session or conversation they belong to. */ id: string; files: ListedFile[] } = $props();
+	interface Props {
+		/** The session or conversation they belong to. */
+		id: string;
+		files: ListedFile[];
+		/** Under a message's bubble, so on its side. */
+		sent?: boolean;
+	}
+	let { id, files, sent }: Props = $props();
 	const list = (el: HTMLElement) => {
-		const mine = { el, id, files: () => files.map((f) => servedFile(f.at, f.name, f.size)) };
+		const mine = { el, id, files: () => files.filter((f) => !f.gone).map((f) => servedFile(f.at, f.name, f.size)) };
 		lists.add(mine);
 		return () => void lists.delete(mine);
 	};
@@ -33,13 +41,15 @@
 </script>
 
 {#if files.length}
-	<ul {@attach list}>
+	<ul {@attach list} class={{ sent }}>
 		{#each files as f (f.at)}
 			<li>
-				<button type="button" onclick={() => look(f)}>
+				{#if f.gone}
+					<div class="gone"><Icon name="file" size={15} /><span class="trunc">{f.name}</span><span class="sec">Not kept any more</span></div>
+				{:else}<button type="button" onclick={() => look(f)}>
 					{#if isImage(f)}<img src={fileURL(f.at)} alt="" loading="lazy" />{/if}
 					<span class="line"><Icon name="file" size={15} /><span class="trunc">{f.name}</span><span class="sec">{bytes(f.size)}</span></span>
-				</button>
+				</button>{/if}
 			</li>
 		{/each}
 	</ul>
@@ -52,6 +62,9 @@
 		gap: 8px;
 		padding: 0;
 		list-style: none;
+	}
+	.sent {
+		justify-content: flex-end;
 	}
 	li {
 		max-width: min(260px, 100%);
@@ -82,10 +95,17 @@
 		border-radius: 6px;
 		object-fit: contain;
 	}
+	.gone,
 	.line {
 		display: flex;
 		align-items: center;
 		gap: 6px;
 		min-width: 0;
+	}
+	.gone {
+		min-height: 44px;
+		padding: 8px 0;
+		color: var(--sec);
+		font-size: 13px;
 	}
 </style>

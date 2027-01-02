@@ -269,6 +269,7 @@ func userMCPQueueJSON(items []bot.QueueItem) []map[string]any {
 			"position":   it.Position,
 			"prompt":     it.Prompt,
 			"editable":   it.Editable,
+			"files":      append([]string{}, it.Files...),
 		})
 	}
 	return out

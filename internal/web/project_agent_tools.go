@@ -220,14 +220,16 @@ func (s *Server) ProjectAgentTools(cred agentauth.Cred) ([]agentmcp.ToolDef, err
 		out = append(out, agentmcp.ToolDef{
 			Name:        d.Name,
 			Description: d.Description,
-			InputSchema: withoutProjectArg(d.InputSchema),
+			InputSchema: withChatFilesArg(d.Name, withoutProjectArg(d.InputSchema)),
 		})
 	}
+	out = append(out, chatFileTool())
 	return append(out, nextStepTools(cred, caps, out)...), nil
 }
 
 // withoutProjectArg drops the project argument: a chat has exactly one. It also
-// drops uploads: a chat has no shell to send a file with.
+// drops uploads: a chat has no shell to send a file with, and passes on its own files
+// instead (withChatFilesArg).
 func withoutProjectArg(schema map[string]any) map[string]any {
 	out := maps.Clone(schema)
 	if props, ok := out["properties"].(map[string]any); ok {
@@ -265,6 +267,9 @@ func (s *Server) projectAgentCall(ctx context.Context, cred agentauth.Cred, via,
 	if isNextStepTool(name) && via == "" {
 		return s.nextStepCall(p, cred, name, args)
 	}
+	if name == toolChatFileRead && via == "" {
+		return s.chatFileRead(cred, args)
+	}
 	if !ok {
 		return deny("not_offered", fmt.Errorf("the project agent has no tool %q", name))
 	}
@@ -280,6 +285,15 @@ func (s *Server) projectAgentCall(ctx context.Context, cred agentauth.Cred, via,
 		args = map[string]any{}
 	}
 	args["project"] = cred.Project
+	delete(args, "uploads") // not offered
+	files, err := chatFileIDs(args)
+	if err == nil && len(files) > 0 && (!takesChatFiles[name] || via != "") {
+		err = fmt.Errorf("%s cannot take files along", name)
+	}
+	if err != nil {
+		return nil, err
+	}
+	p.chatID, p.chatFiles = cred.ThreadID, files
 	if err := s.projectAgentScope(p, cred.Project, name, args); err != nil {
 		return deny("scope", err)
 	}

@@ -232,7 +232,7 @@
 						<p class="by small sec">{t.user && (t.userId ?? '') !== (me.id ?? '') ? `${person(t.user)}, ` : ''}<span title={exact(t.at)}>{ago(t.at)}</span></p>
 						{#if t.prompt}<div class="bubble"><Markdown text={t.prompt} project={s.project} {near} repo={s.repo} /></div>{/if}
 						{#if t === lastSent && composer}<div class="again"><Btn plain icon="pencil" onclick={() => composer?.again(t.prompt!)}>Edit and resend</Btn></div>{/if}
-						<SessionFiles {id} files={t.files} from={t.n ?? i + 1} />
+						<SessionFiles {id} files={t.files} from={t.n ?? i + 1} sent />
 						{#if t.response}<Markdown text={t.response} project={s.project} {near} repo={s.repo} />
 						{:else if s.transcript && t.n === s.turnCount}
 							<Markdown text={s.transcript} project={s.project} {near} repo={s.repo} />
@@ -246,7 +246,7 @@
 					{#if !running}<Empty icon="sessions" title="No turns yet" />{/if}
 				{/each}
 				{#if live.data?.running}
-					<LiveTurn run={live.data} files={s.runFiles} {id} project={s.project} onstop={controls && !(canWrite && !closedCase) ? run('cancel') : undefined} stop={cancelRun} />
+					<LiveTurn run={live.data} files={s.runFiles} after={s.turns?.length} {id} project={s.project} onstop={controls && !(canWrite && !closedCase) ? run('cancel') : undefined} stop={cancelRun} />
 				{/if}
 				<Queued items={s.queue} project={s.project} session={id} {controls} edit={at('queue', 'edit')} remove={at('dequeue')} {changed} />
 				{#each questions as q (q.id)}

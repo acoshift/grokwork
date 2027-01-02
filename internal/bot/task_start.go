@@ -414,6 +414,10 @@ func (b *Bot) publishRunAttachments(threadID string, files []savedAttachment) {
 
 // RunAttachmentMeta lists in-flight run files without host paths.
 func (b *Bot) RunAttachmentMeta(threadID string) []history.Attachment {
+	return attachmentMeta(b.runAttachments(threadID))
+}
+
+func (b *Bot) runAttachments(threadID string) []savedAttachment {
 	if b == nil || threadID == "" {
 		return nil
 	}
@@ -429,9 +433,8 @@ func (b *Bot) RunAttachmentMeta(threadID string) []history.Attachment {
 		return nil
 	}
 	job.mu.Lock()
-	files := slices.Clone(job.attachments)
-	job.mu.Unlock()
-	return attachmentMeta(files)
+	defer job.mu.Unlock()
+	return slices.Clone(job.attachments)
 }
 
 // OpenRunAttachment opens a file from the in-flight run. name must match a
@@ -441,21 +444,7 @@ func (b *Bot) OpenRunAttachment(threadID, name string) (*os.File, history.Attach
 	if b == nil || threadID == "" || name == "" || name == "." || name == ".." {
 		return nil, history.Attachment{}, os.ErrNotExist
 	}
-	v, ok := b.states.Load(threadID)
-	if !ok {
-		return nil, history.Attachment{}, os.ErrNotExist
-	}
-	st := v.(*threadState)
-	st.mu.Lock()
-	job := st.job
-	st.mu.Unlock()
-	if job == nil {
-		return nil, history.Attachment{}, os.ErrNotExist
-	}
-	job.mu.Lock()
-	files := slices.Clone(job.attachments)
-	job.mu.Unlock()
-	for _, f := range files {
+	for _, f := range b.runAttachments(threadID) {
 		if f.Filename != name || f.Path == "" {
 			continue
 		}

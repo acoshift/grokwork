@@ -975,11 +975,15 @@ func (s *Server) userMCPTurns(sessionID string, limit, before int) (out []map[st
 func userMCPAttachmentJSON(files []history.Attachment) []map[string]any {
 	out := make([]map[string]any, 0, len(files))
 	for _, f := range files {
-		out = append(out, map[string]any{
+		row := map[string]any{
 			"name":        f.Name,
 			"contentType": f.ContentType,
 			"size":        f.Size,
-		})
+		}
+		if f.Gone {
+			row["gone"] = true
+		}
+		out = append(out, row)
 	}
 	return out
 }

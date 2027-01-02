@@ -2664,7 +2664,7 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 				streamer.Stop()
 				close(stopProgress)
 				progressWG.Wait()
-				log.Printf("error: durable attachment missing %s: %v", f.Path, stErr)
+				log.Printf("error: durable attachment missing thread=%s: %v", threadID, pathless(stErr))
 				msg := "Attachments were lost before the run could start. Please re-send the task with files attached."
 				b.recordFailedStart(ctx, item, actor, pol, "its attached files were lost: send the task again with them", time.Since(job.start))
 				if present && statusID != "" {
@@ -2681,7 +2681,12 @@ func (b *Bot) executeTask(ctx context.Context, item taskItem, job *runJob) runOu
 				return outcomeError
 			}
 		}
-		prompt = promptWithAttachments(prompt, runFiles)
+		if chat {
+			runFiles = withChatFileIDs(runFiles)
+			prompt = promptWithChatFiles(prompt, runFiles)
+		} else {
+			prompt = promptWithAttachments(prompt, runFiles)
+		}
 		b.publishRunAttachments(threadID, runFiles)
 		log.Printf("task: using %d pre-attached path(s)", len(runFiles))
 	} else if present && m != nil {
@@ -3463,6 +3468,7 @@ func (b *Bot) recordTurnActorPolicy(threadID string, actor Actor, m *discordgo.M
 	}, historyFiles(files)); err != nil {
 		log.Printf("error: history append thread=%s: %v", threadID, err)
 	}
+	b.limitChatFiles(threadID, files)
 	b.NoteSpend(project)
 }
 

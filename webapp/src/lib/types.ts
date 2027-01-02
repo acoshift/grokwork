@@ -151,6 +151,8 @@ export interface QueueItem {
 	prompt?: string;
 	/** Its author can change it. */
 	editable?: boolean;
+	/** The names of the files that go along. */
+	files?: string[];
 }
 
 export interface SessionRow {
@@ -382,6 +384,8 @@ export interface SessionFile {
 	kind?: string;
 	contentType?: string;
 	size?: number;
+	/** It made room for newer files of the same chat, so it cannot be opened. */
+	gone?: boolean;
 }
 
 export interface OpenQuestion {
@@ -2041,6 +2045,8 @@ export interface ProjectAgentChat {
 	tasks?: ProjectAgentTask[];
 	queue?: QueueItem[];
 	steps?: NextStep[];
+	/** Came with the message that is being answered. */
+	runFiles?: SessionFile[];
 }
 
 /** What the project's agent does by itself once something else is done. */
@@ -2085,6 +2091,7 @@ export interface ProjectAgentTurn {
 	n?: number;
 	at?: string;
 	prompt?: string;
+	files?: SessionFile[];
 	response?: string;
 	status?: string;
 	error?: string;
@@ -2117,6 +2124,7 @@ export interface LiveRun {
 	prompt?: string;
 	liveText?: string;
 	turns?: Turn[];
+	runFiles?: SessionFile[];
 }
 
 /** One line of the audit log. */

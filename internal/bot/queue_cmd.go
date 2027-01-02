@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -201,6 +202,7 @@ type QueueItem struct {
 	// Prompt is the whole message, and Editable says that its author can change it.
 	Prompt   string
 	Editable bool
+	Files    []string // names
 }
 
 // QueueItems returns the pending follow-up queue for a thread (Discord-free).
@@ -226,6 +228,10 @@ func (b *Bot) QueueItems(threadID string) []QueueItem {
 	}
 	items := make([]QueueItem, 0, len(st.queue))
 	for i, it := range st.queue {
+		var files []string
+		for _, p := range it.attachmentPaths {
+			files = append(files, filepath.Base(p))
+		}
 		items = append(items, QueueItem{
 			TaskID:     it.taskID,
 			AuthorID:   it.authorID,
@@ -235,6 +241,7 @@ func (b *Bot) QueueItems(threadID string) []QueueItem {
 			Position:   i + 1,
 			Prompt:     TypedPrompt(it.parsed.Prompt),
 			Editable:   queueItemEditable(it),
+			Files:      files,
 		})
 	}
 	return items
@@ -300,9 +307,7 @@ func (b *Bot) EditQueuedTask(threadID, taskID, actorID, text string) error {
 		return fmt.Errorf("bot is nil")
 	}
 	text, taskID = strings.TrimSpace(text), strings.TrimSpace(taskID)
-	if text == "" {
-		return ErrEmptyPrompt
-	}
+	chat := b.isProjectAgentUnit(threadID) // where a photo needs no text
 	v, ok := b.states.Load(threadID)
 	if !ok || taskID == "" {
 		return ErrQueuedTaskGone
@@ -320,6 +325,9 @@ func (b *Bot) EditQueuedTask(threadID, taskID, actorID, text string) error {
 	}
 	if !queueItemEditable(*it) {
 		return errors.New("grokwork wrote this message, so it cannot be changed")
+	}
+	if text == "" && (len(it.attachmentPaths) == 0 || !chat) {
+		return ErrEmptyPrompt
 	}
 	old, oldIntent := it.parsed.Prompt, it.intentPreview
 	_, note := splitFollowUp(old)

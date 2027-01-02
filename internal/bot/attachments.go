@@ -29,6 +29,8 @@ type savedAttachment struct {
 	Filename    string
 	ContentType string
 	Size        int64
+	// ID is set for a file of a project agent's chat (chat_files.go).
+	ID string
 }
 
 // downloadAttachments writes files under destDir. Callers must RemoveAll(destDir)
@@ -287,6 +289,7 @@ func historyFiles(files []savedAttachment) []history.File {
 			Path:        f.Path,
 			Name:        f.Filename,
 			ContentType: f.ContentType,
+			ID:          f.ID,
 		})
 	}
 	return out
@@ -302,6 +305,7 @@ func attachmentMeta(files []savedAttachment) []history.Attachment {
 			Name:        f.Filename,
 			ContentType: f.ContentType,
 			Size:        f.Size,
+			ID:          f.ID,
 		})
 	}
 	return out

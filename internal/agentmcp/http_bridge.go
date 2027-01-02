@@ -169,8 +169,18 @@ func (b *Bridge) handleTool(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": err.Error()})
 		return
 	}
+	if blocks := contentBlocksOf(out); blocks != nil {
+		// As JSON the result would lose its picture.
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "content": blocks})
+		return
+	}
 	_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "result": out})
 }
+
+// contentResult is a tool's answer in content blocks, as the bridge passed it on.
+type contentResult []map[string]any
+
+func (c contentResult) ContentBlocks() []map[string]any { return c }
 
 func (b *Bridge) handleTools(w http.ResponseWriter, r *http.Request) {
 	var req toolReq
@@ -245,15 +255,19 @@ func ClientCall(ctx context.Context, socketPath, token, name string, args map[st
 	}
 	defer res.Body.Close()
 	var out struct {
-		OK     bool   `json:"ok"`
-		Error  string `json:"error"`
-		Result any    `json:"result"`
+		OK      bool          `json:"ok"`
+		Error   string        `json:"error"`
+		Result  any           `json:"result"`
+		Content contentResult `json:"content"`
 	}
 	if err := json.NewDecoder(res.Body).Decode(&out); err != nil {
 		return nil, err
 	}
 	if !out.OK {
 		return nil, fmt.Errorf("%s", out.Error)
+	}
+	if out.Content != nil {
+		return out.Content, nil
 	}
 	return out.Result, nil
 }

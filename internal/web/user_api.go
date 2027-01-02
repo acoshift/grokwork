@@ -206,6 +206,8 @@ func (s *Server) registerUserAPIRoutes(h func(string, userAPIHandler)) {
 	h("GET /agent-chats", s.userAPIAgentChats)
 	h("GET /projects/{project}/agent", s.userAPIProjectAgentGet)
 	h("POST /projects/{project}/agent", s.userAPIProjectAgentPost)
+	h("GET /projects/{project}/agent/turns/{n}/files/{name}", s.userAPIProjectAgentTurnFile)
+	h("GET /projects/{project}/agent/run/files/{name}", s.userAPIProjectAgentRunFile)
 	h("POST /projects/{project}/agent/cancel", s.userAPIProjectAgentCancel)
 	h("POST /projects/{project}/agent/new", s.userAPIProjectAgentNew)
 	h("POST /projects/{project}/agent/read", s.userAPIProjectAgentRead)
@@ -412,7 +414,7 @@ func (s *Server) requireUserAPIBearer(next http.Handler) http.Handler {
 			Source:      userAPISource,
 		}
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
-			r.Body = http.MaxBytesReader(w, r.Body, userAPIBodyLimit(r))
+			limitUserAPIBody(w, r)
 		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), userMCPPrincipalKey, p)))
 	})
@@ -514,6 +516,20 @@ func (s *Server) writeUserAPIResult(w http.ResponseWriter, err error, out any) {
 	}
 }
 
+// limitUserAPIBody bounds the body of a request. One that can carry files may take as
+// long as it needs while bytes keep coming: the server's ReadTimeout covers a whole
+// request, and a photo over a slow phone connection needs longer.
+func limitUserAPIBody(w http.ResponseWriter, r *http.Request) {
+	limit := userAPIBodyLimit(r)
+	if limit > userAPIJSONLimit {
+		r.Body = struct {
+			io.Reader
+			io.Closer
+		}{&idleTimeoutReader{r: r.Body, rc: http.NewResponseController(w)}, r.Body}
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, limit)
+}
+
 func userAPIBodyLimit(r *http.Request) int64 {
 	if r != nil && r.Method == http.MethodPost {
 		path := r.URL.Path
@@ -521,11 +537,12 @@ func userAPIBodyLimit(r *http.Request) int64 {
 			return userAPIUploadLimit
 		}
 		// Start, continue, and case create may carry the same staged attachments
-		// as the web multipart forms, and so may a message to people. 50 MiB decoded
-		// plus base64 framing.
+		// as the web multipart forms, and so may a message to people or to a project's
+		// agent, and a question on a pull request. 50 MiB decoded plus base64 framing.
 		if strings.HasSuffix(path, "/continue") || strings.HasSuffix(path, "/handover") ||
 			(strings.Contains(path, "/messages/") && strings.HasSuffix(path, "/reply")) ||
-			(strings.Contains(path, "/projects/") && (strings.HasSuffix(path, "/sessions") || strings.HasSuffix(path, "/cases") || strings.HasSuffix(path, "/messages"))) {
+			(strings.Contains(path, "/prs/") && strings.HasSuffix(path, "/ask")) ||
+			(strings.Contains(path, "/projects/") && (strings.HasSuffix(path, "/agent") || strings.HasSuffix(path, "/sessions") || strings.HasSuffix(path, "/cases") || strings.HasSuffix(path, "/messages"))) {
 			return userAPIUploadLimit
 		}
 	}

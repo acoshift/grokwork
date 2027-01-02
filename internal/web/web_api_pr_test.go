@@ -435,10 +435,24 @@ func TestWebAPIPRAsk(t *testing.T) {
 		t.Fatalf("a second question opened %s", again.str("sessionId"))
 	}
 	bot.WaitIdleForTest(b, 5*time.Second)
+	// A question can be a screenshot alone, and only the one who asked gets it back.
+	shot := []any{attached("private-shot.png", realPNG(t))}
+	c.post(t, apiPR+"/ask", map[string]any{"project": "proj", "prompt": "", "attachments": shot}).want(t, http.StatusOK)
+	bot.WaitIdleForTest(b, 5*time.Second)
+	turns := c.get(t, apiPR+"/ask?project=proj").want(t, http.StatusOK).rows("turns")
+	if files := jsonRows(turns[len(turns)-1]["files"]); len(turns) != 3 || len(files) != 1 || files[0]["name"] != "private-shot.png" {
+		t.Fatalf("turns=%v", turns)
+	}
+	file := "/sessions/" + id + "/turns/3/files/private-shot.png"
+	c.get(t, file).want(t, http.StatusOK)
+	if auditContains(t, srv, "private-shot") {
+		t.Fatal("the name of a file reached the audit log")
+	}
 	if err := srv.cfg.AddProjectAllowedUser("proj", "member-2"); err != nil {
 		t.Fatal(err)
 	}
 	other := webAPIAs(t, srv, "member-2", config.WebRoleMember)
+	other.get(t, file).want(t, http.StatusNotFound)
 	if raw := other.get(t, apiPR+"/ask?project=proj").want(t, http.StatusOK).raw; strings.Contains(raw, "429s") {
 		t.Fatal("someone else's question is shown")
 	}

@@ -37,6 +37,10 @@ type userMCPPrincipal struct {
 	// via is bot.Actor.Via for what starts in p's name without p asking now. Empty is
 	// a person's own call.
 	via string
+	// chatID and chatFiles are files of a project agent's chat that go along with the work
+	// this call starts (claimUserMCPUploads). Only projectAgentCall sets them.
+	chatID    string
+	chatFiles []string
 }
 
 // userMCPRole is the web role that p has now. A read-only token never has more than

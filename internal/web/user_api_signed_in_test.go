@@ -285,7 +285,7 @@ func TestUserAPIBodyLimitRaisesForAttachmentStarts(t *testing.T) {
 	if userAPIBodyLimit(cont) != userAPIUploadLimit {
 		t.Fatalf("continue limit=%d", userAPIBodyLimit(cont))
 	}
-	for _, path := range []string{"/projects/proj/messages", "/messages/m_1/reply", "/sessions/w_1/handover"} {
+	for _, path := range []string{"/projects/proj/messages", "/messages/m_1/reply", "/sessions/w_1/handover", "/projects/proj/agent", "/prs/acme/app/1/ask"} {
 		if got := userAPIBodyLimit(httptest.NewRequest(http.MethodPost, "/api/user/v1"+path, nil)); got != userAPIUploadLimit {
 			t.Errorf("%s limit=%d", path, got)
 		}

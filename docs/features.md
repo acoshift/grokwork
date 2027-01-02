@@ -128,7 +128,11 @@ Each notice in your inbox can also come as a notification. Turn it on under **Ac
 
 ## Photos and files in a message
 
-A message to a session, a new session, a new case, and a message to a person can have up to 10 files (25 MB each, 50 MB together). Drop them on the box, paste them with Command-V, or press **+** or **Attach files**. On a phone or tablet that button has **Paste photo** too, for a photo or screenshot that you copied; your phone asks once more before it gives it to the page. It needs an address that starts with `https`. When you paste cells or text from an office app, you get the text and not the picture of it that comes along.
+A message to a session or to a project's agent, a question on a pull request, a new session, a new case, and a message to a person can have up to 10 files (25 MB each, 50 MB together). Drop them on the box, paste them with Command-V, or press **+** or **Attach files**. On a phone or tablet that button has **Paste photo** too, for a photo or screenshot that you copied; your phone asks once more before it gives it to the page. It needs an address that starts with `https`. When you paste cells or text from an office app, you get the text and not the picture of it that comes along.
+
+The project agent opens photos and screenshots (PNG, JPEG, GIF) and text files itself. It cannot open other files, such as a PDF, and says so. It can give any file of your chat to a session that it starts or continues, or to a case that it files. Everybody who can open that session or case then sees the file; before that, only you do. **New conversation** makes the agent forget earlier files, but you still see them. A chat keeps about 200 MB and then drops the oldest files.
+
+Claude sees the photos. With Grok or Gemini as the project agent's model this is not tested; the agent is told to say so when it gets no picture. To let an agent see it in any case, attach the photo to a session.
 
 ## Files from a session
 

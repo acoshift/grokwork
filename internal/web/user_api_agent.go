@@ -110,6 +110,8 @@ func (s *Server) userAPIProjectAgentJSON(project string, p userMCPPrincipal, all
 		"queue":   []map[string]any{},
 		"steps":   []bot.NextStepView{},
 		"busy":    false,
+		// Served under this chat's own address, since the page does not know its id.
+		"runFiles": []map[string]any{},
 	}
 	if s.bot == nil {
 		return out
@@ -137,29 +139,31 @@ func (s *Server) userAPIProjectAgentJSON(project string, p userMCPPrincipal, all
 		if run.LiveText != "" {
 			out["liveText"] = run.LiveText
 		}
+		out["runFiles"] = s.userMCPRunFiles(chatID)
 		break
 	}
 	queue := s.bot.QueueItems(chatID)
 	qrows := make([]map[string]any, 0, len(queue))
 	for _, item := range queue {
 		qrows = append(qrows, map[string]any{
-			"taskId": item.TaskID, "intent": item.Intent, "position": item.Position, "prompt": item.Prompt, "editable": item.Editable,
+			"taskId": item.TaskID, "intent": item.Intent, "position": item.Position, "prompt": item.Prompt, "editable": item.Editable, "files": append([]string{}, item.Files...),
 		})
 	}
 	out["queue"] = qrows
 	if s.history != nil {
 		if th, err := s.history.Get(chatID); err == nil {
-			turns := th.Turns
+			turns, older := th.Turns, 0
 			if n := len(turns) - agentTurnsShown; n > 0 && !all {
 				out["older"] = n
-				turns = turns[n:]
+				turns, older = turns[n:], n
 			}
 			rows := make([]map[string]any, 0, len(turns))
 			for i, t := range turns {
 				rows = append(rows, map[string]any{
-					"n": i + 1, "at": t.At, "user": t.User, "prompt": bot.TypedPrompt(t.Prompt),
+					"n": older + i + 1, "at": t.At, "user": t.User, "prompt": bot.TypedPrompt(t.Prompt),
 					"response": t.Response, "status": t.Status, "error": t.Error,
 					"elapsed": t.Elapsed, "runKind": t.RunKind, "next": t.Next,
+					"files": userMCPAttachmentJSON(t.Attachments),
 				})
 			}
 			out["turns"] = rows
@@ -201,19 +205,28 @@ func (s *Server) userAPIProjectAgentPost(w http.ResponseWriter, r *http.Request,
 	}
 	prompt := strings.TrimSpace(argString(args, "prompt"))
 	var res bot.FixStartResult
+	var paths []string
 	err := s.checkStartRateActor(p.ActorID)
+	if err == nil && s.bot == nil {
+		err = errors.New("bot is nil")
+	}
+	logged := err
 	if err == nil {
-		if s.bot == nil {
-			err = errors.New("bot is nil")
+		var cleanup func()
+		if paths, cleanup, err = s.userMCPStageAttachments(args); err != nil {
+			logged = errFilesRefused
 		} else {
 			res, err = s.bot.StartProjectAgent(bot.ProjectAgentOpts{
-				Project: project, Actor: s.userMCPBrowseActor(p), Prompt: prompt,
+				Project: project, Actor: s.userMCPBrowseActor(p), Prompt: prompt, AttachmentPaths: paths,
 			})
+			if logged = err; err != nil {
+				cleanup()
+			}
 		}
 	}
-	s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionProjectAgentMessage, err, map[string]any{
+	s.auditUserMCP(p.ActorID, string(p.Role), audit.ActionProjectAgentMessage, logged, map[string]any{
 		"project": project, "threadId": res.ThreadID, "status": string(res.Status),
-		"queuePos": res.QueuePos, "source": p.auditSource(),
+		"queuePos": res.QueuePos, "attachments": len(paths), "source": p.auditSource(),
 	}, p.TokenID)
 	if err != nil {
 		s.writeUserAPIProjectAgentErr(w, err)

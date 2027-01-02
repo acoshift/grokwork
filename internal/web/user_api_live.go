@@ -65,6 +65,7 @@ func (s *Server) userAPIPRAskGet(w http.ResponseWriter, r *http.Request, p userM
 	}
 	out := s.userAPILiveRun(id)
 	out["turns"] = s.userMCPRecentTurns(id)
+	out["runFiles"] = s.userMCPRunFiles(id)
 	writeUserAPIJSON(w, http.StatusOK, out)
 }
 

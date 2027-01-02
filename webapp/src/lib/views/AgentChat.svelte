@@ -9,10 +9,12 @@
 	import { caseName, sessionWork } from '#lib/slashes.ts';
 	import type { ProjectAgentChat } from '#lib/types.ts';
 	import { Act, Btn, Composer, Empty, Icon, Markdown, Menu, Page, Section, Sheet, State, WorkRow } from '#lib/ui/index.ts';
+	import type { Attachment } from '#lib/ui/files.ts';
 	import { shell } from '#lib/ui/shell.svelte.ts';
 	import LiveTurn from './LiveTurn.svelte';
 	import NextSteps from './NextSteps.svelte';
 	import Queued from './Queued.svelte';
+	import SessionFiles from './SessionFiles.svelte';
 	import { stick } from './stick.svelte';
 	import WorkCard from './WorkCard.svelte';
 
@@ -35,7 +37,7 @@
 	});
 	const near = $derived((c?.tasks ?? []).flatMap((t) => (t.prs ?? []).map((pr) => pr.url)));
 	let composer = $state<Composer>();
-	const lastSent = $derived(c?.turns?.findLast((t) => t.prompt && !['report', 'notice'].includes(t.runKind ?? '')));
+	const lastSent = $derived(c?.turns?.findLast((t) => !['report', 'notice'].includes(t.runKind ?? '')));
 	// What the viewer sent, the newest last.
 	const sent = $derived([...(c?.turns ?? []).filter((t) => !['report', 'notice'].includes(t.runKind ?? '')), ...(c?.busy && c.prompt ? [c] : []), ...(c?.queue ?? [])].map((t) => t.prompt ?? '').filter(Boolean));
 	const next = $derived(c?.busy ? undefined : c?.turns?.findLast((t) => t.runKind !== 'notice')?.next);
@@ -55,8 +57,8 @@
 	// came from the project itself.
 	const home = $derived(path('projects', project));
 	const back = $derived(shell.previous === home ? home : '/');
-	const send = async (prompt: string) => {
-		await post(at, { prompt });
+	const send = async (prompt: string, attachments: Attachment[] = []) => {
+		await post(at, { prompt, ...(attachments.length ? { attachments } : {}) });
 		await chat.reload();
 		pinned.now();
 	};
@@ -105,6 +107,7 @@
 				bind:this={composer}
 				label="Ask or tell the {project} agent"
 				draft={'agent:' + project}
+				attach
 				{project}
 				{next}
 				{sent}
@@ -124,7 +127,8 @@
 					{:else}
 						<article>
 							{#if t.runKind !== 'report' && t.prompt}<div class="bubble"><Markdown text={t.prompt} {project} {near} /></div>{/if}
-							{#if t === lastSent && composer}<div class="again"><Btn plain icon="pencil" onclick={() => composer?.again(t.prompt!)}>Edit and resend</Btn></div>{/if}
+							{#if t.n}<SessionFiles id={at} base={at} files={t.files} from={t.n} sent />{/if}
+							{#if t === lastSent && t.prompt && composer}<div class="again"><Btn plain icon="pencil" onclick={() => composer?.again(t.prompt!)}>Edit and resend</Btn></div>{/if}
 							{#if t.response}<Markdown text={t.response} {project} {near} />{/if}
 							{#if t.error || t.status === 'cancelled' || t.status === 'error'}<p class="bad"><Icon name="warn" size={16} />{t.error || (t.status === 'cancelled' ? 'Stopped.' : 'This turn failed.')}</p>{/if}
 							<span class="small sec" title={exact(t.at)}>{ago(t.at)}</span>
@@ -139,7 +143,7 @@
 						<Empty icon="agent" title="Ask it to do something" text="It starts sessions, checks on them, files cases, and tells you what is going on in {project}. Only you see this chat." />
 					{/if}
 				{/each}
-				{#if c.busy}<LiveTurn run={c} {project} onstop={c.off ? write('/cancel') : undefined} {stop} />{/if}
+				{#if c.busy}<LiveTurn run={c} id={at} base={at} files={c.runFiles} after={(c.older ?? 0) + (c.turns?.length ?? 0)} {project} onstop={c.off ? write('/cancel') : undefined} {stop} />{/if}
 				{const last = $derived(c.busy ? undefined : working)}
 				{#if last?.length}<div class="made">{#each last as t (t.sessionId)}<WorkCard session={t} />{/each}</div>{/if}
 				<Queued items={c.queue} {project} own edit={at + '/queue/edit'} remove={at + '/queue/remove'} changed={chat.reload} />

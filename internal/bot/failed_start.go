@@ -39,7 +39,11 @@ func (b *Bot) recordFailedStart(ctx context.Context, item taskItem, actor Actor,
 	if item.m != nil {
 		msgID = item.m.ID
 	}
-	if err := b.history.Append(item.threadID, history.Turn{
+	var files []savedAttachment
+	if pol.PrefixKind == "chat" { // whoever asks again can still point at them
+		files = withChatFileIDs(attachmentsFromPaths(item.attachmentPaths))
+	}
+	if err := b.history.AppendFiles(item.threadID, history.Turn{
 		User:      actor.String(),
 		UserID:    actor.ID,
 		Via:       actor.Via,
@@ -52,7 +56,8 @@ func (b *Bot) recordFailedStart(ctx context.Context, item taskItem, actor Actor,
 		RunKind:   pol.RunKind,
 		Mode:      pol.Mode,
 		Phase:     pol.Phase,
-	}); err != nil {
+	}, historyFiles(files)); err != nil {
 		log.Printf("error: history append thread=%s: %v", item.threadID, err)
 	}
+	b.limitChatFiles(item.threadID, files)
 }

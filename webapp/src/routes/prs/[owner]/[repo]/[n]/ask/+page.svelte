@@ -8,6 +8,7 @@
 	import { Composer, Empty, Markdown, Page, State } from '#lib/ui/index.ts';
 	import LiveTurn from '#lib/views/LiveTurn.svelte';
 	import ModelField from '#lib/views/ModelField.svelte';
+	import SessionFiles from '#lib/views/SessionFiles.svelte';
 	import { stick } from '#lib/views/stick.svelte.ts';
 
 	const p = $derived(page.params as { owner: string; repo: string; n: string });
@@ -25,10 +26,11 @@
 		<Composer
 			label="Ask about this change"
 			draft={'ask' + at}
+			attach
 			project={pr.data?.project}
 			next={thread.data?.running ? undefined : thread.data?.turns?.at(-1)?.next}
-			send={async (prompt) => {
-				await post(at + '/ask', { prompt, ...(project ? { project } : {}), ...(model ? { model } : {}) });
+			send={async (prompt, attachments) => {
+				await post(at + '/ask', { prompt, ...(attachments.length ? { attachments } : {}), ...(project ? { project } : {}), ...(model ? { model } : {}) });
 				await thread.reload();
 				pinned.now();
 			}}
@@ -41,12 +43,13 @@
 				{#each t.turns ?? [] as turn, i (turn.n ?? i)}
 					<article>
 						<div class="bubble"><Markdown text={turn.prompt} project={pr.data?.project} repo="{p.owner}/{p.repo}" /></div>
+						{#if t.sessionId && turn.n}<SessionFiles id={t.sessionId} files={turn.files} from={turn.n} sent />{/if}
 						<Markdown text={turn.response} project={pr.data?.project} repo="{p.owner}/{p.repo}" />
 						{#if turn.error}<p class="del">{turn.error}</p>{/if}
 						<span class="small sec">{ago(turn.at, true)}</span>
 					</article>
 				{/each}
-				{#if t.running}<LiveTurn run={t} project={pr.data?.project} />
+				{#if t.running}<LiveTurn run={t} id={t.sessionId} files={t.runFiles} after={t.turns?.length} project={pr.data?.project} />
 				{:else if !t.turns?.length}
 					<Empty title={pr.data?.title ?? 'Ask about this pull request'} text="An agent reads the change and the code around it, and answers here." />
 					{#if pr.data?.project}<div class="model"><ModelField project={pr.data.project} kind="ask" bind:value={model} /></div>{/if}

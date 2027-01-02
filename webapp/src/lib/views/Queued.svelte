@@ -3,7 +3,7 @@
 	import { me } from '#lib/me.svelte.ts';
 	import { person } from '#lib/format.ts';
 	import type { QueueItem } from '#lib/types.ts';
-	import { Btn, Field, FormSheet } from '#lib/ui/index.ts';
+	import { Btn, Field, FormSheet, Icon } from '#lib/ui/index.ts';
 	// Messages that wait for the run before them, at the end of a conversation.
 	interface Props {
 		items?: QueueItem[];
@@ -29,7 +29,8 @@
 
 {#each items as q (q.taskId)}
 	<section aria-label="Waiting message">
-		<p class="text">{q.prompt || q.intent || 'Message'}</p>
+		{#if q.prompt || q.intent || !q.files?.length}<p class="text">{q.prompt || q.intent || 'Message'}</p>{/if}
+		{#if q.files?.length}<p class="with small sec"><Icon name="file" size={14} /><span class="trunc">{q.files.join(', ')}</span></p>{/if}
 		<div class="foot">
 			<span class="small sec">{own || mine(q) ? '' : `${person(q.authorName, q.authorId)}, `}{own || mine(q) ? 'Waiting' : 'waiting'}{items.length > 1 ? `, number ${q.position}` : ''}</span>
 			{#if q.editable && mine(q)}<Btn plain icon="pencil" onclick={() => ((taskId = q.taskId), (text = q.prompt ?? ''), (open = true))}>Edit</Btn>{/if}
@@ -41,7 +42,7 @@
 <FormSheet
 	title="Edit message"
 	ok="Save"
-	disabled={!text.trim()}
+	disabled={!text.trim() && !(own && items.find((q) => q.taskId === taskId)?.files?.length)}
 	note={open && !items.some((q) => q.taskId === taskId) ? 'This message does not wait any more, so it cannot be changed. Copy your text to send it as a new one.' : undefined}
 	bind:open
 	submit={async () => {
@@ -76,6 +77,14 @@
 		color: var(--sec);
 		white-space: pre-line;
 		overflow-wrap: anywhere;
+	}
+	.with {
+		display: flex;
+		align-items: center;
+		align-self: flex-end;
+		gap: 6px;
+		max-width: 100%;
+		padding-right: 4px;
 	}
 	.foot {
 		display: flex;
