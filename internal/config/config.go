@@ -201,6 +201,9 @@ type Config struct {
 	// RiskyPathGlobs flags completion-card paths for review (**, * globs).
 	// nil/omitted → built-in defaults. Empty slice → no risk highlighting.
 	RiskyPathGlobs []string `json:"riskyPathGlobs,omitempty"`
+	// WebPush lets people get the notices of their inbox on their devices, through
+	// their browser. nil means on; it also needs web auth and an https address.
+	WebPush *bool `json:"webPush,omitempty"`
 	// AutoFixCI queues a CI fix task when the PR status poller sees failing checks.
 	// nil/omitted/false → digest only; user runs @Grok /fix-ci.
 	AutoFixCI *bool `json:"autoFixCI,omitempty"`
@@ -637,6 +640,16 @@ func (c *Config) AutoFixCIEnabled() bool {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	return c.AutoFixCI != nil && *c.AutoFixCI
+}
+
+// WebPushEnabled is true unless webPush is explicitly false.
+func (c *Config) WebPushEnabled() bool {
+	if c == nil {
+		return false
+	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.WebPush == nil || *c.WebPush
 }
 
 // AgentMCPEnabled is true unless agentMCP is explicitly false (default on).
@@ -1100,6 +1113,7 @@ func (c *Config) saveLocked() error {
 		GrokBuildHook          *GrokBuildHookConfig  `json:"grokBuildHook,omitempty"`
 		SessionWebhook         *SessionWebhookConfig `json:"sessionWebhook,omitempty"`
 		RiskyPathGlobs         []string              `json:"riskyPathGlobs,omitempty"`
+		WebPush                *bool                 `json:"webPush,omitempty"`
 		AutoFixCI              *bool                 `json:"autoFixCI,omitempty"`
 		AgentMCP               *bool                 `json:"agentMCP,omitempty"`
 		AutoFixCIMax           int                   `json:"autoFixCIMax,omitempty"`
@@ -1170,6 +1184,7 @@ func (c *Config) saveLocked() error {
 		GrokBuildHook:          cloneGrokBuildHook(c.GrokBuildHook),
 		SessionWebhook:         cloneSessionWebhook(c.SessionWebhook),
 		RiskyPathGlobs:         slices.Clone(c.RiskyPathGlobs),
+		WebPush:                cloneBoolPtr(c.WebPush),
 		AutoFixCI:              c.AutoFixCI,
 		AgentMCP:               cloneBoolPtr(c.AgentMCP),
 		AutoFixCIMax:           c.AutoFixCIMax,

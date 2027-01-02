@@ -26,6 +26,7 @@ The web app at `/` uses the same routes under `/api/web/v1`. Only the way a call
 - Every response is an attachment with a sandbox CSP, so a session file opened directly cannot run as a page with the viewer's cookie.
 - Device and APNs routes do not exist here.
 - `GET /account/tokens`, `POST /account/tokens` (`expires` and `readOnly`, optional), and `POST /account/tokens/revoke` (`id`) manage login tokens. They exist only here, and a session that signed in with a login token gets 403. The secret is in the create response only.
+- `GET /account/push` returns `available` (with `reason` when it is false), `publicKey`, `origin`, and `devices` (`id`, `name`, `service`, `created`, `seen`, and since the server started `sent` and `problem`). `POST /account/push` (`endpoint`, `p256dh`, `auth`, `name`, and `replaces`, the endpoint that the browser gave up) turns notices on for a browser and returns its `id`. `POST /account/push/seen` (`endpoint`) ties the device to the current session and returns its `id`, empty when it is off. `POST /account/push/remove` and `POST /account/push/test` take `id`; the test returns `ok`, `service`, `problem`, and `gone`. They exist only here, an endpoint is never returned, and a session that signed in with a login token gets 403.
 
 ## Push
 

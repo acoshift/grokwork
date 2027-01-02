@@ -84,7 +84,8 @@ Order is suggested priority, not a commitment. **Code on `main` wins** if this f
 - [x] **Add and remove models in Settings** (`models`) — one list that web admins control, the models that Grok Work comes with too. New ones come from what the Grok or Gemini program offers, or are typed, and each effort is tested before it is added
   - [ ] A run's cost is known only at its end, so runs that are going on can take a project over its limit
 - **The iOS app is deprecated** (2027-01-02): push needs a paid Apple Developer account. The phone design of the web app takes its place, and nothing new goes into `ios/`
-- [ ] **Push notifications from the web app**: Web Push works for a web app on the iPhone Home Screen and needs no Apple Developer account. Each person turns it on, for the same notices as the inbox
+- [x] **Push notifications from the web app**: the same notices as the inbox, on each device where a person turns them on, with a test button. Works for a web app on the iPhone Home Screen and needs no Apple Developer account
+  - [ ] Delivery to a real iPhone is not tested yet
 
 ### Linear L1
 

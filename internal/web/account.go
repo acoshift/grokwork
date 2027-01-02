@@ -347,6 +347,11 @@ func (s *Server) absorbActor(alias, canonical string) (grants, units, inboxItems
 	if err := s.bot.RewriteWeeklyNotice(alias, canonical); err != nil {
 		return grants, units, inboxItems, 0, err
 	}
+	if s.webPush != nil && s.webPush.store != nil {
+		if err := s.webPush.store.RewriteActor(same, canonical); err != nil {
+			return grants, units, inboxItems, 0, err
+		}
+	}
 	if s.webSessions != nil {
 		revoked, err = s.webSessions.RevokeActor(alias)
 		if err != nil {
@@ -414,6 +419,14 @@ func (s *Server) postAccountUnlink(ctx *hime.Context) error {
 			log.Printf("account: unlink revoke sessions: %v", err)
 		} else {
 			detail["sessionsRevoked"] = revoked
+		}
+	}
+	// Devices have the same problem: notices would go on to whoever holds the login.
+	if s.webPush != nil && s.webPush.store != nil {
+		if n, err := s.webPush.store.RemoveActor(canonical); err != nil {
+			log.Printf("account: unlink remove push devices: %v", err)
+		} else if n > 0 {
+			detail["pushDevicesRemoved"] = n
 		}
 	}
 	s.auditIdentity(ctx, audit.ActionIdentityUnlink, nil, detail)

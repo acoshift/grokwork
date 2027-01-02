@@ -31,6 +31,13 @@ func (s *Server) registerWebAPI(mux *http.ServeMux) {
 	h("GET /account/tokens", s.webAPILoginTokens)
 	h("POST /account/tokens", s.webAPILoginTokenCreate)
 	h("POST /account/tokens/revoke", s.webAPILoginTokenRevoke)
+
+	// Notices on this browser (web_push.go). Only a browser has a use for them.
+	h("GET /account/push", s.webAPIPush)
+	h("POST /account/push", s.webAPIPushOn)
+	h("POST /account/push/seen", s.webAPIPushSeen)
+	h("POST /account/push/remove", s.webAPIPushRemove)
+	h("POST /account/push/test", s.webAPIPushTest)
 }
 
 // setDownloadOnlyHeaders keeps a response from rendering as a page.

@@ -579,6 +579,7 @@ func (s *Server) auditLogin(actor, loginActor, role string, ok bool, errMsg stri
 func (s *Server) logout(ctx *hime.Context) error {
 	if c, err := ctx.Cookie(sessionCookieName); err == nil && c.Value != "" && s.webSessions != nil {
 		_ = s.webSessions.Delete(c.Value)
+		s.pushSignedOut(c.Value)
 	}
 	clearSessionCookie(ctx.ResponseWriter(), s.cookieSecure())
 	if s.cfg.WebAuthEnabled() {

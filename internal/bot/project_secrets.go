@@ -63,6 +63,9 @@ func (s projectSecrets) in(text []byte) []string {
 // secrets or not.
 func (b *Bot) secretMask(project string) *redact.Set { return b.projectSecrets(project).mask }
 
+// MaskSecrets takes the project's secrets out of text that leaves the program.
+func (b *Bot) MaskSecrets(project, text string) string { return b.secretMask(project).String(text) }
+
 // secretsForRun returns the secrets that a run gets. Only one that changes code gets
 // any. Reviews read what others wrote, and a pull request from a fork is code of
 // somebody who cannot push here, so they could make the agent give a secret away.

@@ -1,11 +1,14 @@
 <script lang="ts">
 	import '../app.css';
-	import { afterNavigate, onNavigate } from '$app/navigation';
+	import { afterNavigate, goto, onNavigate } from '$app/navigation';
 	import { updated } from '$app/state';
+	import { untrack } from 'svelte';
 	import { device } from '#lib/device.svelte.ts';
+	import { post } from '#lib/api.ts';
 	import { connect } from '#lib/live.ts';
 	import { me } from '#lib/me.svelte.ts';
-	import { leaveByLink, open } from '#lib/nav.ts';
+	import { leaveByLink, open, param, setParam } from '#lib/nav.ts';
+	import { push } from '#lib/push.svelte.ts';
 	import { Resource } from '#lib/query.svelte.ts';
 	import type { ConversationList, InboxList, ProjectList } from '#lib/types.ts';
 	import { Btn, Spinner } from '#lib/ui/index.ts';
@@ -25,6 +28,34 @@
 	shell.messages = new Resource<ConversationList>(() => (ready && me.who?.authEnabled ? '/messages' : null), { live: ['messages', 'config'] });
 	$effect(() => {
 		if (ready) connect();
+	});
+
+	$effect(() => {
+		if (me.who?.authEnabled) untrack(() => void push.start());
+	});
+	// A notification leads here with the number of its notice, which reads it.
+	const notice = $derived(ready ? Number(param('notice')) : 0);
+	$effect(() => {
+		if (!notice) return;
+		const seq = notice;
+		void post('/inbox/read', { seq }).then(() => shell.inbox?.reload()).catch(() => {});
+		void setParam('notice', undefined);
+	});
+	$effect(() => {
+		// Until both lists are here the number would be wrong.
+		if (push.id && shell.inbox?.data && shell.messages?.data) void navigator.setAppBadge?.(shell.unread).catch(() => {});
+	});
+	// A tap on a notification while the app is open (static/sw.js).
+	$effect(() => {
+		const sw = navigator.serviceWorker;
+		const go = (ev: MessageEvent) => {
+			const path = ev.data?.type === 'open' ? String(ev.data.path) : '';
+			if (!/^\/(?!\/)/.test(path)) return;
+			ev.ports[0]?.postMessage('ok');
+			void goto(path);
+		};
+		sw?.addEventListener('message', go);
+		return () => sw?.removeEventListener('message', go);
 	});
 
 	let width = $state(innerWidth);

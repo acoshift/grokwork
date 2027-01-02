@@ -7,6 +7,7 @@
 	import { Act, Btn, Empty, Page, Row, Section, Segmented, State } from '#lib/ui/index.ts';
 	import { shell } from '#lib/ui/shell.svelte.ts';
 	import Conversations from '#lib/views/Conversations.svelte';
+	import PushOffer from '#lib/views/PushOffer.svelte';
 	import MessageForm from '#lib/views/MessageForm.svelte';
 
 	const inbox = $derived(shell.inbox!);
@@ -30,6 +31,7 @@
 	{/snippet}
 	{#if tab === 'messages'}<Conversations onnew={() => (writing = true)} />
 	{:else}
+	{#if me.who?.authEnabled}<PushOffer />{/if}
 	<State of={inbox}>
 		{#snippet children()}
 			{#if shell.notices.length}

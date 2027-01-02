@@ -7,6 +7,7 @@
 	import type { AccountPage, AccountSettings } from '#lib/types.ts';
 	import { Btn, Field, FormSheet, KV, Page, Row, Section, State, Status, Toggle } from '#lib/ui/index.ts';
 	import { act } from '#lib/ui/dialogs.svelte.ts';
+	import PushSettings from '#lib/views/PushSettings.svelte';
 	import LoginTokens from '#lib/views/LoginTokens.svelte';
 	import { device } from '#lib/device.svelte.ts';
 
@@ -82,7 +83,7 @@
 				</Section>
 			{/snippet}
 		</State>
-		{#if me.who?.authEnabled}<LoginTokens />{/if}
+		{#if me.who?.authEnabled}<PushSettings /><LoginTokens />{/if}
 		{#if settings.data?.messages && me.who?.authEnabled}
 			{const discord = $derived(settings.data.messages)}
 			<Section title="Messages" foot={discord.canDiscord ? 'It names the sender and has a link, and never the subject or text.' : 'Your account has no Discord login, so there is nowhere to send it.'} padded>

@@ -100,6 +100,7 @@ func (s *Server) onInboxAppend(actorID string, it inbox.Item) {
 	// Push after the durable write. Run off the notify path so a slow Apple
 	// round-trip cannot delay Discord thread pings or DMs.
 	go s.deliverInboxPush(actorID, it)
+	s.pushToBrowsers(actorID, it)
 }
 
 func (s *Server) deliverInboxPush(actorID string, it inbox.Item) {

@@ -1607,6 +1607,26 @@ export interface LoginToken {
 	readOnly?: boolean;
 }
 
+/** A device that gets notices. id is empty in an answer about one that is off. */
+export interface PushDevice {
+	id: string;
+	name: string;
+	service: string;
+	created: string;
+	seen: string;
+	/** The last message since the server started, and what went wrong with it. */
+	sent?: string;
+	problem?: string;
+}
+
+export interface PushInfo {
+	available: boolean;
+	reason?: string;
+	publicKey?: string;
+	origin?: string;
+	devices: PushDevice[];
+}
+
 export interface AccountSettings {
 	available?: boolean;
 	cursorKeySet?: boolean;

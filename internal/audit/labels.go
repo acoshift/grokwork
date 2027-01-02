@@ -21,6 +21,8 @@ var labels = map[string]string{
 	ActionCursorKeyClear:    "Remove a Cursor key",
 	"ios.device.register":   "Add an iOS device",
 	"ios.device.unregister": "Remove an iOS device",
+	"push.device.add":       "Turn on notifications on a device",
+	"push.device.remove":    "Turn off notifications on a device",
 
 	ActionConfigSettings:                    "Change server settings",
 	ActionConfigAddProject:                  "Add a project",
@@ -208,7 +210,7 @@ type Kind struct {
 const KindOther = "other"
 
 var kinds = []Kind{
-	{"access", "Sign-in and access", []string{"access.", "login.", "api.token.", "identity.", "cursor_key.", "ios.device."}},
+	{"access", "Sign-in and access", []string{"access.", "login.", "api.token.", "identity.", "cursor_key.", "ios.device.", "push.device."}},
 	{"settings", "Settings", []string{"config."}},
 	{"sessions", "Sessions", []string{"session.", "agent.session.", "agent.repo.", "agent.checks.", "attachment.", "verify.", "commit.review.", "project_agent."}},
 	{"messages", "Messages", []string{"message.", "handover."}},

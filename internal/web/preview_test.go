@@ -9,6 +9,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -40,6 +41,7 @@ import (
 	"github.com/acoshift/grokwork/internal/reviewstore"
 	"github.com/acoshift/grokwork/internal/schedule"
 	"github.com/acoshift/grokwork/internal/sessionstore"
+	"github.com/acoshift/grokwork/internal/webpush"
 	"github.com/acoshift/grokwork/internal/weekly"
 )
 
@@ -609,6 +611,8 @@ func TestPreviewServer(t *testing.T) {
 	// changeset: /projects/webapp/commits → commit detail (lazy per-file
 	// hunks), /prs/acme/webapp/128/diff for the PR surface.
 	srv.ghRunner = previewGitRunner()
+	// Never the real push services.
+	srv.webPush.client = webpush.NewClient(previewPush{})
 	// The chat and a session are at work, with messages that wait.
 	for _, q := range [][4]string{
 		{"w_preview_agent", "q1", "111111111111111111", "When that is done, merge #140 and tell me what is left for this week."},
@@ -1602,4 +1606,13 @@ func mustPreviewB64(s string) []byte {
 		panic(err)
 	}
 	return b
+}
+
+// previewPush takes every notification and sends it nowhere.
+type previewPush struct{}
+
+func (previewPush) RoundTrip(r *http.Request) (*http.Response, error) {
+	n, _ := io.Copy(io.Discard, r.Body)
+	fmt.Fprintf(os.Stderr, "preview: push of %d bytes for %s\n", n, r.URL.Host)
+	return &http.Response{StatusCode: http.StatusCreated, Body: http.NoBody, Header: http.Header{}, Request: r}, nil
 }
