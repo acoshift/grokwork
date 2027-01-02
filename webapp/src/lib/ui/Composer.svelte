@@ -8,6 +8,7 @@
 	import Complete from './Complete.svelte';
 	import { readDraft, writeDraft } from './drafts';
 	import Icon from './Icon.svelte';
+	import { keepKeys } from './keys';
 	import Spinner from './Spinner.svelte';
 
 	interface Props {
@@ -127,13 +128,11 @@
 		over = false;
 		void picker?.add(ev.dataTransfer?.files);
 	}
-	/** Keeps the focus in the box, or the phone's keyboard goes. */
-	const stay = (ev: Event) => ev.preventDefault();
 </script>
 
 {#snippet attachButton()}
 	{#if attach}
-		<button type="button" class="attach" title="Attach files" aria-label="Attach files" onpointerdown={stay} onmousedown={stay} onclick={(ev) => picker?.open(ev.currentTarget)}>
+		<button type="button" class="attach" title="Attach files" aria-label="Attach files" {@attach keepKeys} onclick={(ev) => picker?.open(ev.currentTarget)}>
 			<Icon name="plus" size={device.mac ? 18 : 22} />
 		</button>
 	{/if}
@@ -142,7 +141,7 @@
 {#snippet mention()}
 	{#if project}
 		{#snippet sign(what: '#' | '/' | '@', name: string, title: string)}
-			<button type="button" class="attach hash" {title} aria-label={name} onpointerdown={stay} onmousedown={stay} onclick={() => complete?.start(what)}>{what}</button>
+			<button type="button" class="attach hash" {title} aria-label={name} {@attach keepKeys} onclick={() => complete?.start(what)}>{what}</button>
 		{/snippet}
 		<!-- On a phone only in an empty box, where a skill goes, to leave room for the text. -->
 		{#if !people && (device.mac || sheet || (!text && !(beside && device.phone)))}{@render sign('/', 'Skill', 'Use a skill (/)')}{/if}

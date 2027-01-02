@@ -2,6 +2,7 @@
 	import { tick, type Snippet } from 'svelte';
 	import { device } from '#lib/device.svelte.ts';
 	import Icon from './Icon.svelte';
+	import { seen } from './keys';
 
 	// A field for several choices: what is chosen as chips, and a list that stays open
 	// while somebody picks.
@@ -93,15 +94,14 @@
 	// Under the field, or over it where there is more room, such as above a phone's keyboard.
 	function place() {
 		const a = box.getBoundingClientRect();
-		const v = visualViewport;
-		const top = v?.offsetTop ?? 0;
-		const over = a.top - top - 14;
-		const under = top + (v?.height ?? innerHeight) - a.bottom - 14;
+		const v = seen(pop);
+		const over = a.top - v.top - 14;
+		const under = v.end - a.bottom - 14;
 		up = under < 260 && over > under;
 		pop.style.left = `${a.left}px`;
 		pop.style.width = `${a.width}px`;
 		pop.style.maxHeight = `${Math.max(96, Math.min(340, up ? over : under))}px`;
-		pop.style.top = `${up ? a.top - 6 : a.bottom + 6}px`;
+		pop.style.top = `${(up ? a.top - 6 : a.bottom + 6) + v.shift}px`;
 		pop.style.translate = up ? '0 -100%' : 'none';
 	}
 	$effect(() => {

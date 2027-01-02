@@ -2,6 +2,7 @@
 	import { tick } from 'svelte';
 	import { findFiles, load, lookUp, search, wanted, type MentionRow, type Wanted } from '#lib/mentions.ts';
 	import Icon from './Icon.svelte';
+	import { seen } from './keys';
 	import type { IconName } from './icons';
 	import Status from './Status.svelte';
 
@@ -174,15 +175,14 @@
 	function place() {
 		if (!box || !open) return;
 		const a = (box.closest('[data-box]') ?? box).getBoundingClientRect();
-		const v = visualViewport;
-		const top = v?.offsetTop ?? 0;
-		const over = a.top - top - 14;
-		const under = top + (v?.height ?? innerHeight) - a.bottom - 14;
+		const v = seen(pop);
+		const over = a.top - v.top - 14;
+		const under = v.end - a.bottom - 14;
 		const up = over >= under || over > 320;
 		pop.style.left = `${a.left}px`;
 		pop.style.width = `${a.width}px`;
 		pop.style.maxHeight = `${Math.max(96, Math.min(320, up ? over : under))}px`;
-		pop.style.top = `${up ? a.top - 6 : a.bottom + 6}px`;
+		pop.style.top = `${(up ? a.top - 6 : a.bottom + 6) + v.shift}px`;
 		pop.style.translate = up ? '0 -100%' : 'none';
 	}
 	$effect(() => {

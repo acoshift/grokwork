@@ -25,6 +25,7 @@
 	import Act from './Act.svelte';
 	import { act, dialogs } from './dialogs.svelte';
 	import Icon from './Icon.svelte';
+	import { keepKeys, seen } from './keys';
 
 	interface Props {
 		items: MenuItem[];
@@ -50,12 +51,10 @@
 		const m = pop.getBoundingClientRect();
 		const left = Math.min(Math.max(8, a.right - m.width), innerWidth - m.width - 8);
 		const below = a.bottom + 6;
-		// What the phone's keyboard leaves of the page.
-		const seen = visualViewport?.offsetTop ?? 0;
-		const end = seen + (visualViewport?.height ?? innerHeight);
-		const top = below + m.height > end - 8 ? Math.max(seen + 8, a.top - m.height - 6) : below;
+		const v = seen(pop);
+		const top = below + m.height > v.end - 8 ? Math.max(v.top + 8, a.top - m.height - 6) : below;
 		pop.style.left = `${left}px`;
-		pop.style.top = `${top}px`;
+		pop.style.top = `${top + v.shift}px`;
 		if (focus) pop.querySelector<HTMLElement>('.item')?.focus({ preventScroll: true });
 	}
 
@@ -65,9 +64,6 @@
 		if (open) pop.hidePopover();
 		else void show(from, !document.activeElement?.matches('textarea, input'));
 	}
-	const stay = (ev: Event) => {
-		if (bare) ev.preventDefault();
-	};
 
 	async function pick(item: MenuItem) {
 		pop.hidePopover();
@@ -93,7 +89,7 @@
 		</span>
 	{/if}
 	<!-- svelte-ignore a11y_interactive_supports_focus -->
-	<div bind:this={pop} popover="auto" role="menu" aria-label={label} class="menu" ontoggle={(ev) => (open = ev.newState === 'open')} onkeydown={key} onpointerdown={stay} onmousedown={stay}>
+	<div bind:this={pop} popover="auto" role="menu" aria-label={label} class="menu" ontoggle={(ev) => (open = ev.newState === 'open')} onkeydown={key} {@attach bare && keepKeys}>
 		{#if open}
 			{#each items as item (item.label)}
 				{#if item.gap}<hr />{/if}

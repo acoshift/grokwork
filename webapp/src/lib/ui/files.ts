@@ -72,8 +72,8 @@ export function pastedFiles(data: DataTransfer | null): File[] {
 	return !text || /^[a-z]+:\S+$/i.test(text) || text.split(/[\r\n]+/).every((l) => names.has(l.trim())) ? files : [];
 }
 
-/** Whether a tap can paste a photo. iOS offers no Paste in a text box while only a photo
- * was copied, so on touch screens there is a button for it. */
+/** Whether a tap can paste a photo. A long press in a text box pastes one too, but few
+ * people look for a photo there, so on touch screens there is a button for it. */
 export const canPastePhoto = () => navigator.maxTouchPoints > 0 && typeof navigator.clipboard?.read === 'function';
 
 /** The photo that was copied. Call it in the tap itself, before anything is awaited. */

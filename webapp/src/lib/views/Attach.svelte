@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { keepKeys } from '#lib/ui/keys.ts';
 	import { Btn, FileChips, FilePick } from '#lib/ui/index.ts';
 	// Files that go along with a form: the picked ones, and a button for more.
 	let { files = $bindable([]), bare }: { files?: File[]; /** No button here: one in the page's header calls pick. */ bare?: boolean } = $props();
@@ -42,7 +43,7 @@
 <FilePick bind:this={picker} bind:files />
 {#if !bare || files.length}
 	<div class="hrow" bind:this={row}>
-		{#if !bare}<span bind:this={button}><Btn icon="clip" onclick={() => pick(button!)}>Attach files</Btn></span>{/if}
+		{#if !bare}<span bind:this={button} {@attach keepKeys}><Btn icon="clip" onclick={() => pick(button!)}>Attach files</Btn></span>{/if}
 		<FileChips bind:files />
 	</div>
 {/if}
