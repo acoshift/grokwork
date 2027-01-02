@@ -34,7 +34,7 @@
 		/** Set when the page has a second pane that shows the picked row. */
 		selected?: string;
 		onselect?: (key: string) => void;
-		/** Set to offer a checkbox per row. */
+		/** Set to offer a checkbox per row. A click then picks the row and does not open it. */
 		checked?: string[];
 		oncheck?: (keys: string[]) => void;
 		canCheck?: (row: T) => boolean;
@@ -71,10 +71,12 @@
 	function clickRow(ev: MouseEvent, row: T) {
 		if (!plainClick(ev) || (ev.target as Element).closest('input, label')) return;
 		ev.preventDefault();
-		if (picks) onselect!(key(row));
+		if (checked) toggle(row);
+		else if (picks) onselect!(key(row));
 		else follow(row);
 	}
 	function toggle(row: T) {
+		if (!(canCheck?.(row) ?? true)) return;
 		const k = key(row);
 		oncheck?.(checked!.includes(k) ? checked!.filter((c) => c !== k) : [...checked!, k]);
 	}
@@ -85,10 +87,11 @@
 		if (ev.target !== ev.currentTarget) return;
 		if (ev.key === 'Enter') {
 			ev.preventDefault();
-			follow(sorted[i]);
+			if (checked) toggle(sorted[i]);
+			else follow(sorted[i]);
 			return;
 		}
-		if (ev.key === ' ' && checked && (canCheck?.(sorted[i]) ?? true)) {
+		if (ev.key === ' ' && checked) {
 			ev.preventDefault();
 			toggle(sorted[i]);
 			return;
@@ -97,11 +100,12 @@
 		const next = step && sorted[i + step];
 		if (!next) return;
 		ev.preventDefault();
-		if (picks) onselect!(key(next));
+		if (picks && !checked) onselect!(key(next));
 		table?.tBodies[0].rows[i + step]?.focus();
 	}
 	const focusable = $derived(Math.max(0, picks ? sorted.findIndex((r) => key(r) === selected) : 0));
 
+	const filled = (k: string) => (checked ? checked.includes(k) : picks && selected === k);
 	const inList = (col: Col<T>, row: T) => (col.list === false ? undefined : (col.list ?? col.text)(row));
 </script>
 
@@ -125,11 +129,11 @@
 					{const k = $derived(key(row))}
 					<!-- svelte-ignore a11y_click_events_have_key_events -->
 					<tr
-						class={{ selected: picks && selected === k, go: picks || !!href }}
-						aria-selected={picks ? selected === k : undefined}
+						class={{ selected: filled(k), go: picks || !!href }}
+						aria-selected={checked || picks ? filled(k) : undefined}
 						tabindex={picks || href ? (i === focusable ? 0 : -1) : undefined}
 						onclick={(ev) => clickRow(ev, row)}
-						ondblclick={() => picks && follow(row)}
+						ondblclick={() => picks && !checked && follow(row)}
 						onkeydown={(ev) => keys(ev, i)}
 					>
 						{#if checked}
@@ -155,19 +159,19 @@
 	<ul aria-label={label}>
 		{#each sorted as row (key(row))}
 			{const k = $derived(key(row))}
-			<li class={{ selected: picks && selected === k }}>
+			<li class={{ selected: filled(k) }}>
 				{#if checked}
 					<label class="tick">
 						{#if canCheck?.(row) ?? true}<input type="checkbox" checked={checked.includes(k)} aria-label="Pick {cols[0].text(row)}" onchange={() => toggle(row)} />{/if}
 					</label>
 				{/if}
 				<svelte:element
-					this={href ? 'a' : 'div'}
+					this={href && !checked ? 'a' : 'div'}
 					class="hit"
-					role={href ? undefined : 'presentation'}
-					href={href ? to(href(row)) : undefined}
-					aria-current={picks && selected === k ? 'true' : undefined}
-					onclick={(ev: MouseEvent) => picks && clickRow(ev, row)}
+					role={href && !checked ? undefined : 'presentation'}
+					href={href && !checked ? to(href(row)) : undefined}
+					aria-current={!checked && filled(k) ? 'true' : undefined}
+					onclick={(ev: MouseEvent) => (picks || checked) && clickRow(ev, row)}
 				>
 					<span class="body">
 						<span class="title">{cols[0].text(row)}</span>
@@ -298,7 +302,7 @@
 	}
 
 	ul {
-		margin-right: calc(-1 * var(--bleed));
+		margin-right: calc(-1 * var(--out, var(--bleed)));
 		padding: 0;
 		list-style: none;
 	}

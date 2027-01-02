@@ -117,7 +117,7 @@
 	subtitle={[project, ref === 'HEAD' ? '' : ref].filter(Boolean).join(', ')}
 	back={device.phone ? path('projects', project) : undefined}
 	controls={device.mac || (overview.data?.githubRepos?.length ?? 0) > 1 ? controls : undefined}
-	{actions}
+	actions={picked && device.pad ? undefined : actions}
 	main={picked ? main : undefined}
 	sideOpen={!!sel}
 >

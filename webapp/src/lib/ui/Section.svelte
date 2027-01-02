@@ -57,6 +57,8 @@
 	}
 	/* A list starts at the column's left and ends at the screen's right. */
 	.list {
+		/* What is in it is there already, and must not go further. */
+		--out: 0px;
 		margin-right: calc(-1 * var(--bleed));
 	}
 	.padded {

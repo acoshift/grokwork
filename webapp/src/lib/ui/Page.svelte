@@ -390,6 +390,8 @@
 	:global([data-ui='pad']) .content:not(.inline) {
 		padding-top: calc(28px + var(--safe-t));
 	}
+	/* A narrow list has no room for the title beside its main buttons. */
+	:global([data-ui='pad']) .split .bar:has(.cta) + .scroll .content,
 	:global([data-ui='pad']) .bar:has(.lead) + .scroll .content {
 		padding-top: calc(72px + var(--safe-t));
 	}
