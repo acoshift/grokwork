@@ -106,7 +106,7 @@
 	<header>
 		<button type="button" aria-expanded={open} onclick={() => (open = !open)}>
 			<Icon name={open ? 'down' : 'chev'} size={13} weight={2.4} />
-			<span class="path">{#if f.oldPath && f.oldPath !== f.path}<span class="sec">{f.oldPath} → </span>{/if}{f.path}</span>
+			<span class="path">{#if f.oldPath && f.oldPath !== f.path}<span class="sec">Was {f.oldPath}, now </span>{/if}{f.path}</span>
 		</button>
 		{#if word}<span class="sec small">{word}</span>{/if}
 		<span class="add nums">+{f.adds ?? 0}</span><span class="del nums">−{f.dels ?? 0}</span>
@@ -142,18 +142,13 @@
 
 <style>
 	section {
-		border-radius: 18px;
-		background: var(--cell);
-		overflow: clip;
-		scroll-margin-top: 76px;
+		border-top: 1px solid var(--line);
+		scroll-margin-top: 64px;
 	}
 	header {
 		display: flex;
 		align-items: center;
 		gap: 8px;
-		padding: 0 14px 0 0;
-		font-size: 13px;
-		border-bottom: 0.5px solid var(--line);
 	}
 	header button {
 		flex: 1;
@@ -161,37 +156,51 @@
 		display: flex;
 		align-items: center;
 		gap: 8px;
-		padding: 11px 0 11px 12px;
+		min-height: 48px;
+		padding: 10px 0;
 		border: 0;
 		background: none;
+		font-size: 15px;
+		line-height: 20px;
 		text-align: left;
 	}
+	header > span {
+		font-size: 15px;
+	}
 	.current {
-		outline: 2px solid color-mix(in srgb, var(--blue) 65%, transparent);
+		box-shadow: inset 0 2px var(--ink);
 	}
 	label {
 		display: flex;
 		align-items: center;
-		gap: 6px;
+		gap: 7px;
 		min-height: 44px;
 		padding-left: 6px;
+		font-size: 15px;
+		font-weight: 500;
 	}
-	:global([data-ui='mac']) label {
-		min-height: 0;
+	label input {
+		width: 20px;
+		height: 20px;
+		margin: 0;
+		accent-color: var(--ink);
 	}
 	.path {
 		overflow-wrap: anywhere;
-		font-weight: 500;
+		font-weight: 600;
 	}
+	/* Code goes from one edge of the screen to the other. */
 	.code {
+		margin-inline: calc(-1 * var(--bleed));
+		padding-bottom: 14px;
 		overflow-x: auto;
 	}
 	table {
 		min-width: 100%;
 		border-collapse: collapse;
 		font-family: var(--mono);
-		font-size: 12px;
-		line-height: 18px;
+		font-size: 13px;
+		line-height: 20px;
 	}
 	td {
 		padding: 0 8px;
@@ -205,46 +214,63 @@
 		-webkit-user-select: none;
 		user-select: none;
 	}
+	.no + .no {
+		padding-left: 0;
+	}
+	/* The screen of a phone has room for one number. */
+	:global([data-ui='phone']) :is(.ctx, .add) .no:first-child,
+	:global([data-ui='phone']) .del .no + .no {
+		display: none;
+	}
 	.add {
-		--tint: var(--green);
+		--tint: var(--ok);
 	}
 	.del {
-		--tint: var(--red);
+		--tint: var(--stop);
 	}
 	tr.add,
 	tr.del {
 		background: color-mix(in srgb, var(--tint) 13%, transparent);
 		color: var(--ink);
 	}
-	.hunk {
-		background: var(--fill);
-		color: var(--sec);
-	}
-	.meta {
-		color: var(--sec);
-	}
-	/* Neither is part of the code that somebody copies. */
 	.hunk,
 	.meta {
+		color: var(--sec);
+		/* Neither is part of the code that somebody copies. */
 		-webkit-user-select: none;
 		user-select: none;
+	}
+	.hunk td {
+		padding-block: 8px 4px;
 	}
 	.say {
 		display: flex;
 		align-items: center;
 		gap: 12px;
-		padding: 14px 16px;
+		padding: 4px 0 18px;
 	}
 	.wait {
 		min-height: 120px;
 		justify-content: center;
 	}
 	:global([data-ui='mac']) section {
-		border-radius: 8px;
-		box-shadow: 0 0 0 0.5px var(--line);
-		scroll-margin-top: 12px;
+		scroll-margin-top: 66px;
 	}
 	:global([data-ui='mac']) header button {
-		padding: 7px 0 7px 10px;
+		min-height: 40px;
+		font-size: 14px;
+	}
+	:global([data-ui='mac']) header > span,
+	:global([data-ui='mac']) label {
+		min-height: 0;
+		font-size: 13px;
+	}
+	:global([data-ui='mac']) label input {
+		width: 16px;
+		height: 16px;
+	}
+	:global([data-ui='mac']) table {
+		font-size: 12px;
+		line-height: 19px;
 	}
 </style>

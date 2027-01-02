@@ -21,22 +21,19 @@
 
 <style>
 	article {
-		padding: 13px 16px;
+		padding: 12px var(--bleed) 12px 0;
 	}
 	article + article {
-		border-top: 0.5px solid var(--line);
+		border-top: 1px solid var(--line);
 	}
 	.who {
 		display: flex;
 		gap: 8px;
 		margin-bottom: 6px;
-		font-size: 13px;
+		font-size: var(--sub);
 		color: var(--sec);
 	}
 	strong {
 		color: var(--ink);
-	}
-	:global([data-ui='mac']) article {
-		padding: 12px 0;
 	}
 </style>

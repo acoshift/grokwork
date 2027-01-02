@@ -32,21 +32,17 @@
 	header {
 		display: flex;
 		flex-direction: column;
-		gap: 10px;
-		padding: 0 4px;
+		gap: 6px;
 	}
 	.facts {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 5px 12px;
-		font-size: 14px;
+		font-size: 15px;
+		line-height: 20px;
 		color: var(--sec);
 	}
-	:global([data-ui='mac']) header {
-		padding: 0;
+	.hrow {
+		margin-top: 8px;
 	}
 	:global([data-ui='mac']) .facts {
-		font-size: 12px;
+		font-size: 14px;
 	}
 </style>

@@ -54,6 +54,8 @@
 		</Section>
 	{/if}
 	<Section title="Session">
+		{#if s.goal}<KV label="Goal" value={s.goal} />{/if}
+		{#if s.turnCount}<KV label="Turns" value={String(s.turnCount)} />{/if}
 		<KV label="Owner" value={person(s.ownerName, s.ownerId)} />
 		{#if me.canControl && s.stored !== false}
 			<KV label="Label">
@@ -75,7 +77,7 @@
 		{#if s.schedule}<KV label="Schedule"><a href={to(path('projects', s.project ?? '', 'schedules'), { sel: s.schedule.id })}>{s.schedule.name}</a></KV>{/if}
 		{#if s.autoReason}<KV label="Auto" value={s.autoReason} />{/if}
 		{#if s.startedAt}<KV label="Started"><span title={exact(s.startedAt)}>{ago(s.startedAt)}</span></KV>{/if}
-		{#if s.spend?.turns}<KV label="Spend" value={`${cost(s.spend)} · ${tokens(s.spend.tokens)} tokens`} />{/if}
+		{#if s.spend?.turns}<KV label="Spend" value={`${cost(s.spend)}, ${tokens(s.spend.tokens)} tokens`} />{/if}
 		{#if s.coOwnerIds?.length}<KV label="Co-owners" value={s.coOwnerIds.join(', ')} mono />{/if}
 		{#if s.origin}<KV label="From" value={label(s.origin)} />{/if}
 		<KV label="ID"><span class="id"><span class="mono">{s.sessionId}</span>{#if navigator.clipboard}<Btn plain icon="copy" label="Copy the session ID" done="Session ID copied." onclick={() => navigator.clipboard.writeText(s.sessionId)} />{/if}</span></KV>
@@ -138,18 +140,18 @@
 		max-width: 100%;
 		padding: 2px 4px;
 		border: 0;
-		border-radius: 6px;
+		border-radius: 14px;
 		background: var(--fill);
 		color: var(--ink);
 	}
 	.pad {
-		padding: 4px 16px 14px;
+		padding: 4px 0 10px;
 	}
 	:global([data-ui='mac']) .pad {
 		padding: 4px 0;
 	}
 	pre {
-		padding: 10px 16px;
+		padding: 10px 0;
 		overflow-x: auto;
 		font-family: var(--mono);
 		font-size: 12px;

@@ -6,12 +6,14 @@
 	import { ago, exact, title } from '#lib/format.ts';
 	import { sessionPath, to } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
+	import { sessionWork } from '#lib/slashes.ts';
 	import type { ProjectAgentChat } from '#lib/types.ts';
-	import { Act, Btn, Composer, Empty, Icon, Markdown, Menu, Page, Row, Section, Sheet, State, Status } from '#lib/ui/index.ts';
+	import { Act, Btn, Composer, Empty, Icon, Markdown, Menu, Page, Section, Sheet, State, WorkRow } from '#lib/ui/index.ts';
 	import { shell } from '#lib/ui/shell.svelte.ts';
 	import LiveTurn from './LiveTurn.svelte';
 	import Queued from './Queued.svelte';
 	import { stick } from './stick.svelte';
+	import WorkCard from './WorkCard.svelte';
 
 	let { project }: { project: string } = $props();
 	const at = $derived(path('projects', project, 'agent'));
@@ -24,6 +26,8 @@
 	// What the viewer sent, the newest last.
 	const sent = $derived([...(c?.turns ?? []).filter((t) => !['report', 'notice'].includes(t.runKind ?? '')), ...(c?.busy && c.prompt ? [c] : []), ...(c?.queue ?? [])].map((t) => t.prompt ?? '').filter(Boolean));
 	const next = $derived(c?.busy ? undefined : c?.turns?.findLast((t) => t.runKind !== 'notice')?.next);
+	// What runs for the viewer now, or waits for them, is worth a card under the last message.
+	const working = $derived((c?.tasks ?? []).filter((t) => t.running || t.label === 'needs_review').slice(0, 3));
 	const write = (action: string, body?: Record<string, unknown>) => async () => {
 		await post(at + action, body);
 		await chat.reload();
@@ -49,17 +53,19 @@
 	const stop = { title: 'Stop the agent?', message: 'Work it already started in other sessions goes on.', ok: 'Stop', danger: true };
 </script>
 
+{#snippet stopIt()}<Btn icon="stop" danger label="Stop the agent" confirm={stop} onclick={write('/cancel')} />{/snippet}
+
 {#snippet tasks()}
 	<div class="stack">
 		<Section title="Sessions it started" foot={c?.tasks?.length ? undefined : 'Sessions the agent starts for you are listed here.'}>
 			{#each c?.tasks ?? [] as t (t.sessionId)}
-				<Row href={to(sessionPath(t.sessionId))} title={title(t.goal, t.caseKey || t.sessionId)}>{#snippet meta()}<Status text={t.running ? 'running' : t.label} />{#if t.caseKey}<span class="mono">{t.caseKey}</span>{/if}{#each t.prs ?? [] as pr (pr.url || pr.number)}<span class="mono">#{pr.number}</span>{/each}<span>{ago(t.updatedAt)}</span>{/snippet}</Row>
+				<WorkRow href={to(sessionPath(t.sessionId))} title={title(t.goal, t.caseKey || t.sessionId)} work={sessionWork(t)} where={[title(t.goal) ? t.caseKey : '', ...(t.prs ?? []).map((pr) => `${pr.repo ?? ''} ${pr.number}`)].filter(Boolean).join(', ')} when={ago(t.updatedAt, true)} />
 			{/each}
 		</Section>
 	</div>
 {/snippet}
 
-<Page title="Agent" subtitle={project} inline back={device.phone ? back : undefined} bind:scroller inspector={tasks} inspectorOpen={wide && panel}>
+<Page title="{project} agent" subtitle={c?.busy ? c.activity || 'Working' : undefined} tone="active" inline back={device.phone ? back : undefined} bind:scroller inspector={tasks} inspectorOpen={wide && panel}>
 	{#snippet actions()}
 		<Act icon="panel" label="Sessions it started" quiet onclick={() => (wide ? (panel = !panel) : (sheet = true))} />
 		<Menu
@@ -83,26 +89,27 @@
 		{#if c && !c.off}
 			<Composer
 				bind:this={composer}
-				label="Message the {project} agent…"
+				label="Ask or tell the {project} agent"
 				draft={'agent:' + project}
 				{project}
 				{next}
 				{sent}
 				{send}
+				beside={c.busy ? stopIt : undefined}
 			/>
 		{/if}
 	{/snippet}
 	<State of={chat}>
 		{#snippet children(c)}
 			<div class="talk">
-				{#if c.off}<p class="off">{c.off}</p>{/if}
+				{#if c.off}<p class="notice">{c.off}</p>{/if}
 				{#if c.older && !all}<div class="hrow center"><Btn onclick={() => (all = true)}>Show {c.older} earlier messages</Btn></div>{/if}
 				{#each c.turns ?? [] as t, i (t.n ?? i)}
 					{#if t.runKind === 'notice'}
-						<div class="notice"><Markdown text={t.response} {project} plain /></div>
+						<div class="event"><Markdown text={t.response?.replaceAll(' · ', ', ')} {project} plain /></div>
 					{:else}
 						<article>
-							{#if t.runKind !== 'report' && t.prompt}<div class="ask"><Markdown text={t.prompt} {project} {near} /></div>{/if}
+							{#if t.runKind !== 'report' && t.prompt}<div class="bubble"><Markdown text={t.prompt} {project} {near} /></div>{/if}
 							{#if t === lastSent && composer}<div class="again"><Btn plain icon="pencil" onclick={() => composer?.again(t.prompt!)}>Edit and resend</Btn></div>{/if}
 							{#if t.response}<Markdown text={t.response} {project} {near} />{/if}
 							{#if t.error || t.status === 'cancelled' || t.status === 'error'}<p class="bad"><Icon name="warn" size={16} />{t.error || (t.status === 'cancelled' ? 'Stopped.' : 'This turn failed.')}</p>{/if}
@@ -118,7 +125,9 @@
 						<Empty icon="agent" title="Ask it to do something" text="It starts sessions, checks on them, files cases, and tells you what is going on in {project}. Only you see this chat." />
 					{/if}
 				{/each}
-				{#if c.busy}<LiveTurn run={c} {project} onstop={write('/cancel')} {stop} />{/if}
+				{#if c.busy}<LiveTurn run={c} {project} onstop={c.off ? write('/cancel') : undefined} {stop} />{/if}
+				{const last = $derived(c.busy ? undefined : working)}
+				{#if last?.length}<div class="made">{#each last as t (t.sessionId)}<WorkCard session={t} />{/each}</div>{/if}
 				<Queued items={c.queue} {project} own edit={at + '/queue/edit'} remove={at + '/queue/remove'} changed={chat.reload} />
 			</div>
 		{/snippet}
@@ -128,69 +137,43 @@
 <Sheet title="Sessions it started" bind:open={sheet}>{@render tasks()}</Sheet>
 
 <style>
-	.talk {
-		display: flex;
-		flex-direction: column;
-		gap: 24px;
-		width: 100%;
-		max-width: 680px;
-		margin: 0 auto;
-	}
 	article {
 		display: flex;
 		flex-direction: column;
-		gap: 10px;
+		gap: 12px;
 		min-width: 0;
-	}
-	.ask {
-		align-self: flex-end;
-		max-width: 86%;
-		padding: 10px 15px;
-		border-radius: 20px;
-		background: light-dark(#e6e6ec, #26262a);
 	}
 	.again {
 		display: flex;
 		justify-content: flex-end;
-		margin-top: -6px;
+		margin-block: -10px -6px;
 	}
-	.notice {
-		text-align: center;
+	.event {
 		color: var(--sec);
-		font-size: 0.86em;
+		font-size: var(--sub);
 	}
-	.notice :global(.md) {
-		font-size: inherit;
-	}
-	.examples {
+	.examples,
+	.made {
 		display: flex;
 		flex-direction: column;
-		align-items: center;
-		gap: 8px;
-		margin-top: 10px;
+		gap: 10px;
+	}
+	.examples {
+		align-items: flex-start;
+		margin-top: 14px;
+	}
+	.examples :global(.btn) {
+		padding-block: 8px;
+		white-space: normal;
+		text-align: left;
 	}
 	.center {
 		justify-content: center;
 	}
-	.off,
-	.bad {
-		overflow-wrap: anywhere;
-	}
-	.off {
-		padding: 12px 16px;
-		border-radius: 14px;
-		background: var(--fill);
-	}
 	.bad {
 		display: flex;
 		gap: 7px;
-		color: var(--red);
-	}
-	:global([data-ui='mac']) .talk {
-		max-width: 632px;
-	}
-	:global([data-ui='mac']) .ask {
-		border-radius: 12px;
-		background: var(--fill);
+		color: var(--stop);
+		overflow-wrap: anywhere;
 	}
 </style>

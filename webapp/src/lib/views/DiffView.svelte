@@ -97,33 +97,49 @@
 	.wrap {
 		display: flex;
 		flex-direction: column;
-		gap: 18px;
+		gap: 22px;
 	}
 	nav {
 		min-width: 0;
 	}
 	.sum {
-		padding: 0 4px 10px;
-		font-weight: 600;
+		padding-bottom: 8px;
+		font-size: 20px;
+		line-height: 25px;
+		font-weight: 700;
+		letter-spacing: -0.01em;
 	}
 	.done {
 		display: flex;
 		align-items: center;
-		gap: 10px;
-		padding: 0 4px 10px;
-		font-size: 13px;
+		gap: 12px;
+		padding-bottom: 14px;
+		font-size: var(--sub);
 		color: var(--sec);
 	}
 	progress {
 		flex: 1;
 		min-width: 0;
-		height: 4px;
-		accent-color: var(--blue);
+		height: 6px;
+		appearance: none;
+		border: 0;
+		border-radius: 3px;
+		overflow: hidden;
+		background: var(--off);
+	}
+	progress::-webkit-progress-bar {
+		background: var(--off);
+	}
+	progress::-webkit-progress-value {
+		background: var(--ink);
+	}
+	progress::-moz-progress-bar {
+		background: var(--ink);
 	}
 	.all {
 		display: flex;
 		gap: 8px;
-		padding-top: 10px;
+		padding-top: 12px;
 	}
 	.on {
 		background: var(--fill);
@@ -134,44 +150,44 @@
 	label {
 		display: flex;
 		align-items: center;
-		gap: 6px;
+		gap: 8px;
 		margin-bottom: 8px;
-		padding: 0 10px;
-		border-radius: 12px;
+		padding: 0 16px;
+		border-radius: 22px;
 		background: var(--fill);
 		color: var(--sec);
 	}
 	input {
 		flex: 1;
 		min-width: 0;
-		height: 38px;
+		height: 44px;
 		border: 0;
 		outline: 0;
 		background: none;
-		font-size: 16px;
+		font-size: 17px;
 		color: var(--ink);
 	}
 	label:focus-within {
-		outline: 3px solid color-mix(in srgb, var(--blue) 65%, transparent);
+		outline: 3px solid color-mix(in srgb, var(--run) 65%, transparent);
 	}
 	ul {
 		max-height: 40dvh;
+		margin-inline: -12px;
 		padding: 0;
 		overflow-y: auto;
 		list-style: none;
-		border-radius: 18px;
-		background: var(--cell);
 	}
 	button {
 		display: flex;
 		gap: 8px;
 		width: 100%;
-		min-height: 40px;
+		min-height: 44px;
 		align-items: center;
-		padding: 6px 14px;
+		padding: 6px 12px;
 		border: 0;
+		border-radius: 16px;
 		background: none;
-		font-size: 13px;
+		font-size: 15px;
 		text-align: left;
 	}
 	/* The end of a path says more than its start, so the start is what gets cut. */
@@ -185,13 +201,14 @@
 		white-space: nowrap;
 	}
 	p {
-		padding: 8px 4px;
+		padding: 10px 0 0;
+		font-size: 13px;
+		line-height: 18px;
 		color: var(--sec);
 	}
 	.files {
 		display: flex;
 		flex-direction: column;
-		gap: 14px;
 		min-width: 0;
 	}
 	@media (hover: hover) {
@@ -199,37 +216,39 @@
 			background: var(--fill);
 		}
 	}
+	:global([data-ui='mac']) .sum {
+		font-size: 17px;
+		line-height: 22px;
+	}
 	:global([data-ui='mac']) input {
-		height: 26px;
-		font-size: 13px;
-	}
-	:global([data-ui='mac']) label {
-		border-radius: 6px;
-	}
-	:global([data-ui='mac']) ul {
-		border-radius: 0;
+		height: 34px;
+		font-size: 14px;
 	}
 	:global([data-ui='mac']) button {
-		min-height: 26px;
-		padding: 3px 6px;
-		border-radius: 5px;
-		font-size: 12px;
+		min-height: 30px;
+		padding: 3px 12px;
+		border-radius: 15px;
+		font-size: 13px;
 	}
 	@media (min-width: 1000px) {
 		.wrap {
 			display: grid;
-			grid-template-columns: 250px minmax(0, 1fr);
+			grid-template-columns: 270px minmax(0, 1fr);
+			gap: 32px;
 			align-items: start;
+		}
+		.files {
+			--bleed: 0px;
+		}
+		.files > :global(section:first-child) {
+			border-top: 0;
 		}
 		nav {
 			position: sticky;
-			top: 16px;
-		}
-		:global([data-ui='pad']) nav {
 			top: 76px;
 		}
 		ul {
-			max-height: calc(100dvh - 210px);
+			max-height: calc(100dvh - 330px);
 		}
 	}
 </style>

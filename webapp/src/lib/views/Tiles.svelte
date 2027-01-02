@@ -24,47 +24,37 @@
 <style>
 	.tiles {
 		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-		gap: 10px;
+		grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+		gap: 18px 20px;
 	}
 	.tile {
 		display: flex;
 		flex-direction: column;
-		gap: 2px;
-		padding: 13px 16px;
-		border-radius: 18px;
-		background: var(--cell);
 		text-decoration: none;
 	}
 	strong {
-		font-size: 24px;
-		line-height: 30px;
+		font-size: 28px;
+		line-height: 34px;
 		font-weight: 700;
+		letter-spacing: -0.02em;
 	}
 	span {
-		font-size: 13px;
+		font-size: 15px;
+		line-height: 20px;
 		color: var(--sec);
 	}
-	:global([data-ui='mac']) .tiles {
-		gap: 0;
-		border-block: 0.5px solid var(--line);
-	}
-	:global([data-ui='mac']) .tile {
-		padding: 10px 16px 11px 0;
-		border-radius: 0;
-		background: none;
-	}
 	:global([data-ui='mac']) strong {
-		font-size: 20px;
-		line-height: 24px;
-		font-weight: 600;
+		font-size: 24px;
+		line-height: 30px;
 	}
 	:global([data-ui='mac']) span {
-		font-size: 11px;
+		font-size: 13px;
+		line-height: 18px;
 	}
 	@media (hover: hover) {
 		a.tile:hover span {
 			text-decoration: underline;
+			text-underline-offset: 3px;
 		}
 	}
 </style>

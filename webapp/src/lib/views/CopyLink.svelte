@@ -4,7 +4,8 @@
 	import { Btn, Sheet } from '#lib/ui/index.ts';
 	import { dialogs } from '#lib/ui/dialogs.svelte.ts';
 	// Copies the full address of a page here, to send to someone.
-	let { to }: { /** The page's path, without a query. */ to: string } = $props();
+	// bare draws no button: a menu calls copy.
+	let { to, bare }: { /** The page's path, without a query. */ to: string; bare?: boolean } = $props();
 
 	// The server's public address is the one the team can open and sign in at. This
 	// window may be on a local one.
@@ -13,7 +14,7 @@
 
 	// Safari copies only while it handles the tap, so nothing may be awaited before
 	// writeText. Without https there is no clipboard at all.
-	async function copy() {
+	export async function copy() {
 		try {
 			await navigator.clipboard.writeText(link);
 			dialogs.say('Link copied.');
@@ -23,7 +24,7 @@
 	}
 </script>
 
-{#if device.phone}<Btn icon="copy" label="Copy link" onclick={copy} />{:else}<Btn icon="copy" onclick={copy}>Copy link</Btn>{/if}
+{#if bare}{:else if device.phone}<Btn icon="copy" label="Copy link" onclick={copy} />{:else}<Btn icon="copy" onclick={copy}>Copy link</Btn>{/if}
 
 <Sheet title="Couldn’t copy the link" bind:open={failed}>
 	<p>Select the address and copy it yourself.</p>

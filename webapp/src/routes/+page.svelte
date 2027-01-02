@@ -19,18 +19,18 @@
 		{ label: 'Sessions', width: 11, text: (p) => num(p.sessions), sort: (p) => -(p.sessions ?? 0), list: false },
 		{ label: 'Last activity', width: 14, text: (p) => ago(p.lastActivity), sort: (p) => -Date.parse(p.lastActivity || '1970-01-01') }
 	];
+	function says(p: ProjectName) {
+		const prs = p.openPRs ? plural(p.openPRs, 'open pull request') : 'No open pull requests';
+		return p.checksFailing ? `${prs}, ${p.checksFailing} failing` : prs;
+	}
 	const canStart = $derived(me.who?.projects.some((p) => me.canStart(p)));
 </script>
 
 {#snippet running(runs: ActiveRun[] | undefined)}
-	<div class={{ pad: device.mac }}>
-		<Section title="Running now">
-			{#if runs?.length}<RunRows {runs} project />{:else}<Row sub="Nothing is running." />{/if}
-		</Section>
-	</div>
+	{#if runs?.length}<Section title="Running now" count={runs.length}><RunRows {runs} project /></Section>{/if}
 {/snippet}
 
-<Page title="Projects" flush status={shell.projects?.data ? plural(shell.projects.data.projects.length, 'project') : ' '}>
+<Page title="Projects">
 	{#snippet actions()}
 		{#if me.isAdmin}<NewProject toolbar />{/if}
 		{#if canStart}<Act icon="plus" label="New session" primary href={to('/start')} />{/if}
@@ -41,18 +41,19 @@
 				{const active = $derived(data.projects.filter((p) => !p.inactive))}
 				{const inactive = $derived(data.projects.filter((p) => p.inactive))}
 				{const agents = $derived(device.phone && me.canAgent)}
-				{#if !agents}{@render running(data.runs)}{/if}
-				{#if active.length && agents}
-					<AgentList projects={active} runs={data.runs} />
+				{#if !device.phone}{@render running(data.runs)}{/if}
+				{#if active.length && device.phone}
+					<div class="first">{#each active as p (p.name)}<Row href={to(`/projects/${encodeURIComponent(p.name)}`)} title={p.name} status={p.running ? `${p.running} running` : undefined} tone="active" sub={says(p)} />{/each}</div>
 				{:else if active.length}
 					<Board label="Projects" rows={active} {cols} key={(p) => p.name} href={(p) => `/projects/${encodeURIComponent(p.name)}`} />
 				{:else}
 					<Empty icon="projects" title="No projects" text={me.isAdmin ? 'Create one to start.' : 'Ask an admin to add you to a project.'} />
 				{/if}
+				{#if agents && active.length}<AgentList projects={active} runs={data.runs} />{/if}
 				<!-- The agent list shows which of the viewer's own chats are busy. -->
-				{#if agents}{@render running(data.runs?.filter((r) => r.sessionKind !== 'project_agent'))}{/if}
+				{#if device.phone}{@render running(agents ? data.runs?.filter((r) => r.sessionKind !== 'project_agent') : data.runs)}{/if}
 				{#if inactive.length}
-					<details class={{ pad: device.mac }}>
+					<details>
 						<summary>{plural(inactive.length, 'inactive project')}</summary>
 						<Section>{#each inactive as p (p.name)}<Row href={to(`/projects/${encodeURIComponent(p.name)}`)} title={p.name} />{/each}</Section>
 					</details>
@@ -63,11 +64,11 @@
 </Page>
 
 <style>
-	.pad {
-		padding: 16px 18px;
+	.first {
+		margin: -14px calc(-1 * var(--bleed)) 0 0;
 	}
 	summary {
-		padding: 6px 4px 12px;
+		padding: 6px 0 12px;
 		color: var(--sec);
 		cursor: pointer;
 	}

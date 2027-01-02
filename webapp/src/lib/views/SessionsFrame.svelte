@@ -21,27 +21,22 @@
 		height: 100%;
 	}
 	.list {
-		flex: 0 0 336px;
+		flex: 0 0 340px;
 		min-width: 0;
+		border-right: 1px solid var(--line);
 	}
 	.one {
 		flex: 1;
 		min-width: 0;
 		height: 100%;
 	}
-	.one > :global(.empty) {
-		height: 100%;
-	}
 	:global([data-ui='mac']) .list {
-		flex-basis: 272px;
-		border-right: 0.5px solid var(--line);
+		flex-basis: 320px;
 	}
 	@media (max-width: 1023px) {
-		.list {
-			flex-basis: 290px;
-		}
+		.list,
 		:global([data-ui='mac']) .list {
-			flex-basis: 232px;
+			flex-basis: 280px;
 		}
 	}
 </style>

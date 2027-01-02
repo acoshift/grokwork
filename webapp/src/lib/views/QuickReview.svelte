@@ -77,28 +77,27 @@
 		overflow-wrap: anywhere;
 	}
 	.need {
-		padding: 12px 16px;
-		border-bottom: 0.5px solid var(--line);
+		padding: 8px 0 12px;
 	}
 	.need p {
-		margin: 6px 0 0;
+		margin-top: 2px;
 	}
 	.need ul {
-		margin: 6px 0 0;
+		margin-top: 6px;
 		padding-left: 18px;
 	}
 	.need li {
 		margin-top: 4px;
 	}
 	.need li::marker {
-		color: var(--orange);
+		color: var(--wait);
 	}
 	.need li.review::marker {
-		color: var(--red);
+		color: var(--stop);
 	}
 	.need li .where {
 		display: block;
 		color: var(--sec);
-		font-size: 12px;
+		font-size: 13px;
 	}
 </style>

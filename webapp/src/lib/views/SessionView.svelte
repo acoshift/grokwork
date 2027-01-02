@@ -1,12 +1,12 @@
 <script lang="ts">
 	import { path, post } from '#lib/api.ts';
 	import { device } from '#lib/device.svelte.ts';
-	import { ago, exact, person, plural, sha7, title } from '#lib/format.ts';
+	import { ago, exact, label, person, plural, sha7, title } from '#lib/format.ts';
 	import { me } from '#lib/me.svelte.ts';
 	import { sessionPath, to } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
 	import type { LiveRun, OpenQuestion, SessionDetail, Turn } from '#lib/types.ts';
-	import { Act, Btn, Composer, Empty, Field, FormSheet, Icon, Markdown, Menu, Page, Sheet, State, Status, type MenuItem } from '#lib/ui/index.ts';
+	import { Act, Btn, Composer, Empty, Field, FormSheet, Icon, Markdown, Menu, Page, Sheet, State, type MenuItem } from '#lib/ui/index.ts';
 	import { act } from '#lib/ui/dialogs.svelte.ts';
 	import { shell } from '#lib/ui/shell.svelte.ts';
 	import type { Attachment } from '#lib/ui/files.ts';
@@ -16,6 +16,7 @@
 	import SessionDetails from './SessionDetails.svelte';
 	import SessionFiles from './SessionFiles.svelte';
 	import { stick } from './stick.svelte';
+	import WorkCard from './WorkCard.svelte';
 
 	let { id, project = '' }: { id: string; project?: string } = $props();
 	const at = (...rest: string[]) => path('sessions', id, ...rest);
@@ -56,6 +57,12 @@
 	const conflicts = $derived(warn.filter((o) => o.state === 'conflict').length);
 	const questions = $derived((s?.openQuestions ?? []).filter((q) => (q.status || 'open') === 'open'));
 	const heading = $derived(s ? title(s.goal, title(s.turns?.[0]?.prompt, id)) : 'Session');
+
+	const subtitle = $derived.by(() => {
+		if (!s) return undefined;
+		const now = running ? live.data?.activity || 'Running' : label(s.label);
+		return device.phone ? now : [now, s.project, person(s.ownerName, s.ownerId)].filter(Boolean).join(', ');
+	});
 
 	async function changed() {
 		await Promise.all([session.reload(), live.reload()]);
@@ -150,11 +157,13 @@
 	{#if s}<SessionDetails {s} {controls} {running} {changed} />{/if}
 {/snippet}
 
+{#snippet stopRun()}<Btn icon="stop" danger label="Stop the run" confirm={cancelRun} onclick={run('cancel')} />{/snippet}
+
 <Page
 	title={heading}
-	subtitle={s ? [s.project, person(s.ownerName, s.ownerId)].filter(Boolean).join(' · ') : undefined}
+	subtitle={subtitle}
+	tone={running ? 'active' : undefined}
 	inline
-	late
 	nested={!device.phone}
 	back={device.phone ? shell.cameTo(sessionPath(id, project)) || (project ? path('projects', project, 'sessions') : '/sessions') : undefined}
 	bind:scroller
@@ -170,26 +179,23 @@
 	{/snippet}
 	{#snippet bottom()}
 		{#if s && canWrite && !closedCase}
-			{#key id}<Composer bind:this={composer} label={running ? 'Queue a follow-up…' : 'Follow up…'} draft={id} attach project={s.project} session={id} next={running ? undefined : next} {sent} send={(text, files) => send(text, files)} />{/key}
+			{#key id}<Composer bind:this={composer} label={running ? 'Add a message for next' : 'Ask for a change'} draft={id} attach project={s.project} session={id} next={running ? undefined : next} {sent} send={(text, files) => send(text, files)} beside={running && controls ? stopRun : undefined} />{/key}
 		{/if}
 	{/snippet}
 
 	<State of={session}>
 		{#snippet children(s)}
 			<div class="talk">
-				<header>
-					<h2 class="record-title">{heading}</h2>
-					<div class="facts">
-						<Status text={running ? 'running' : s.label} />
-						{#if s.caseKey}<a class="mono" href={to(path('cases', s.caseKey))}>{s.caseKey}</a>{/if}
+				{#if s.caseKey || live.data?.queueLen || s.worktreeCleaned}
+					<p class="facts sec">
+						{#if s.caseKey}<span><a href={to(path('cases', s.caseKey))}>{s.caseKey}</a></span>{/if}
 						{#if live.data?.queueLen}<span>{live.data.queueLen} queued</span>{/if}
-						<span>{plural(s.turnCount || s.turns?.length, 'turn')}</span>
-						{#if s.worktreeCleaned}<span>Worktree removed</span>{/if}
-					</div>
-				</header>
-				{#if s.notice}<p class="note">{s.notice}</p>{/if}
+						{#if s.worktreeCleaned}<span>{s.caseKey || live.data?.queueLen ? 'worktree removed' : 'Worktree removed'}</span>{/if}
+					</p>
+				{/if}
+				{#if s.notice}<p class="notice">{s.notice}</p>{/if}
 				{#if warn.length}
-					<div class="note overlap">
+					<div class="notice">
 						<Icon name="warn" size={17} />
 						<span class="grow">{plural(warn.length, 'other session')} {warn.length === 1 ? 'changes' : 'change'} the same files as this one{conflicts ? `, and ${conflicts === warn.length ? (conflicts === 1 ? 'it conflicts' : 'they conflict') : conflicts === 1 ? '1 of them conflicts' : `${conflicts} of them conflict`}` : ''}.</span>
 						{#if !details || device.phone}<Btn onclick={toggleDetails}>Show</Btn>{/if}
@@ -223,8 +229,8 @@
 				{#if history.error}<p class="bad">{history.error}</p>{/if}
 				{#each turns as t, i (t.n ?? i)}
 					<article>
-						<div class="who"><strong>{person(t.user)}</strong><span class="small sec" title={exact(t.at)}>{ago(t.at)}</span></div>
-						{#if t.prompt}<div class="ask"><Markdown text={t.prompt} project={s.project} {near} repo={s.repo} /></div>{/if}
+						<p class="by small sec">{t.user && (t.userId ?? '') !== (me.id ?? '') ? `${person(t.user)}, ` : ''}<span title={exact(t.at)}>{ago(t.at)}</span></p>
+						{#if t.prompt}<div class="bubble"><Markdown text={t.prompt} project={s.project} {near} repo={s.repo} /></div>{/if}
 						{#if t === lastSent && composer}<div class="again"><Btn plain icon="pencil" onclick={() => composer?.again(t.prompt!)}>Edit and resend</Btn></div>{/if}
 						<SessionFiles {id} files={t.files} from={t.n ?? i + 1} />
 						{#if t.response}<Markdown text={t.response} project={s.project} {near} repo={s.repo} />
@@ -240,7 +246,7 @@
 					{#if !running}<Empty icon="sessions" title="No turns yet" />{/if}
 				{/each}
 				{#if live.data?.running}
-					<LiveTurn run={live.data} files={s.runFiles} {id} project={s.project} onstop={controls ? run('cancel') : undefined} stop={cancelRun} />
+					<LiveTurn run={live.data} files={s.runFiles} {id} project={s.project} onstop={controls && !(canWrite && !closedCase) ? run('cancel') : undefined} stop={cancelRun} />
 				{/if}
 				<Queued items={s.queue} project={s.project} session={id} {controls} edit={at('queue', 'edit')} remove={at('dequeue')} {changed} />
 				{#each questions as q (q.id)}
@@ -257,6 +263,7 @@
 						{/if}
 					</section>
 				{/each}
+				{#if s.prs?.length && !running}<div class="made">{#each s.prs as pr (pr.url || pr.number)}<WorkCard {pr} />{/each}</div>{/if}
 				{#if closedCase}<p class="small sec">This case is closed. Reopen it to continue.</p>{/if}
 			</div>
 		{/snippet}
@@ -293,94 +300,57 @@
 </Sheet>
 
 <style>
-	.note {
-		padding: 10px 14px;
-		border-radius: 10px;
-		background: var(--fill);
-	}
-	.overlap {
-		display: flex;
-		align-items: center;
-		gap: 10px;
-	}
 	.lines {
 		white-space: pre-line;
 	}
 	.center {
 		justify-content: center;
 	}
-	.talk {
-		display: flex;
-		flex-direction: column;
-		gap: 28px;
-		width: 100%;
-		max-width: 720px;
-		margin: 0 auto;
-	}
-	header {
-		display: flex;
-		flex-direction: column;
-		gap: 9px;
-	}
-	.facts,
 	.who {
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
-		gap: 4px 12px;
-	}
-	.facts {
-		font-size: 14px;
-		color: var(--sec);
-	}
-	.who {
 		gap: 7px;
+	}
+	.who > :global(svg) {
+		color: var(--wait);
 	}
 	strong {
 		font-weight: 600;
 	}
-	article,
+	article {
+		display: flex;
+		flex-direction: column;
+		gap: 14px;
+		min-width: 0;
+	}
+	.by {
+		align-self: flex-end;
+		margin-bottom: -8px;
+	}
+	.again {
+		display: flex;
+		justify-content: flex-end;
+		margin-block: -12px -6px;
+	}
+	.made {
+		display: flex;
+		flex-direction: column;
+		gap: 10px;
+	}
+	.bad {
+		display: flex;
+		gap: 7px;
+		color: var(--stop);
+		overflow-wrap: anywhere;
+	}
+	/* What needs an answer stands between two lines. */
 	.question {
 		display: flex;
 		flex-direction: column;
 		gap: 10px;
 		min-width: 0;
-	}
-	.again {
-		display: flex;
-		justify-content: flex-end;
-		margin-top: -6px;
-	}
-	.ask {
-		padding: 10px 15px;
-		border-radius: 20px;
-		background: light-dark(#e6e6ec, #26262a);
-	}
-	.bad {
-		display: flex;
-		gap: 7px;
-		color: var(--red);
-		overflow-wrap: anywhere;
-	}
-	.question {
-		padding: 16px;
-		border-radius: var(--radius);
-		background: var(--cell);
-		box-shadow: 0 0 0 1px var(--orange);
-	}
-	:global([data-ui='mac']) .talk {
-		max-width: 632px;
-		gap: 24px;
-	}
-	:global([data-ui='mac']) .facts {
-		font-size: 13px;
-	}
-	:global([data-ui='mac']) .ask {
-		padding: 9px 12px;
-		border-radius: 8px;
-		background: var(--fill);
-	}
-	:global([data-ui='mac']) .question {
-		border-radius: 10px;
+		padding: 16px 0;
+		border-block: 1px solid var(--line);
 	}
 </style>

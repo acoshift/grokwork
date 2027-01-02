@@ -1,14 +1,19 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { path, post, withQuery } from '#lib/api.ts';
-	import { ago, exact, label, person, plural, sha7 } from '#lib/format.ts';
+	import { ago, exact, label, person, sha7, type Tone } from '#lib/format.ts';
+	import { device } from '#lib/device.svelte.ts';
 	import { changed } from '#lib/live.ts';
 	import { me } from '#lib/me.svelte.ts';
 	import { param, prPath, sessionPath, to } from '#lib/nav.ts';
 	import { Resource } from '#lib/query.svelte.ts';
+	import { checkCounts, prTrack } from '#lib/slashes.ts';
 	import type { PRDetail, TeamReview } from '#lib/types.ts';
-	import { Btn, Field, FormSheet, Icon, KV, Markdown, Row, Section, State, Status, Toggle } from '#lib/ui/index.ts';
+	import { Btn, Field, FormSheet, Icon, KV, Markdown, Menu, Page, Row, Section, Segmented, State, Status, Toggle, Track, type MenuItem } from '#lib/ui/index.ts';
+	import type { ConfirmOptions } from '#lib/ui/dialogs.svelte.ts';
+	import { shell } from '#lib/ui/shell.svelte.ts';
 	import BoundSessions from './BoundSessions.svelte';
+	import Clamp from './Clamp.svelte';
 	import Comments from './Comments.svelte';
 	import CopyLink from './CopyLink.svelte';
 	import DeepReview from './DeepReview.svelte';
@@ -19,14 +24,12 @@
 	import ServerChecks from './ServerChecks.svelte';
 	import { start } from './start';
 
-	let { owner, repo, n, pane, onload }: { owner: string; repo: string; n: string | number; pane?: boolean; onload?: (pr: PRDetail) => void } = $props();
+	let { owner, repo, n, pane }: { owner: string; repo: string; n: string | number; pane?: boolean } = $props();
 	const at = (...rest: string[]) => path('prs', owner, repo, n, ...rest);
 	// A repository can be in several projects. The address says which one is meant.
 	const project = $derived(page.params.project || param('project'));
 	const one = new Resource<PRDetail>(() => withQuery(at(), { project }), { live: ['ship', 'checks'], poll: () => 30_000 });
-	$effect(() => {
-		if (one.data) onload?.(one.data);
-	});
+	const back = $derived(shell.cameTo(at()) || (one.data?.project ? path('projects', one.data.project, 'ship') : '/ship'));
 
 	// A verdict is about the commit the reader saw. The page refreshes behind
 	// them, so the head they opened is kept and a newer one is called out.
@@ -41,12 +44,71 @@
 	const conflict = $derived(one.data?.mergeStateStatus === 'DIRTY' || one.data?.mergeable === 'CONFLICTING');
 	const behind = $derived(one.data?.mergeStateStatus === 'BEHIND' && !conflict);
 	const METHODS = [
-		{ value: 'merge', label: 'Merge commit' },
 		{ value: 'squash', label: 'Squash' },
+		{ value: 'merge', label: 'Merge' },
 		{ value: 'rebase', label: 'Rebase' }
 	];
 	const TEAM: Record<string, string> = { changes_requested: 'Changes requested', approved: 'Approved', review_requested: 'Review requested', stale_approvals: 'Approved an older commit' };
 	const isOpen = $derived((one.data?.state ?? '').toUpperCase() === 'OPEN');
+
+	const canMerge = $derived(isOpen && !merging && me.canMerge(one.data?.project));
+
+	interface Todo {
+		title: string;
+		status: string;
+		tone: Tone;
+		sub?: string;
+		button?: string;
+		href?: string;
+		confirm?: ConfirmOptions;
+		run?: () => Promise<unknown>;
+	}
+	/** What is between this pull request and its merge, each with the way to deal with it. */
+	const todo = $derived.by((): Todo[] => {
+		const pr = one.data;
+		if (!pr || !isOpen || merging) return [];
+		const list: Todo[] = [];
+		const may = me.canStart(pr.project);
+		const go = (action: string) => () => start(at(action), { project: pr.project, ...(pr.fixHits?.length && action !== 'resolve-conflicts' ? { threadId: pr.fixHits[0].sessionId } : {}) });
+		const gh = checkCounts(pr.checks);
+		if (gh.failed) list.push({ title: 'Checks on GitHub', status: `${gh.failed} of ${gh.passed + gh.failed + gh.running} failed`, tone: 'bad', ...(may ? { button: 'Fix', confirm: { title: 'Fix the failing checks?', message: 'An agent reads the logs, fixes the code, and pushes to this branch.', ok: 'Fix' }, run: go('address-ci') } : {}) });
+		else if (gh.running) list.push({ title: 'Checks on GitHub', status: 'Running', tone: 'active', sub: `${gh.passed} of ${gh.passed + gh.running} done` });
+		const run = pr.serverChecks?.old ? undefined : pr.serverChecks?.run;
+		for (const c of run?.checks ?? []) {
+			if (c.status === 'failed') list.push({ title: c.name, status: 'Failed', tone: 'bad', sub: c.error, button: 'Log', href: to(path('projects', pr.project ?? '', 'checks', run!.id)) });
+			else if (c.status === 'running' || c.status === 'queued') list.push({ title: c.name, status: c.status === 'running' ? 'Running' : 'Waiting', tone: 'active', button: 'Log', href: to(path('projects', pr.project ?? '', 'checks', run!.id)) });
+		}
+		if (conflict) list.push({ title: `Conflicts with ${pr.baseRef}`, status: 'Cannot merge', tone: 'bad', ...(may ? { button: 'Resolve', confirm: { title: 'Resolve the conflicts?', message: 'A new session brings the branch up to date and resolves them.', ok: 'Resolve' }, run: go('resolve-conflicts') } : {}) });
+		if (pr.reviewDecision === 'CHANGES_REQUESTED' || pr.teamRollup === 'changes_requested') list.push({ title: 'Changes are asked for', status: 'In the way', tone: 'bad', ...(may ? { button: 'Fix', confirm: { title: 'Fix what the reviews ask for?', message: 'An agent reads the reviews, changes the code, and pushes to this branch.', ok: 'Fix' }, run: go('address-review') } : {}) });
+		else if (pr.reviewDecision === 'REVIEW_REQUIRED') list.push({ title: 'A review on GitHub', status: 'Needed', tone: 'warning' });
+		const need = pr.quickReview?.old ? undefined : pr.quickReview?.need;
+		if (need === 'review' || need === 'look') list.push({ title: need === 'review' ? 'Read it first' : 'Take a quick look', status: 'Needs you', tone: 'warning', sub: pr.quickReview?.reasons?.[0]?.text, button: 'Files', href: to(at('diff')) });
+		if (behind) list.push({ title: `Behind ${pr.baseRef}`, status: 'Not up to date', tone: 'neutral', ...(me.canGitHub(pr.project) ? { button: 'Update', run: async () => show('update', 'merge') } : {}) });
+		return list;
+	});
+
+	const menu = $derived.by((): MenuItem[] => {
+		const pr = one.data;
+		if (!pr) return [];
+		const items: MenuItem[] = [];
+		if (pr.githubUrl) items.push({ label: 'Open on GitHub', icon: 'external', href: pr.githubUrl });
+		items.push({ label: 'Copy link', icon: 'copy', onclick: () => copier?.copy() });
+		if (me.canWrite && pr.project) items.push({ label: 'Send to someone…', icon: 'inbox', onclick: () => (writing = true) });
+		if (isOpen && me.canTeamReview && me.id) {
+			items.push({ label: 'Add a team review…', icon: 'reviews', gap: true, onclick: () => show('team', 'approve') });
+			if (pr.reviewers?.length) items.push({ label: 'Ask for a team review…', icon: 'account', onclick: () => show('request') });
+		}
+		if (me.canGitHub(pr.project)) {
+			items.push({ label: 'Comment on GitHub…', icon: 'pencil', gap: true, onclick: () => show('comment') });
+			if (isOpen) {
+				items.push({ label: 'Review on GitHub…', icon: 'check', onclick: () => show('github', 'approve') });
+				if (behind) items.push({ label: 'Update branch…', icon: 'worktrees', onclick: () => show('update', 'merge') });
+				items.push({ label: 'Close pull request…', icon: 'close', danger: true, gap: true, confirm: { title: 'Close this pull request?', message: 'It is closed on GitHub without merging.', ok: 'Close pull request', danger: true }, onclick: () => send(['close']) });
+			}
+		}
+		return items;
+	});
+	let copier = $state<CopyLink>();
 
 	type Form = 'team' | 'github' | 'request' | 'comment' | 'update' | 'merge';
 	let form = $state<Form>();
@@ -75,34 +137,33 @@
 	const fresh = (r: TeamReview) => (r.headSha === head ? '' : r.verdict === 'changes_requested' ? 'still blocks' : 'older commit');
 </script>
 
+{#snippet body()}
 <State of={one}>
 	{#snippet children(pr)}
 		<div class="record">
 			<div class="stack">
-				<RecordHead title={pr.title ?? ''} href={pane ? to(prPath(owner, repo, +n), { project }) : undefined} external={pr.githubUrl}>
+				<RecordHead title={pr.title ?? ''} href={pane ? to(prPath(owner, repo, +n), { project }) : undefined}>
 					{#snippet facts()}
-						<span class="mono">{owner}/{repo}#{n}</span>
-						<Status text={pr.isDraft && isOpen ? 'draft' : pr.state} />
-						<Status text={pr.reviewDecision} />
-						<Status text={pr.checks} />
+						{#if pane}<span>{repo} {n}</span>{/if}
+						<span>{pr.author ? `${pr.author} wants to merge into ${pr.baseRef}` : `Into ${pr.baseRef}`}</span>
 					{/snippet}
-					{#if isOpen && me.canMerge(pr.project) && !merging}<Btn primary icon="ship" onclick={() => show('merge', pr.mergeMethod || 'merge')}>Merge…</Btn>{/if}
-					<Btn icon="diff" href={to(at('diff'))}>
-						{plural(pr.changedFiles, 'file')} <span class="add nums">+{pr.additions ?? 0}</span> <span class="del nums">−{pr.deletions ?? 0}</span>
-					</Btn>
-					{#if me.canStart(pr.project)}<Btn icon="ask" href={to(at('ask'), { project })}>Ask</Btn>{/if}
-					{#if me.canWrite && pr.project}<Btn onclick={() => (writing = true)}>Send to someone…</Btn><MessageForm bind:open={writing} project={pr.project} subject={pr.title} about={{ pr: `${owner}/${repo}#${n}` }} />{/if}
-					<CopyLink to={at()} />
+					{#if pane}
+						{#if canMerge}<Btn primary onclick={() => show('merge', pr.mergeMethod || 'merge')}>Merge…</Btn>{/if}
+						<Btn href={to(at('diff'))}>{@render files(pr)}</Btn>
+						{#if me.canStart(pr.project)}<Btn href={to(at('ask'), { project })}>Ask</Btn>{/if}
+						<Menu items={menu} label="Pull request actions" />
+					{/if}
 				</RecordHead>
+				<Track steps={prTrack(pr)} />
 				{#if moved}
-					<div class="note">
+					<div class="notice">
 						<Icon name="warn" size={18} />
 						<span class="grow">New commits were pushed. Reload before you review.</span>
 						<Btn onclick={() => (seen = head)}>Reload</Btn>
 					</div>
 				{/if}
 				{#if pr.mergeJob && (merging || (pr.mergeJob.status === 'failed' && isOpen))}
-					<div class="note">
+					<div class="notice">
 						<span class="grow">{pr.mergeJob.phase || label(pr.mergeJob.status)}{pr.mergeJob.error ? `. ${pr.mergeJob.error}` : ''}</span>
 						{#if (pr.mergeJob.ahead ?? 0) > 1}<span class="sec">{pr.mergeJob.ahead} ahead</span>{/if}
 						{#if pr.mergeJob.fixThreadId}<Btn href={to(sessionPath(pr.mergeJob.fixThreadId))}>Open fix session</Btn>{/if}
@@ -111,6 +172,15 @@
 				{/if}
 				<div class="record-grid">
 					<div class="stack">
+						{#if todo.length}
+							<Section title="Before you merge" count={todo.length}>
+								{#each todo as t (t.title)}
+									{#snippet button()}{#if t.href}<Btn href={t.href}>{t.button}</Btn>{:else if t.run}<Btn confirm={t.confirm} onclick={t.run}>{t.button}</Btn>{/if}{/snippet}
+									<Row title={t.title} status={t.status} tone={t.tone} sub={t.sub} end={t.href || t.run ? button : undefined} />
+								{/each}
+							</Section>
+						{/if}
+						<Section title="What it does" padded foot={pr.truncated ? 'The rest is on GitHub.' : undefined}>{#if pr.body}<Clamp><Markdown text={pr.body} project={pr.project} repo="{owner}/{repo}" /></Clamp>{:else}<p class="sec">No description.</p>{/if}</Section>
 						{#if pr.quickReview}<QuickReview review={pr.quickReview} canRun={me.canStart(pr.project)} onrun={() => send(['quick-review'])} onfix={isOpen ? () => start(at('fix-findings'), { project: pr.project }) : undefined} />{/if}
 						{#if pr.deepReview && pr.project}
 							<DeepReview
@@ -134,7 +204,6 @@
 								{/each}
 							</Section>
 						{/if}
-						<Section title="Description" padded foot={pr.truncated ? 'The rest is on GitHub.' : undefined}>{#if pr.body}<Markdown text={pr.body} project={pr.project} repo="{owner}/{repo}" />{:else}<p class="sec">No description.</p>{/if}</Section>
 						<Comments comments={pr.comments} omitted={pr.commentsOmitted} project={pr.project} repo="{owner}/{repo}" />
 						{#if pr.project}
 							<Dispatch
@@ -163,7 +232,7 @@
 							{#if isOpen}<KV label="Mergeable" value={label(pr.mergeStateStatus || pr.mergeable)} />{/if}
 							<KV label="Project" value={pr.project} />
 						</Section>
-						<Section title="Team review" foot="Grokwork-local verdict. This is not a GitHub approval.">
+						<Section title="Team review" foot="A verdict of your team here. This is not a GitHub approval.">
 							{#if TEAM[pr.teamRollup ?? '']}<KV label="Result"><Status text={TEAM[pr.teamRollup!]} as={pr.teamRollup === 'approved' ? 'good' : 'warning'} /></KV>{/if}
 							{#each pr.teamReviews ?? [] as r (r.id)}
 								<Row title="{person(r.reviewerName, r.reviewerId)}: {(verdictWord[r.verdict ?? ''] ?? label(r.verdict)).toLowerCase()}" sub={r.body}>
@@ -181,30 +250,21 @@
 							{/each}
 							{#if !pr.teamReviews?.length && !pr.pendingReviewRequests?.length}<Row sub="No team reviews yet." />{/if}
 							{#if isOpen && me.canTeamReview && me.id}
-								<Row title="Add team review…" onclick={() => show('team', 'approve')} />
-								{#if pr.reviewers?.length}<Row title="Request a team review…" onclick={() => show('request')} />{/if}
+								<div class="hrow team">
+									<Btn onclick={() => show('team', 'approve')}>Add a review…</Btn>
+									{#if pr.reviewers?.length}<Btn onclick={() => show('request')}>Ask someone…</Btn>{/if}
+								</div>
 							{/if}
 						</Section>
-						{#if me.canGitHub(pr.project)}
-							<Section title="GitHub" foot="These act on GitHub as the server’s GitHub account.">
-								<Row title="Comment…" onclick={() => show('comment')} />
-								{#if isOpen}
-									<Row title="GitHub review…" onclick={() => show('github', 'approve')} />
-									{#if behind}<Row title="Update branch…" onclick={() => show('update', 'merge')} />{/if}
-									<div class="close">
-										<Btn danger confirm={{ title: 'Close this pull request?', message: 'It is closed on GitHub without merging.', ok: 'Close pull request', danger: true }} onclick={() => send(['close'])}>Close pull request…</Btn>
-									</div>
-								{/if}
-							</Section>
-						{/if}
 						<BoundSessions sessions={pr.sessions} />
 					</div>
 				</div>
 			</div>
 		</div>
 
-		<FormSheet title="Merge #{n}" ok="Merge" done="Added to the merge queue." note="Merges into the same branch go one at a time. Grokwork waits for checks, starts a fix session if they fail or conflict, then merges. It runs in the background." bind:open={is('merge'), shut} submit={() => send(['merge'], { method: choice })}>
-			<Field label="Method" bind:value={choice} options={METHODS} />
+		<FormSheet title="Merge {repo} {n}" ok={todo.some((t) => t.tone === 'bad') ? 'Fix and merge' : 'Merge'} done="Added to the merge queue." note="Merges into the same branch go one at a time. Grokwork waits for checks, starts a fix session if they fail or conflict, then merges. It runs in the background." bind:open={is('merge'), shut} submit={() => send(['merge'], { method: choice })}>
+			{#each todo.filter((t) => t.tone === 'bad') as t (t.title)}<p class="del">{t.title}: {t.status.toLowerCase()}.</p>{/each}
+			<Segmented label="Method" options={METHODS} value={choice} onpick={(v) => (choice = v)} />
 		</FormSheet>
 		<FormSheet
 			title="Team review"
@@ -241,25 +301,33 @@
 		</FormSheet>
 	{/snippet}
 </State>
+{/snippet}
+
+{#snippet files(pr: PRDetail)}
+	Files <span class="add nums">+{pr.additions ?? 0}</span> <span class="del nums">−{pr.deletions ?? 0}</span>
+{/snippet}
+
+{#if pane}{@render body()}
+{:else}
+	<Page title={one.data?.title || `${repo} ${n}`} subtitle="{repo} {n}" inline late {back}>
+		{#snippet actions()}<Menu items={menu} label="Pull request actions" />{/snippet}
+		{#snippet main()}
+			{#if one.data}
+				{#if canMerge}<Btn primary onclick={() => show('merge', one.data?.mergeMethod || 'merge')}>Merge…</Btn>{/if}
+				{#if me.canStart(one.data.project)}
+					{#if device.phone}<Btn icon="ask" label="Ask" href={to(at('ask'), { project })} />{:else}<Btn href={to(at('ask'), { project })}>Ask</Btn>{/if}
+				{/if}
+				<Btn href={to(at('diff'))}>{@render files(one.data)}</Btn>
+			{/if}
+		{/snippet}
+		{@render body()}
+	</Page>
+{/if}
+{#if one.data}<CopyLink bind:this={copier} to={at()} bare />{/if}
+{#if one.data?.project && me.canWrite}<MessageForm bind:open={writing} project={one.data.project} subject={one.data.title} about={{ pr: `${owner}/${repo}#${n}` }} />{/if}
 
 <style>
-	.note {
-		display: flex;
-		align-items: center;
-		gap: 10px;
-		padding: 10px 14px;
-		border-radius: 14px;
-		background: color-mix(in srgb, var(--orange) 13%, transparent);
-		overflow-wrap: anywhere;
-	}
-	.close {
-		padding: 10px 16px 14px;
-		border-top: 0.5px solid var(--line);
-	}
-	:global([data-ui='mac']) .note {
-		border-radius: 8px;
-	}
-	:global([data-ui='mac']) .close {
-		padding: 10px 0;
+	.team {
+		padding-top: 10px;
 	}
 </style>

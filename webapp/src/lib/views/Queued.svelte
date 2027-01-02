@@ -31,7 +31,7 @@
 	<section aria-label="Waiting message">
 		<p class="text">{q.prompt || q.intent || 'Message'}</p>
 		<div class="foot">
-			<span class="small sec">{own || mine(q) ? '' : `${person(q.authorName, q.authorId)} · `}Waiting{items.length > 1 ? `, number ${q.position}` : ''}</span>
+			<span class="small sec">{own || mine(q) ? '' : `${person(q.authorName, q.authorId)}, `}{own || mine(q) ? 'Waiting' : 'waiting'}{items.length > 1 ? `, number ${q.position}` : ''}</span>
 			{#if q.editable && mine(q)}<Btn plain icon="pencil" onclick={() => ((taskId = q.taskId), (text = q.prompt ?? ''), (open = true))}>Edit</Btn>{/if}
 			{#if controls || mine(q)}<Btn plain icon="close" label="Remove from the queue" onclick={async () => (await post(remove, { taskId: q.taskId }), changed())} />{/if}
 		</div>
@@ -70,9 +70,9 @@
 		-webkit-box-orient: vertical;
 		-webkit-line-clamp: 6;
 		line-clamp: 6;
-		padding: 10px 15px;
-		border: 1px dashed var(--ter);
-		border-radius: 20px;
+		padding: 10px 16px;
+		border: 1px dashed var(--off);
+		border-radius: 22px 22px 6px 22px;
 		color: var(--sec);
 		white-space: pre-line;
 		overflow-wrap: anywhere;
@@ -83,9 +83,5 @@
 		align-items: center;
 		justify-content: flex-end;
 		gap: 2px 10px;
-	}
-	:global([data-ui='mac']) .text {
-		border-radius: 12px;
-		font-size: 14px;
 	}
 </style>
