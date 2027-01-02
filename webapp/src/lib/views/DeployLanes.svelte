@@ -118,8 +118,11 @@
 	td a {
 		text-decoration: none;
 	}
+	/* The fill begins before the text, in the empty end of the cell on its left. */
 	.on {
+		border-radius: 12px;
 		background: var(--fill);
+		box-shadow: -12px 0 0 var(--fill);
 	}
 	@media (hover: hover) {
 		td a:hover {

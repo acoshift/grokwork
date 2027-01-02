@@ -87,7 +87,10 @@
 		border-radius: 10px;
 	}
 	.in:has(a.title:active) {
-		background: linear-gradient(var(--fill), var(--fill)) no-repeat;
+		background: var(--fill);
+	}
+	.work:not(.side) .in:has(a.title:active) {
+		box-shadow: -14px 0 0 var(--fill);
 	}
 	.sub {
 		grid-area: sub;

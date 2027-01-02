@@ -187,7 +187,10 @@
 {/if}
 
 <style>
+	/* The picked row's fill goes past the text on both sides, and the lines do not. */
 	.wrap {
+		margin-inline: -14px;
+		padding-inline: 14px;
 		overflow-x: auto;
 	}
 	table {
@@ -268,6 +271,18 @@
 	tr.selected > * {
 		background: var(--fill);
 	}
+	tr.selected > *,
+	tr.selected + tr > * {
+		border-top-color: transparent;
+	}
+	tr.selected > :first-child {
+		border-radius: 12px 0 0 12px;
+		box-shadow: -14px 0 0 var(--fill);
+	}
+	tr.selected > :last-child {
+		border-radius: 0 12px 12px 0;
+		box-shadow: 14px 0 0 var(--fill);
+	}
 	th.check,
 	td.check {
 		width: 34px;
@@ -295,7 +310,20 @@
 		border-top: 1px solid var(--line);
 	}
 	li.selected {
+		position: relative;
+		isolation: isolate;
+	}
+	li.selected::before {
+		content: '';
+		position: absolute;
+		z-index: -1;
+		inset: 0 max(4px, var(--bleed) - 14px) 0 -14px;
+		border-radius: 18px;
 		background: var(--fill);
+	}
+	li.selected,
+	li.selected + li {
+		border-top-color: transparent;
 	}
 	.tick {
 		display: flex;
